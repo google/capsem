@@ -1,6 +1,64 @@
 use super::*;
 
 #[tokio::test]
+async fn operator_removes_a_selected_rule_and_overrides_when_its_catalog_is_offline() {
+    let mut fx = Fixture::new().await;
+    let kind = CatalogKind::Rules;
+    let mut published = document(kind, false);
+    published["entries"][0]["parameters"]["host"] = json!({"type":"text","default":"default.example","max_bytes":70});
+    published["entries"][0]["definition"]["rule"]["match"] = "http.host == {{host}}".into();
+    let digest = fx.registry.publish(kind, published);
+    let app = crate::router_runtime::build_service_router(fx.state.clone());
+    let custom = json!({"local":{"name":"Local rule","action":"block","match":"http.host == 'local.example'"}});
+    let mut specification = json!({
+        "name":"remove-preset", "access":{
+            "catalog":{"selected":[{"id":"review","version":"1.0.0"}]},
+            "parameters":{"review":{"host":"selected.example"}}, "custom":custom,
+        },
+    });
+    let (status, response) = route_request(
+        app.clone(),
+        Method::POST,
+        "/environments/create",
+        Some(json!({"request_id":id(741),"reason":"add rule preset","specification":specification})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let base = &response["result"];
+    let environment = base["environment_id"].as_str().unwrap();
+    let info = format!("/environments/{environment}/info");
+    let (status, original) = route_request(app.clone(), Method::GET, &info, None).await;
+    assert_eq!(status, StatusCode::OK, "{original}");
+    let access = &original["document"]["specification"]["access"];
+    assert_eq!(access["catalog"]["selected"][0]["resolved_digest"], digest);
+    assert_eq!(access["parameters"]["review"]["host"], "selected.example");
+
+    fx.registry.stop().await;
+    assert_eq!(
+        route_request(app.clone(), Method::GET, "/rules/list", None).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    specification["access"]["catalog"]["selected"] = json!([]);
+    specification["access"]["parameters"] = json!({});
+    let (status, changed) = route_request(
+        app.clone(),
+        Method::POST,
+        &format!("/environments/{environment}/changes"),
+        Some(json!({"request_id":id(742),"base_revision_id":base["revision_id"],
+            "reason":"remove unavailable rule preset","specification":specification})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_ne!(changed["result"]["revision_id"], base["revision_id"]);
+    let (status, after) = route_request(app, Method::GET, &info, None).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    let access = &after["document"]["specification"]["access"];
+    assert_eq!(access["catalog"]["selected"], json!([]));
+    assert_eq!(access["parameters"], json!({}));
+    assert_eq!(access["custom"]["local"]["match"], custom["local"]["match"]);
+}
+
+#[tokio::test]
 async fn global_rules_return_exact_typed_templates_and_enforce_catalog_admission() {
     let fx = Fixture::new().await;
     let kind = CatalogKind::Rules;
