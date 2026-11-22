@@ -11,6 +11,7 @@
   import EnvironmentPluginFields from './EnvironmentPluginFields.svelte';
   import EnvironmentRepositories from './EnvironmentRepositories.svelte';
   import EnvironmentRuleView from './EnvironmentRuleView.svelte';
+  import EnvironmentVariables from './EnvironmentVariables.svelte';
   let { fields = $bindable(), pin, reference, savedMcpPins, savedRulePins, savedRepositories }: {
     fields: EnvironmentFields;
     pin?: string;
@@ -99,6 +100,8 @@
       <EnvironmentPluginFields {reference} bind:value={fields.sections.plugins} />
       {:else if key === 'repositories'}
       <EnvironmentRepositories saved={savedRepositories} bind:value={fields.sections.repositories} hasImage={!!fields.image.trim()} />
+      {:else if key === 'variables'}
+      <EnvironmentVariables bind:value={fields.sections.variables} bindings={fields.sections.secrets} />
       {:else if reference && (key === 'access' || key === 'detection')}
       <details class="rounded-lg border border-line-2" ontoggle={event => {
         if (event.currentTarget.open && !effectiveRules && !rulesError) void loadRules();
