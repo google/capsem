@@ -32,8 +32,7 @@ struct Selection {
 async fn check_sources(state: &ServiceState) -> [Selection; CatalogKind::ALL.len()] {
     let ticket = state.catalog_status.begin();
     let corporate = state.containers.environment_catalog_policy().await;
-    let manifest = state.manifest.read();
-    let selections = match (corporate, manifest) {
+    let selections = match (corporate, state.manifest.read()) {
         (Ok(corporate), Ok(manifest)) => {
             let sources = manifest.as_ref().and_then(|manifest| manifest.catalogs.as_ref());
             let empty = CatalogSources::default();

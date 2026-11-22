@@ -176,9 +176,10 @@ impl Fixture {
     }
     fn select_mcp_digest(&self, digest: &str) -> String {
         let reference = format!("{}/team/mcp@{digest}", self.registry.address);
-        let mut manifest = self.state.manifest.write().unwrap();
-        let manifest = Arc::make_mut(manifest.as_mut().unwrap());
+        let mut published = self.state.manifest.write().unwrap();
+        let manifest = Arc::make_mut(published.as_mut().unwrap());
         manifest.catalogs.as_mut().unwrap().mcp = Some(descriptor(reference.clone()));
+        drop(published);
         reference
     }
 }

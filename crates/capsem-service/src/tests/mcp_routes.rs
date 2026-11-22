@@ -21,7 +21,9 @@ async fn vm_mcp_inventory_reads_the_requested_owner_and_preserves_the_tool_schem
     let (socket, generation) = {
         let instances = state.instances.lock().unwrap();
         let owner = &instances[&second];
-        (owner.uds_path.clone(), owner.generation.to_string())
+        let endpoint = (owner.uds_path.clone(), owner.generation.to_string());
+        drop(instances);
+        endpoint
     };
     let schema = json!({"type":"object","properties":{"query":{"type":"string"}}});
     let owner_schema = schema.clone();

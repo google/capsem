@@ -189,6 +189,7 @@ async fn automatic_update_fetches_only_a_newer_version_from_the_approved_reposit
             candidate["version"] = json!(version);
             versions.push(candidate);
         }
+        drop(catalog);
     }
     let admitted = automatic_update(&fx.state, &image).await.unwrap().unwrap();
     assert_eq!(admitted.resolved_digest, digest('2'));
@@ -227,6 +228,7 @@ async fn operator_image_update_commits_only_the_reviewed_image_identity_and_repl
         version["image"] = json!(format!("ghcr.io/google/capsem/codex-cli@{}", digest('8')));
         version["version"] = json!("1.5.0");
         versions.push(version);
+        drop(catalog);
     }
     let changes = format!("/environments/{}/changes", original.environment_id);
     let check = format!(

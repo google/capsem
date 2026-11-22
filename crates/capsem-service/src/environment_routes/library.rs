@@ -165,5 +165,7 @@ fn instance_counts(state: &ServiceState) -> HashMap<String, u32> {
         let count = counts.entry(id.clone()).or_default();
         *count = count.saturating_add(1);
     }
+    drop(instances);
+    drop(registry);
     counts
 }

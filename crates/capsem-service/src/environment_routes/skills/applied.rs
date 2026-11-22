@@ -70,7 +70,7 @@ async fn applied_selection(
             .get(owner.id())
             .filter(|instance| instance.generation == owner.generation())
             .ok_or_else(owner_changed)?;
-        match &instance.environment {
+        let boot = match &instance.environment {
             Some(binding) if binding.acknowledged => Some(binding.boot.clone()),
             Some(_) => {
                 return Err(AppError::new(
@@ -79,7 +79,9 @@ async fn applied_selection(
                 ))
             }
             None => None,
-        }
+        };
+        drop(instances);
+        boot
     };
     let Some(boot) = boot else {
         return if expected.is_some() {

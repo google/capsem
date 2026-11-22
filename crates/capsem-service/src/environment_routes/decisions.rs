@@ -78,8 +78,12 @@ async fn resolve_owned(
         })?;
     let response = resolved.response;
     if let Some(approved) = resolved.approved {
-        let guard = mutation.as_ref().ok_or_else(|| mutation_error(Error::WorkerFailed))?;
-        let completion = application::apply(&state, approved, guard).await;
+        let completion = application::apply(
+            &state,
+            approved,
+            mutation.as_ref().ok_or_else(|| mutation_error(Error::WorkerFailed))?,
+        )
+        .await;
         drop(mutation);
         drop(native);
         if let Some(unconfirmed) = completion.map_err(mutation_error)? {

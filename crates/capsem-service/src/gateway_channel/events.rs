@@ -50,37 +50,39 @@ async fn subscribe(
     State(Feed { service, seat }): State<Feed>,
 ) -> Result<Response, AppError> {
     actor.require_operator()?;
-    let seat = seat
-        .try_acquire_owned()
-        .map_err(|_| AppError::new(StatusCode::CONFLICT, "gateway event feed already open".into()))?;
-    let subscription = Subscription {
-        changes: service.approvals.broker.subscribe_queue_changes(),
-        denials: service.ledger_workers.subscribe_denials(),
-        environment_requests: service.approvals.subscribe_environment_requests(),
-        channel,
-        service,
-        _seat: seat,
-    };
-    let stream = futures::stream::unfold(subscription, |mut subscription| async move {
-        loop {
-            let event = tokio::select! {
-                biased;
-                () = subscription.channel.revoked() => return None,
-                // End a lossy feed so the gateway can invalidate its subscribers.
-                changed = subscription.changes.recv() => approval_event(&subscription.service, &changed.ok()?),
-                denied = subscription.denials.recv() => denial_event(&subscription.service, &denied.ok()?),
-                changed = subscription.environment_requests.recv() => Some(SessionEvent::EnvironmentRequestsChanged(*changed.ok()?.as_bytes())),
-            };
-            if let Some(event) = event {
-                return Some((Ok::<_, Infallible>(Bytes::from_owner(event.encode())), subscription));
-            }
-        }
-    });
-    let mut response = Response::new(Body::from_stream(stream));
+    let mut response = Response::new(Body::from_stream(futures::stream::unfold(
+        Subscription {
+            _seat: seat
+                .try_acquire_owned()
+                .map_err(|_| AppError::new(StatusCode::CONFLICT, "gateway event feed already open".into()))?,
+            changes: service.approvals.broker.subscribe_queue_changes(),
+            denials: service.ledger_workers.subscribe_denials(),
+            environment_requests: service.approvals.subscribe_environment_requests(),
+            channel,
+            service,
+        },
+        next_event,
+    )));
     response
         .headers_mut()
         .insert(header::CONTENT_TYPE, header::HeaderValue::from_static(CONTENT_TYPE));
     Ok(response)
+}
+
+async fn next_event(mut subscription: Subscription) -> Option<(Result<Bytes, Infallible>, Subscription)> {
+    loop {
+        let event = tokio::select! {
+            biased;
+            () = subscription.channel.revoked() => return None,
+            // End a lossy feed so the gateway can invalidate its subscribers.
+            changed = subscription.changes.recv() => approval_event(&subscription.service, &changed.ok()?),
+            denied = subscription.denials.recv() => denial_event(&subscription.service, &denied.ok()?),
+            changed = subscription.environment_requests.recv() => Some(SessionEvent::EnvironmentRequestsChanged(*changed.ok()?.as_bytes())),
+        };
+        if let Some(event) = event {
+            return Some((Ok(Bytes::from_owner(event.encode())), subscription));
+        }
+    }
 }
 
 fn approval_event(service: &ServiceState, binding: &ApprovalBinding) -> Option<SessionEvent> {
@@ -90,8 +92,9 @@ fn approval_event(service: &ServiceState, binding: &ApprovalBinding) -> Option<S
     }
     let instances = service.instances.lock().unwrap();
     let instance = instances.get(&binding.session_id)?;
-    (instance.generation == binding.generation && !instance.authority.grant().is_revoked())
-        .then_some(SessionEvent::ApprovalPending(*id.as_bytes()))
+    let admitted = instance.generation == binding.generation && !instance.authority.grant().is_revoked();
+    drop(instances);
+    admitted.then_some(SessionEvent::ApprovalPending(*id.as_bytes()))
 }
 
 fn denial_event(service: &ServiceState, denied: &LedgerDenial) -> Option<SessionEvent> {
@@ -101,8 +104,9 @@ fn denial_event(service: &ServiceState, denied: &LedgerDenial) -> Option<Session
     }
     let instances = service.instances.lock().unwrap();
     let instance = instances.get(denied.session_id.as_ref())?;
-    (denied.owns_session_directory(&instance.session_dir) && !instance.authority.grant().is_revoked())
-        .then_some(SessionEvent::RequestDenied(*id.as_bytes()))
+    let admitted = denied.owns_session_directory(&instance.session_dir) && !instance.authority.grant().is_revoked();
+    drop(instances);
+    admitted.then_some(SessionEvent::RequestDenied(*id.as_bytes()))
 }
 
 #[cfg(test)]

@@ -85,5 +85,6 @@ fn authorize(
     if binding.desired.revision_id != base.revision_id {
         return Err(Conflict);
     }
+    drop(instances);
     Ok(())
 }

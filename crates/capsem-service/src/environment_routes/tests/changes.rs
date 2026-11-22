@@ -26,7 +26,9 @@ async fn delegated_proposal_freezes_its_original_generation_and_historical_base_
         );
         binding.acknowledged = true;
         instance.environment = Some(binding);
-        instance.generation.to_string()
+        let generation = instance.generation.to_string();
+        drop(instances);
+        generation
     };
     let (access, bearer) = delegate_sessions(
         &state,

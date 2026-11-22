@@ -117,6 +117,7 @@ impl Cache {
                 entry.status.error = Some(error);
             }
         }
+        drop(state);
     }
 }
 

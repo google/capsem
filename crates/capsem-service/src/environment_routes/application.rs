@@ -71,7 +71,9 @@ pub(super) async fn preview_restart(
         let instances = state.instances.lock().unwrap();
         let instance = instances.get(&target.session_id)?;
         let binding = reviewed_binding(instance, &target.generation, &base)?;
-        (!instance.authority.grant().is_revoked()).then(|| binding.boot.clone())
+        let boot = (!instance.authority.grant().is_revoked()).then(|| binding.boot.clone());
+        drop(instances);
+        boot
     };
     let boot = current_boot()?;
     let original = state
@@ -89,12 +91,14 @@ pub(super) async fn validate(state: &Arc<ServiceState>, review: ReviewedEnvironm
         let instance = instances.get(&review.target.session_id).ok_or(Error::Conflict)?;
         let binding = reviewed_binding(instance, &review.target.generation, &review.base).ok_or(Error::Conflict)?;
         let owner = OwnerConnection::capture(instance).map_err(|_| Error::Conflict)?;
-        (
+        let snapshot = (
             owner,
             binding.clone(),
             instance.session_dir.clone(),
             instance.persistent,
-        )
+        );
+        drop(instances);
+        snapshot
     };
     owner.validate(state, false).map_err(|_| Error::Conflict)?;
     let original = state
@@ -313,6 +317,7 @@ async fn apply_runtime(
             })?;
         binding.desired = desired.clone();
         binding.pending_restart = plan.pending_restart;
+        drop(instances);
     }
     let session_dir = plan.session_dir.clone();
     let policy = plan.policy.clone();
@@ -350,6 +355,7 @@ async fn apply_runtime(
             recovery: Recovery::Fence,
         })?;
     binding.live_policy = desired.clone();
+    drop(instances);
     Ok(())
 }
 
@@ -360,13 +366,16 @@ fn save_selection(
     desired: &EnvironmentRevisionParent,
 ) -> anyhow::Result<()> {
     let key = persistent_registry_key_for_route_id(state, id).ok_or_else(|| anyhow::anyhow!("persistent VM ended"))?;
-    let mut registry = state.persistent_registry.lock().unwrap();
-    let entry = registry
-        .get_mut(&key)
-        .filter(|entry| persistent_entry_vm_id(entry) == id && entry.environment.as_ref() == Some(expected))
-        .ok_or_else(|| anyhow::anyhow!("persistent VM selection changed"))?;
-    entry.environment = Some(desired.clone());
-    if let Err(error) = registry.save() {
+    let saved = {
+        let mut registry = state.persistent_registry.lock().unwrap();
+        let entry = registry
+            .get_mut(&key)
+            .filter(|entry| persistent_entry_vm_id(entry) == id && entry.environment.as_ref() == Some(expected))
+            .ok_or_else(|| anyhow::anyhow!("persistent VM selection changed"))?;
+        entry.environment = Some(desired.clone());
+        registry.save()
+    };
+    if let Err(error) = saved {
         let mut registry = state.persistent_registry.lock().unwrap();
         if let Some(entry) = registry
             .get_mut(&key)
@@ -374,6 +383,7 @@ fn save_selection(
         {
             entry.environment = Some(expected.clone());
         }
+        drop(registry);
         return Err(error);
     }
     Ok(())

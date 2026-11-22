@@ -52,7 +52,9 @@ async fn applied_skills_require_a_boot_receipt_and_block_revoked_files_and_new_b
         let mut instances = fx.state.instances.lock().unwrap();
         let instance = instances.get_mut(&vm).unwrap();
         instance.environment = Some(EnvironmentBinding::starting(reference.clone(), "fixture".into()));
-        instance.generation.to_string()
+        let generation = instance.generation.to_string();
+        drop(instances);
+        generation
     };
     let list = format!("/vms/{vm}/skills/list");
     let detail = format!("/vms/{vm}/skills/review/info");
