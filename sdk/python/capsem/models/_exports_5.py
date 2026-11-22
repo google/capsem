@@ -7,6 +7,7 @@ from .vm_files_info import VmFilesInfo
 from .vm_lifecycle_intent import VmLifecycleIntent
 from .vm_lifecycle_selection import VmLifecycleSelection
 from .vm_lifecycle_state import VmLifecycleState
+from .vm_mcp_refresh_response import VmMcpRefreshResponse
 from .vm_mcp_server import VmMcpServer
 from .vm_mcp_server_kind import VmMcpServerKind
 from .vm_mcp_servers_response import VmMcpServersResponse
@@ -31,6 +32,7 @@ __all__ = [
     'VmLifecycleIntent',
     'VmLifecycleSelection',
     'VmLifecycleState',
+    'VmMcpRefreshResponse',
     'VmMcpServer',
     'VmMcpServerKind',
     'VmMcpServersResponse',

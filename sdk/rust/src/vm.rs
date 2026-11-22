@@ -179,6 +179,19 @@ impl VM {
         Ok(result)
     }
 
+    /// Refresh discovery for one of this sandbox's applied MCP servers.
+    pub async fn refresh_mcp_server(&self, server_id: &str) -> Result<models::VmMcpRefreshResponse> {
+        let input = api::RefreshVmMcpServerParams {
+            id: self.resolve().await?,
+            server_id: server_id.to_owned(),
+        };
+        let result = api::refresh_vm_mcp_server(&self.client.transport, &input, self.client.options).await?;
+        if result.vm_id != input.id || result.server_id != input.server_id {
+            return Err(Error::InvalidResponse("sandbox MCP refresh identity changed"));
+        }
+        Ok(result)
+    }
+
     /// Call a tool by its original name using this sandbox's MCP policy.
     pub async fn call_mcp_tool(
         &self,

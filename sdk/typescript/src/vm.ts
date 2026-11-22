@@ -98,6 +98,15 @@ export class VM extends Client {
     }
     return result;
   }
+  /** Refresh discovery for one of this sandbox's applied MCP servers. */
+  async refreshMcpServer(serverId: string, options: CallOptions = {}): Promise<models.VmMcpRefreshResponse> {
+    const {transport, id} = await this.context(options);
+    const result = await api.refreshVmMcpServer(transport, {id, server_id: serverId}, options);
+    if (result.vm_id !== id || result.server_id !== serverId) {
+      throw new Error('Sandbox MCP refresh identity changed');
+    }
+    return result;
+  }
   /** Call a tool by its original name using this sandbox's MCP policy. */
   async callMcpTool(serverId: string, toolId: string, args: models.Value, options: CallOptions = {}): Promise<models.Value> {
     const {transport, id} = await this.context(options);

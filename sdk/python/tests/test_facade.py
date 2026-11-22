@@ -25,6 +25,23 @@ def test_vm_tool_call_forwards_arguments_to_the_selected_sandbox() -> None:
     asyncio.run(run())
 
 
+def test_vm_mcp_refresh_checks_returned_server_identity() -> None:
+    async def run() -> None:
+        vm_id = "00000000-0000-4000-8000-000000000001"
+        async with gateway() as (url, state), Hypervisor(url, "token") as hv:
+            vm = hv.vm(id=vm_id)
+            refreshed = await vm.refresh_mcp_server("local")
+            assert refreshed.server_id == "local" and refreshed.vm_id == vm_id
+            assert refreshed.owner_generation == "00000000-0000-4000-8000-000000000002"
+            [(method, path, body)] = state.requests
+            assert (method, path) == ("POST", f"/vms/{vm_id}/mcps/local/refresh")
+            assert not body
+            with pytest.raises(ValueError, match="refresh identity changed"):
+                await vm.refresh_mcp_server("other", request_timeout=1)
+
+    asyncio.run(run())
+
+
 def test_exec_result_prints_stdout_and_preserves_exact_bytes() -> None:
     result = ExecResult(
         exit_code=0,

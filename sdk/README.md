@@ -17,7 +17,7 @@ Remote and browser clients take a complete HTTP(S) URL and bearer token.
 | MCP | `mcp.info/servers/default_permission/get`; scoped `server.tools.list/call`, `server.refresh` |
 | VM | `info`, `exec`, `persist`, `start`, `stop`, `pause`, `resume`, `delete`, `fork` |
 | VM inspection | `log`, `history`, `timeline` |
-| VM MCP | `mcps`, `mcp_tools`, `call_mcp_tool` (TypeScript `mcpTools` and `callMcpTool`) |
+| VM MCP | `mcps`, `mcp_tools`, `refresh_mcp_server`, `call_mcp_tool` (TypeScript `mcpTools`, `refreshMcpServer`, and `callMcpTool`) |
 | VM files | `files.list/read/write` |
 | VM networks | `networks.list/attach/detach` |
 | VM stats | `stats.summary`, `stats.details` |

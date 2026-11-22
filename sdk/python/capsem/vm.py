@@ -127,6 +127,17 @@ class VM(Client):
             raise ValueError("sandbox MCP inventory identity changed")
         return result
 
+    async def refresh_mcp_server(self, server_id: str, *,
+                                 request_timeout: float | None = None) -> models.VmMcpRefreshResponse:
+        """Refresh discovery for one of this sandbox's applied MCP servers."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        result = await self._call(vm_id, api.refresh_vm_mcp_server(
+            self._transport, id=vm_id, server_id=server_id, request_timeout=request_timeout,
+        ))
+        if result.vm_id != vm_id or result.server_id != server_id:
+            raise ValueError("sandbox MCP refresh identity changed")
+        return result
+
     async def call_mcp_tool(self, server_id: str, tool_id: str, arguments: models.Value, *,
                             request_timeout: float | None = None) -> models.Value:
         """Call a tool by its original name using this sandbox's MCP policy."""

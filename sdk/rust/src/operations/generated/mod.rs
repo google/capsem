@@ -185,6 +185,8 @@ mod purge_vms;
 pub use purge_vms::{purge_vms, PurgeVmsParams};
 mod refresh_mcp_server;
 pub use refresh_mcp_server::{refresh_mcp_server, RefreshMcpServerParams};
+mod refresh_vm_mcp_server;
+pub use refresh_vm_mcp_server::{refresh_vm_mcp_server, RefreshVmMcpServerParams};
 mod resolve_request;
 pub use resolve_request::{resolve_request, ResolveRequestParams};
 mod resolve_security_ask;

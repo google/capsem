@@ -93,6 +93,7 @@ export {promoteEnvironment} from "./promoteEnvironment.js";
 export {pullImage} from "./pullImage.js";
 export {purgeVms} from "./purgeVms.js";
 export {refreshMcpServer} from "./refreshMcpServer.js";
+export {refreshVmMcpServer} from "./refreshVmMcpServer.js";
 export {resolveRequest} from "./resolveRequest.js";
 export {resolveSecurityAsk} from "./resolveSecurityAsk.js";
 export {restartHypervisor} from "./restartHypervisor.js";

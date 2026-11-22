@@ -141,6 +141,15 @@ it('checks the VM and server identity of live MCP inventory', async () => {
       expect(JSON.parse(received.at(-1)?.body.toString() ?? '')).toEqual(args);
       payload = {jsonrpc: '2.0', id: 2, error: {code: -32000, message: 'blocked by sandbox policy'}};
       expect(await vm.callMcpTool('library', 'search', args, {timeoutMs: 1000})).toEqual(payload);
+
+      payload = {...scope, server_id: 'library'};
+      expect(await vm.refreshMcpServer('library')).toEqual(payload);
+      expect(received.at(-1)?.method).toBe('POST');
+      expect(received.at(-1)?.url).toBe('/vms/vm-1/mcps/library/refresh');
+      expect(received.at(-1)?.body.length).toBe(0);
+      await expect(vm.refreshMcpServer('other', {timeoutMs: 1000})).rejects.toThrow('refresh identity changed');
+      payload = {...scope, vm_id: 'vm-2', server_id: 'library'};
+      await expect(vm.refreshMcpServer('library')).rejects.toThrow('refresh identity changed');
     } finally { hv.close(); }
   });
 });
