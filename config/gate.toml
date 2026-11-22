@@ -3370,13 +3370,6 @@ unmeasured = [
     "/plugins/{plugin_id}/edit",
     "/plugins/credential_broker/credentials/info",
     "/plugins/credential_broker/credentials/reload",
-    "/mcp/info",
-    "/mcp/servers/list",
-    "/mcp/default/info",
-    "/mcp/default/edit",
-    "/mcp/servers/{server_id}/tools/list",
-    "/mcp/servers/{server_id}/refresh",
-    "/mcp/servers/{server_id}/tools/{tool_id}/call",
     "/corp/reload",
     "/corp/validate",
     "/networks/{id}",
@@ -3545,24 +3538,6 @@ cpu_s = 0.16
 p95_ms = 5.0
 p99_ms = 10.0
 cpu_s = 0.22
-
-[benchmark.route_health.budgets.mcp_default.service]
-p95_ms = 2.0
-p99_ms = 5.0
-cpu_s = 0.10
-[benchmark.route_health.budgets.mcp_default.gateway]
-p95_ms = 5.0
-p99_ms = 10.0
-cpu_s = 0.19
-
-[benchmark.route_health.budgets.mcp_servers.service]
-p95_ms = 3.0
-p99_ms = 6.0
-cpu_s = 0.09
-[benchmark.route_health.budgets.mcp_servers.gateway]
-p95_ms = 5.0
-p99_ms = 9.0
-cpu_s = 0.16
 
 [benchmark.route_health.budgets.latest.service]
 p95_ms = 3.0
