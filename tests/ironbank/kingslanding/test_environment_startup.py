@@ -22,7 +22,7 @@ import tomllib
 from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB
 from helpers.gateway import TcpHttpClient
 from helpers.mock_server import start_mock_server, stop_process
-from helpers.service import exec_output_text, vm_name, wait_exec_ready
+from helpers.service import ServiceInstance, exec_output_text, vm_name, wait_exec_ready
 from helpers.service_gateway import ServiceGateway
 
 from tests.fixtures.oci.registry import publish_catalog, registry
@@ -170,44 +170,82 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
         assert request(service, "GET", f"/vms/{vm}/container")["resolved"] == image
 
 
-def test_automatic_image_update_creates_a_bounded_revision_for_new_workloads(service, tmp_path):
+@pytest.fixture
+def image_policy_service():
+    instance = ServiceInstance(isolated_corp_config=True)
+    try:
+        instance.start()
+        yield instance
+    finally:
+        instance.stop()
+
+
+def test_automatic_image_update_creates_a_bounded_revision_for_new_workloads(image_policy_service, tmp_path):
+    service = image_policy_service
     artifacts = {}
-    with registry(tmp_path, image_config=IMAGE_CONFIG, artifacts=artifacts) as (image, certificate, _):
+    with registry(tmp_path, image_config=IMAGE_CONFIG, artifacts=artifacts) as (image, certificate, requests):
         repository, _ = image.split("@")
         authority = repository.split("/", 1)[0]
         catalog = entry(image)
         versions = catalog["redis"]["versions"]
-        versions[0]["version"] = "1.4.2"
-        publish_catalog(artifacts, "library/catalog", "stable", catalog)
+        software_versions = {image: "1.4.2"}
+        publish_catalog(artifacts, "library/catalog", "stable", catalog, software_versions=software_versions)
         use_catalog(service, f"{authority}/library/catalog:stable", certificate)
         selected = save(service, {
             "name": "bounded-image-update",
             "image": {
                 "reference": "redis",
                 "update_policy": "auto",
-                "auto_update": {"repository": repository, "max_version": "1.5.0"},
+                "auto_update": {"repository": repository, "max_version": "1.6.0"},
             },
             "startup": {"script": STARTUP.replace("sleep 3\n", ""), "timeout_seconds": 10},
             "variables": {"BOUND_REVISION": "retained-variable"},
         })
         original_vm = create(service, selected, vm_name("automatic-base"))
         original_generation = observe(service, original_vm, selected, 1)
+
+        withdrawn = versioned_image(artifacts, image, certificate, "1.4.9")
+        withdrawn_image = withdrawn["image"]
+        software_versions[withdrawn_image] = withdrawn.pop("version")
+        versions.append(withdrawn)
+        visible = publish_catalog(artifacts, "library/catalog", "stable", catalog, software_versions=software_versions)
+        assert request(service, "GET", "/images?refresh=true")["catalog"]["digest"] == visible
+        versions.remove(withdrawn)
+        del software_versions[withdrawn_image]
+
         candidate = versioned_image(artifacts, image, certificate, "1.5.0")
-        versions.extend([candidate, versioned_image(artifacts, image, certificate, "2.0.0")])
-        publish_catalog(artifacts, "library/catalog", "stable", catalog)
+        too_new = versioned_image(artifacts, image, certificate, "2.0.0")
+        wrong_source = versioned_image(artifacts, image, certificate, "1.5.1+different-source")
+        wrong_source["image"] = wrong_source["image"].replace("/library/redis@", "/library/other@")
+        wrong_architecture = versioned_image(artifacts, image, certificate, "1.5.1+different-platform")
+        platform = versions[0]["platforms"][0]
+        wrong_architecture["platforms"] = ["linux/arm64" if platform == "linux/amd64" else "linux/amd64"]
+        wrong_runtime = versioned_image(artifacts, image, certificate, "1.5.1+newer-runtime")
+        wrong_runtime["contract"] = versions[0]["contract"] + 1
+        excluded = (too_new, wrong_source, wrong_architecture, wrong_runtime)
+        for row in (candidate, *excluded):
+            software_versions[row["image"]] = row.pop("version")
+            versions.append(row)
+        publish_catalog(artifacts, "library/catalog", "stable", catalog, software_versions=software_versions)
+        recorded_requests = len(requests)
 
         environment = f"/environments/{selected['environment_id']}"
         create_request = {
             "environment": selected, "follow_image_updates": True,
-            "name": vm_name("automatic-adopted"), "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
+            "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
         }
         gateway = ServiceGateway(service)
         gateway.start()
-        try:
+
+        def provision(name):
             with closing(TcpHttpClient(gateway.base_url, gateway.token)) as operator:
-                status, body = operator.call_json("POST", "/vms/create", create_request, timeout=90)
-                assert status == 200, body
-                advanced_vm = body["id"]
+                return operator.call_json("POST", "/vms/create", {**create_request, "name": name}, timeout=90)
+
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(provision, [vm_name("automatic-first"), vm_name("automatic-second")]))
+            assert sorted(status for status, _ in results) == [200, 409], results
+            advanced_vm = next(body["id"] for status, body in results if status == 200)
         finally:
             gateway.stop()
         history = request(service, "GET", f"{environment}/revisions/list")["revisions"]
@@ -217,6 +255,8 @@ def test_automatic_image_update_creates_a_bounded_revision_for_new_workloads(ser
         advanced = history[0]["environment"]
         observe(service, advanced_vm, advanced, 1)
         assert request(service, "GET", f"/vms/{advanced_vm}/container")["resolved"] == candidate["image"]
+        refused_digests = [reference.split("@")[1] for reference in (withdrawn_image, *(row["image"] for row in excluded))]
+        assert not any(digest in path for digest in refused_digests for path in requests[recorded_requests:])
         request(service, "POST", "/vms/create", {**create_request, "name": vm_name("automatic-stale")}, expected=409)
         assert request(service, "GET", f"{environment}/revisions/list")["revisions"] == history
 
@@ -225,6 +265,20 @@ def test_automatic_image_update_creates_a_bounded_revision_for_new_workloads(ser
         request(service, "POST", f"/vms/{original_vm}/start", {})
         assert observe(service, original_vm, selected, 2) != original_generation
         assert request(service, "GET", f"/vms/{original_vm}/container")["resolved"] == image
+
+        newly_eligible = versioned_image(artifacts, image, certificate, "1.6.0")
+        software_versions[newly_eligible["image"]] = newly_eligible.pop("version")
+        versions.append(newly_eligible)
+        publish_catalog(artifacts, "library/catalog", "stable", catalog, software_versions=software_versions)
+        (service.home_dir / "corp.toml").write_text("[images]\ncatalog = false\n")
+        recorded_requests = len(requests)
+        refused = request(
+            service, "POST", "/vms/create",
+            {**create_request, "environment": advanced, "name": vm_name("automatic-policy-refused")}, expected=500,
+        )
+        assert "saved image catalog unavailable" in refused["error"]
+        assert not any("/v2/library/catalog/" in path for path in requests[recorded_requests:])
+        assert request(service, "GET", f"{environment}/revisions/list")["revisions"] == history
 
 
 def test_withdrawn_pinned_image_refuses_restart_without_advancing_the_revision(service, tmp_path):
