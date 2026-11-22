@@ -142,14 +142,34 @@ fn request_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
     serde_json::from_slice(bytes).ok()
 }
 
+enum PlanningError {
+    Changed,
+    Unavailable,
+    RequestTooLarge,
+}
+
+impl From<PlanningError> for Response {
+    fn from(error: PlanningError) -> Self {
+        match error {
+            PlanningError::Changed => changed(),
+            PlanningError::Unavailable => lifecycle_unavailable(),
+            PlanningError::RequestTooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                axum::Json(serde_json::json!({"error":"request body too large"})),
+            )
+                .into_response(),
+        }
+    }
+}
+
 /// Older clients can omit the expectation. The service consumes the exact
 /// selection atomically in either case, even if it changes after this read.
 fn bind_selection(
     expected: &mut Option<VmLifecycleSelection>,
     selection: VmLifecycleSelection,
-) -> Result<bool, Response> {
+) -> Result<bool, PlanningError> {
     match expected {
-        Some(previous) if *previous != selection => Err(changed()),
+        Some(previous) if *previous != selection => Err(PlanningError::Changed),
         Some(_) => Ok(false),
         None => {
             *expected = Some(selection);
@@ -158,14 +178,10 @@ fn bind_selection(
     }
 }
 
-fn encode(value: &impl serde::Serialize) -> Result<Bytes, Response> {
-    let body = serde_json::to_vec(value).map_err(|_| lifecycle_unavailable())?;
+fn encode(value: &impl serde::Serialize) -> Result<Bytes, PlanningError> {
+    let body = serde_json::to_vec(value).map_err(|_| PlanningError::Unavailable)?;
     if body.len() > MAX_BODY_SIZE {
-        return Err((
-            StatusCode::PAYLOAD_TOO_LARGE,
-            axum::Json(serde_json::json!({"error":"request body too large"})),
-        )
-            .into_response());
+        return Err(PlanningError::RequestTooLarge);
     }
     Ok(body.into())
 }
