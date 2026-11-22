@@ -29,6 +29,12 @@ from capsem_builder.gate.installproof import InstallProof
 from capsem_builder.gate.releaseauthoring import author_binary_graph, author_native_candidate
 from capsem_builder.gate.releasegraph import ReleaseGraph
 from capsem_builder.gate.sourcecommit import SourceCommit
+from capsem_builder.release.tools.release_fixture_server import (
+    CERTIFICATE_FILE,
+    FIXTURE_TLS_DIR_ENV,
+    HOSTNAME_FILE,
+    PRIVATE_KEY_FILE,
+)
 from helpers.gate import RecordingRunner
 from runtime_content import materialize_required_artifacts
 
@@ -39,6 +45,16 @@ LAYOUT = INSTALL.layout
 SERVE_READY_FILE = INSTALL.serve_ready_file
 PREINSTALL_ADMIN = INSTALL.preinstall_admin
 SOURCE_COMMIT = SourceCommit("0" * 40)
+
+
+@pytest.fixture(autouse=True)
+def recorded_https_inputs(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    # RecordingRunner exercises staging and command order without serving TLS.
+    directory = tmp_path_factory.mktemp("recorded-release-https")
+    (directory / HOSTNAME_FILE).write_text("release-fixture.example\n")
+    for name in (CERTIFICATE_FILE, PRIVATE_KEY_FILE):
+        (directory / name).write_text("opaque test input\n")
+    monkeypatch.setenv(FIXTURE_TLS_DIR_ENV, str(directory))
 
 
 @pytest.mark.parametrize("channel", [INSTALL.channel, *CONFIG.package.channels])
@@ -303,6 +319,18 @@ def test_package_dependency_authority_is_verified_before_install(
     built.run()
 
     runner.assert_order(r"install-deb-runtime-dependencies\.py .*--verify-only", r"dpkg -i")
+
+
+def test_missing_https_fixture_fails_before_starting_the_container(
+    gate: tuple[InstallGate, RecordingRunner], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built, runner = gate
+    monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
+
+    with pytest.raises(GateError, match=FIXTURE_TLS_DIR_ENV):
+        built.run()
+
+    assert not runner.ran(r"docker run")
 
 
 def test_the_graph_exists_before_anything_points_at_it(
@@ -675,11 +703,14 @@ def test_a_host_that_boots_a_guest_runs_the_complete_glowup(tmp_path: Path) -> N
     it where the guest works would silently drop half the proof."""
     runner = RecordingRunner(tmp_path)
     InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
-        "/src/x.deb", boots_a_guest=True
+        "/src/x.deb",
+        boots_a_guest=True,
+        fixture_environment={FIXTURE_TLS_DIR_ENV: "/opt/capsem-release-fixture"},
     )
 
     assert runner.ran(r"local-release-glowup\.py")
     assert runner.ran(rf"--source-commit {SOURCE_COMMIT}")
+    assert runner.ran(rf"{FIXTURE_TLS_DIR_ENV}=/opt/capsem-release-fixture")
     assert not runner.ran(r"--skip-install")
 
 
@@ -700,7 +731,7 @@ def test_glowup_writes_bounded_evidence_through_one_host_mount(
 def test_a_host_without_a_guest_skips_only_the_install_half(tmp_path: Path) -> None:
     runner = RecordingRunner(tmp_path)
     InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
-        "/src/x.deb", boots_a_guest=False
+        "/src/x.deb", boots_a_guest=False, fixture_environment={}
     )
 
     assert runner.ran(r"local-release-glowup\.py .*--skip-install")
