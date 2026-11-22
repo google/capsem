@@ -35,6 +35,7 @@ async fn recompose(behavior: &'static str) {
         saved.specification.image = Some(capsem_config::environment::EnvironmentImage {
             reference: "registry.example/app:1".into(),
             resolved_digest: digest.clone(),
+            resolved_version: None,
             update_policy: Default::default(),
         });
         saved.specification.startup = Some(capsem_config::environment::EnvironmentStartup {

@@ -48,6 +48,7 @@ async fn dispatch_image_admission_uses_current_policy_and_original_owner() {
     saved.specification.image = Some(capsem_config::environment::EnvironmentImage {
         reference: "registry.example/app:1".into(),
         resolved_digest: digest.clone(),
+        resolved_version: None,
         update_policy: Default::default(),
     });
     state.environments.commit(saved, 10).wait().await.unwrap();
@@ -352,6 +353,7 @@ async fn startup_deadline_uses_acknowledged_boot_history_without_shared_head_ret
         saved.specification.image = Some(capsem_config::environment::EnvironmentImage {
             reference: "registry.example/app:1".into(),
             resolved_digest: format!("sha256:{}", "a".repeat(64)),
+            resolved_version: None,
             update_policy: Default::default(),
         });
         saved.specification.startup = Some(capsem_config::environment::EnvironmentStartup {

@@ -677,6 +677,7 @@ pub(crate) async fn handle_pull_image(
 pub(crate) struct AdmittedImage {
     pub(crate) resolved: ResolvedImage,
     pub(crate) platform_digest: String,
+    pub(crate) resolved_version: Option<String>,
 }
 
 /// Shared native operation for HTTP prefetch and environment pin resolution.
@@ -742,9 +743,17 @@ async fn fetch_image(
         )
         .await?;
     info!(image = %request.image, resolved = %resolved, "pulled image into the host cache");
+    let resolved_version = decision
+        .catalog
+        .as_ref()
+        .and_then(|loaded| loaded.catalog.entry(&request.image))
+        .and_then(|entry| entry.versions().iter().find(|version| version.image() == &resolved))
+        .and_then(|version| version.software_version())
+        .map(str::to_owned);
     Ok(AdmittedImage {
         resolved,
         platform_digest: image.digest.clone(),
+        resolved_version,
     })
 }
 

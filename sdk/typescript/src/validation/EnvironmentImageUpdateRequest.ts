@@ -8,6 +8,7 @@ export const EnvironmentImageUpdateRequestSchema: z.ZodType<EnvironmentImageUpda
   "action": z.lazy(() => EnvironmentImageUpdateActionSchema),
   "base_revision_id": z.uuid(),
   "expected_digest": z.string(),
+  "expected_version": z.string().nullable().exactOptional(),
   "reason": z.string(),
   "request_id": z.uuid(),
 });

@@ -57,6 +57,7 @@ fn with_image() -> EnvironmentDocument {
     document.specification.image = Some(EnvironmentImage {
         reference: "development".into(),
         resolved_digest: format!("sha256:{}", "a".repeat(64)),
+        resolved_version: None,
         update_policy: EnvironmentImageUpdatePolicy::Manual,
     });
     document

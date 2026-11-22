@@ -7895,6 +7895,13 @@
           "resolved_digest": {
             "type": "string"
           },
+          "resolved_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Software version from the same catalog entry as the digest."
+          },
           "update_policy": {
             "$ref": "#/components/schemas/EnvironmentImageUpdatePolicy"
           }
@@ -7936,6 +7943,13 @@
           "expected_digest": {
             "type": "string",
             "description": "Immutable SHA-256 candidate the operator reviewed, including the `sha256:` prefix."
+          },
+          "expected_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Published software version reviewed with that digest, when available."
           },
           "reason": {
             "type": "string"
@@ -9553,6 +9567,13 @@
               },
               "resolved_digest": {
                 "type": "string"
+              },
+              "resolved_version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Software version from the same catalog entry as the digest."
               },
               "update_policy": {
                 "$ref": "#/components/schemas/EnvironmentImageUpdatePolicy"

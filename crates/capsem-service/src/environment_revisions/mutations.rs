@@ -180,7 +180,7 @@ impl EnvironmentMutationCoordinator {
         resolve: impl FnOnce(EnvironmentImage) -> F + Send + 'static,
     ) -> Result<EnvironmentMutationJob, EnvironmentMutationError>
     where
-        F: std::future::Future<Output = Result<Option<String>, EnvironmentResolutionError>> + Send + 'static,
+        F: std::future::Future<Output = Result<Option<EnvironmentImage>, EnvironmentResolutionError>> + Send + 'static,
     {
         request
             .validate()
@@ -199,9 +199,16 @@ impl EnvironmentMutationCoordinator {
         resolve: impl FnOnce(EnvironmentImage) -> F,
     ) -> Result<EnvironmentMutationResponse, EnvironmentMutationError>
     where
-        F: std::future::Future<Output = Result<Option<String>, EnvironmentResolutionError>>,
+        F: std::future::Future<Output = Result<Option<EnvironmentImage>, EnvironmentResolutionError>>,
     {
         use EnvironmentMutationError as Error;
+        let matches_review = |image: &EnvironmentImage| {
+            image.resolved_digest == request.expected_digest
+                && request
+                    .expected_version
+                    .as_ref()
+                    .is_none_or(|version| image.resolved_version.as_ref() == Some(version))
+        };
         let lock = self
             .revisions
             .lock_for(&format!("request:{}", request.request_id))
@@ -225,13 +232,13 @@ impl EnvironmentMutationCoordinator {
                 return Err(Error::Conflict);
             };
             let record = saved.record;
+            let image = specification.image.as_ref().ok_or(Error::Conflict)?;
             if record.actor != "operator"
                 || record.requester.is_some()
                 || record.environment_id != base.environment_id
                 || record.base_revision_id.as_deref() != Some(base.revision_id.as_str())
                 || record.reason != request.reason
-                || specification.image.as_ref().map(|image| image.resolved_digest.as_str())
-                    != Some(request.expected_digest.as_str())
+                || !matches_review(image)
             {
                 return Err(Error::Conflict);
             }
@@ -247,13 +254,15 @@ impl EnvironmentMutationCoordinator {
             return Err(Error::Archived);
         }
         let image = current.image.as_mut().ok_or(Error::Conflict)?;
-        let candidate = resolve(image.clone()).await.map_err(Error::Resolution)?;
-        if candidate.as_deref() != Some(request.expected_digest.as_str())
-            || request.expected_digest == image.resolved_digest
-        {
+        let candidate = resolve(image.clone())
+            .await
+            .map_err(Error::Resolution)?
+            .ok_or(Error::Conflict)?;
+        if !matches_review(&candidate) || candidate.resolved_digest == image.resolved_digest {
             return Err(Error::Conflict);
         }
-        image.resolved_digest = request.expected_digest;
+        image.resolved_digest = candidate.resolved_digest;
+        image.resolved_version = candidate.resolved_version;
         let result = self
             .publish_operator_revision(
                 request.request_id,

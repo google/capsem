@@ -44,6 +44,11 @@ impl EnvironmentDocument {
                 .as_ref()
                 .filter(|pin| text(image, "reference") == Some(pin.reference.as_str()));
             strip_pin(image, "resolved_digest", pin.map(|pin| pin.resolved_digest.as_str()))?;
+            strip_pin(
+                image,
+                "resolved_version",
+                pin.and_then(|pin| pin.resolved_version.as_deref()),
+            )?;
         }
         if let Some(repositories) = specification.get_mut("repositories").and_then(Value::as_array_mut) {
             for repository in repositories.iter_mut().filter_map(Value::as_table_mut) {

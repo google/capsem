@@ -12,6 +12,7 @@ async fn commit(state: &crate::ServiceState, revision: u64, previous: Option<u64
     specification.image = image.then(|| EnvironmentImage {
         reference: "registry.example/app:1".into(),
         resolved_digest: format!("sha256:{}", "a".repeat(64)),
+        resolved_version: None,
         update_policy: Default::default(),
     });
     state

@@ -6,7 +6,7 @@ use capsem_config::{
     catalogs::{CatalogKind, McpCatalogDefinition},
     environment::{EnvironmentCatalogPin, EnvironmentCatalogSelection, EnvironmentImage},
 };
-use capsem_core::environment::{EnvironmentPinResolver, EnvironmentResolutionError};
+use capsem_core::environment::{EnvironmentImagePin, EnvironmentPinResolver, EnvironmentResolutionError};
 use std::sync::Arc;
 
 pub(crate) mod catalogs;
@@ -17,16 +17,13 @@ impl Sources {
     pub(super) async fn image_update(
         self,
         image: EnvironmentImage,
-    ) -> Result<Option<String>, EnvironmentResolutionError> {
-        images::available_update(&self.0, &image)
-            .await
-            .map(|candidate| candidate.map(|image| image.resolved_digest))
-            .map_err(image_error)
+    ) -> Result<Option<EnvironmentImage>, EnvironmentResolutionError> {
+        images::available_update(&self.0, &image).await.map_err(image_error)
     }
 }
 
 impl EnvironmentPinResolver for Sources {
-    async fn image(&self, reference: &str) -> Result<String, EnvironmentResolutionError> {
+    async fn image(&self, reference: &str) -> Result<EnvironmentImagePin, EnvironmentResolutionError> {
         let admitted = images::pull_image(
             &self.0,
             capsem_api::ImagePullRequest {
@@ -36,7 +33,10 @@ impl EnvironmentPinResolver for Sources {
         )
         .await
         .map_err(image_error)?;
-        Ok(admitted.resolved.digest().to_string())
+        Ok(EnvironmentImagePin {
+            digest: admitted.resolved.digest().to_string(),
+            version: admitted.resolved_version,
+        })
     }
 
     async fn repository(&self, repository: &str, reference: &str) -> Result<String, EnvironmentResolutionError> {

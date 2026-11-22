@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Save published image versions alongside immutable digests and show both when reviewing an image update.
 - Changed: Manage desktop MCP servers and tool permissions from Settings → Environments, with review before saving each environment revision.
 - Added: Add, edit, and remove custom access and detection rules in the desktop environment editor, with exact rule changes shown before saving.
 - Added: Select reviewed package registry reads and see their domains in the desktop environment editor before saving.

@@ -96,7 +96,9 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
     with registry(tmp_path, image_config=IMAGE_CONFIG, artifacts=artifacts) as (image, certificate, _):
         location, original_digest = image.split("@")
         authority, repository = location.split("/", 1)
-        publish_catalog(artifacts, "library/catalog", "stable", entry(image))
+        catalog = entry(image)
+        catalog["redis"]["versions"][0]["version"] = "1.4.2"
+        publish_catalog(artifacts, "library/catalog", "stable", catalog)
         use_catalog(service, f"{authority}/library/catalog:stable", certificate)
         selected = save(service, {
             "name": "image-update-check",
@@ -117,15 +119,18 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
         candidate = json.dumps(manifest, sort_keys=True).encode()
         candidate_digest = f"sha256:{hashlib.sha256(candidate).hexdigest()}"
         artifacts[f"/v2/{repository}/manifests/{candidate_digest}"] = (candidate, manifest["mediaType"])
-        catalog = entry(image)
-        catalog["redis"]["versions"].extend(entry(f"{location}@{candidate_digest}")["redis"]["versions"])
+        candidate_version = entry(f"{location}@{candidate_digest}")["redis"]["versions"][0]
+        candidate_version["version"] = "1.5.0"
+        catalog["redis"]["versions"].append(candidate_version)
         publish_catalog(artifacts, "library/catalog", "stable", catalog)
 
         path = f"/environments/{selected['environment_id']}/revisions/{selected['revision_id']}/image-update"
         update = request(service, "GET", path)
         assert update["environment"] == selected
         assert update["current"]["resolved_digest"] == original_digest
+        assert update["current"]["resolved_version"] == "1.4.2"
         assert update["available"]["resolved_digest"] == candidate_digest
+        assert update["available"]["resolved_version"] == "1.5.0"
         assert observe(service, vm, selected, 1) == generation
         workload = request(service, "GET", f"/vms/{vm}/container")
         assert workload["resolved"] == image
@@ -134,6 +139,7 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
             "request_id": str(uuid.uuid4()),
             "base_revision_id": selected["revision_id"],
             "expected_digest": candidate_digest,
+            "expected_version": "1.5.0",
             "reason": "approve the newer image for future sandboxes",
         }
         changes = f"/environments/{selected['environment_id']}/changes"
@@ -143,6 +149,8 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
         advanced = receipt["result"]
         assert advanced["environment_id"] == selected["environment_id"]
         assert advanced["revision_id"] != selected["revision_id"]
+        saved = request(service, "GET", f"/environments/{advanced['environment_id']}/revisions/{advanced['revision_id']}/info")
+        assert saved["document"]["specification"]["image"]["resolved_version"] == "1.5.0"
         updated_vm = create(service, advanced, vm_name("image-updated"))
         observe(service, updated_vm, advanced, 1)
         assert request(service, "GET", f"/vms/{updated_vm}/container")["resolved"] == f"{location}@{candidate_digest}"

@@ -184,6 +184,13 @@ impl EnvironmentSpecification {
                 crate::validation::is_sha256_digest_shape(&image.resolved_digest),
                 "environment image requires an exact SHA-256 digest",
             )?;
+            require(
+                image
+                    .resolved_version
+                    .as_deref()
+                    .is_none_or(capsem_proto::catalogs::is_image_software_version),
+                "environment image version must be a semantic version",
+            )?;
         }
         validate_repositories(self.repositories.iter().map(|repository| {
             (

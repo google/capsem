@@ -110,6 +110,9 @@ pub struct EnvironmentRepositorySelection {
 pub struct EnvironmentImage {
     pub reference: String,
     pub resolved_digest: String,
+    /// Software version from the same catalog entry as the digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_version: Option<String>,
     #[serde(default)]
     pub update_policy: EnvironmentImageUpdatePolicy,
 }

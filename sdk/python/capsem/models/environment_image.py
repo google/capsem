@@ -13,4 +13,5 @@ class EnvironmentImage(Model):
     model_config = ConfigDict(strict=True, populate_by_name=True, extra="forbid")
     reference: StrictStr
     resolved_digest: StrictStr
+    resolved_version: StrictStr | None = None
     update_policy: EnvironmentImageUpdatePolicy | None = None

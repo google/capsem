@@ -407,6 +407,9 @@ pub struct EnvironmentImageUpdateRequest {
     pub base_revision_id: String,
     /// Immutable SHA-256 candidate the operator reviewed, including the `sha256:` prefix.
     pub expected_digest: String,
+    /// Published software version reviewed with that digest, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_version: Option<String>,
     pub reason: String,
 }
 
@@ -417,6 +420,13 @@ impl EnvironmentImageUpdateRequest {
             || !capsem_config::is_sha256_digest_shape(&self.expected_digest)
         {
             return Err("environment image update requires a canonical base revision and SHA-256 digest".into());
+        }
+        if !self
+            .expected_version
+            .as_deref()
+            .is_none_or(capsem_proto::catalogs::is_image_software_version)
+        {
+            return Err("expected image version must be a semantic version".into());
         }
         Ok(())
     }

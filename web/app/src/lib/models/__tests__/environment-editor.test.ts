@@ -5,7 +5,7 @@ import { editableFields, environmentChanges, environmentDraft, reviewedDraft } f
 const digest = `sha256:${'a'.repeat(64)}`;
 const pin = { id: 'coding', version: '1.0.0', catalog_reference: 'registry.example/skills:stable', resolved_digest: digest };
 const specification: Parameters<typeof environmentDraft>[0] = {
-  name: 'workspace', description: 'Saved settings', image: { reference: 'redis', resolved_digest: digest },
+  name: 'workspace', description: 'Saved settings', image: { reference: 'redis', resolved_digest: digest, resolved_version: '1.4.2' },
   repositories: [{ url: 'https://git.example/repo', ref: 'main', resolved_commit: 'a'.repeat(40), destination: 'src' }],
   skills: { selected: [pin] }, access: { catalog: { selected: [pin] }, parameters: { coding: { count: 3 } } },
   detection: { catalog: { selected: [pin] } }, mcps: { catalog: { selected: [pin] } },

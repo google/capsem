@@ -13,5 +13,6 @@ class EnvironmentImageUpdateRequest(Model):
     action: EnvironmentImageUpdateAction
     base_revision_id: UuidString
     expected_digest: StrictStr
+    expected_version: StrictStr | None = None
     reason: StrictStr
     request_id: UuidString

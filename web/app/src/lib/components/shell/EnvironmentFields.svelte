@@ -14,9 +14,10 @@
   import EnvironmentRepositories from './EnvironmentRepositories.svelte';
   import EnvironmentRuleView from './EnvironmentRuleView.svelte';
   import EnvironmentVariables from './EnvironmentVariables.svelte';
-  let { fields = $bindable(), pin, reference, savedMcpPins, savedRulePins, savedRepositories }: {
+  let { fields = $bindable(), pin, imageVersion, reference, savedMcpPins, savedRulePins, savedRepositories }: {
     fields: EnvironmentFields;
     pin?: string;
+    imageVersion?: string;
     reference: EnvironmentRevisionReference | null;
     savedMcpPins?: EnvironmentCatalogPin[];
     savedRulePins?: Partial<Record<'access' | 'detection', EnvironmentCatalogPin[]>>;
@@ -71,6 +72,7 @@
         <option value="auto">Automatic</option>
       </select>
     </div>
+    {#if imageVersion}<p class="break-all text-xs text-muted-foreground-1 sm:col-span-2">Current image version {imageVersion}</p>{/if}
     {#if pin}<p class="break-all text-xs text-muted-foreground-1 sm:col-span-2">Current image digest {pin}</p>{/if}
   </div>
 

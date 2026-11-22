@@ -4,6 +4,7 @@ use capsem_config::{
     catalogs::{CatalogKind, McpCatalogDefinition},
     environment::{EnvironmentCatalogPin, EnvironmentCatalogSelection},
 };
+use capsem_core::environment::EnvironmentImagePin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn id(n: u64) -> String {
@@ -27,7 +28,7 @@ struct Source {
     fail: bool,
 }
 impl EnvironmentPinResolver for Source {
-    async fn image(&self, _: &str) -> Result<String, EnvironmentResolutionError> {
+    async fn image(&self, _: &str) -> Result<EnvironmentImagePin, EnvironmentResolutionError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if let Some(pause) = &self.pause {
             pause.0.notify_one();
@@ -36,7 +37,10 @@ impl EnvironmentPinResolver for Source {
         if self.fail {
             Err(EnvironmentResolutionError::Unavailable)
         } else {
-            Ok(format!("sha256:{}", "a".repeat(64)))
+            Ok(EnvironmentImagePin {
+                digest: format!("sha256:{}", "a".repeat(64)),
+                version: None,
+            })
         }
     }
     async fn repository(&self, _: &str, _: &str) -> Result<String, EnvironmentResolutionError> {

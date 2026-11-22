@@ -34,12 +34,20 @@ pub enum EnvironmentResolutionMode {
     RefreshImage,
 }
 
+pub struct EnvironmentImagePin {
+    pub digest: String,
+    pub version: Option<String>,
+}
+
 /// Host-owned source capabilities, never supplied by an API caller. Implementors
 /// verify fetched content and enforce their transport deadlines. Catalog admission
 /// must use current corporate source restrictions and known revocations, including
 /// for retained pins; resolving a moving tag again is not admission of an old pin.
 pub trait EnvironmentPinResolver: Sync {
-    fn image(&self, reference: &str) -> impl Future<Output = Result<String, EnvironmentResolutionError>> + Send;
+    fn image(
+        &self,
+        reference: &str,
+    ) -> impl Future<Output = Result<EnvironmentImagePin, EnvironmentResolutionError>> + Send;
     fn repository(
         &self,
         url: &str,
@@ -95,14 +103,18 @@ pub async fn resolve_environment(
         let retained = base
             .and_then(|base| base.image.as_ref())
             .filter(|pin| mode == EnvironmentResolutionMode::Edit && pin.reference == selection.reference);
-        let resolved_digest = if let Some(pin) = retained {
-            pin.resolved_digest.clone()
+        let pin = if let Some(pin) = retained {
+            EnvironmentImagePin {
+                digest: pin.resolved_digest.clone(),
+                version: pin.resolved_version.clone(),
+            }
         } else {
             sources.image(&selection.reference).await?
         };
         Some(EnvironmentImage {
             reference: selection.reference,
-            resolved_digest,
+            resolved_digest: pin.digest,
+            resolved_version: pin.version,
             update_policy: selection.update_policy,
         })
     } else {

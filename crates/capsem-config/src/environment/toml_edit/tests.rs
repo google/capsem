@@ -40,3 +40,18 @@ fn changed_source_selectors_require_removing_previous_resolution_metadata() {
         .draft_from_toml(&source().replace("name='work'", "name='work'\nunknown=true"))
         .is_err());
 }
+
+#[test]
+fn resolved_image_version_is_host_owned_in_canonical_edits() {
+    let versioned = source().replace("[image]\n", "[image]\nresolved_version='1.4.2'\n");
+    let original = EnvironmentDocument::from_toml(&versioned).unwrap();
+    let canonical = original.to_toml().unwrap();
+    assert!(canonical.contains("resolved_version = \"1.4.2\""));
+    let draft = original.draft_from_toml(&canonical).unwrap();
+    assert!(!toml::to_string(&draft).unwrap().contains("resolved_version"));
+    assert!(original
+        .draft_from_toml(&versioned.replace("1.4.2", "1.4.3"))
+        .unwrap_err()
+        .contains("resolved_version"));
+    assert!(EnvironmentDocument::from_toml(&versioned.replace("1.4.2", "latest")).is_err());
+}

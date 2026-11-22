@@ -10,15 +10,18 @@ struct Sources {
     wrong_selection: bool,
 }
 impl EnvironmentPinResolver for Sources {
-    async fn image(&self, reference: &str) -> Result<String, EnvironmentResolutionError> {
+    async fn image(&self, reference: &str) -> Result<EnvironmentImagePin, EnvironmentResolutionError> {
         self.calls.lock().unwrap().push(format!("image:{reference}"));
         if self.refused_image {
             return Err(EnvironmentResolutionError::Refused);
         }
-        Ok(if self.invalid == Some("image") {
-            "bad".into()
-        } else {
-            format!("sha256:{}", "a".repeat(64))
+        Ok(EnvironmentImagePin {
+            digest: if self.invalid == Some("image") {
+                "bad".into()
+            } else {
+                format!("sha256:{}", "a".repeat(64))
+            },
+            version: Some("1.4.2".into()),
         })
     }
     async fn repository(&self, url: &str, reference: &str) -> Result<String, EnvironmentResolutionError> {
@@ -143,6 +146,7 @@ async fn edits_keep_exact_base_pins_but_recheck_current_catalog_authority() {
         .await
         .unwrap();
     base.image.as_mut().unwrap().resolved_digest = format!("sha256:{}", "d".repeat(64));
+    base.image.as_mut().unwrap().resolved_version = Some("1.2.3".into());
     base.repositories[0].resolved_commit = "e".repeat(40);
     base.skills.selected[0].resolved_digest = format!("sha256:{}", "f".repeat(64));
     let mut edited = base.clone().into_draft();
@@ -156,6 +160,10 @@ async fn edits_keep_exact_base_pins_but_recheck_current_catalog_authority() {
     assert_eq!(
         result.image.as_ref().unwrap().resolved_digest,
         base.image.as_ref().unwrap().resolved_digest
+    );
+    assert_eq!(
+        result.image.as_ref().unwrap().resolved_version.as_deref(),
+        Some("1.2.3")
     );
     assert_eq!(
         result.repositories[0].resolved_commit,

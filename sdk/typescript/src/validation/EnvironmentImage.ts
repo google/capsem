@@ -7,5 +7,6 @@ import {EnvironmentImageUpdatePolicySchema} from "./EnvironmentImageUpdatePolicy
 export const EnvironmentImageSchema: z.ZodType<EnvironmentImage> = z.strictObject({
   "reference": z.string(),
   "resolved_digest": z.string(),
+  "resolved_version": z.string().nullable().exactOptional(),
   "update_policy": z.lazy(() => EnvironmentImageUpdatePolicySchema).exactOptional(),
 });

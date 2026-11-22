@@ -5,6 +5,7 @@ fn saved_image(reference: &str, selected: char) -> capsem_config::environment::E
     capsem_config::environment::EnvironmentImage {
         reference: reference.into(),
         resolved_digest: digest(selected),
+        resolved_version: None,
         update_policy: Default::default(),
     }
 }
@@ -155,9 +156,10 @@ async fn pinned_environment_images_skip_update_resolution() {
 }
 
 #[tokio::test]
-async fn operator_image_update_commits_only_the_reviewed_digest_and_replays_the_receipt() {
+async fn operator_image_update_commits_only_the_reviewed_image_identity_and_replays_the_receipt() {
     use axum::http::Method;
     let fx = Fixture::default_policy();
+    fx.catalog.lock().unwrap().as_mut().unwrap()["entries"]["codex-cli"]["versions"][1]["version"] = json!("1.4.2");
     let (status, body) = fx
         .call(
             Method::POST,
@@ -179,19 +181,35 @@ async fn operator_image_update_commits_only_the_reviewed_digest_and_replays_the_
             .unwrap();
         let mut version = versions[1].clone();
         version["image"] = json!(format!("ghcr.io/google/capsem/codex-cli@{}", digest('8')));
+        version["version"] = json!("1.5.0");
         versions.push(version);
     }
     let changes = format!("/environments/{}/changes", original.environment_id);
-    let update_request = |suffix, selected| {
+    let check = format!(
+        "/environments/{}/revisions/{}/image-update",
+        original.environment_id, original.revision_id
+    );
+    let (status, review) = fx.call(Method::GET, &check, None).await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    assert_eq!(review["current"]["resolved_version"], "1.4.2");
+    assert_eq!(review["available"]["resolved_version"], "1.5.0");
+    let update_request = |suffix, selected, version| {
         json!({
             "action": "update_image",
             "request_id": format!("00000000-0000-4000-8000-000000000{suffix}"),
             "base_revision_id": original.revision_id,
             "expected_digest": digest(selected),
+            "expected_version": version,
             "reason": "approve the reviewed workload update"
         })
     };
-    let (status, stale) = fx.call(Method::POST, &changes, Some(update_request("101", '7'))).await;
+    let (status, stale) = fx
+        .call(Method::POST, &changes, Some(update_request("101", '7', "1.5.0")))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{stale}");
+    let (status, stale) = fx
+        .call(Method::POST, &changes, Some(update_request("102", '8', "1.5.1")))
+        .await;
     assert_eq!(status, StatusCode::CONFLICT, "{stale}");
     let before = fx
         .state
@@ -202,9 +220,14 @@ async fn operator_image_update_commits_only_the_reviewed_digest_and_replays_the_
     assert_eq!(before.document.identity.revision_id, original.revision_id);
     let mut expected = before.document.specification;
     assert_eq!(expected.image.as_ref().unwrap().resolved_digest, digest('b'));
+    assert_eq!(
+        expected.image.as_ref().unwrap().resolved_version.as_deref(),
+        Some("1.4.2")
+    );
     expected.image.as_mut().unwrap().resolved_digest = digest('8');
+    expected.image.as_mut().unwrap().resolved_version = Some("1.5.0".into());
 
-    let intent = update_request("102", '8');
+    let intent = update_request("103", '8', "1.5.0");
     let (status, body) = fx.call(Method::POST, &changes, Some(intent.clone())).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["decision"], "approved");
@@ -222,6 +245,11 @@ async fn operator_image_update_commits_only_the_reviewed_digest_and_replays_the_
     *fx.catalog.lock().unwrap() = None;
     let pull_count = fx.pulls().len();
     assert_eq!(fx.call(Method::POST, &changes, Some(intent)).await, (status, body));
+    assert_eq!(fx.pulls().len(), pull_count);
+    let (status, stale) = fx
+        .call(Method::POST, &changes, Some(update_request("103", '8', "1.5.1")))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{stale}");
     assert_eq!(fx.pulls().len(), pull_count);
 }
 
@@ -243,6 +271,7 @@ async fn native_pin_preserves_image_index_identity_separately_from_platform_mani
         .unwrap();
     assert_eq!(admitted.resolved.digest().to_string(), digest('f'));
     assert_eq!(admitted.platform_digest, digest('7'));
+    assert!(admitted.resolved_version.is_none());
 }
 
 #[tokio::test]

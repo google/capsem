@@ -264,7 +264,8 @@
         attempt = { ...identity, action: EnvironmentArchiveAction.ARCHIVE, base_revision_id: base.revision_id };
       } else if (imageReview && base) {
         attempt = { ...identity, action: EnvironmentImageUpdateAction.UPDATE_IMAGE, base_revision_id: base.revision_id,
-          expected_digest: imageReview.available.resolved_digest };
+          expected_digest: imageReview.available.resolved_digest,
+          ...(imageReview.available.resolved_version ? { expected_version: imageReview.available.resolved_version } : {}) };
       } else if (draft) {
         attempt = { ...identity, specification: draft };
       } else return;
@@ -372,13 +373,20 @@
         </div>
       {/if}
       <EnvironmentFields bind:fields reference={base} pin={current?.document.specification.image?.resolved_digest}
+        imageVersion={current?.document.specification.image?.resolved_version ?? undefined}
         savedMcpPins={current?.document.specification.mcps?.catalog?.selected} savedRepositories={current?.document.specification.repositories}
         savedRulePins={{ access: current?.document.specification.access?.catalog?.selected,
           detection: current?.document.specification.detection?.catalog?.selected }} />
     {:else if imageReview && phase !== 'saved'}
       <p><strong>{imageReview.available.reference}</strong> will use this digest in new sandboxes. Existing sandboxes keep their selected revision after restart.</p>
       <dl class="space-y-2">
+        {#if imageReview.current.resolved_version}
+          <dt>Current version</dt><dd class="font-mono text-xs">{imageReview.current.resolved_version}</dd>
+        {/if}
         <dt>Current digest</dt><dd class="break-all font-mono text-xs">{imageReview.current.resolved_digest}</dd>
+        {#if imageReview.available.resolved_version}
+          <dt>Available version</dt><dd class="font-mono text-xs">{imageReview.available.resolved_version}</dd>
+        {/if}
         <dt>Available digest</dt><dd class="break-all font-mono text-xs">{imageReview.available.resolved_digest}</dd>
       </dl>
       <div class="space-y-1">

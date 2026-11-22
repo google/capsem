@@ -23,6 +23,7 @@ pub(crate) async fn available_update(
     let resolved_digest = admitted.resolved.digest().to_string();
     Ok((resolved_digest != image.resolved_digest).then(|| EnvironmentImage {
         resolved_digest,
+        resolved_version: admitted.resolved_version,
         ..image.clone()
     }))
 }

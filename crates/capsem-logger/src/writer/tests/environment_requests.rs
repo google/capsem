@@ -442,6 +442,7 @@ async fn request_metadata_and_final_encoded_payload_are_bounded() {
     specification.image = Some(capsem_config::environment::EnvironmentImage {
         reference: "development".into(),
         resolved_digest: format!("sha256:{}", "a".repeat(64)),
+        resolved_version: None,
         update_policy: Default::default(),
     });
     specification

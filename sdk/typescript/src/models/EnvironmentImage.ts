@@ -5,5 +5,6 @@ import type { EnvironmentImageUpdatePolicy } from "./EnvironmentImageUpdatePolic
 export interface EnvironmentImage {
   "reference": string;
   "resolved_digest": string;
+  "resolved_version"?: string | null;
   "update_policy"?: EnvironmentImageUpdatePolicy;
 }
