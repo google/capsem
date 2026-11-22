@@ -16,7 +16,7 @@ export {Credentials} from './credentials.js';
 export {Connections, CredentialGrants} from './connections.js';
 export {VM} from './vm.js';
 export {
-  Files, Mcp, McpServer, McpTools, Networks, Ports, VmNetworks, type Port,
+  Files, Networks, Ports, VmNetworks, type Port,
 } from './resources.js';
 export {HttpError, NetworkError, type CallOptions, type TransportOptions} from './transport.js';
 export type * from './options.js';

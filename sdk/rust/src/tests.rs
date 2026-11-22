@@ -427,32 +427,30 @@ async fn diagnostics_persistence_and_mcp_use_typed_routes() {
     vm.persist("saved").await.unwrap();
     assert_eq!(request(&mut server, "/vms/vm-1/save").await, json!({"name":"saved"}));
 
-    let mcp = hv.mcp();
-    mcp.info().await.unwrap();
-    mcp.servers().await.unwrap();
-    mcp.default_permission().await.unwrap();
-    let mcp_server = mcp.get("filesystem").await.unwrap();
-    assert_eq!(mcp_server.info.name, "filesystem");
-    mcp_server.tools().list().await.unwrap();
-    mcp_server.refresh().await.unwrap();
-    mcp_server.tools().call("read", json!({"path":"/tmp/a"})).await.unwrap();
-    // The facade is exactly this sequence of hypervisor-wide routes, in order,
-    // and only the tool call carries a body: its arguments, verbatim.
+    let inventory = vm.mcps().await.unwrap();
+    let tools = vm.mcp_tools("local").await.unwrap();
+    let matches = vm.search_mcp_tools("local", "one + two").await.unwrap();
+    let refreshed = vm.refresh_mcp_server("local").await.unwrap();
+    vm.call_mcp_tool("local", "echo", json!({"text":"hello"}))
+        .await
+        .unwrap();
+    assert_eq!(tools.owner_generation, inventory.owner_generation);
+    assert_eq!(refreshed.owner_generation, inventory.owner_generation);
+    assert_eq!(matches.server_id, "local");
     for (method, path, body) in [
-        ("GET", "/mcp/info", None),
-        ("GET", "/mcp/servers/list", None),
-        ("GET", "/mcp/default/info", None),
-        ("GET", "/mcp/servers/list", None),
-        ("GET", "/mcp/servers/filesystem/tools/list", None),
-        ("POST", "/mcp/servers/filesystem/refresh", None),
+        ("GET", "/vms/vm-1/mcps", None),
+        ("GET", "/vms/vm-1/mcps/local/tools", None),
+        ("GET", "/vms/vm-1/mcps/local/tools?search=one+%2B+two", None),
+        ("POST", "/vms/vm-1/mcps/local/refresh", None),
         (
             "POST",
-            "/mcp/servers/filesystem/tools/read/call",
-            Some(json!({"path":"/tmp/a"})),
+            "/vms/vm-1/mcps/local/tools/echo/call",
+            Some(json!({"text":"hello"})),
         ),
     ] {
         let (parts, received) = server.received.recv().await.unwrap();
-        assert_eq!((parts.method.as_str(), parts.uri.path()), (method, path));
+        assert_eq!(parts.method.as_str(), method);
+        assert_eq!(parts.uri.to_string(), path);
         assert_eq!(parts.headers["authorization"], "Bearer private-token");
         match body {
             Some(body) => assert_eq!(serde_json::from_slice::<serde_json::Value>(&received).unwrap(), body),

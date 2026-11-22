@@ -92,26 +92,7 @@ def test_hypervisor_creation_defaults_and_connection_ownership() -> None:
             assert isinstance(await hv.debug.panics(since="5m", limit=3), models.PanicsResponse)
             assert isinstance(await hv.debug.triage(vm_id="vm-0", since="1h", limit=2), models.TriageResponse)
             assert isinstance(await hv.purge(all=True), models.PurgeResponse)
-            first_mcp_request = len(state.requests)
-            assert isinstance(await hv.mcp.info(), models.McpInfoResponse)
-            assert isinstance(await hv.mcp.servers(), list)
-            assert isinstance(await hv.mcp.default_permission(), models.McpDefaultPermissionResponse)
-            server = await hv.mcp.get("filesystem")
-            assert isinstance(await server.tools.list(), list)
-            assert isinstance(await server.refresh(), models.McpRefreshResponse)
-            assert await server.tools.call("read_file", {"path": "/tmp/x"}) is not None
-            assert [(method, path) for method, path, _ in state.requests[first_mcp_request:]] == [
-                ("GET", "/mcp/info"),
-                ("GET", "/mcp/servers/list"),
-                ("GET", "/mcp/default/info"),
-                ("GET", "/mcp/servers/list"),
-                ("GET", "/mcp/servers/filesystem/tools/list"),
-                ("POST", "/mcp/servers/filesystem/refresh"),
-                ("POST", "/mcp/servers/filesystem/tools/read_file/call"),
-            ]
-            assert json.loads(state.requests[-1][2]) == {"path": "/tmp/x"}
-            with pytest.raises(LookupError, match="expected one MCP server named 'missing'"):
-                await hv.mcp.get("missing")
+            assert not hasattr(hv, "mcp")
             assert isinstance(await hv.update(), models.UpdateActionResponse)
             assert json.loads(state.requests[-1][2]) == {"confirmed": True}
             restarted = await hv.restart()

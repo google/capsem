@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::client::Client;
 use crate::{
     models, operations as api,
-    resources::{Debug, Mcp, Networks},
+    resources::{Debug, Networks},
     CreateOptions, Error, Images, LogOptions, Result, RunOptions, VmSelector, VM,
 };
 
@@ -101,11 +101,6 @@ impl Hypervisor {
 
     pub fn connections(&self) -> crate::Connections<'_> {
         crate::Connections(&self.client)
-    }
-
-    /// The MCP servers every VM runs, from settings and corp config.
-    pub fn mcp(&self) -> Mcp<'_> {
-        Mcp(&self.client)
     }
 
     pub fn debug(&self) -> Debug<'_> {

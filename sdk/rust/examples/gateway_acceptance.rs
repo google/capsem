@@ -40,9 +40,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(denied.list().await, Err(Error::Http { status: 401, .. })));
     let hv = Hypervisor::new(&url, &token)?;
     assert!(!hv.info().await?.gateway_version.is_empty());
-    let mcp = hv.mcp().info().await?;
-    assert!(mcp.manual_server_count <= mcp.server_count);
-    hv.mcp().servers().await?;
     hv.debug()
         .panics(DiagnosticOptions {
             limit: Some(2),
@@ -66,6 +63,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .any(|entry| entry.name == "created.txt"));
     assert_eq!(vm.id(), Some(id.as_str()));
+    assert!(matches!(vm.mcps().await, Err(Error::Http { status: 404, body })
+        if serde_json::from_slice::<serde_json::Value>(&body)?["vm_id"] == id));
     assert!(
         matches!(vm.files().read("/root/created.txt").await, Err(Error::Http { status: 409, body })
         if String::from_utf8_lossy(&body).contains("running sandbox security ledger"))

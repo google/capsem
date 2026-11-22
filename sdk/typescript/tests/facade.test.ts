@@ -95,18 +95,7 @@ it('maps every facade method through HTTP and resolves a name once', async () =>
       await hv.debug.panics({since: '5m', limit: 3});
       await hv.debug.triage({vm_id: 'vm-0', since: '1h', limit: 2});
       await hv.purge({all: true});
-      const firstMcp = received.length;
-      await hv.mcp.info(); await hv.mcp.servers(); await hv.mcp.defaultPermission();
-      const server = await hv.mcp.get('local');
-      await server.tools.list(); await server.refresh();
-      await server.tools.call('read_file', {path: '/tmp/x'});
-      expect(received.slice(firstMcp).map(request => [request.method, request.url])).toEqual([
-        ['GET', '/mcp/info'], ['GET', '/mcp/servers/list'], ['GET', '/mcp/default/info'],
-        ['GET', '/mcp/servers/list'], ['GET', '/mcp/servers/local/tools/list'],
-        ['POST', '/mcp/servers/local/refresh'], ['POST', '/mcp/servers/local/tools/read_file/call'],
-      ]);
-      expect(JSON.parse(received.at(-1)?.body.toString() ?? '')).toEqual({path: '/tmp/x'});
-      await expect(hv.mcp.get('missing')).rejects.toThrow('Expected one MCP server named "missing", found 0');
+      expect(hv).not.toHaveProperty('mcp');
       await hv.update();
       expect(received.at(-1)?.url).toBe('/update/apply');
       expect(JSON.parse(received.at(-1)?.body.toString() ?? '')).toEqual({confirmed: true});

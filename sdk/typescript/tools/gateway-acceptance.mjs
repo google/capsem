@@ -23,15 +23,16 @@ const hv = new Hypervisor(url, token);
 const vm = new VM(url, token, {name: 'route-workspace'});
 try {
   assert((await hv.info()).gateway_version.length > 0);
-  const mcp = await hv.mcp.info();
-  assert(mcp.manual_server_count <= mcp.server_count);
-  assert(Array.isArray(await hv.mcp.servers()));
-  assert.equal(typeof (await hv.mcp.defaultPermission()).action, 'string');
   assert(Array.isArray((await hv.debug.panics({limit: 2})).panics));
   assert.equal(typeof (await hv.debug.triage({since: '1h', limit: 2})).session, 'object');
   assert((await hv.list()).sandboxes.some(entry => entry.id === id));
   const files = await vm.files.list();
   assert.equal(vm.id, id);
+  await assert.rejects(vm.mcps(), error => {
+    if (!(error instanceof HttpError) || error.status !== 404) return false;
+    const body = /** @type {unknown} */ (JSON.parse(error.body));
+    return typeof body === 'object' && body !== null && 'vm_id' in body && body.vm_id === id;
+  });
   assert(files.entries.some(entry => entry.name === 'created.txt'));
   for (const call of [() => vm.files.read('/root/created.txt'), () => vm.files.write('/root/refused.txt', new Uint8Array([1]))]) {
     await assert.rejects(call, error => error instanceof HttpError && error.status === 409

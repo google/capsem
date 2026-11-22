@@ -16,12 +16,11 @@ pub fn reply(operation: &str) -> Value {
     if operation == "listVms" {
         value["sandboxes"] = json!([reply("getVmInfo")]);
     }
-    if operation == "listMcpServers" {
-        value = json!([{
-            "name": "filesystem", "url": "stdio://filesystem", "enabled": true,
-            "source": "settings", "running": true, "is_stdio": true,
-            "tool_count": 1, "has_auth_credential": false, "custom_header_count": 0
-        }]);
+    if matches!(operation, "listVmMcps" | "listVmMcpTools" | "refreshVmMcpServer") {
+        value["vm_id"] = json!("vm-1");
+        if value.get("server_id").is_some() {
+            value["server_id"] = json!("local");
+        }
     }
     if operation == "listNetworks" {
         value["networks"] = json!([{
@@ -64,12 +63,6 @@ pub async fn gateway() -> Server {
             "/purge" => "purgeVms",
             "/panics" => "getPanics",
             "/triage" => "getTriage",
-            "/mcp/info" => "getMcpInfo",
-            "/mcp/servers/list" => "listMcpServers",
-            "/mcp/default/info" => "getMcpDefault",
-            "/mcp/servers/filesystem/tools/list" => "listMcpTools",
-            "/mcp/servers/filesystem/refresh" => "refreshMcpServer",
-            "/mcp/servers/filesystem/tools/read/call" => "callMcpTool",
             "/networks" if parts.method == "POST" => "createNetwork",
             "/networks" => "listNetworks",
             "/networks/vm-1/members/vm-1" if parts.method == "PUT" => "attachNetworkMember",
@@ -78,6 +71,10 @@ pub async fn gateway() -> Server {
             "/networks/vm-1" if parts.method == "DELETE" => "deleteNetwork",
             "/networks/vm-1" => "getNetwork",
             "/vms/vm-1/info" => "getVmInfo",
+            "/vms/vm-1/mcps" => "listVmMcps",
+            "/vms/vm-1/mcps/local/tools" => "listVmMcpTools",
+            "/vms/vm-1/mcps/local/refresh" => "refreshVmMcpServer",
+            "/vms/vm-1/mcps/local/tools/echo/call" => "callVmMcpTool",
             "/vms/vm-1/readiness" => {
                 return Response::new(Body::from(
                     json!({

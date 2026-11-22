@@ -33,7 +33,7 @@ pub use options::{
     CreateOptions, DiagnosticOptions, HistoryOptions, LogOptions, NetworkLogOptions, Registry, RunOptions,
     TimelineOptions, TriageOptions, VmSelector,
 };
-pub use resources::{Debug, Files, Mcp, McpServer, McpTools, Port, PortOptions, VmNetworks};
+pub use resources::{Debug, Files, Port, PortOptions, VmNetworks};
 pub use vm::VM;
 
 #[cfg(test)]

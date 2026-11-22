@@ -15,7 +15,7 @@ import * as api from './operations/index.js';
 import * as models from './models/index.js';
 import type {CreateOptions, ManagedCreateOptions, HostLogOptions, RunOptions, VmSelector} from './options.js';
 import {Transport, type CallOptions, type TransportOptions} from './transport.js';
-import {Mcp, Networks} from './resources.js';
+import {Networks} from './resources.js';
 import {VM} from './vm.js';
 
 function memoryMb(memory: number | undefined): number | null {
@@ -28,8 +28,6 @@ function memoryMb(memory: number | undefined): number | null {
 
 export class Hypervisor extends Client {
   readonly networks: Networks;
-  /** The MCP servers every VM runs, from settings and corp config. */
-  readonly mcp: Mcp;
   readonly debug: Debug;
   readonly images: Images;
   readonly environments: Environments;
@@ -47,7 +45,6 @@ export class Hypervisor extends Client {
     const transport = new Transport(url, token, options);
     super(transport);
     this.networks = new Networks(transport);
-    this.mcp = new Mcp(transport);
     this.debug = new Debug(transport);
     this.images = new Images(transport);
     this.environments = new Environments(transport);

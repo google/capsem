@@ -122,8 +122,6 @@ async def gateway() -> AsyncIterator[tuple[str, GatewayState]]:
                     "vm_id": "vm-0", "address": "10.0.0.2", "state": "ready", "updated_unix_ms": 1,
                 }],
             )]})
-        if request.path == "/mcp/servers/list":
-            return web.json_response([response_model("McpServerInfoResponse", name="filesystem")])
         if request.path == "/vms/00000000-0000-4000-8000-000000000001/mcps/local/tools/echo/call":
             return web.json_response({"jsonrpc": "2.0", "id": 1, "result": {"content": [], "data": json.loads(body)}})
         if request.path.startswith("/vms/00000000-0000-4000-8000-000000000001/mcps/") and request.path.endswith("/refresh"):

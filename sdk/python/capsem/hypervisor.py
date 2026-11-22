@@ -15,7 +15,6 @@ from ._credentials import Credentials
 from ._debug import Debug
 from ._environments import Environments
 from ._images import Images
-from ._mcp import Mcp
 from ._networks import Networks
 from ._requests import Requests
 from .errors import _create_vm_with_timeout, _exec_with_timeout
@@ -104,7 +103,6 @@ class Hypervisor(Client):
                  run_dir: str | Path | None = None, timeout: float = 30) -> None:
         super().__init__(url, token, run_dir=run_dir, timeout=timeout)
         self.networks = Networks(self._transport)
-        self.mcp = Mcp(self._transport)
         self.debug = Debug(self._transport)
         self.images = Images(self._transport)
         self.environments = Environments(self._transport)
