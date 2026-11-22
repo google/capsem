@@ -463,16 +463,6 @@ fn service_proxy_routes() -> Router<Arc<AppState>> {
         .route("/corp/edit", put(proxy::handle_proxy))
         .route("/corp/validate", post(proxy::handle_proxy))
         .route("/corp/reload", post(proxy::handle_proxy))
-        .route("/mcp/info", get(proxy::handle_proxy))
-        .route("/mcp/servers/list", get(proxy::handle_proxy))
-        .route("/mcp/default/info", get(proxy::handle_proxy))
-        .route("/mcp/default/edit", patch(proxy::handle_proxy))
-        .route("/mcp/servers/{server_id}/tools/list", get(proxy::handle_proxy))
-        .route("/mcp/servers/{server_id}/refresh", post(proxy::handle_proxy))
-        .route(
-            "/mcp/servers/{server_id}/tools/{tool_id}/call",
-            post(proxy::handle_proxy),
-        )
         .route("/vms/{id}/history", get(proxy::handle_proxy))
         .route("/vms/{id}/history/processes", get(proxy::handle_proxy))
         .route("/vms/{id}/history/counts", get(proxy::handle_proxy))

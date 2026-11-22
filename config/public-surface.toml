@@ -86,7 +86,7 @@ approved = [
 ]
 
 [http]
-count = 147
+count = 140
 approved = [
   # Exact revision and generation-qualified wait planning for approved 0.7.3 scope.
   "GET /environments/{id}/revisions/{revision_id}/readiness",
@@ -236,11 +236,4 @@ approved = [
   "POST /plugins/credential_broker/credentials/reload",
   # Explicit injection and file/memory storage requested by the user for 0.7.
   "POST /credentials/inject",
-  "GET /mcp/info",
-  "GET /mcp/servers/list",
-  "GET /mcp/default/info",
-  "PATCH /mcp/default/edit",
-  "GET /mcp/servers/{server_id}/tools/list",
-  "POST /mcp/servers/{server_id}/refresh",
-  "POST /mcp/servers/{server_id}/tools/{tool_id}/call",
 ]

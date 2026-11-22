@@ -266,13 +266,10 @@ async fn gateway_security_routes_are_explicitly_forwarded() {
         ("PATCH", "/plugins/dummy_pre_eicar/edit"),
         ("GET", "/plugins/credential_broker/credentials/info"),
         ("POST", "/plugins/credential_broker/credentials/reload"),
-        ("GET", "/mcp/info"),
-        ("GET", "/mcp/servers/list"),
-        ("GET", "/mcp/default/info"),
-        ("PATCH", "/mcp/default/edit"),
-        ("GET", "/mcp/servers/local/tools/list"),
-        ("POST", "/mcp/servers/local/refresh"),
-        ("POST", "/mcp/servers/local/tools/echo/call"),
+        ("GET", "/vms/test-vm/mcps"),
+        ("GET", "/vms/test-vm/mcps/local/tools"),
+        ("POST", "/vms/test-vm/mcps/local/refresh"),
+        ("POST", "/vms/test-vm/mcps/local/tools/echo/call"),
         ("PUT", "/corp/edit"),
         ("GET", "/settings/info"),
         ("PATCH", "/settings/edit"),
@@ -564,8 +561,15 @@ async fn gateway_does_not_forward_retired_global_reload_route() {
 }
 
 #[tokio::test]
-async fn gateway_does_not_forward_retired_mcp_policy_route() {
+async fn gateway_does_not_forward_retired_global_mcp_routes() {
     for (method, uri) in [
+        ("GET", "/mcp/info"),
+        ("GET", "/mcp/servers/list"),
+        ("GET", "/mcp/default/info"),
+        ("PATCH", "/mcp/default/edit"),
+        ("GET", "/mcp/servers/local/tools/list"),
+        ("POST", "/mcp/servers/local/refresh"),
+        ("POST", "/mcp/servers/local/tools/echo/call"),
         ("GET", "/mcp/policy"),
         ("GET", "/mcp/servers"),
         ("GET", "/mcp/tools"),
