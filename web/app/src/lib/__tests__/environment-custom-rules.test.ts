@@ -16,11 +16,11 @@ describe('custom environment rule editing', () => {
     const fields = editableFields();
     fields.name = 'Documentation';
     const before = reviewedDraft(fields);
-    fields.sections.access = stageCustomEnvironmentRule(fields.sections.access, 'access', undefined, { id: 'docs', rule: accessRule });
-    fields.sections.detection = stageCustomEnvironmentRule(fields.sections.detection, 'detection', undefined, { id: 'docs', rule: detectionRule });
+    fields.sections.access = stageCustomEnvironmentRule(fields.sections.access, 'access', undefined, { id: 'documentation', rule: accessRule });
+    fields.sections.detection = stageCustomEnvironmentRule(fields.sections.detection, 'detection', undefined, { id: 'documentation', rule: detectionRule });
     const after = reviewedDraft(fields);
-    expect(after.access?.custom).toEqual({ docs: accessRule });
-    expect(after.detection?.custom).toEqual({ docs: detectionRule });
+    expect(after.access?.custom).toEqual({ documentation: accessRule });
+    expect(after.detection?.custom).toEqual({ documentation: detectionRule });
     expect(environmentChanges(before, after).map(change => change.label)).toEqual(['Access rules', 'Detection rules']);
   });
 
@@ -28,25 +28,25 @@ describe('custom environment rule editing', () => {
     const section = {
       catalog: { selected: [{ id: 'registry-reads', version: '1.0.0' }] },
       parameters: { 'registry-reads': { read_only: true } },
-      custom: { docs: accessRule, another: { ...accessRule, enabled: false } },
+      custom: { documentation: accessRule, another: { ...accessRule, enabled: false } },
     };
     const next = { id: 'docs_ask', rule: { ...accessRule, priority: 10 } };
-    const edited = stageCustomEnvironmentRule(JSON.stringify(section), 'access', { id: 'docs', rule: accessRule }, next);
+    const edited = stageCustomEnvironmentRule(JSON.stringify(section), 'access', { id: 'documentation', rule: accessRule }, next);
     expect(JSON.parse(edited)).toEqual({ ...section, custom: { another: section.custom.another, docs_ask: next.rule } });
     expect(JSON.parse(stageCustomEnvironmentRule(edited, 'access', next))).toEqual({ ...section, custom: { another: section.custom.another } });
   });
 
   it('refuses stale edits, duplicate IDs and invalid type or priority without replacing the draft', () => {
-    const value = JSON.stringify({ catalog: { selected: [{ id: 'preset', version: '1.0.0' }] }, custom: { docs: accessRule } });
+    const value = JSON.stringify({ catalog: { selected: [{ id: 'preset', version: '1.0.0' }] }, custom: { documentation: accessRule } });
     const add = (id: string, rule = accessRule) => stageCustomEnvironmentRule(value, 'access', undefined, { id, rule });
     expect(() => add('preset')).toThrow('already uses this ID');
-    expect(() => add('docs')).toThrow('already uses this ID');
+    expect(() => add('documentation')).toThrow('already uses this ID');
     expect(() => add('Docs')).toThrow('Rule ID');
     expect(() => add('different', { ...accessRule, priority: 9 })).toThrow('Priority');
     expect(() => stageCustomEnvironmentRule(value, 'access', undefined, { id: 'different', rule: detectionRule })).toThrow('access rule');
-    expect(() => stageCustomEnvironmentRule(value, 'access', { id: 'docs', rule: { ...accessRule, enabled: false } })).toThrow('changed');
-    expect(() => stageCustomEnvironmentRule('{', 'access', undefined, { id: 'docs', rule: accessRule })).toThrow('Access rules');
-    expect(customEnvironmentRules('{"custom":{"docs":{"action":"allow"}}}', 'access')).toBeNull();
-    expect(customEnvironmentRules(value, 'access')).toEqual([{ id: 'docs', rule: accessRule }]);
+    expect(() => stageCustomEnvironmentRule(value, 'access', { id: 'documentation', rule: { ...accessRule, enabled: false } })).toThrow('changed');
+    expect(() => stageCustomEnvironmentRule('{', 'access', undefined, { id: 'documentation', rule: accessRule })).toThrow('Access rules');
+    expect(customEnvironmentRules('{"custom":{"documentation":{"action":"allow"}}}', 'access')).toBeNull();
+    expect(customEnvironmentRules(value, 'access')).toEqual([{ id: 'documentation', rule: accessRule }]);
   });
 });

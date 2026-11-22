@@ -72,7 +72,7 @@ describe('typed rule preset configuration', () => {
 });
 
 describe('inline MCP servers in an editable draft', () => {
-  const remote = { kind: 'remote' as const, url: 'https://tools.example/mcp', headers: { 'x-team': 'docs' } };
+  const remote = { kind: 'remote' as const, url: 'https://tools.example/mcp', headers: { 'x-team': 'documentation' } };
   const sandbox = { kind: 'sandbox' as const, executable: '/usr/bin/review', args: ['', 'a b', 'two\nlines'], workdir: '/work' };
   const mcps = {
     catalog: { selected: [{ id: 'review', version: '2.0.0' }] },
