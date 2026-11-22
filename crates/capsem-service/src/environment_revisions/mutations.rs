@@ -248,6 +248,7 @@ impl EnvironmentMutationCoordinator {
             .commit_locked(revision, at, CommitMode::New, &guard)
             .await
             .map_err(Error::Publication)?;
+        drop(guard);
         Ok(EnvironmentRevisionReference {
             environment_id: approved.environment_id,
             revision_id: approved.revision_id,
