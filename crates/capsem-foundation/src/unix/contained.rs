@@ -320,12 +320,18 @@ impl ContainedDir {
         })
     }
 
+    /// Create a child directory, failing if its name is already occupied.
+    pub fn create_dir(&self, name: &OsStr, mode: u32) -> io::Result<()> {
+        check_component(name)?;
+        mkdirat(Some(self.fd.as_raw_fd()), name, permission_mode(mode)).map_err(Into::into)
+    }
+
     /// Descend into a child, creating it first when absent.
     pub fn descend_or_create(&self, name: &OsStr, mode: u32) -> io::Result<Self> {
-        check_component(name)?;
-        match mkdirat(Some(self.fd.as_raw_fd()), name, permission_mode(mode)) {
-            Ok(()) | Err(Errno::EEXIST) => {}
-            Err(error) => return Err(error.into()),
+        match self.create_dir(name, mode) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
         self.descend(name)
     }
