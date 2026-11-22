@@ -158,6 +158,9 @@ pub enum ServiceToProcess {
         id: u64,
         namespaced_name: String,
         arguments_json: String,
+        /// Ledger identity established by the authenticated service.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caller: Option<String>,
     },
     /// Execute with bounded live stdout/stderr, followed by ExecResult.
     ExecStream {

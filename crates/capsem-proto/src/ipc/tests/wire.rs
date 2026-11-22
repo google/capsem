@@ -101,6 +101,7 @@ fn service_to_process_variant_names_and_roundtrips_are_stable() {
             id: 9,
             namespaced_name: "server__tool".into(),
             arguments_json: "{}".into(),
+            caller: None,
         },
         ServiceToProcess::ExecStream {
             id: 10,

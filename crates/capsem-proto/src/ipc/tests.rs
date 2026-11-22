@@ -554,6 +554,7 @@ fn mcp_call_tool_roundtrip_msgpack() {
         id: 30,
         namespaced_name: "github__search".into(),
         arguments_json: serde_json::json!({"q": "rust"}).to_string(),
+        caller: Some("operator".into()),
     };
     let bytes = rmp_serde::to_vec_named(&msg).unwrap();
     let msg2: ServiceToProcess = rmp_serde::from_slice(&bytes).unwrap();
@@ -562,9 +563,11 @@ fn mcp_call_tool_roundtrip_msgpack() {
             id,
             namespaced_name,
             arguments_json,
+            caller,
         } => {
             assert_eq!(id, 30);
             assert_eq!(namespaced_name, "github__search");
+            assert_eq!(caller.as_deref(), Some("operator"));
             let parsed: serde_json::Value = serde_json::from_str(&arguments_json).unwrap();
             assert_eq!(parsed["q"], "rust");
         }
