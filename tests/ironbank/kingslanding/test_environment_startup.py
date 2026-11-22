@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 import pytest
+import tomllib
 from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB
 from helpers.gateway import TcpHttpClient
 from helpers.mock_server import start_mock_server, stop_process
@@ -150,7 +151,7 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
         assert advanced["environment_id"] == selected["environment_id"]
         assert advanced["revision_id"] != selected["revision_id"]
         saved = request(service, "GET", f"/environments/{advanced['environment_id']}/revisions/{advanced['revision_id']}/info")
-        assert saved["document"]["specification"]["image"]["resolved_version"] == "1.5.0"
+        assert tomllib.loads(saved["canonical_toml"])["image"]["resolved_version"] == "1.5.0"
         updated_vm = create(service, advanced, vm_name("image-updated"))
         observe(service, updated_vm, advanced, 1)
         assert request(service, "GET", f"/vms/{updated_vm}/container")["resolved"] == f"{location}@{candidate_digest}"
