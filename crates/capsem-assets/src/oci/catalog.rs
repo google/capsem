@@ -15,7 +15,10 @@
 //! The writer is `images/ci/catalog.py`; this parser accepts exactly the shape
 //! it publishes, including the per-architecture `obom` and `erofs` maps.
 
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
@@ -33,6 +36,9 @@ pub const DEFAULT_CATALOG: &str = "ghcr.io/google/capsem/catalog:stable";
 
 /// Media type of the single layer that holds the catalog document.
 pub const CATALOG_MEDIA_TYPE: &str = "application/vnd.capsem.catalog.v1+json";
+
+/// Optional OCI config holding software versions for images in the catalog layer.
+pub(super) const IMAGE_VERSIONS_MEDIA_TYPE: &str = "application/vnd.capsem.image-versions.v1+json";
 
 const SCHEMA_VERSION: u32 = 1;
 const PLATFORM_OS: &str = "linux/";
@@ -97,6 +103,13 @@ pub struct CatalogEvidence {
     pub media_type: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImageVersionsDocument {
+    schema_version: u32,
+    versions: BTreeMap<String, String>,
+}
+
 impl Catalog {
     /// Parse and validate a catalog document. Unknown fields are refused.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
@@ -123,6 +136,43 @@ impl Catalog {
 
     pub fn channel(&self) -> Channel {
         self.channel
+    }
+
+    /// Bind metadata verified against the same manifest as the catalog layer.
+    /// A reference may be listed under multiple catalog names.
+    pub(super) fn with_software_versions(mut self, bytes: &[u8]) -> Result<Self> {
+        let metadata: ImageVersionsDocument =
+            serde_json::from_slice(bytes).context("invalid image software version metadata")?;
+        ensure!(
+            metadata.schema_version == 1,
+            "unsupported image software version schema"
+        );
+        let mut matched = BTreeSet::new();
+        for entry in self.entries.values_mut() {
+            for image in &mut entry.versions {
+                let Some((reference, version)) = metadata.versions.get_key_value(&image.image.to_string()) else {
+                    continue;
+                };
+                ensure!(
+                    capsem_proto::catalogs::is_image_software_version(version),
+                    "invalid image software version"
+                );
+                ensure!(
+                    image
+                        .software_version
+                        .as_ref()
+                        .is_none_or(|embedded| embedded == version),
+                    "conflicting image software versions for a catalog image"
+                );
+                image.software_version = Some(version.clone());
+                matched.insert(reference);
+            }
+        }
+        ensure!(
+            matched.len() == metadata.versions.len(),
+            "image software version metadata refers to an unlisted image"
+        );
+        Ok(self)
     }
 
     /// When the publishing workflow wrote this version, as it recorded it.

@@ -25,7 +25,7 @@ impl Puller {
             source.reference().repository().into(),
             digest.to_string(),
         );
-        let (identity, bytes) = tokio::time::timeout(
+        let artifact = tokio::time::timeout(
             PULL_TIMEOUT,
             self.fetch_catalog_artifact(
                 &reference,
@@ -36,7 +36,11 @@ impl Puller {
         )
         .await
         .context("cached catalog read exceeded five minutes")??;
-        Ok(crate::catalogs::CatalogArtifact::new(source.kind(), identity, bytes))
+        Ok(crate::catalogs::CatalogArtifact::new(
+            source.kind(),
+            artifact.digest,
+            artifact.document,
+        ))
     }
 
     /// Traverse owner-managed disk usage off the async worker. This is a
