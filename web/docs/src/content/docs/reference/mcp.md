@@ -530,7 +530,7 @@ Count the MCP servers every VM runs and whether the built-in local server is ena
 
 ### `capsem_mcp_refresh`
 
-Request fresh tool discovery for one configured MCP server.
+Refresh discovery for one MCP server in the selected running sandbox.
 
 <details>
 <summary>Input schema</summary>
@@ -539,12 +539,18 @@ Request fresh tool discovery for one configured MCP server.
 {
   "type": "object",
   "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
     "server_id": {
       "type": "string",
       "minLength": 1
     }
   },
   "required": [
+    "vm_id",
     "server_id"
   ],
   "$schema": "http://json-schema.org/draft-07/schema#"
@@ -564,6 +570,86 @@ List the configured MCP servers every VM runs and their discovery status.
 {
   "type": "object",
   "properties": {}
+}
+```
+
+</details>
+
+### `capsem_mcp_tool_call`
+
+Call a configured MCP tool through the selected running sandbox and its MCP policy.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "server_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tool_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Original tool name from the sandbox MCP inventory"
+    },
+    "arguments": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/__schema0"
+      }
+    }
+  },
+  "required": [
+    "vm_id",
+    "server_id",
+    "tool_id",
+    "arguments"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/__schema0"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/__schema0"
+          }
+        }
+      ]
+    }
+  }
 }
 ```
 
@@ -845,8 +931,7 @@ Read structured host panics, newest first.
 
 ### `capsem_pause`
 
-Warm suspend is disabled in 0.7.1 pending [#378](https://github.com/google/capsem/issues/378).
-Calls are refused without changing the running session. Use persistent stop/start.
+Pause a running VM.
 
 <details>
 <summary>Input schema</summary>

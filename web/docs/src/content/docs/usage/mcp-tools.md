@@ -123,22 +123,19 @@ open SQLite directly or maintain a second projection cache.
 immutable `vm_id`. `capsem_network_logs` reads cursor-based audit events and
 accepts VM, connection, event type, decision, and time filters.
 
-## Guest MCP servers
+## Sandbox MCP servers
 
-Every VM runs the same MCP servers: the `[mcp]` table of `~/.capsem/settings.toml`
-with the corp config laid over it.
+Each sandbox uses the MCP servers and permissions applied from its saved
+environment and corporate policy. Give the host MCP client `execute` access
+to the running sandbox's owner generation to use these tools.
 
 | Tool | Main parameters | Purpose |
 | --- | --- | --- |
-| `capsem_mcp_info` | — | Count configured servers and report whether the built-in `local` server is enabled. |
-| `capsem_mcp_servers` | — | List configured servers and their discovery status. |
-| `capsem_mcp_default` | — | Read the default MCP tool permission. |
-| `capsem_mcp_tools` | `server_id` | List one server's discovered tools with their effective permissions. |
-| `capsem_mcp_refresh` | `server_id` | Rediscover one server's tools in every running VM. |
+| `capsem_mcp_refresh` | `vm_id`, `server_id` | Refresh discovery for a configured server in the selected sandbox. |
+| `capsem_mcp_tool_call` | `vm_id`, `server_id`, `tool_id`, `arguments` | Call a tool by its original name through the selected sandbox's MCP policy. |
 
-The host MCP server no longer exposes unscoped guest MCP invocation. Guest tool
-calls must originate through the VM-owned endpoint, which binds policy and
-ledger attribution to that VM.
+Agents running inside the guest use the VM-owned MCP relay. The relay binds
+tool calls to that VM for policy and ledger attribution.
 
 A guest agent also discovers `capsem__expose_port` from its VM-owned endpoint.
 It must select the `container` or `vm` namespace explicitly and may request host
