@@ -54,6 +54,12 @@ impl std::fmt::Debug for CatalogSourceDescriptor {
     }
 }
 
+/// An explicit software version published for an immutable image digest.
+/// Registry tags and rolling labels are not software versions.
+pub fn is_image_software_version(value: &str) -> bool {
+    value.len() <= crate::ENVIRONMENT_MAX_CATALOG_REFERENCE_BYTES && semver::Version::parse(value).is_ok()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CatalogSources {

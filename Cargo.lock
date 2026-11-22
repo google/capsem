@@ -1151,6 +1151,7 @@ dependencies = [
  "quote",
  "rmp",
  "rmp-serde",
+ "semver",
  "serde",
  "serde_bytes",
  "serde_json",
