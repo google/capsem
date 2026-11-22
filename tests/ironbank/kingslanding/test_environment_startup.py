@@ -468,6 +468,10 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
         (tool,) = [entry for entry in tool_list["tools"] if entry["original_name"] == "fixture_lookup"]
         assert tool["input_schema"]["properties"]["query"]["type"] == "string"
         assert tool["definition_digest"]
+        matching = {**tool_list, "tools": [tool]}
+        assert request(service, "GET", f"{route}/scoped/tools?search=%20FIXTURE_LOOKUP%20") == matching
+        assert request(service, "GET", f"{route}/scoped/tools?search=DEBUG%20CONTENT") == matching
+        assert request(service, "GET", f"{route}/scoped/tools?search=no-match") == {**tool_list, "tools": []}
         request(service, "GET", f"{route}/unknown/tools", expected=404)
 
         gateway = ServiceGateway(service)
@@ -492,6 +496,7 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
                 assert status == 200, grant
                 with closing(TcpHttpClient(gateway.base_url, f"{grant['access']['id']}.{secret}")) as agent:
                     assert agent.call_json("GET", f"{route}/scoped/tools") == (200, tool_list)
+                    assert agent.call_json("GET", f"{route}/scoped/tools?search=LOOKUP") == (200, matching)
                     assert agent.call_json("GET", f"/vms/{instances['blocked']}/mcps")[0] == 403
                     assert agent.call_json("POST", route + call, {"query": "inspect-only"})[0] == 403
 

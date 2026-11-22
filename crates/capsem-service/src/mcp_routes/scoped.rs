@@ -4,13 +4,13 @@ use crate::owner_connection::OwnerConnection;
 use crate::vm_files::ipc_command::{send_owner_command_guarded, IpcCommandError};
 use crate::{AppError, ServiceState};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
 use capsem_api::{
     AgentOperation, VmMcpRefreshResponse, VmMcpServer, VmMcpServerKind, VmMcpServersResponse, VmMcpTool,
-    VmMcpToolsResponse,
+    VmMcpToolsQuery, VmMcpToolsResponse,
 };
 use capsem_proto::ipc::{McpServerStatus, ProcessToService, ServiceToProcess};
 use capsem_proto::mcp_aggregator::McpServerRefreshOutcome;
@@ -57,6 +57,7 @@ pub(crate) async fn list_tools(
     actor: AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Path((id, server_id)): Path<(String, String)>,
+    Query(query): Query<VmMcpToolsQuery>,
 ) -> Result<Json<VmMcpToolsResponse>, AppError> {
     let owner = actor.session_owner(&state, &id, AgentOperation::Inspect)?;
     let servers = read_servers(&actor, &state, &owner).await?;
@@ -72,9 +73,18 @@ pub(crate) async fn list_tools(
     let ProcessToService::McpToolsResult { tools, .. } = inspect(&actor, &state, &owner, command).await? else {
         return Err(unavailable());
     };
+    let search = query.search.as_deref().unwrap_or_default().trim().to_lowercase();
     let mut tools: Vec<_> = tools
         .into_iter()
         .filter(|tool| tool.server_name == server_id)
+        .filter(|tool| {
+            search.is_empty()
+                || tool.namespaced_name.to_lowercase().contains(&search)
+                || tool
+                    .description
+                    .as_ref()
+                    .is_some_and(|desc| desc.to_lowercase().contains(&search))
+        })
         .map(|tool| {
             let definition = McpToolDef::from(tool);
             let definition_digest = capsem_core::mcp::compute_tool_hash(&definition);

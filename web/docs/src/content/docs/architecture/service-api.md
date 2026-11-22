@@ -106,7 +106,7 @@ their applied environment and mandatory corporate policy.
 | Method | Route | Contract |
 |---|---|---|
 | `GET` | `/vms/{id}/mcps` | List the MCP servers reported by a running sandbox. |
-| `GET` | `/vms/{id}/mcps/{server_id}/tools` | List a server's live tool definitions and original tool names. |
+| `GET` | `/vms/{id}/mcps/{server_id}/tools` | List a server's live tool definitions and original tool names. Add `search` to match tool names or descriptions. |
 | `POST` | `/vms/{id}/mcps/{server_id}/refresh` | Refresh one configured server's tool, resource, and prompt catalogs in the selected sandbox. |
 | `POST` | `/vms/{id}/mcps/{server_id}/tools/{tool_id}/call` | Pass a JSON arguments object to the original tool name, under the selected sandbox's policy. The response retains the MCP result or protocol error. |
 | `GET` | `/mcp/info` | Server count and whether the built-in `local` server is enabled. |
