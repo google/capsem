@@ -67,7 +67,9 @@ impl RuntimePolicySource {
             );
         }
         *current = Some(config.clone());
+        // Publish under the same write guard so competing loads notify in snapshot order.
         self.sandbox_mcps.send_replace(config.sandbox_mcps.clone());
+        drop(current);
         Ok(config)
     }
 
