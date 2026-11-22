@@ -108,7 +108,7 @@ def test_native_pii_filter_rewrites_only_the_saved_direction_in_each_sandbox(mon
             self.end_headers()
             self.wfile.write(payload)
 
-        def log_message(self, *_):
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     # Use the integration fixture's intercepted guest HTTP port and host lock.

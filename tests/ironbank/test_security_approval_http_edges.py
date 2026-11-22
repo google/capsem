@@ -22,7 +22,7 @@ from tests.ironbank.test_security_approval_lifecycle import (
     _echo_rows,
 )
 from tests.ironbank.test_security_approval_lifecycle import (
-    approval_vm as approval_vm,  # noqa: PLC0414 - re-export the pytest fixture
+    approval_vm as approval_vm,
 )
 
 pytestmark = pytest.mark.integration

@@ -138,10 +138,12 @@ def test_packed_host_mcp_refreshes_and_calls_a_tool_in_its_scoped_vm():
             inventory = environment_request(service, "GET", f"/vms/{vm_id}/mcps")
             assert structured(mcp.call_tool("capsem_mcp_servers", {"vm_id": vm_id})) == inventory
             listed = structured(mcp.call_tool("capsem_mcp_tool_list", {"vm_id": vm_id, "server_id": "local"}))
+            assert isinstance(listed, dict)
             assert listed == environment_request(service, "GET", f"/vms/{vm_id}/mcps/local/tools")
             matches = structured(mcp.call_tool("capsem_mcp_tool_search", {
                 "vm_id": vm_id, "server_id": "local", "search": "ECHO",
             }))
+            assert isinstance(matches, dict)
             assert matches == {**listed, "tools": [tool for tool in listed["tools"] if tool["original_name"] == "echo"]}
             assert [tool["original_name"] for tool in matches["tools"]] == ["echo"]
             refreshed = structured(mcp.call_tool("capsem_mcp_refresh", {"vm_id": vm_id, "server_id": "local"}))

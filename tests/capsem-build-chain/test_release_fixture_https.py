@@ -1,5 +1,6 @@
 import ssl
 import subprocess
+import urllib.error
 import urllib.request
 from pathlib import Path
 

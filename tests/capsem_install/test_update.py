@@ -12,13 +12,13 @@ import os
 import platform
 import shutil
 import subprocess
+import tomllib
 import urllib.request
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-import tomllib
 from blake3 import blake3
 from helpers.update_release import (
     _copy_user_dir_capsem,

@@ -1167,12 +1167,12 @@ def read_mcp_setup(fd):
         or not argv
         or not argv[0]
         or not all(isinstance(arg, str) and "\0" not in arg for arg in argv)
-        or workdir is not None and (
+        or (workdir is not None and (
             not isinstance(workdir, str)
             or not workdir.startswith("/")
             or "\0" in workdir
             or any(part in (".", "..") for part in workdir.split("/"))
-        )
+        ))
         or not isinstance(variables, dict)
         or not all(
             re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) and isinstance(value, str) and "\0" not in value

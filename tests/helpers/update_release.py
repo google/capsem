@@ -5,12 +5,12 @@ import json
 import os
 import re
 import shutil
+import tomllib
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-import tomllib
 from capsem_builder.release.tools.release_fixture_server import (
     ReleaseFixtureTLS,
     serve_release_handler,

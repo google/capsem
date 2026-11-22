@@ -3,7 +3,6 @@
 import json
 
 import pytest
-
 from capsem_builder.image.docker import generate_checksums
 
 
