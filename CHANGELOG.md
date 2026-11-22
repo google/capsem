@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Publish software versions for the Codex CLI, Claude Code, and Antigravity CLI images with the shared OCI catalog. Capsem 0.7.2 can still read the catalog.
 - Added: Authorize automatic image updates from a specific OCI repository up to a maximum software version. New sandboxes can use the resulting revision, and existing sandboxes keep their selected revision.
 - Added: Save published image versions alongside immutable digests and show both when reviewing an image update.
 - Changed: Manage desktop MCP servers and tool permissions from Settings → Environments, with review before saving each environment revision.

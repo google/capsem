@@ -4,6 +4,7 @@
 ARG BASE
 FROM ${BASE}
 ARG CODEX_VERSION=0.147.0
+LABEL org.capsem.software.version="${CODEX_VERSION}"
 USER root
 RUN npm install --global --no-fund --no-audit "@openai/codex@$CODEX_VERSION" \
     && npm cache clean --force

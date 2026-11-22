@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -190,8 +191,54 @@ def test_a_skipped_image_adds_no_version() -> None:
     assert catalog.versions(_records(built=False), REGISTRY) == {}
 
 
+def test_publication_preserves_the_catalog_shape_and_binds_versions_to_index_digests(tmp_path: Path) -> None:
+    records = tmp_path / "records"
+    records.mkdir()
+    first = _records()
+    for record in first:
+        if record["kind"] == "platform":
+            record["version"] = "1.4.2"
+    for index, record in enumerate(first):
+        (records / f"{index}.json").write_text(json.dumps(record))
+    catalog_path = tmp_path / "catalog.json"
+    versions_path = tmp_path / "image-versions.json"
+    args = ["--channel", "stable", "--registry", REGISTRY, "--records", str(records)]
+    catalog.main([*args, "--out", str(catalog_path), "--versions-out", str(versions_path)])
+    first_catalog = json.loads(catalog_path.read_text())
+    first_versions = json.loads(versions_path.read_text())
+    image = first_catalog["entries"]["dev"]["versions"][0]
+    assert "version" not in image
+    assert first_versions == {"schema_version": 1, "versions": {f"{REGISTRY}/dev@{INDEX}": "1.4.2"}}
+
+    for index, record in enumerate(first):
+        if record["kind"] == "platform":
+            record["version"] = "1.5.0-rc.1"
+        else:
+            record["digest"] = "sha256:" + "4" * 64
+        (records / f"{index}.json").write_text(json.dumps(record))
+    catalog.main([
+        *args, "--previous", str(catalog_path), "--previous-versions", str(versions_path),
+        "--out", str(catalog_path), "--versions-out", str(versions_path),
+    ])
+    merged = json.loads(versions_path.read_text())["versions"]
+    assert merged == {**first_versions["versions"], f"{REGISTRY}/dev@{first[-1]['digest']}": "1.5.0-rc.1"}
+
+
+def test_version_metadata_preserves_exact_published_labels() -> None:
+    document, _ = _merge(None, catalog.versions(_records(), REGISTRY))
+    existing = f"{REGISTRY}/dev@{INDEX}"
+    previous = {"schema_version": 1, "versions": {existing: "1.4.2"}}
+    assert catalog.merge_software_versions(previous, {}, document) == (previous, False)
+    with pytest.raises(catalog.CatalogError, match="changed for an existing digest"):
+        catalog.merge_software_versions(previous, {existing: "1.4.3"}, document)
+    with pytest.raises(catalog.CatalogError, match="unlisted image"):
+        catalog.merge_software_versions(
+            {"schema_version": 1, "versions": {f"{REGISTRY}/other@{INDEX}": "1.4.2"}}, {}, document,
+        )
+
+
 @pytest.mark.parametrize(
-    "defect", ["missing obom", "bad erofs", "mixed built", "mixed key", "orphan"]
+    "defect", ["missing obom", "bad erofs", "mixed built", "mixed key", "orphan", "mixed version", "bad version"]
 )
 def test_records_that_do_not_describe_one_build_are_refused(defect: str) -> None:
     records = _records()
@@ -204,8 +251,12 @@ def test_records_that_do_not_describe_one_build_are_refused(defect: str) -> None
         records[1]["built"] = False
     elif defect == "mixed key":
         records[1]["key"] = "k2"
-    else:
+    elif defect == "orphan":
         records.pop()
+    elif defect == "mixed version":
+        records[0]["version"] = "1.4.2"
+    else:
+        records[0]["version"] = records[1]["version"] = "1.4.2-01"
     with pytest.raises(catalog.CatalogError):
         catalog.versions(records, REGISTRY)
 

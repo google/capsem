@@ -4,6 +4,7 @@ ARG BASE
 FROM ${BASE}
 ARG TARGETARCH
 ARG CLAUDE_VERSION=2.1.229
+LABEL org.capsem.software.version="${CLAUDE_VERSION}"
 USER root
 RUN set -eu; \
     case "$TARGETARCH" in \
