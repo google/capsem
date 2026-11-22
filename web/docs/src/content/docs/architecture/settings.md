@@ -236,10 +236,10 @@ enforcement = "rules/enforcement.toml"
 sigma = "rules/detection.yaml"
 ```
 
-Rule edits never go through the settings save endpoint. Plugin and MCP
-permissions are edited through `/plugins/{plugin_id}/edit` and
-`/mcp/...` routes, which validate the whole next `settings.toml` and refuse
-anything corp already decides.
+Rule edits use the environment editor. Per-tool MCP permissions are part of
+a saved environment revision. The global `/plugins/{plugin_id}/edit` and
+`/mcp/default/edit` routes validate the whole next `settings.toml` and refuse
+settings controlled by corporate policy.
 
 ## Frontend Architecture
 

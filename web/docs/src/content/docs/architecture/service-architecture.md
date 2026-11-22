@@ -301,7 +301,6 @@ policy digest) before the route returns.
 | PATCH | `/mcp/default/edit` | Set the default MCP tool permission |
 | GET | `/mcp/servers/{server_id}/tools/list` | Tools for one MCP server, with effective permissions |
 | POST | `/mcp/servers/{server_id}/refresh` | Rediscover one server's tools in every running VM |
-| PATCH | `/mcp/servers/{server_id}/tools/{tool_id}/edit` | Allow, ask, or block one MCP tool |
 | POST | `/mcp/servers/{server_id}/tools/{tool_id}/call` | Call one MCP tool through a running VM |
 
 ### Service, Settings, Corp

@@ -111,7 +111,6 @@ over it.
 | `PATCH` | `/mcp/default/edit` | Set the default MCP tool permission. |
 | `GET` | `/mcp/servers/{server_id}/tools/list` | One server's discovered tools with effective permissions. |
 | `POST` | `/mcp/servers/{server_id}/refresh` | Rediscover one server's tools in every running VM. |
-| `PATCH` | `/mcp/servers/{server_id}/tools/{tool_id}/edit` | Allow, ask, or block one tool. |
 | `POST` | `/mcp/servers/{server_id}/tools/{tool_id}/call` | Call one tool through a running VM's aggregator, under that VM's policy. |
 
 There are no rule list, evaluate, or reload routes; rules are edited in

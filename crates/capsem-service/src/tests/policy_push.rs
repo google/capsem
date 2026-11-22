@@ -7,7 +7,7 @@
 use super::*;
 use crate::tests::OperatorRequestExt;
 
-use crate::mcp_routes::{handle_mcp_default_edit, handle_mcp_tool_edit, McpPermissionEditRequest};
+use crate::mcp_routes::{handle_mcp_default_edit, McpPermissionEditRequest};
 use crate::plugin_routes::{handle_plugin_update, PluginUpdate};
 use capsem_core::net::policy_config::{ActivePolicyFile, DetectionLevel, SecurityPluginMode, SecurityRuleAction};
 
@@ -116,7 +116,7 @@ async fn every_edit_route_materializes_and_reloads_running_vms() {
     let (state, sessions, _env) = state_with_running_vms(&dir, &["push-vm"]);
     let session_dir = &sessions[0];
     // One IPC connection per mutation route below.
-    let process = spawn_fake_process_reload_ack(&uds_path(&state, "push-vm"), 3);
+    let process = spawn_fake_process_reload_ack(&uds_path(&state, "push-vm"), 2);
 
     let _ = handle_mcp_default_edit(
         crate::tests::operator_actor(),
@@ -130,17 +130,6 @@ async fn every_edit_route_materializes_and_reloads_running_vms() {
         SecurityRuleAction::Block,
         "the tightened MCP default must be in the running session's active policy"
     );
-
-    let _ = handle_mcp_tool_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        Path(("wiki".to_string(), "search".to_string())),
-        permission(SecurityRuleAction::Block),
-    )
-    .await
-    .expect("mcp tool edit");
-    let rules = active_policy(session_dir).user_rules.profiles.rules;
-    assert_eq!(rules["mcp_wiki_search_permission"].action, SecurityRuleAction::Block);
 
     let Json(plugin) = handle_plugin_update(
         crate::tests::operator_actor(),
@@ -159,7 +148,7 @@ async fn every_edit_route_materializes_and_reloads_running_vms() {
         .await
         .expect("every mutation route must contact the running instance")
         .unwrap();
-    assert!(only_reloads(&received, 3), "each edit sends exactly one ReloadConfig");
+    assert!(only_reloads(&received, 2), "each edit sends exactly one ReloadConfig");
 }
 
 /// An edit the corp config owns is refused, and nothing is written or pushed.
@@ -317,11 +306,10 @@ async fn race_edit_b_against_held_edit_a(
         }
     });
 
-    let mut edit_a = tokio::spawn(handle_mcp_tool_edit(
+    let mut edit_a = tokio::spawn(handle_mcp_default_edit(
         crate::tests::operator_actor(),
         State(Arc::clone(&state)),
-        Path(("wiki".to_string(), "search".to_string())),
-        permission(SecurityRuleAction::Block),
+        permission(SecurityRuleAction::Ask),
     ));
     tokio::select! {
         () = held.notified() => {}
@@ -348,10 +336,9 @@ async fn race_edit_b_against_held_edit_a(
     active_policy(&sessions[0])
 }
 
-/// Two MCP edits: neither may be lost, and B's publication may not be
-/// acknowledged as A's.
+/// The second default edit wins, with each publication acknowledged in order.
 #[tokio::test]
-async fn concurrent_edits_keep_both_updates_and_their_own_acknowledgements() {
+async fn concurrent_default_edits_keep_their_own_acknowledgements() {
     let _env_lock = SETTINGS_ENV_LOCK.lock().await;
     let active = race_edit_b_against_held_edit_a(|state| {
         tokio::spawn(async move {
@@ -365,11 +352,6 @@ async fn concurrent_edits_keep_both_updates_and_their_own_acknowledgements() {
         })
     })
     .await;
-    assert!(active
-        .user_rules
-        .profiles
-        .rules
-        .contains_key("mcp_wiki_search_permission"));
     assert_eq!(active.user_rules.default["mcp"].action, SecurityRuleAction::Block);
 }
 
@@ -390,11 +372,7 @@ async fn a_plugin_edit_is_serialized_with_a_concurrent_mcp_edit() {
         })
     })
     .await;
-    assert!(active
-        .user_rules
-        .profiles
-        .rules
-        .contains_key("mcp_wiki_search_permission"));
+    assert_eq!(active.user_rules.default["mcp"].action, SecurityRuleAction::Ask);
     assert_eq!(active.plugins["dummy_pre_eicar"].mode, SecurityPluginMode::Block);
 }
 
@@ -442,41 +420,21 @@ async fn an_edit_is_recorded_in_the_host_ledger() {
     let dir = tempfile::tempdir().unwrap();
     let (state, _, _env) = state_with_running_vms(&dir, &[]);
 
-    let Json(response) = handle_mcp_tool_edit(
+    let Json(response) = handle_mcp_default_edit(
         crate::tests::operator_actor(),
         State(Arc::clone(&state)),
-        Path(("wiki".to_string(), "search".to_string())),
         permission(SecurityRuleAction::Ask),
     )
     .await
-    .expect("mcp tool edit");
+    .expect("mcp default edit");
 
     let mutation = &response["mutation"];
-    assert_eq!(mutation["target_kind"], "mcp_tool");
-    assert_eq!(mutation["target_key"], "wiki/search");
+    assert_eq!(mutation["target_kind"], "mcp_default");
+    assert_eq!(mutation["target_key"], "default.mcp");
     assert_eq!(mutation["operation"], "permission");
     assert_eq!(mutation["affected_path"], "settings.toml");
-    assert_eq!(mutation["rule_id"], "profiles.rules.mcp_wiki_search_permission");
+    assert_eq!(mutation["rule_id"], "default.mcp");
     assert_ne!(mutation["old_hash"], mutation["new_hash"]);
     let settings = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
-    assert!(settings.contains("mcp_wiki_search_permission"), "{settings}");
-}
-
-/// A tool of an MCP server nobody declared cannot be given a permission.
-#[tokio::test]
-async fn a_tool_of_an_undeclared_server_is_refused() {
-    let _env_lock = SETTINGS_ENV_LOCK.lock().await;
-    let dir = tempfile::tempdir().unwrap();
-    let (state, _, _env) = state_with_running_vms(&dir, &[]);
-
-    let error = handle_mcp_tool_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        Path(("nowhere".to_string(), "search".to_string())),
-        permission(SecurityRuleAction::Allow),
-    )
-    .await
-    .expect_err("undeclared server");
-
-    assert_eq!(error.status, StatusCode::BAD_REQUEST);
+    assert!(settings.contains("[default.mcp]"), "{settings}");
 }

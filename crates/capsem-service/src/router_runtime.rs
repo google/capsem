@@ -246,10 +246,6 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
             post(mcp_routes::handle_mcp_server_refresh),
         )
         .route(
-            "/mcp/servers/{server_id}/tools/{tool_id}/edit",
-            patch(mcp_routes::handle_mcp_tool_edit),
-        )
-        .route(
             "/mcp/servers/{server_id}/tools/{tool_id}/call",
             post(mcp_routes::handle_mcp_tool_call),
         )

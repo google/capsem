@@ -281,34 +281,6 @@ pub(super) async fn handle_mcp_default_edit(
     Ok(Json(json!({ "action": update.action, "mutation": event })))
 }
 
-/// PATCH /mcp/servers/{server_id}/tools/{tool_id}/edit -- allow, ask or
-/// block one tool in settings.toml.
-pub(super) async fn handle_mcp_tool_edit(
-    _actor: crate::caller_auth::AuthenticatedActor,
-    State(state): State<Arc<ServiceState>>,
-    Path((server_id, tool_id)): Path<(String, String)>,
-    Json(update): Json<McpPermissionEditRequest>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let target_key = format!("{server_id}/{tool_id}");
-    let route = MutationRoute {
-        name: "mcp_tool_edit",
-        target_kind: "mcp_tool",
-        target_key: &target_key,
-        operation: "permission",
-    };
-    let (server, tool, action) = (server_id.clone(), tool_id.clone(), update.action);
-    let event = apply_policy_mutation(&state, &_actor, route, move |edit, corp, actor| {
-        edit.set_mcp_tool_permission(corp, &server, &tool, action, actor)
-    })
-    .await?;
-    Ok(Json(json!({
-        "server_id": server_id,
-        "tool_id": tool_id,
-        "action": update.action,
-        "mutation": event,
-    })))
-}
-
 /// POST /mcp/servers/{server_id}/tools/{tool_id}/call -- call a tool through
 /// a running VM's aggregator, under that VM's policy.
 pub(super) async fn handle_mcp_tool_call(

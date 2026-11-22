@@ -3374,7 +3374,6 @@ unmeasured = [
     "/mcp/default/edit",
     "/mcp/servers/{server_id}/tools/list",
     "/mcp/servers/{server_id}/refresh",
-    "/mcp/servers/{server_id}/tools/{tool_id}/edit",
     "/mcp/servers/{server_id}/tools/{tool_id}/call",
     "/corp/reload",
     "/corp/validate",

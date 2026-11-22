@@ -90,7 +90,7 @@ approved = [
 ]
 
 [http]
-count = 146
+count = 145
 approved = [
   # Exact revision and generation-qualified wait planning for approved 0.7.3 scope.
   "GET /environments/{id}/revisions/{revision_id}/readiness",
@@ -244,6 +244,5 @@ approved = [
   "PATCH /mcp/default/edit",
   "GET /mcp/servers/{server_id}/tools/list",
   "POST /mcp/servers/{server_id}/refresh",
-  "PATCH /mcp/servers/{server_id}/tools/{tool_id}/edit",
   "POST /mcp/servers/{server_id}/tools/{tool_id}/call",
 ]

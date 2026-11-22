@@ -10,7 +10,6 @@ tests/ironbank/test_mcp_settings_ledger.py.
 
 import contextlib
 import json
-import tomllib
 
 import pytest
 from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB, EXEC_READY_TIMEOUT
@@ -72,6 +71,15 @@ class TestMcpTools:
 
 class TestRetiredMcpSecurity:
 
+    def test_global_per_tool_permission_edit_is_retired(self, client, service_env):
+        settings = service_env.home_dir / "settings.toml"
+        before = settings.read_bytes() if settings.exists() else None
+        status, body = client.call_json(
+            "PATCH", f"/mcp/servers/{SERVER}/tools/fetch_http/edit", {"action": "ask"}
+        )
+        assert status == 404, (status, body)
+        assert (settings.read_bytes() if settings.exists() else None) == before
+
     def test_retired_mcp_endpoints_are_burned(self, client):
         """Retired global MCP endpoints must not expose alternate authoring."""
         for method, path in [
@@ -100,38 +108,6 @@ class TestMcpToolsRefresh:
         assert resp.get("instances") == 0, (
             f"expected 0 instances, got {resp.get('instances')}: {resp}"
         )
-
-
-class TestMcpApprove:
-
-    def test_tool_permission_mutation_records_rule_for_uncached_tool(self, client, service_env):
-        """Tool permission edits are settings.toml rule mutations, not cache approvals."""
-        resp = client.patch(
-            f"/mcp/servers/{SERVER}/tools/not-a-real-tool/edit",
-            {"action": "ask"},
-        )
-        assert resp is not None, "tool permission mutation returned no body"
-        assert resp.get("server_id") == SERVER
-        assert resp.get("tool_id") == "not-a-real-tool"
-        assert resp.get("action") == "ask"
-        mutation = resp.get("mutation") or {}
-        assert mutation.get("category") == "mcp"
-        assert mutation.get("operation") == "permission"
-        assert mutation.get("filename") == "settings.toml"
-        rule_id = mutation["rule_id"]
-        assert rule_id.startswith("profiles.rules."), mutation
-
-        settings = tomllib.loads((service_env.home_dir / "settings.toml").read_text())
-        rule = settings["profiles"]["rules"][rule_id.removeprefix("profiles.rules.")]
-        assert rule["action"] == "ask"
-        assert 'mcp.tool_call.name == "not-a-real-tool"' in rule["match"]
-
-    def test_tool_permission_mutation_refuses_unconfigured_server(self, client):
-        status, resp = client.call_json(
-            "PATCH", "/mcp/servers/not-configured/tools/probe/edit", {"action": "block"}
-        )
-        assert status == 400, (status, resp)
-        assert "not-configured" in resp["error"]
 
 
 class TestMcpCall:

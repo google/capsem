@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Removed: The global per-tool MCP permission edit endpoint. Save tool permissions in the environment revision.
+
 - Fixed: Debian installs pull in the AppIndicator library used by the Linux tray.
 - Fixed: The TUI keeps the confirmation keys visible when a previous lifecycle action shows a status message.
 - Fixed: Active policy reloads stay bound to the VM generation that supplied the policy inputs.

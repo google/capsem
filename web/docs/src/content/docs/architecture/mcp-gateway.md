@@ -181,10 +181,9 @@ endpoint immediately.
 
 MCP servers are declared in the `[mcp]` table of `~/.capsem/settings.toml`;
 the corp config's `[mcp]` is laid over it (a corp server replaces the user's
-server of the same name, and a corp `server_enabled` entry wins). Tool
-permissions are set through the `/mcp/default/edit` and
-`/mcp/servers/{server_id}/tools/{tool_id}/edit` routes, which compile to
-security rules in `settings.toml` instead of exposing raw rule text to the UI.
+server of the same name, and a corp `server_enabled` entry wins). Set
+per-tool permissions on a saved environment under **Settings → Environments**.
+The `/mcp/default/edit` route sets the global default in `settings.toml`.
 
 ```toml
 [mcp]
