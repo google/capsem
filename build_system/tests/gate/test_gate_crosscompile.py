@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from capsem_builder.cache.views import ViewReceipt
 from capsem_builder.gate import cachelayout, crosscompile
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.content import RuntimeContent
+from capsem_builder.gate.context import Context
 from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.packageinputs import pinned_toolchain, resolve_channel
 from capsem_builder.gate.packagerail import PackageRail
@@ -1289,6 +1291,31 @@ def test_the_standalone_plan_keeps_the_exact_package_proof() -> None:
 
     assert "prove that exact package in systemd + KVM" in rendered
     assert "defer exact package proof" not in rendered
+
+
+@pytest.mark.parametrize("host_arch", ["arm64", "x86_64"])
+def test_standalone_content_is_a_prerequisite_of_the_builder(
+    host_arch: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("capsem_builder.gate.host.system", lambda: "Linux")
+    monkeypatch.setattr("capsem_builder.gate.host.machine", lambda: host_arch)
+    root = _checkout(tmp_path)
+    runner = RecordingRunner(root)
+    command = crosscompile.CrossCompileCommand(
+        runner,
+        Namespace(arch=TARGET.name, content_root=None, defer_proof=False),
+    )
+    plan = command.plan()
+    content = f"package.{TARGET.name}.content-preflight"
+
+    assert content in plan.after_of("host-image")
+    assert not plan.after_of(content)
+    if host_arch == TARGET.name:
+        assert content in plan.after_of("install.cache")
+
+    config = gate_config.load(root)
+    plan.validate(config)
+    plan.step_named(content).actions[0].perform(Context(runner, config, observing=True))
 
 
 def test_a_cross_target_skips_the_proof_and_says_why(
