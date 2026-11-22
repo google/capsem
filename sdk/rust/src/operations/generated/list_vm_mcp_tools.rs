@@ -5,6 +5,7 @@ use crate::transport::{CallOptions, Request, Transport};
 pub struct ListVmMcpToolsParams {
     pub id: String,
     pub server_id: String,
+    pub search: Option<String>,
 }
 
 pub async fn list_vm_mcp_tools(
@@ -12,10 +13,15 @@ pub async fn list_vm_mcp_tools(
     input: &ListVmMcpToolsParams,
     options: CallOptions,
 ) -> crate::Result<capsem_api::VmMcpToolsResponse> {
+    let mut query = vec![];
+    if let Some(value) = &input.search {
+        query.push(("search", value.to_string()));
+    }
     let path_id = input.id.to_string();
     let path_server_id = input.server_id.to_string();
     let request = Request {
         parameters: &[("id", path_id.as_str()), ("server_id", path_server_id.as_str())],
+        query: &query,
         options,
         ..Default::default()
     };

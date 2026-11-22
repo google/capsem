@@ -168,9 +168,19 @@ impl VM {
 
     /// List definitions reported by one of the running VM's MCP servers.
     pub async fn mcp_tools(&self, server_id: &str) -> Result<models::VmMcpToolsResponse> {
+        self.list_mcp_tools(server_id, None).await
+    }
+
+    /// Find live tool definitions by name or description in one MCP server.
+    pub async fn search_mcp_tools(&self, server_id: &str, search: &str) -> Result<models::VmMcpToolsResponse> {
+        self.list_mcp_tools(server_id, Some(search)).await
+    }
+
+    async fn list_mcp_tools(&self, server_id: &str, search: Option<&str>) -> Result<models::VmMcpToolsResponse> {
         let input = api::ListVmMcpToolsParams {
             id: self.resolve().await?,
             server_id: server_id.to_owned(),
+            search: search.map(str::to_owned),
         };
         let result = api::list_vm_mcp_tools(&self.client.transport, &input, self.client.options).await?;
         if result.vm_id != input.id || result.server_id != input.server_id {

@@ -116,12 +116,12 @@ class VM(Client):
             raise ValueError("sandbox MCP inventory identity changed")
         return result
 
-    async def mcp_tools(self, server_id: str, *,
+    async def mcp_tools(self, server_id: str, *, search: str | None = None,
                         request_timeout: float | None = None) -> models.VmMcpToolsResponse:
         """List definitions reported by one of the running VM's MCP servers."""
         vm_id = await self._resolve(request_timeout=request_timeout)
         result = await self._call(vm_id, api.list_vm_mcp_tools(
-            self._transport, id=vm_id, server_id=server_id, request_timeout=request_timeout,
+            self._transport, id=vm_id, server_id=server_id, search=search, request_timeout=request_timeout,
         ))
         if result.vm_id != vm_id or result.server_id != server_id:
             raise ValueError("sandbox MCP inventory identity changed")

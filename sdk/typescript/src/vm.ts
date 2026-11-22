@@ -90,9 +90,10 @@ export class VM extends Client {
     return result;
   }
   /** List definitions reported by one of the running VM's MCP servers. */
-  async mcpTools(serverId: string, options: CallOptions = {}): Promise<models.VmMcpToolsResponse> {
+  async mcpTools(serverId: string, {signal, timeoutMs, ...query}: CallOptions & {search?: string} = {}): Promise<models.VmMcpToolsResponse> {
+    const options = {signal, timeoutMs};
     const {transport, id} = await this.context(options);
-    const result = await api.listVmMcpTools(transport, {id, server_id: serverId}, options);
+    const result = await api.listVmMcpTools(transport, {id, server_id: serverId, ...query}, options);
     if (result.vm_id !== id || result.server_id !== serverId) {
       throw new Error('Sandbox MCP inventory identity changed');
     }

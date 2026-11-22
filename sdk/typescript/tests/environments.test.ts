@@ -129,6 +129,9 @@ it('checks the VM and server identity of live MCP inventory', async () => {
       }]};
       expect((await vm.mcpTools('library')).tools[0]?.input_schema).toEqual(inputSchema);
       expect(received.at(-1)?.url).toBe('/vms/vm-1/mcps/library/tools');
+      expect((await vm.mcpTools('library', {search: 'SEARCH &'})).tools[0]?.original_name).toBe('search');
+      const request = new URL(received.at(-1)?.url ?? '', 'http://gateway.test');
+      expect(request.searchParams.get('search')).toBe('SEARCH &');
       await expect(vm.mcpTools('other')).rejects.toThrow('inventory identity changed');
       payload = {...scope, vm_id: 'vm-2', server_id: 'library', tools: []};
       await expect(vm.mcpTools('library', {timeoutMs: 1000})).rejects.toThrow('inventory identity changed');
