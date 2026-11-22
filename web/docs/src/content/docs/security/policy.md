@@ -19,12 +19,12 @@ does not compile.
 
 ## Where Rules Live
 
-A session's policy is merged from three sources:
+The host policy is merged from these sources.
 
 | Source | File | May set |
 |---|---|---|
 | Built-in defaults | `crates/capsem-config/src/default_provider_rules.toml` (compiled in) | `default.*` rules, `ai.*` providers, plugin modes |
-| User | `~/.capsem/settings.toml` | `default`, `profiles.rules`, `rule_files`, `ai`, `plugins`, `mcp` |
+| User | `~/.capsem/settings.toml` | `default`, `rule_files`, `ai`, `plugins`, `mcp` |
 | Corp | `corp.toml` | `corp.rules`, `corp_rule_files`, `refresh_policy`, `network`, and everything the user may set |
 
 Corp wins: a corp rule replaces the user's rule of the same id, corp plugin
@@ -32,11 +32,13 @@ modes and MCP servers are laid over the user's, and `corp_locked` rules cannot
 be overridden. `settings.toml` that sets a corp-only key is refused. The
 service writes the merged result into each session's `vm/active_policy.toml`;
 capsem-process (`--active-policy`) and capsem-mcp-builtin
-(`CAPSEM_ACTIVE_POLICY`) read only that file. Every VM enforces the same
-policy; there is no per-VM policy selection.
+(`CAPSEM_ACTIVE_POLICY`) read only that file. A saved environment supplies its
+own access and detection rules for the sandbox alongside mandatory corporate
+policy. Use **Settings → Environments** to author environment rules.
 
-`profiles.rules` is the name of the user rule table, kept for compatibility of
-rule ids; it does not refer to a VM profile.
+Standalone enforcement packs use the `profiles.rules` namespace. Capsem
+refuses an inline `[profiles.rules]` table in `settings.toml` and directs
+the operator to the environment editor.
 
 ```toml
 [profiles.rules.skill_loaded]

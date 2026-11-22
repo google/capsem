@@ -142,7 +142,8 @@ materialized as settings-owned boot secrets.
 
 By default, the VM is air-gapped -- network traffic routes through Capsem's host
 network engine, where HTTP and DNS become first-party security events. Add
-allow/block behavior with rules in `~/.capsem/settings.toml` (or `corp.toml`):
+allow and block rules in **Settings → Environments**. The following examples
+use the TOML syntax for a standalone enforcement pack.
 
 ```toml
 [profiles.rules.allow_python_registry]

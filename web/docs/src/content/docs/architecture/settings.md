@@ -225,10 +225,14 @@ Accepts a batch of changes as `{ setting_id: value, ... }`. Behavior:
 Bool toggles use `save_settings` immediately. Text, number, file, and list
 changes accumulate locally and are sent as a batch when the user clicks Save.
 
-Security rules are stored under `profiles.rules` (the user rule table's name;
-it does not refer to a VM profile), `corp.rules`, or referenced rule files.
-`settings.toml` can point at shared rule packs (relative paths resolve next to
-`settings.toml`):
+Use **Settings → Environments** to edit access rules, detection rules, and MCP
+permissions. If an older `settings.toml` contains `[profiles.rules]`, copy the
+rules to a separate backup and remove that table. Recreate the rules in the
+environment editor before starting affected sandboxes. Capsem refuses to load
+the file while the legacy table is present.
+
+Existing `rule_files` references still load shared rule packs for sessions
+that use the host policy. Relative paths resolve next to `settings.toml`.
 
 ```toml
 [rule_files]

@@ -132,8 +132,10 @@ match = 'has(mcp.method)'
 }
 
 #[test]
-fn existing_managed_tool_permission_is_read_until_configuration_cutover() {
-    let existing = Home::new(
+fn referenced_managed_tool_permission_is_read() {
+    let existing = Home::new("[rule_files]\nenforcement = 'mcp.toml'\n");
+    std::fs::write(
+        existing.dir.path().join("mcp.toml"),
         r#"
 [profiles.rules.mcp_local_fetch_http_permission]
 name = "mcp_local_fetch_http_permission"
@@ -146,8 +148,9 @@ server = "local"
 tool = "fetch_http"
 operation = "permission"
 "#,
-    );
-    let settings = existing.loaded();
+    )
+    .unwrap();
+    let settings = super::super::loader::load_local_settings_file(&existing.path()).unwrap();
     let none = SettingsFile::default();
     assert_eq!(
         mcp_tool_permission(&settings, &none, "local", "fetch_http").unwrap(),

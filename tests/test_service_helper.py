@@ -196,19 +196,18 @@ def test_wait_assets_settled_polls_the_asset_status_route() -> None:
     assert client.paths == ["/assets/status", "/assets/status"]
 
 
-def test_settings_rule_replaces_only_its_own_table(tmp_path: Path) -> None:
+def test_settings_rule_updates_only_its_own_rule_in_the_referenced_pack(tmp_path: Path) -> None:
     grant = '[images]\nsources = ["127.0.0.1:5000"]\nadmit = ["127.0.0.1:5000"]\n'
     (tmp_path / "settings.toml").write_text(grant)
     write_settings_rule(tmp_path, "block_example", action="ask", match='http.host == "example.com"')
     write_settings_rule(tmp_path, "block_example", action="block", match='http.host == "example.com"')
     write_settings_rule(tmp_path, "other", action="allow", match="true")
 
-    text = (tmp_path / "settings.toml").read_text()
-    assert text.startswith(grant)
-    assert text.count("[profiles.rules.block_example]") == 1
-    settings = tomllib.loads(text)
-    assert settings["images"]["sources"] == ["127.0.0.1:5000"]
-    assert settings["profiles"]["rules"] == {
+    settings = tomllib.loads((tmp_path / "settings.toml").read_text())
+    assert settings["images"] == tomllib.loads(grant)["images"]
+    assert "profiles" not in settings
+    pack = tomllib.loads((tmp_path / settings["rule_files"]["enforcement"]).read_text())
+    assert pack["profiles"]["rules"] == {
         "block_example": {
             "name": "block_example",
             "action": "block",

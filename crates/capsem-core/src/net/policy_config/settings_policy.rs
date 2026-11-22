@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::loader::{load_settings_document, write_local_settings_document};
+use super::loader::{load_local_settings_document, write_local_settings_document};
 use super::provider_profile::ProviderRuleProfile;
 use super::security_rule_profile::{
     SecurityPluginConfig, SecurityRule, SecurityRuleAction, SecurityRuleManagedOperation, SecurityRuleManagedTarget,
@@ -102,7 +102,9 @@ impl SettingsPolicyEdit {
         let (old_hash, old_size) = content_identity(path)?;
         Ok(Self {
             path: path.to_path_buf(),
-            document: load_settings_document(path)?.unwrap_or_default(),
+            document: load_local_settings_document(path)
+                .map_err(|error| error.to_string())?
+                .unwrap_or_default(),
             old_hash,
             old_size,
         })

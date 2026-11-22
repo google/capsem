@@ -3,6 +3,45 @@ use std::collections::HashMap;
 mod catalog_sources;
 
 #[test]
+fn local_settings_reject_authored_profile_rules_without_rewriting_them() {
+    let root = tempfile::tempdir().unwrap();
+    let user = root.path().join("settings.toml");
+    for input in [
+        "[profiles.rules]\n",
+        "[profiles.rules.example]\ninvalid = true\n",
+        r#"["\u0070rofiles"."rules"]"#,
+        "profiles.rules = {}\n",
+    ] {
+        std::fs::write(&user, input).unwrap();
+        let error = load_local_settings_file(&user).unwrap_err();
+        assert!(error.contains("[profiles.rules]"), "{error}");
+        assert!(error.contains("Settings → Environments"), "{error}");
+        assert_eq!(std::fs::read_to_string(&user).unwrap(), input);
+    }
+    std::fs::write(&user, "# [profiles.rules]\n[profiles]\n").unwrap();
+    assert!(load_local_settings_file(&user).is_ok());
+}
+
+#[test]
+fn profile_rules_in_existing_rule_packs_and_corporate_documents_still_load() {
+    let root = tempfile::tempdir().unwrap();
+    let user = root.path().join("settings.toml");
+    let corporate = root.path().join("corp.toml");
+    let source = "[profiles.rules.example]\nname = 'example'\naction = 'block'\nmatch = 'has(http.host)'\n";
+    std::fs::write(root.path().join("rules.toml"), source).unwrap();
+    std::fs::write(&corporate, source).unwrap();
+    std::fs::write(&user, "[rule_files]\nenforcement = 'rules.toml'\n").unwrap();
+    let (settings, corp) = policy_files_from_paths(Some(&user), &[corporate]).unwrap();
+    assert!(settings.profiles.rules.contains_key("example"));
+    assert!(corp.profiles.rules.contains_key("example"));
+    assert!(write_local_settings_document(&user, &settings).is_err());
+    assert_eq!(
+        std::fs::read_to_string(&user).unwrap(),
+        "[rule_files]\nenforcement = 'rules.toml'\n"
+    );
+}
+
+#[test]
 fn enforcing_policy_refuses_any_broken_corporate_file() {
     let root = tempfile::tempdir().unwrap();
     let user = root.path().join("settings.toml");

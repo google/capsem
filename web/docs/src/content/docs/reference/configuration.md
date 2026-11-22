@@ -42,12 +42,15 @@ These preferences do not grant worker permissions or override security rules.
 
 ## Runtime policy
 
+Use **Settings → Environments** for custom sandbox rules. Capsem refuses
+`[profiles.rules]` in `settings.toml` and preserves the file. See
+[Enforcement rules](/reference/enforcement-rules/) for standalone rule packs.
+
 | Section | Contract |
 | --- | --- |
 | `rule_files` | User enforcement and Sigma file references. |
 | `corp_rule_files` | Corporate enforcement/Sigma file references and reporting endpoints. |
 | `providers` / `mcp` | Configured provider/server identities and scoped rules. |
-| `profiles.rules` | User rule group; see [Enforcement rules](/reference/enforcement-rules/). |
 | `corp.rules` | Corporate rule group; cannot be minted by a user rule file. |
 | `images` | Catalog selection, permitted fetch sources, and admitted images. Corporate image policy replaces the user's section. |
 | `catalogs` | Corporate source replacements for environment skill, rule and MCP catalogs. These descriptors reference independently published OCI data. |

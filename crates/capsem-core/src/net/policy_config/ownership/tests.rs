@@ -42,11 +42,6 @@ fn settings_toml_carries_the_user_policy() {
 [rule_files]
 enforcement = "enforcement.toml"
 
-[profiles.rules.block_http]
-name = "block_http"
-action = "block"
-match = 'has(http.host)'
-
 [default.http]
 name = "http"
 action = "allow"

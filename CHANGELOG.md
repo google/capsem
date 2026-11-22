@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: Legacy `[profiles.rules]` in `settings.toml` now stops settings loads and sandbox launches with migration guidance. Recreate rules in **Settings → Environments**.
 - Removed: The global per-tool MCP permission edit endpoint. Save tool permissions in the environment revision.
 
 - Fixed: Debian installs pull in the AppIndicator library used by the Linux tray.
