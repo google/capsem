@@ -38,8 +38,6 @@ from .errors import GateError
 from .proc import Runner
 from .productschema import InstallConfig
 
-_FIXTURE_INPUT = Path("/opt/capsem-release-fixture-input")
-_FIXTURE_RUNTIME = Path("/opt/capsem-release-fixture")
 _FIXTURE_FILES = (HOSTNAME_FILE, CERTIFICATE_FILE, PRIVATE_KEY_FILE)
 
 
@@ -140,7 +138,7 @@ class InstallContainer:
         self._release_fixture = fixture
 
     def release_fixture_environment(self) -> dict[str, str]:
-        return {FIXTURE_TLS_DIR_ENV: str(_FIXTURE_RUNTIME)} if self._release_fixture else {}
+        return {FIXTURE_TLS_DIR_ENV: self._settings.release_fixture_guest_dir} if self._release_fixture else {}
 
     # -- host capability ---------------------------------------------------
 
@@ -188,6 +186,8 @@ class InstallContainer:
         self._runner.note("Starting systemd container...")
         image = installimage.require_local_image(self._runner, self._config)
         fixture = self._release_fixture
+        fixture_input = Path(self._settings.release_fixture_input_mount)
+        fixture_guest = Path(self._settings.release_fixture_guest_dir)
         if fixture:
             options = [*options, "--add-host", f"{fixture.hostname}:127.0.0.1"]
         # A stable name plus a preemptive removal is what recovers from a
@@ -220,7 +220,7 @@ class InstallContainer:
                 *self._content_mounts(),
                 *(Mount.generated(str(path), str(path)) for path in self._inputs),
                 *(
-                    Mount.generated(str(fixture.directory / name), str(_FIXTURE_INPUT / name))
+                    Mount.generated(str(fixture.directory / name), str(fixture_input / name))
                     for name in _FIXTURE_FILES
                     if fixture
                 ),
@@ -231,12 +231,12 @@ class InstallContainer:
         if fixture:
             user = self._settings.guest_user.name
             self._docker.exec(
-                self.name, ["install", "-d", "-o", user, "-m", "0700", str(_FIXTURE_RUNTIME)]
+                self.name, ["install", "-d", "-o", user, "-m", "0700", str(fixture_guest)]
             )
             for name in _FIXTURE_FILES:
                 self._docker.exec(
                     self.name,
-                    ["install", "-o", user, "-m", "0400", str(_FIXTURE_INPUT / name), str(_FIXTURE_RUNTIME / name)],
+                    ["install", "-o", user, "-m", "0400", str(fixture_input / name), str(fixture_guest / name)],
                 )
 
     def verify_vm_device_access(self) -> None:

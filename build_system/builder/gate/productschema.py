@@ -122,6 +122,8 @@ class InstallConfig(Strict):
     venv: str
     source_cli: str
     mount: str
+    release_fixture_input_mount: str
+    release_fixture_guest_dir: str
     runtime_network: Literal[ContainerNetwork.NONE]
     channel: str
     manifest_version: str

@@ -300,6 +300,8 @@ venv = "/home/capsem/.venv-install-test"
 # but the privileged runtime is deliberately unable to run Cargo or Rustup.
 source_cli = "/opt/capsem/install-test/bin/capsem-current"
 mount = "/src"
+release_fixture_input_mount = "/opt/capsem-release-fixture-input"
+release_fixture_guest_dir = "/opt/capsem-release-fixture"
 channel = "local"
 manifest_version = "1.0.0"
 # The hands-on developer-machine path. It builds the same complete unsigned
