@@ -78,6 +78,36 @@ describe('api', () => {
     vi.useRealTimers();
   });
 
+  describe('sandbox MCP inventory', () => {
+    const generation = '00000000-0000-4000-8000-000000000041';
+    beforeEach(async () => {
+      mockFetch
+        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
+        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
+        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
+      await api.init();
+    });
+
+    it('uses the VM-scoped routes for the selected sandbox and server', async () => {
+      const signal = new AbortController().signal;
+      const context = { vm_id: 'session 1', owner_generation: generation };
+      mockFetch.mockReturnValueOnce(jsonResponse({ ...context, servers: [] }));
+      mockFetch.mockReturnValueOnce(jsonResponse({ ...context, server_id: 'review', tools: [] }));
+      expect(await api.listSandboxMcpServers('session 1', signal)).toMatchObject(context);
+      expect(await api.listSandboxMcpTools('session 1', 'review', signal)).toMatchObject(context);
+      expect(mockFetch.mock.calls.at(-2)?.[0]).toMatch(/\/vms\/session%201\/mcps$/);
+      expect(mockFetch.mock.calls.at(-1)?.[0]).toMatch(/\/vms\/session%201\/mcps\/review\/tools$/);
+    });
+
+    it('rejects inventory returned for a different sandbox or server', async () => {
+      const signal = new AbortController().signal;
+      mockFetch.mockReturnValueOnce(jsonResponse({ vm_id: 'other-vm', owner_generation: generation, servers: [] }));
+      mockFetch.mockReturnValueOnce(jsonResponse({ vm_id: 'requested-vm', owner_generation: generation, server_id: 'other-server', tools: [] }));
+      await expect(api.listSandboxMcpServers('requested-vm', signal)).rejects.toThrow('inventory identity changed');
+      await expect(api.listSandboxMcpTools('requested-vm', 'review', signal)).rejects.toThrow('inventory identity changed');
+    });
+  });
+
   // ---- init / healthCheck ----
 
   describe('init', () => {

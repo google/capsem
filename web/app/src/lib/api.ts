@@ -85,6 +85,18 @@ export function listEnvironmentRules(reference: EnvironmentRevisionReference, si
   return _sdk.call(transport => new Environments(transport).rules(reference, { signal }));
 }
 
+export async function listSandboxMcpServers(id: string, signal: AbortSignal) {
+  const result = await _sdk.call(transport => gateway.listVmMcps(transport, { id }, { signal }));
+  if (result.vm_id !== id) throw new Error('Sandbox MCP inventory identity changed.');
+  return result;
+}
+
+export async function listSandboxMcpTools(id: string, server: string, signal: AbortSignal) {
+  const result = await _sdk.call(transport => gateway.listVmMcpTools(transport, { id, server_id: server }, { signal }));
+  if (result.vm_id !== id || result.server_id !== server) throw new Error('Sandbox MCP inventory identity changed.');
+  return result;
+}
+
 export function listEnvironmentCatalog(kind: 'skills' | 'rules' | 'mcp', options: CatalogListOptions) {
   return _sdk.call<SkillCatalogListResponse | RuleCatalogListResponse | McpCatalogListResponse>(transport => {
     if (kind === 'skills') return new Skills(transport).list(options);
