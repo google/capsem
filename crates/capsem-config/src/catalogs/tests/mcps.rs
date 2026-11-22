@@ -26,7 +26,7 @@ fn catalog_mcp_requirements_describe_inputs_without_values_or_credentials() {
     let sandbox = json!({"kind":"sandbox","executable":"review","args":["--stdio"],"workdir":"/workspace",
         "variables":{"WORKSPACE":requirement},"secret_variables":{"TOKEN":{"description":"Service token","required":false}}});
     validate(catalog(remote.clone())).unwrap();
-    validate(catalog(sandbox.clone())).unwrap();
+    validate(catalog(sandbox)).unwrap();
 
     for definition in [
         json!({"kind":"remote","url":"https://example.org/mcp","binding_id":"local-state"}),
