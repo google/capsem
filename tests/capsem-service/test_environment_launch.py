@@ -12,9 +12,9 @@ from helpers.service import ServiceInstance, exec_output_text, vm_name
 pytestmark = pytest.mark.integration
 
 
-def _request(client, method, path, body=None):
+def _request(client, method, path, body=None, *, expected=200):
     status, result = client.call_json(method, path, body, timeout=60)
-    assert status == 200, (method, path, status, result)
+    assert status == expected, (method, path, status, result)
     return result
 
 
@@ -73,6 +73,10 @@ def test_environment_revision_survives_shared_edits_resume_and_fork():
         assert _environment(client, vm, reference) == first_generation
         _request(client, "POST", "/corp/reload", {})
         assert _environment(client, vm, reference) == first_generation
+        running_plan = _request(client, "GET", f"/vms/{vm}/readiness?intent=start")["selection"]
+        assert running_plan == {
+            "id": vm, "running": True, "generation": first_generation, "environment": reference,
+        }
         _request(client, "POST", f"/vms/{vm}/stop", {})
         stopped = _request(client, "GET", f"/vms/{vm}/info")["environment"]
         assert stopped["desired"] == reference
@@ -81,14 +85,39 @@ def test_environment_revision_survives_shared_edits_resume_and_fork():
         assert stopped["owner_generation"] is None
         assert stopped["policy_digest"] is None
         assert stopped["pending_restart"] is None
-        _request(client, "POST", f"/vms/{vm}/resume", {})
+        stopped_plan = _request(client, "GET", f"/vms/{vm}/readiness?intent=start")["selection"]
+        assert stopped_plan == {**running_plan, "running": False}
+        _request(client, "POST", f"/vms/{vm}/resume", {"expected": running_plan}, expected=409)
+        _request(client, "POST", f"/vms/{vm}/start", {
+            "expected": {**stopped_plan, "environment": edited["result"]},
+        }, expected=409)
+        assert _request(client, "GET", f"/vms/{vm}/info")["environment"] == stopped
+        _request(client, "POST", f"/vms/{vm}/resume", {"expected": stopped_plan})
         resumed_generation = _environment(client, vm, reference)
         assert resumed_generation != first_generation
-        fork = _request(client, "POST", f"/vms/{vm}/fork", {"name": vm_name("env-fork")})
+        _request(client, "POST", f"/vms/{vm}/resume", {"expected": stopped_plan}, expected=409)
+        _request(client, "POST", f"/vms/{vm}/start", {
+            "expected": {**running_plan, "generation": str(uuid.uuid4())},
+        }, expected=409)
+        fork_plan = _request(client, "GET", f"/vms/{vm}/readiness?intent=fork")["selection"]
+        assert fork_plan == {**running_plan, "generation": resumed_generation}
+        fork = _request(client, "POST", f"/vms/{vm}/fork", {"name": vm_name("env-fork"), "expected": fork_plan})
         created.append(fork["id"])
+        _request(client, "POST", f'/vms/{fork["id"]}/resume', {"expected": fork_plan}, expected=400)
+        assert _request(client, "GET", f'/vms/{fork["id"]}/info')["environment"]["owner_generation"] is None
         _request(client, "POST", f'/vms/{fork["id"]}/resume', {})
         fork_generation = _environment(client, fork["id"], reference)
         assert fork_generation not in {first_generation, resumed_generation}
+
+        clone_plan = _request(client, "GET", f"/vms/{vm}/readiness?intent=clone")["selection"]
+        assert clone_plan == fork_plan
+        clone = _request(client, "POST", "/vms/create", {
+            "name": vm_name("env-clone"), "from": vm, "expected_source": clone_plan,
+            "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
+        })
+        created.append(clone["id"])
+        clone_generation = _environment(client, clone["id"], reference)
+        assert clone_generation not in {first_generation, resumed_generation, fork_generation}
         assert _environment(client, vm, reference) == resumed_generation
     finally:
         try:
