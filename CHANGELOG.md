@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Refresh MCP discovery for one server in a running sandbox through the SDKs and host MCP server.
+
 - Added: Invoke an MCP tool through a specific running sandbox's policy using the SDKs and host MCP server.
 
 - Changed: Legacy `[profiles.rules]` in `settings.toml` now stops settings loads and sandbox launches with migration guidance. Recreate rules in **Settings → Environments**.

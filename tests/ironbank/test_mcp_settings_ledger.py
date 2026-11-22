@@ -137,7 +137,7 @@ def _host_vm_mcp(mcp, vm_id: str, method: str, params: dict):
     return _mcp_exec_reply(result)
 
 
-def test_packed_host_mcp_calls_a_tool_in_its_scoped_vm():
+def test_packed_host_mcp_refreshes_and_calls_a_tool_in_its_scoped_vm():
     service = ServiceInstance(isolated_corp_config=True)
     try:
         service.start()
@@ -158,6 +158,11 @@ def test_packed_host_mcp_calls_a_tool_in_its_scoped_vm():
         with delegated_vm_access(service, client, vm_id) as access, packed_npm_mcp(
             gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
         ) as mcp:
+            inventory = environment_request(service, "GET", f"/vms/{vm_id}/mcps")
+            refreshed = structured(mcp.call_tool("capsem_mcp_refresh", {"vm_id": vm_id, "server_id": "local"}))
+            assert refreshed == {
+                "vm_id": vm_id, "owner_generation": inventory["owner_generation"], "server_id": "local",
+            }
             result = mcp.call_tool("capsem_mcp_tool_call", {
                 "vm_id": vm_id, "server_id": "local", "tool_id": "echo",
                 "arguments": {"text": "packed host echo"},

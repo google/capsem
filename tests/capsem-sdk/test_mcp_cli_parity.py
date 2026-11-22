@@ -44,7 +44,8 @@ MCP_TO_CLI: dict[str, str | tuple[None, str]] = {
     # MCP bridge
     "capsem_mcp_servers": "mcp servers",
     "capsem_mcp_tools": "mcp tools",
-    "capsem_mcp_refresh": "mcp refresh",
+    "capsem_mcp_refresh": (None, "refreshes discovery for one sandbox MCP server"),
+    "capsem_mcp_tool_call": (None, "calls a tool through one sandbox MCP server"),
     # MCP-only: bridges / AI-caller helpers with no CLI analog
     "capsem_read_file": (
         None,
@@ -122,6 +123,7 @@ CLI_ONLY: dict[str, str] = {
     "requests list": "operator environment approval inbox",
     "requests resolve": "operator decision or authenticated requester withdrawal",
     "mcp call": "operator gateway invocation without an equivalent host MCP tool",
+    "mcp refresh": "legacy global discovery command pending retirement",
     # MCP sub-namespace: not every entry has a tool
 }
 

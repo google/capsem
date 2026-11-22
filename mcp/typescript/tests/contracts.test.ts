@@ -32,7 +32,7 @@ describe('contracts', () => {
         }],
         '/mcp/default/info': {action: 'allow', source: 'settings'},
         '/mcp/servers/local/tools/list': [],
-        '/mcp/servers/local/refresh': {instances: 1, server_id: 'local', success: true},
+        [`/vms/${vmId}/mcps/local/refresh`]: {vm_id: vmId, owner_generation: vmId, server_id: 'local'},
         [toolCallPath]: {jsonrpc: '2.0', id: 1, result: toolResult},
       };
       if (!(path in fixtures)) return response.writeHead(404).end();
@@ -98,14 +98,13 @@ describe('contracts', () => {
       {name: 'capsem_mcp_servers', arguments: {}},
       {name: 'capsem_mcp_default', arguments: {}},
       {name: 'capsem_mcp_tools', arguments: {server_id: 'local'}},
-      {name: 'capsem_mcp_refresh', arguments: {server_id: 'local'}},
+      {name: 'capsem_mcp_refresh', arguments: {vm_id: vmId, server_id: 'local'}},
     ];
     for (const call of calls) expect((await client.callTool(call)).isError, call.name).not.toBe(true);
-    // Each server-scoped tool resolves its server by name from the list first.
     expect(requests.map(request => [request.method, request.url])).toEqual([
       ['GET', '/mcp/info'], ['GET', '/mcp/servers/list'], ['GET', '/mcp/default/info'],
       ['GET', '/mcp/servers/list'], ['GET', '/mcp/servers/local/tools/list'],
-      ['GET', '/mcp/servers/list'], ['POST', '/mcp/servers/local/refresh'],
+      ['POST', `/vms/${vmId}/mcps/local/refresh`],
     ]);
   });
 
