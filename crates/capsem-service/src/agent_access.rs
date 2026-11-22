@@ -15,6 +15,10 @@ use capsem_core::{
     managed_sessions::{Capability, LeaseClock},
 };
 use capsem_logger::{HostEvent, HostEventKind};
+use capsem_proto::{
+    framing::{decode_record, encode_record},
+    repeated::MAX_ENCODED_EVENT_BYTES,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{caller_auth::AuthenticatedActor, AppError, ServiceState};
@@ -87,7 +91,7 @@ async fn historically_issued(state: &ServiceState, id: &str) -> Result<bool, App
             return Ok(false);
         }
         for (row_id, event) in page {
-            let issued: Issued = rmp_serde::from_slice(&event.detail).map_err(unavailable)?;
+            let issued: Issued = decode_record(&event.detail, MAX_ENCODED_EVENT_BYTES).map_err(unavailable)?;
             if issued.access_id == id {
                 return Ok(true);
             }
@@ -140,12 +144,15 @@ pub(crate) async fn issue(
             if historically_issued(&state, &request.request_id).await? {
                 return Err(failure(Failure::Closed));
             }
-            let detail = rmp_serde::to_vec_named(&Issued {
-                access_id: request.request_id,
-                epoch: state.caller_authority.agents.epoch().to_string(),
-                scope: request.scope,
-                lease_seconds: request.lease_seconds,
-            })
+            let detail = encode_record(
+                &Issued {
+                    access_id: request.request_id,
+                    epoch: state.caller_authority.agents.epoch().to_string(),
+                    scope: request.scope,
+                    lease_seconds: request.lease_seconds,
+                },
+                MAX_ENCODED_EVENT_BYTES,
+            )
             .map_err(unavailable)?;
             audit(&state, actor.evidence().ledger_id(), HostEventKind::GrantMinted, detail).await?;
             let grant = admission.commit(|| LeaseClock::now().ok()).map_err(failure)?;
@@ -169,10 +176,13 @@ pub(crate) async fn revoke(
     }
     // No await occurs before live authority is cancelled. Failed audit never
     // reinstates the credential; the operator can safely retry this DELETE.
-    let detail = rmp_serde::to_vec_named(&Revoked {
-        access_id: id,
-        epoch: state.caller_authority.agents.epoch().to_string(),
-    })
+    let detail = encode_record(
+        &Revoked {
+            access_id: id,
+            epoch: state.caller_authority.agents.epoch().to_string(),
+        },
+        MAX_ENCODED_EVENT_BYTES,
+    )
     .map_err(unavailable)?;
     audit(
         &state,

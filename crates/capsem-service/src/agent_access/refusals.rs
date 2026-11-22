@@ -4,6 +4,7 @@ use axum::{
     http::{Method, StatusCode},
 };
 use capsem_api::CallerActor;
+use capsem_proto::{framing::encode_record, repeated::MAX_ENCODED_EVENT_BYTES};
 use serde::Serialize;
 
 use crate::{AppError, ServiceState};
@@ -93,7 +94,7 @@ pub(crate) async fn record_authentication(state: &ServiceState, actor: Option<Ca
 }
 
 async fn record_detail(state: &ServiceState, actor: Option<CallerActor>, detail: Detail<'_>) -> Result<(), AppError> {
-    let detail = rmp_serde::to_vec_named(&detail).map_err(super::unavailable)?;
+    let detail = encode_record(&detail, MAX_ENCODED_EVENT_BYTES).map_err(super::unavailable)?;
     let actor = actor.map_or_else(|| "unauthenticated".to_owned(), |actor| actor.ledger_id());
     super::audit(state, actor, capsem_logger::HostEventKind::AccessDenied, detail).await
 }
