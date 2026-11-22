@@ -95,8 +95,9 @@ impl DbHandle {
                 )?
                 .pop()
                 .ok_or("required environment snapshot payload is missing")?;
-                let specification: EnvironmentSpecification = rmp_serde::from_slice(&body.bytes)
-                    .map_err(|_| "invalid archived environment specification encoding")?;
+                let specification: EnvironmentSpecification =
+                    capsem_proto::framing::decode_record(&body.bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+                        .map_err(|_| "invalid archived environment specification encoding")?;
                 specification
                     .validate()
                     .map_err(|_| "invalid archived environment specification")?;

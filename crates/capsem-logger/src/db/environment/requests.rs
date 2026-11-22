@@ -180,7 +180,8 @@ impl DbHandle {
                 .pop()
                 .ok_or("required environment request payload is missing")?;
                 let payload: EnvironmentRequestPayload =
-                    rmp_serde::from_slice(&body.bytes).map_err(|_| "invalid archived environment request encoding")?;
+                    capsem_proto::framing::decode_record(&body.bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+                        .map_err(|_| "invalid archived environment request encoding")?;
                 if payload.source_revision() != record.source.as_ref() {
                     return Err("environment request source metadata does not match its archived intent".into());
                 }

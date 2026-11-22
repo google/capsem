@@ -51,7 +51,8 @@ fn required_payload(
 ) -> rusqlite::Result<EnvironmentRequestPayload> {
     let bytes = bodies.read_required_bytes(conn, &request.payload_event_id, ENVIRONMENT_REQUEST_SOURCE)?;
     let payload: EnvironmentRequestPayload =
-        rmp_serde::from_slice(&bytes).map_err(|_| invalid("invalid archived environment request payload"))?;
+        capsem_proto::framing::decode_record(&bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+            .map_err(|_| invalid("invalid archived environment request payload"))?;
     if payload.kind() != request.kind {
         return Err(invalid(
             "environment request kind metadata does not match its archived intent",

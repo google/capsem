@@ -10,7 +10,8 @@ use rusqlite::OptionalExtension;
 
 fn specification(bytes: &[u8]) -> rusqlite::Result<EnvironmentSpecification> {
     let spec: EnvironmentSpecification =
-        rmp_serde::from_slice(bytes).map_err(|_| invalid("invalid archived environment purge source"))?;
+        capsem_proto::framing::decode_record(bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+            .map_err(|_| invalid("invalid archived environment purge source"))?;
     spec.validate()
         .map_err(|_| invalid("invalid archived environment purge specification"))?;
     Ok(spec)
@@ -138,7 +139,8 @@ pub(super) fn prepare(
         let event: String = row.get(1)?;
         let bytes = BodyArchive::read_required_bytes_with_reader(conn, &reader, &event, ENVIRONMENT_REQUEST_SOURCE)?;
         let payload: EnvironmentRequestPayload =
-            rmp_serde::from_slice(&bytes).map_err(|_| invalid("invalid archived purge proposal"))?;
+            capsem_proto::framing::decode_record(&bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+                .map_err(|_| invalid("invalid archived purge proposal"))?;
         let variables = match &payload {
             EnvironmentRequestPayload::Change { specification }
             | EnvironmentRequestPayload::ImageUpdate { specification } => {

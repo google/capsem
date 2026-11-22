@@ -113,7 +113,8 @@ pub(super) fn committed_specification(
 ) -> rusqlite::Result<capsem_config::environment::EnvironmentSpecification> {
     let revision = committed_parent(conn, &reference.environment_id, &reference.revision_id, true)?;
     let bytes = bodies.read_required_bytes(conn, &revision.payload_event_id, ENVIRONMENT_REVISION_SOURCE)?;
-    rmp_serde::from_slice(&bytes).map_err(|_| invalid("invalid archived committed environment specification"))
+    capsem_proto::framing::decode_record(&bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+        .map_err(|_| invalid("invalid archived committed environment specification"))
 }
 
 pub(super) fn prepare_revision(

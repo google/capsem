@@ -158,7 +158,8 @@ fn redact_payload(source: &str, bytes: &[u8], key: &str) -> Result<Vec<u8>, Stri
             .map_err(|_| "redacted revision exceeds its byte budget".into())
     } else {
         let mut payload: EnvironmentRequestPayload =
-            rmp_serde::from_slice(bytes).map_err(|_| "invalid purge proposal payload")?;
+            capsem_proto::framing::decode_record(bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+                .map_err(|_| "invalid purge proposal payload")?;
         match &mut payload {
             EnvironmentRequestPayload::Change { specification }
             | EnvironmentRequestPayload::ImageUpdate { specification } => {
@@ -182,7 +183,8 @@ fn matches_value(source: &str, bytes: &[u8], key: &str, selected: &str) -> Resul
         Ok(spec.variables.get(key).is_some_and(|value| value == selected))
     } else {
         let payload: EnvironmentRequestPayload =
-            rmp_serde::from_slice(bytes).map_err(|_| "invalid purge scope proposal")?;
+            capsem_proto::framing::decode_record(bytes, capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES)
+                .map_err(|_| "invalid purge scope proposal")?;
         match payload {
             EnvironmentRequestPayload::Change { specification }
             | EnvironmentRequestPayload::ImageUpdate { specification } => {
