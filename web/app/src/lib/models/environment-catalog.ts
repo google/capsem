@@ -1,8 +1,8 @@
 import { CatalogAvailability, CatalogRefreshError, EnvironmentDraftSchema, type CatalogStatus, type EnvironmentCapabilityDecision, type EnvironmentCatalogPin, type EnvironmentMcpDefinition, type EnvironmentMcpDefinitionRemote, type EnvironmentMcpDefinitionSandbox, type EnvironmentMcpPermissions } from '@capsem/sdk';
+import type { CatalogRuleParameter, EnvironmentRuleParameter, RuleCatalogDetailResponse } from '@capsem/sdk';
 import { environmentSections, sameEnvironmentValue, type EnvironmentDraft, type McpCatalogInput } from './environment-editor';
 
-type SkillOrRuleSection = 'skills' | 'access' | 'detection';
-type CatalogDraftSection = SkillOrRuleSection | 'mcps';
+type CatalogDraftSection = 'skills' | 'access' | 'detection' | 'mcps';
 
 function readSection(value: string, section: CatalogDraftSection): EnvironmentDraft {
   try {
@@ -26,18 +26,14 @@ export function currentCatalogSelection(value: string, section: CatalogDraftSect
   }
 }
 
-export function stageCatalogSelection(value: string, section: SkillOrRuleSection, pin: EnvironmentCatalogPin): string {
-  const draft = readSection(value, section);
-  const entries = selected(draft, section);
+export function stageSkillCatalogSelection(value: string, pin: EnvironmentCatalogPin): string {
+  const { skills } = readSection(value, 'skills');
+  const entries = skills?.selected ?? [];
   const previous = entries.find(item => item.id === pin.id);
   if (previous?.version === pin.version && !previous.expected_catalog) return value;
   const selection = catalogSelector(pin);
   const replacement = previous ? entries.map(item => item.id === pin.id ? selection : item) : [...entries, selection];
-  if (section === 'skills') return JSON.stringify({ ...draft.skills, selected: replacement }, null, 2);
-  const rules = draft[section];
-  const parameters = { ...rules?.parameters };
-  if (previous && previous.version !== pin.version) delete parameters[pin.id];
-  return JSON.stringify({ ...rules, catalog: { ...rules?.catalog, selected: replacement }, parameters }, null, 2);
+  return JSON.stringify({ ...skills, selected: replacement }, null, 2);
 }
 
 export function catalogSelector(pin: EnvironmentCatalogPin) {
@@ -46,6 +42,51 @@ export function catalogSelector(pin: EnvironmentCatalogPin) {
 
 export function matchesCatalogPin(reference: { reference: string; digest: string }, pin: EnvironmentCatalogPin) {
   return reference.reference === pin.catalog_reference && reference.digest === pin.resolved_digest;
+}
+
+export type RuleParameterValues = Record<string, EnvironmentRuleParameter>;
+
+export function currentRuleParameters(value: string, section: 'access' | 'detection', id: string) {
+  try {
+    const parameters = readSection(value, section)[section]?.parameters;
+    return parameters && Object.hasOwn(parameters, id) ? parameters[id] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function validRuleParameter(parameter: CatalogRuleParameter, value: EnvironmentRuleParameter) {
+  switch (parameter.type) {
+    case 'boolean': return typeof value === 'boolean';
+    case 'integer': return typeof value === 'number' && Number.isSafeInteger(value) && value >= parameter.min && value <= parameter.max;
+    case 'choice': return typeof value === 'string' && parameter.choices.includes(value);
+    case 'text': return typeof value === 'string' && (value !== '' || parameter.allow_empty === true)
+      && !/\p{Cc}/u.test(value.replace(/[\r\n\t]/g, '')) && new TextEncoder().encode(value).length <= parameter.max_bytes;
+  }
+}
+
+export function stageRuleCatalogSelection(
+  value: string, detail: RuleCatalogDetailResponse, values: RuleParameterValues, saved?: EnvironmentCatalogPin,
+): string {
+  const section = detail.definition.kind;
+  const pin = detail.selection;
+  const rules = readSection(value, section)[section];
+  const retained = saved?.id === pin.id && saved.version === pin.version;
+  if (retained && !matchesCatalogPin(catalogSelector(saved).expected_catalog, pin)) {
+    throw new Error('This rule version differs from the saved digest. Choose a new version to replace it.');
+  }
+  for (const [name, input] of Object.entries(values)) {
+    if (!Object.hasOwn(detail.parameters, name) || !validRuleParameter(detail.parameters[name], input)) {
+      throw new Error(`Rule parameter ${name} does not match the published type or limits.`);
+    }
+  }
+  const entries = rules?.catalog?.selected ?? [];
+  const selection = retained ? { id: pin.id, version: pin.version } : catalogSelector(pin);
+  const replacement = entries.some(entry => entry.id === pin.id)
+    ? entries.map(entry => entry.id === pin.id ? selection : entry) : [...entries, selection];
+  const parameters = Object.entries(rules?.parameters ?? {}).filter(([id]) => id !== pin.id);
+  if (Object.keys(values).length) parameters.push([pin.id, values]);
+  return JSON.stringify({ ...rules, catalog: { ...rules?.catalog, selected: replacement }, parameters: Object.fromEntries(parameters) }, null, 2);
 }
 
 export function mcpCatalogDraft(value: string) {

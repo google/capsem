@@ -372,7 +372,9 @@
         </div>
       {/if}
       <EnvironmentFields bind:fields reference={base} pin={current?.document.specification.image?.resolved_digest}
-        savedMcpPins={current?.document.specification.mcps?.catalog?.selected} savedRepositories={current?.document.specification.repositories} />
+        savedMcpPins={current?.document.specification.mcps?.catalog?.selected} savedRepositories={current?.document.specification.repositories}
+        savedRulePins={{ access: current?.document.specification.access?.catalog?.selected,
+          detection: current?.document.specification.detection?.catalog?.selected }} />
     {:else if imageReview && phase !== 'saved'}
       <p><strong>{imageReview.available.reference}</strong> will use this digest in new sandboxes. Existing sandboxes keep their selected revision after restart.</p>
       <dl class="space-y-2">

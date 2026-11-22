@@ -8,19 +8,21 @@
   import { environmentCatalogStatus, getPublishedMcp, getPublishedRule, getPublishedSkill, listEnvironmentCatalog } from '../../api';
   import { ApiError } from '../../gateway-sdk';
   import {
-    catalogSelector, catalogStatusText, currentCatalogSelection, matchesCatalogPin, mcpCatalogDraft,
-    removeMcpCatalogSelection, stageCatalogSelection, stageMcpCatalogSelection,
+    catalogSelector, catalogStatusText, currentCatalogSelection, currentRuleParameters, matchesCatalogPin, mcpCatalogDraft,
+    removeMcpCatalogSelection, stageMcpCatalogSelection, stageRuleCatalogSelection, stageSkillCatalogSelection, type RuleParameterValues,
   } from '../../models/environment-catalog';
   import type { EnvironmentFields, McpCatalogInput } from '../../models/environment-editor';
   import { sessionActionError } from '../../models/session-action-error';
   import EnvironmentMcpCatalogInputs from './EnvironmentMcpCatalogInputs.svelte';
+  import EnvironmentRuleCatalogInputs from './EnvironmentRuleCatalogInputs.svelte';
 
   type Row = { metadata: CatalogEntryMetadata; entryKind?: CatalogRuleKind | McpCatalogKind };
 
-  let { kind, sections = $bindable(), savedMcpPins = [] }: {
+  let { kind, sections = $bindable(), savedMcpPins = [], savedRulePins }: {
     kind: 'skills' | 'rules' | 'mcp';
     sections: EnvironmentFields['sections'];
     savedMcpPins?: EnvironmentCatalogPin[];
+    savedRulePins?: Partial<Record<'access' | 'detection', EnvironmentCatalogPin[]>>;
   } = $props();
   const id = $props.id();
   const button = 'rounded-md border border-line-2 px-2.5 py-1.5 text-xs font-medium hover:bg-muted-hover';
@@ -49,9 +51,14 @@
   const current = $derived(detail ? currentCatalogSelection(sections[target], target, detail.selection.id) : undefined);
   const savedMcp = $derived(target === 'mcps' && detail
     ? savedMcpPins.find(pin => pin.id === detail?.selection.id && pin.version === detail?.selection.version) : undefined);
-  const expected = $derived(current?.expected_catalog ?? (savedMcp ? catalogSelector(savedMcp).expected_catalog : null));
+  const savedRule = $derived(detail && (target === 'access' || target === 'detection')
+    ? savedRulePins?.[target]?.find(pin => pin.id === detail?.selection.id && pin.version === detail?.selection.version) : undefined);
+  const savedPin = $derived(savedMcp ?? savedRule);
+  const expected = $derived(current?.expected_catalog ?? (savedPin ? catalogSelector(savedPin).expected_catalog : null));
   const sameSelection = $derived(!!detail && current?.version === detail.selection.version
     && (!expected || matchesCatalogPin(expected, detail.selection)));
+  const currentRuleInput = $derived(sameSelection && detail && (target === 'access' || target === 'detection')
+    ? currentRuleParameters(sections[target], target, detail.selection.id) : undefined);
   const mcpDraft = $derived(kind === 'mcp' ? mcpCatalogDraft(sections.mcps) : undefined);
   const mcpInputs = $derived(mcpDraft?.catalog_configuration ?? {});
   const currentMcpInput = $derived(sameSelection && detail && Object.hasOwn(mcpInputs, detail.selection.id)
@@ -156,9 +163,8 @@
   function stage(pin: EnvironmentCatalogPin, input: McpCatalogInput = {}) {
     try {
       const updating = target === 'mcps' && current;
-      sections[target] = target === 'mcps'
-        ? stageMcpCatalogSelection(sections.mcps, pin, input, savedMcp)
-        : stageCatalogSelection(sections[target], target, pin);
+      if (target === 'mcps') sections.mcps = stageMcpCatalogSelection(sections.mcps, pin, input, savedMcp);
+      else sections.skills = stageSkillCatalogSelection(sections.skills, pin);
       const entry = `${detail?.metadata.name ?? pin.id} ${pin.version}`;
       notice = updating ? `Updated ${entry} in the draft.` : `Added ${entry} to the draft.`;
       problem = null;
@@ -172,6 +178,17 @@
       sections.mcps = removeMcpCatalogSelection(sections.mcps, entry.id);
       if (detail?.selection.id === entry.id) clearDetail();
       notice = `Removed ${entry.id} ${entry.version} from the draft.`;
+      problem = null;
+    } catch (error) {
+      problem = sessionActionError(error);
+    }
+  }
+
+  function stageRule(rule: RuleCatalogDetailResponse, values: RuleParameterValues) {
+    try {
+      const section = rule.definition.kind;
+      sections[section] = stageRuleCatalogSelection(sections[section], rule, values, savedRule);
+      notice = `${rule.metadata.name} ${rule.selection.version} staged for review.`;
       problem = null;
     } catch (error) {
       problem = sessionActionError(error);
@@ -276,27 +293,19 @@
         {:else if 'parameters' in detail}
           <textarea readonly aria-label="Rule definition" value={JSON.stringify(detail.definition, null, 2)} rows="8"
             class="block w-full resize-y rounded-md bg-muted p-2 font-mono text-xs"></textarea>
-          {#if Object.keys(detail.parameters).length}
-            <dl aria-label="Rule parameters" class="space-y-1 text-xs">
-              {#each Object.entries(detail.parameters) as [name, parameter] (name)}
-                <div class="grid grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] gap-2">
-                  <dt class="break-words font-medium">{name}</dt>
-                  <dd class="break-words">{parameter.type} · Default {JSON.stringify(parameter.default)}
-                    {#if parameter.type === 'integer'} · {parameter.min} to {parameter.max}
-                    {:else if parameter.type === 'choice'} · Choices {parameter.choices.join(', ')}
-                    {:else if parameter.type === 'text'} · Up to {parameter.max_bytes} bytes{/if}
-                  </dd>
-                </div>
-              {/each}
-            </dl>
+          {#if current && current.version !== detail.selection.version}
+            <p class="text-xs text-muted-foreground-1">Draft version {current.version}. The replacement starts with its published defaults.</p>
           {/if}
+          <EnvironmentRuleCatalogInputs {detail} initial={currentRuleInput} selected={sameSelection}
+            stale={!!savedRule && !matchesCatalogPin(catalogSelector(savedRule).expected_catalog, detail.selection)}
+            onstage={values => { if (detail && 'parameters' in detail) stageRule(detail, values); }} />
         {:else}
           <EnvironmentMcpCatalogInputs {detail} initial={currentMcpInput} selected={!!current}
             onstage={input => { if (detail) stage(detail.selection, input); }} />
         {/if}
-        {#if 'files' in detail || 'parameters' in detail}
+        {#if 'files' in detail}
           {#if current && current.version !== detail.selection.version}
-            <p class="text-xs text-muted-foreground-1">Draft version {current.version}{target !== 'skills' ? '. Replacing it uses the published parameter defaults.' : ''}</p>
+            <p class="text-xs text-muted-foreground-1">Draft version {current.version}</p>
           {/if}
           <button type="button" class="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
             disabled={sameSelection} onclick={() => { if (detail) stage(detail.selection); }}>

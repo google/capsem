@@ -11,11 +11,12 @@
   import EnvironmentPluginFields from './EnvironmentPluginFields.svelte';
   import EnvironmentRepositories from './EnvironmentRepositories.svelte';
   import EnvironmentRuleView from './EnvironmentRuleView.svelte';
-  let { fields = $bindable(), pin, reference, savedMcpPins, savedRepositories }: {
+  let { fields = $bindable(), pin, reference, savedMcpPins, savedRulePins, savedRepositories }: {
     fields: EnvironmentFields;
     pin?: string;
     reference: EnvironmentRevisionReference | null;
     savedMcpPins?: EnvironmentCatalogPin[];
+    savedRulePins?: Partial<Record<'access' | 'detection', EnvironmentCatalogPin[]>>;
     savedRepositories?: SavedRepository[];
   } = $props();
   const id = $props.id();
@@ -89,7 +90,7 @@
 
   <div class="space-y-2">
     <EnvironmentCatalogBrowser kind="skills" bind:sections={fields.sections} />
-    <EnvironmentCatalogBrowser kind="rules" bind:sections={fields.sections} />
+    <EnvironmentCatalogBrowser kind="rules" bind:sections={fields.sections} {savedRulePins} />
     <EnvironmentCatalogBrowser kind="mcp" bind:sections={fields.sections} {savedMcpPins} />
     <EnvironmentInlineMcpServers bind:value={fields.sections.mcps} hasImage={!!fields.image.trim()} />
     <EnvironmentMcpPermissions bind:value={fields.sections.mcps} />

@@ -1,7 +1,7 @@
-import { EnvironmentCapabilityDecision as Decision, type McpCatalogDetailResponse } from '@capsem/sdk';
+import { CatalogEntryStatus, DetectionLevel, EnvironmentCapabilityDecision as Decision, type McpCatalogDetailResponse, type RuleCatalogDetailResponse } from '@capsem/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { reviewedDraft, editableFields, environmentChanges } from '../models/environment-editor';
-import { currentCatalogSelection, mcpPermissionServerIds, removeMcpCatalogSelection, stageCatalogSelection, stageInlineMcpServer, stageMcpCatalogSelection, stageMcpPermission } from '../models/environment-catalog';
+import { currentCatalogSelection, mcpPermissionServerIds, removeMcpCatalogSelection, stageInlineMcpServer, stageMcpCatalogSelection, stageMcpPermission, stageRuleCatalogSelection, stageSkillCatalogSelection } from '../models/environment-catalog';
 import { prepareMcpCatalogReview } from '../models/environment-mcp-review';
 
 const selection = {
@@ -13,6 +13,63 @@ const expected = {
     reference: selection.catalog_reference, digest: selection.resolved_digest,
   },
 };
+
+describe('typed rule preset configuration', () => {
+  const detail: RuleCatalogDetailResponse = {
+    selection,
+    metadata: { id: 'review', version: '2.0.0', name: 'Review', license: 'Apache-2.0', publisher: 'Capsem',
+      provenance: 'https://example.com/rules', status: CatalogEntryStatus.ACTIVE, compatibility: { min_runtime_contract: 1 } },
+    definition: { kind: 'access', rule: { name: 'Review', action: Decision.BLOCK, match: 'http.host == {{host}}' } },
+    parameters: {
+      host: { type: 'text', default: 'api', max_bytes: 4 },
+      port: { type: 'integer', default: 443, min: 1, max: 65535 },
+      prompt: { type: 'boolean', default: true },
+      mode: { type: 'choice', default: 'normal', choices: ['normal', 'strict'] },
+    },
+  };
+
+  it('stages scalar overrides with the inspected digest and preserves the exact draft review', () => {
+    const fields = editableFields();
+    fields.name = 'policy';
+    const original = reviewedDraft(fields);
+    const overrides = { host: 'éé', port: 8443, prompt: false, mode: 'strict' };
+    fields.sections.access = stageRuleCatalogSelection('{}', detail, overrides);
+    const after = reviewedDraft(fields);
+    expect(after.access).toEqual({ catalog: { selected: [expected] }, parameters: { review: overrides } });
+    expect(environmentChanges(original, after)).toMatchObject([{ label: 'Access rules' }]);
+  });
+
+  it('resets just the current preset overrides and keeps its saved pin', () => {
+    const initial = JSON.stringify({ catalog: { selected: [{ id: 'review', version: '2.0.0' }, { id: 'other', version: '1' }] },
+      parameters: { review: { host: 'old' }, other: { mode: 'strict' } } });
+    const staged = JSON.parse(stageRuleCatalogSelection(initial, detail, {}, selection));
+    expect(staged.catalog).toEqual(JSON.parse(initial).catalog);
+    expect(staged.parameters).toEqual({ other: { mode: 'strict' } });
+    const moved = { ...detail, selection: { ...selection, resolved_digest: `sha256:${'b'.repeat(64)}` } };
+    expect(() => stageRuleCatalogSelection(initial, moved, { host: 'next' }, selection)).toThrow('differs from the saved digest');
+  });
+
+  it('refuses unsupported values and unknown names before staging', () => {
+    const invalid = [{ host: 'ééé' }, { host: '' }, { port: 70000 }, { port: 1.1 }, { prompt: 'false' },
+      { mode: 'other' }, { undeclared: true }];
+    for (const values of invalid) expect(() => stageRuleCatalogSelection('{}', detail, values)).toThrow('Rule parameter');
+  });
+
+  it('uses the replacement detection version defaults and preserves other rules and parameters', () => {
+    const input = JSON.stringify({
+      custom: { stop: { name: 'Stop', level: 'high', match: 'http.host == "invalid.example"' } },
+      parameters: { review: { host: 'old.example' }, other: { host: 'keep.example' } },
+      catalog: { selected: [{ id: 'review', version: '1' }, { id: 'other', version: '3' }] },
+    });
+    const detection: RuleCatalogDetailResponse = { ...detail, definition: {
+      kind: 'detection', rule: { name: 'Witness', level: DetectionLevel.HIGH, match: 'http.host == {{host}}' },
+    } };
+    const result = JSON.parse(stageRuleCatalogSelection(input, detection, {}));
+    expect(result.catalog.selected).toEqual([expected, { id: 'other', version: '3' }]);
+    expect(result.parameters).toEqual({ other: { host: 'keep.example' } });
+    expect(result.custom).toEqual(JSON.parse(input).custom);
+  });
+});
 
 describe('inline MCP servers in an editable draft', () => {
   const remote = { kind: 'remote' as const, url: 'https://tools.example/mcp', headers: { 'x-team': 'docs' } };
@@ -98,7 +155,7 @@ describe('catalog selections in an editable draft', () => {
     fields.name = 'test-environment';
     fields.sections.skills = JSON.stringify({ selected: [{ id: 'other', version: '1' }] });
     const before = reviewedDraft(fields);
-    fields.sections.skills = stageCatalogSelection(fields.sections.skills, 'skills', selection);
+    fields.sections.skills = stageSkillCatalogSelection(fields.sections.skills, selection);
     const after = reviewedDraft(fields);
     expect(after.skills?.selected).toEqual([{ id: 'other', version: '1' }, expected]);
     expect(environmentChanges(before, after)).toMatchObject([{ label: 'Skills' }]);
@@ -107,27 +164,15 @@ describe('catalog selections in an editable draft', () => {
 
   it('preserves an unchanged saved selector even if the published digest moved', () => {
     const baseline = JSON.stringify({ selected: [{ id: 'review', version: '2.0.0' }] });
-    expect(stageCatalogSelection(baseline, 'skills', selection)).toBe(baseline);
+    expect(stageSkillCatalogSelection(baseline, selection)).toBe(baseline);
     expect(currentCatalogSelection(baseline, 'skills', selection.id)?.expected_catalog).toBeUndefined();
-    const staged = stageCatalogSelection('{}', 'skills', selection);
-    expect(stageCatalogSelection(staged, 'skills', { ...selection, resolved_digest: `sha256:${'b'.repeat(64)}` }))
+    const staged = stageSkillCatalogSelection('{}', selection);
+    expect(stageSkillCatalogSelection(staged, { ...selection, resolved_digest: `sha256:${'b'.repeat(64)}` }))
       .toContain('b'.repeat(64));
   });
 
-  it('uses the replacement rule version defaults and preserves other rules and parameters', () => {
-    const input = JSON.stringify({
-      custom: { stop: { name: 'Stop', action: 'block', match: 'http.host == "invalid.example"' } },
-      parameters: { review: { host: 'old.example' }, other: { host: 'keep.example' } },
-      catalog: { selected: [{ id: 'review', version: '1' }, { id: 'other', version: '3' }] },
-    });
-    const result = JSON.parse(stageCatalogSelection(input, 'access', selection));
-    expect(result.catalog.selected).toEqual([expected, { id: 'other', version: '3' }]);
-    expect(result.parameters).toEqual({ other: { host: 'keep.example' } });
-    expect(result.custom).toEqual(JSON.parse(input).custom);
-  });
-
   it('leaves invalid section text for the operator to repair', () => {
-    expect(() => stageCatalogSelection('{"selected":42}', 'skills', selection)).toThrow('Check the configuration for Skills');
+    expect(() => stageSkillCatalogSelection('{"selected":42}', selection)).toThrow('Check the configuration for Skills');
     expect(currentCatalogSelection('{', 'skills', selection.id)).toBeUndefined();
   });
 
