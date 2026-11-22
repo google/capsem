@@ -1,5 +1,5 @@
-import { CatalogAvailability, CatalogRefreshError, EnvironmentDraftSchema, type CatalogStatus, type EnvironmentCapabilityDecision, type EnvironmentCatalogPin, type EnvironmentMcpPermissions } from '@capsem/sdk';
-import { environmentSections, type EnvironmentDraft, type McpCatalogInput } from './environment-editor';
+import { CatalogAvailability, CatalogRefreshError, EnvironmentDraftSchema, type CatalogStatus, type EnvironmentCapabilityDecision, type EnvironmentCatalogPin, type EnvironmentMcpDefinition, type EnvironmentMcpDefinitionRemote, type EnvironmentMcpDefinitionSandbox, type EnvironmentMcpPermissions } from '@capsem/sdk';
+import { environmentSections, sameEnvironmentValue, type EnvironmentDraft, type McpCatalogInput } from './environment-editor';
 
 type SkillOrRuleSection = 'skills' | 'access' | 'detection';
 type CatalogDraftSection = SkillOrRuleSection | 'mcps';
@@ -54,6 +54,62 @@ export function mcpCatalogDraft(value: string) {
   } catch {
     return undefined;
   }
+}
+
+type InlineMcpLaunch = Pick<EnvironmentMcpDefinitionRemote, 'kind' | 'url'>
+  | Pick<EnvironmentMcpDefinitionSandbox, 'kind' | 'executable' | 'args' | 'workdir'>;
+
+type InlineMcpChange = { previous?: EnvironmentMcpDefinition; launch: InlineMcpLaunch; hasImage: boolean }
+  | { previous: EnvironmentMcpDefinition };
+
+function validMcpEndpoint(value: string) {
+  if (/[\p{White_Space}\p{Cc}#]/u.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !!url.hostname && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+export function stageInlineMcpServer(value: string, id: string, change: InlineMcpChange): string {
+  const draft = mcpCatalogDraft(value);
+  if (!draft) throw new Error('Check the configuration for MCP servers and permissions.');
+  const servers = { ...draft.servers };
+  const current = Object.hasOwn(servers, id) ? servers[id] : undefined;
+  if (change.previous && !sameEnvironmentValue(current, change.previous)) {
+    throw new Error('This MCP definition changed while editing. Reopen it to use the current draft.');
+  }
+  if (!('launch' in change)) {
+    const permissions = { ...draft.permissions };
+    delete servers[id];
+    delete permissions[id];
+    return JSON.stringify({ ...draft, servers, ...(draft.permissions ? { permissions } : {}) }, null, 2);
+  }
+
+  if (!/^[a-z0-9_-]{1,64}$/.test(id) || id === 'local' || id === 'builtin' || id.includes('__')) {
+    throw new Error('Enter a valid MCP server ID using up to 64 lowercase letters, numbers, hyphens or underscores.');
+  }
+  if ((!change.previous && current) || draft.catalog?.selected?.some(entry => entry.id === id)) {
+    throw new Error('An MCP server already uses this ID.');
+  }
+  const { launch } = change;
+  if (current && current.kind !== launch.kind) throw new Error('The selected MCP transport changed while editing.');
+  if (launch.kind === 'remote') {
+    if (!validMcpEndpoint(launch.url)) throw new Error('Enter an HTTP or HTTPS endpoint without credentials or a fragment.');
+  } else {
+    if (!change.hasImage) throw new Error('Choose an image before adding a sandbox MCP server.');
+    if (!launch.executable || /\p{Cc}/u.test(launch.executable) || launch.args?.some(arg => arg.includes('\0'))) {
+      throw new Error('Enter a valid executable and argument vector.');
+    }
+    if (launch.workdir != null && (!launch.workdir.startsWith('/') || /\p{Cc}/u.test(launch.workdir)
+      || launch.workdir.split('/').some(part => part === '.' || part === '..'))) {
+      throw new Error('Enter an absolute working directory without dot components.');
+    }
+  }
+  servers[id] = { ...current, ...launch };
+  if (sameEnvironmentValue(current, servers[id])) return value;
+  return JSON.stringify({ ...draft, servers }, null, 2);
 }
 
 export function mcpPermissionServerIds(draft: NonNullable<EnvironmentDraft['mcps']>): string[] {

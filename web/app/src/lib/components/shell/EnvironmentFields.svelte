@@ -5,6 +5,7 @@
   import { environmentSectionKeys, environmentSections, type EnvironmentFields } from '../../models/environment-editor';
   import { sessionActionError } from '../../models/session-action-error';
   import EnvironmentCatalogBrowser from './EnvironmentCatalogBrowser.svelte';
+  import EnvironmentInlineMcpServers from './EnvironmentInlineMcpServers.svelte';
   import EnvironmentMcpPermissions from './EnvironmentMcpPermissions.svelte';
   import EnvironmentPluginFields from './EnvironmentPluginFields.svelte';
   import EnvironmentRuleView from './EnvironmentRuleView.svelte';
@@ -87,6 +88,7 @@
     <EnvironmentCatalogBrowser kind="skills" bind:sections={fields.sections} />
     <EnvironmentCatalogBrowser kind="rules" bind:sections={fields.sections} />
     <EnvironmentCatalogBrowser kind="mcp" bind:sections={fields.sections} {savedMcpPins} />
+    <EnvironmentInlineMcpServers bind:value={fields.sections.mcps} hasImage={!!fields.image.trim()} />
     <EnvironmentMcpPermissions bind:value={fields.sections.mcps} />
     {#each environmentSectionKeys as key (key)}
       {#if key === 'plugins'}

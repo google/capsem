@@ -108,12 +108,16 @@ function ordered(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, nested]) => [key, ordered(nested)]));
 }
 
+export function sameEnvironmentValue(left: unknown, right: unknown) {
+  return JSON.stringify(ordered(left)) === JSON.stringify(ordered(right));
+}
+
 export function environmentChanges(before: EnvironmentDraft | null, after: EnvironmentDraft) {
   return (Object.keys(labels) as (keyof EnvironmentDraft)[]).flatMap(key => {
     const previous = before?.[key];
     const next = after[key];
     if (before == null && (next === '' || (next != null && typeof next === 'object' && !Object.keys(next).length))) return [];
-    if (JSON.stringify(ordered(previous)) === JSON.stringify(ordered(next))) return [];
+    if (sameEnvironmentValue(previous, next)) return [];
     function display(value: unknown) {
       if (value == null) return '—';
       if (typeof value === 'string') return value;

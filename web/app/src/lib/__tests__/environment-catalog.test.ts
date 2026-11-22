@@ -1,7 +1,7 @@
 import { EnvironmentCapabilityDecision as Decision, type McpCatalogDetailResponse } from '@capsem/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { reviewedDraft, editableFields, environmentChanges } from '../models/environment-editor';
-import { currentCatalogSelection, mcpPermissionServerIds, removeMcpCatalogSelection, stageCatalogSelection, stageMcpCatalogSelection, stageMcpPermission } from '../models/environment-catalog';
+import { currentCatalogSelection, mcpPermissionServerIds, removeMcpCatalogSelection, stageCatalogSelection, stageInlineMcpServer, stageMcpCatalogSelection, stageMcpPermission } from '../models/environment-catalog';
 import { prepareMcpCatalogReview } from '../models/environment-mcp-review';
 
 const selection = {
@@ -13,6 +13,51 @@ const expected = {
     reference: selection.catalog_reference, digest: selection.resolved_digest,
   },
 };
+
+describe('inline MCP servers in an editable draft', () => {
+  const remote = { kind: 'remote' as const, url: 'https://tools.example/mcp', headers: { 'x-team': 'docs' } };
+  const sandbox = { kind: 'sandbox' as const, executable: '/usr/bin/review', args: ['', 'a b', 'two\nlines'], workdir: '/work' };
+  const mcps = {
+    catalog: { selected: [{ id: 'review', version: '2.0.0' }] },
+    servers: { search: remote },
+    permissions: { search: { enabled: false }, review: { default: Decision.ASK } },
+  };
+  const value = JSON.stringify(mcps);
+
+  it('puts the exact URL and argument vector into the existing environment review', () => {
+    const fields = editableFields();
+    fields.name = 'review workspace';
+    fields.image = 'registry.example/team/workspace:1.0.0';
+    fields.sections.mcps = value;
+    const before = reviewedDraft(fields);
+    fields.sections.mcps = stageInlineMcpServer(value, 'helper', { launch: sandbox, hasImage: true });
+    const after = reviewedDraft(fields);
+    expect(after.mcps).toEqual({ ...mcps, servers: { search: remote, helper: sandbox } });
+    expect(environmentChanges(before, after)).toMatchObject([{ label: 'MCP servers and permissions' }]);
+    expect(environmentChanges(before, after)[0]?.after).toContain('two\\nlines');
+  });
+
+  it('edits the launch fields while keeping advanced configuration and removes only the selected server and policy', () => {
+    const url = 'https://next.example/mcp';
+    const staged = stageInlineMcpServer(value, 'search', { previous: remote, launch: { kind: 'remote', url }, hasImage: false });
+    const updated = { ...remote, url };
+    expect(JSON.parse(staged)).toEqual({ ...mcps, servers: { search: updated } });
+    expect(JSON.parse(stageInlineMcpServer(staged, 'search', { previous: updated }))).toEqual({
+      catalog: mcps.catalog, servers: {}, permissions: { review: mcps.permissions.review },
+    });
+    expect(() => stageInlineMcpServer(staged, 'search', { previous: remote })).toThrow('changed while editing');
+  });
+
+  it('rejects collisions, reserved IDs, invalid endpoints, and sandbox launches without an image', () => {
+    for (const id of ['local', 'builtin', 'test__name', 'review', 'search']) {
+      expect(() => stageInlineMcpServer(value, id, { launch: remote, hasImage: false })).toThrow(/ID|already/);
+    }
+    expect(() => stageInlineMcpServer(value, 'new', { launch: { ...remote, url: 'ftp://tools.example/mcp' }, hasImage: false }))
+      .toThrow('HTTP or HTTPS endpoint');
+    expect(() => stageInlineMcpServer(value, 'new', { launch: sandbox, hasImage: false })).toThrow('Choose an image');
+    expect(() => stageInlineMcpServer('{', 'new', { launch: remote, hasImage: false })).toThrow('Check the configuration');
+  });
+});
 
 describe('MCP permissions in an editable draft', () => {
   const mcps = {
