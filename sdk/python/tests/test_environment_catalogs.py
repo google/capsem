@@ -13,9 +13,9 @@ def test_catalog_skill_methods_bind_source_version_and_digest():
     async def run():
         catalog = {"reference": "registry.example/skills:stable", "digest": "sha256:" + "0" * 64,
                    "snapshot": "listed-snapshot"}
-        selection = {"id": "review", "version": "1.0.0+preview", "catalog_reference": catalog["reference"],
+        selection: dict[str, object] = {"id": "review", "version": "1.0.0+preview", "catalog_reference": catalog["reference"],
                      "resolved_digest": catalog["digest"]}
-        metadata = {"id": "review", "version": selection["version"], "name": "Review", "publisher": "Fixture",
+        metadata: dict[str, object] = {"id": "review", "version": selection["version"], "name": "Review", "publisher": "Fixture",
                     "provenance": "Fixture catalog", "license": "Apache-2.0",
                     "compatibility": {"min_runtime_contract": 1}, "status": "active"}
         files = {"SKILL.md": "review fixture\n", "references/notes.md": "notes\n"}
@@ -95,7 +95,9 @@ def test_global_mcps_return_published_requirements_and_bind_catalog_identity():
             }, published_tools=[{"name": "review_file"}])
             detail = await hv.mcps.get("review", "1.0.0", page.catalog)
             assert isinstance(detail.definition, models.McpCatalogDefinitionRemote)
+            assert detail.definition.secret_binding is not None
             assert detail.definition.secret_binding.required is True
+            assert detail.published_tools
             assert detail.published_tools[0].name == "review_file"
             assert received[-1][1] == "/mcps/review/info?version=1.0.0&snapshot=listed-snapshot"
             selection["resolved_digest"] = "sha256:" + "1" * 64
