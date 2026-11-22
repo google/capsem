@@ -66,7 +66,10 @@ pub(crate) fn install_empty_settings_env(dir: &tempfile::TempDir) -> (SettingsEn
 
 #[tokio::test]
 async fn handle_get_settings_returns_tree() {
-    let Json(val) = handle_get_settings().await;
+    let _env_lock = SETTINGS_ENV_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (_env, _, _) = install_empty_settings_env(&dir);
+    let Json(val) = handle_get_settings().await.unwrap();
     assert!(val.get("tree").is_some(), "response must have 'tree'");
     assert!(val.get("issues").is_some(), "response must have 'issues'");
     assert!(val.get("presets").is_none(), "settings must not expose presets");

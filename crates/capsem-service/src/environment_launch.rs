@@ -83,6 +83,7 @@ impl ServiceState {
             (Some(boot), Some(live)) => (boot, live),
             _ => anyhow::bail!("environment policy requires both boot and live revision ownership"),
         };
+        capsem_core::net::policy_config::check_local_settings_transition().map_err(anyhow::Error::msg)?;
         let runtime = tokio::runtime::Handle::current();
         let boot = runtime
             .block_on(

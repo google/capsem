@@ -15,9 +15,10 @@ pub(super) async fn handle_reload_config(
 }
 
 /// GET /settings/info -- unified settings tree + issues.
-pub(super) async fn handle_get_settings() -> Json<serde_json::Value> {
-    let resp = capsem_core::net::policy_config::load_settings_response();
-    Json(serde_json::to_value(resp).unwrap_or_default())
+pub(super) async fn handle_get_settings() -> Result<Json<serde_json::Value>, AppError> {
+    let resp = capsem_core::net::policy_config::load_settings_response()
+        .map_err(|error| AppError::new(StatusCode::BAD_REQUEST, error))?;
+    Ok(Json(serde_json::to_value(resp).unwrap_or_default()))
 }
 
 /// PATCH /settings/edit -- batch-update settings and return the refreshed tree.
@@ -31,8 +32,7 @@ pub(super) async fn handle_save_settings(
     capsem_core::net::policy_config::batch_update_settings_json(&raw)
         .map_err(|e| AppError::new(StatusCode::BAD_REQUEST, e))?;
     state.invalidate_plugin_policy_cache();
-    let resp = capsem_core::net::policy_config::load_settings_response();
-    Ok(Json(serde_json::to_value(resp).unwrap_or_default()))
+    handle_get_settings().await
 }
 
 /// PUT /corp/edit -- apply corporate config from URL or inline TOML.

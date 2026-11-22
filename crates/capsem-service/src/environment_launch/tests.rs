@@ -94,7 +94,7 @@ async fn generation_policy_materializes_bound_history_without_ambient_user_rules
     let directory = tempfile::tempdir().unwrap();
     let (_paths, settings, corporate) = install_empty_settings_env(&directory);
     // Malformed global workload settings cannot replace a selected environment.
-    std::fs::write(settings, "[profiles.rules.inapplicable]\ninvalid = true").unwrap();
+    std::fs::write(settings, "[settings]\ninvalid = true").unwrap();
     let state = make_test_state();
     state
         .environments
