@@ -14,7 +14,6 @@ from __future__ import annotations
 import contextlib
 import json
 import statistics
-import subprocess
 import threading
 import time
 import uuid
@@ -111,9 +110,10 @@ class RouteTiming:
 @dataclass(frozen=True)
 class ConcurrentRouteWriteBenchmark:
     timing: RouteTiming
-    writer_results: list[dict[str, Any]]
+    writer_results: list[dict[str, str]]
+    writes_completed_during_reads: int
     final_default_action: str
-    final_default_rule_id: str
+    final_revision_id: str
 
 
 class PersistentJsonClient:
@@ -718,62 +718,63 @@ def run_concurrent_route_read_write_benchmark(
     samples: int = 96,
     mutation_repeats: int = 4,
 ) -> ConcurrentRouteWriteBenchmark:
-    service = ServiceInstance()
+    service = ServiceInstance(isolated_corp_config=True)
     gateway = ServiceGateway(service)
     fast_gateway_client: PersistentJsonClient | None = None
+    writer_client: PersistentJsonClient | None = None
     try:
         service.start()
         gateway.start()
         fast_gateway_client = _fast_gateway_client(gateway)
+        writer_client = _fast_gateway_client(gateway)
         assert gateway.proc is not None
         gateway_proc = psutil.Process(gateway.proc.pid)
-        writer_client = service.client()
         assert service.proc is not None
         service_proc = psutil.Process(service.proc.pid)
-        writer_started = threading.Event()
-        writer_done = threading.Event()
-        writer_results: list[dict[str, Any]] = []
-        writer_errors: list[BaseException] = []
 
-        def write_policy_mutations() -> None:
-            try:
-                writer_started.set()
-                actions = ("allow", "ask", "block") * mutation_repeats
-                for index, action in enumerate(actions):
-                    response = writer_client.patch(
-                        "/mcp/default/edit",
-                        {"action": action},
-                        timeout=30,
-                    )
-                    assert set(response) == {"action", "mutation"}
-                    assert response["action"] == action
-                    assert response["mutation"]["target_kind"] == "mcp_default"
-                    assert response["mutation"]["operation"] == "permission"
-                    assert response["mutation"]["mutation_id"]
-                    assert response["mutation"]["filename"] == "settings.toml"
-                    writer_results.append(response)
-                    # Keep the writer active long enough for read/write
-                    # overlap without inventing a fake DB path.
-                    if index < len(actions) - 1:
-                        time.sleep(0.002)
-            except (
-                AssertionError,
-                KeyError,
-                OSError,
-                TypeError,
-                ValueError,
-                subprocess.SubprocessError,
-            ) as error:  # pragma: no cover - surfaced below
-                writer_errors.append(error)
-            finally:
-                writer_done.set()
+        def specification(action: str) -> dict[str, Any]:
+            return {"name": "route-contention", "mcps": {"permissions": {"local": {"default": action}}}}
+
+        created = writer_client.post("/environments/create", {
+            "request_id": str(uuid.uuid4()), "specification": specification("block"),
+            "reason": "Create the environment for the route contention benchmark",
+        })
+        assert created["application"] == "applied", created
+        environment_id = created["result"]["environment_id"]
+        initial_revision = created["result"]["revision_id"]
+        path = f"/environments/{environment_id}"
+        writer_started = threading.Event()
+        writer_results: list[dict[str, str]] = []
+        completed_at: list[float] = []
+
+        def write_revisions(client: PersistentJsonClient) -> None:
+            revision_id = initial_revision
+            actions = ("allow", "ask", "block") * mutation_repeats
+            writer_started.set()
+            for index, action in enumerate(actions):
+                request_id = str(uuid.uuid4())
+                receipt = client.post(path + "/changes", {
+                    "request_id": request_id, "base_revision_id": revision_id,
+                    "specification": specification(action), "reason": "Review environment MCP policy for the benchmark",
+                }, timeout=30)
+                assert receipt["application"] == "applied" and receipt["request_id"] == request_id, receipt
+                assert receipt["result"]["environment_id"] == environment_id, receipt
+                committed = receipt["result"]["revision_id"]
+                assert committed != revision_id, receipt
+                writer_results.append({"action": action, "request_id": request_id,
+                                       "revision_id": committed, "previous_revision_id": revision_id})
+                completed_at.append(time.perf_counter())
+                revision_id = committed
+                if index < len(actions) - 1:
+                    time.sleep(0.002)
 
         with ThreadPoolExecutor(max_workers=1) as executor:
-            writer = executor.submit(write_policy_mutations)
+            writer = executor.submit(write_revisions, writer_client)
             assert writer_started.wait(timeout=5), "writer route never started"
 
+            read_start = time.perf_counter()
             timing = _measure_route(
-                "gateway /stats during policy-mutation writes",
+                "gateway /stats during environment revision writes",
                 lambda: _assert_contract(
                     fast_gateway_client,
                     RouteContract("GET", "/stats", None, {"global", "sessions"}, dict),
@@ -782,23 +783,31 @@ def run_concurrent_route_read_write_benchmark(
                 gateway_proc=gateway_proc,
                 samples=samples,
             )
+            read_end = time.perf_counter()
 
             writer.result(timeout=30)
 
-        assert not writer_errors, writer_errors
-        assert writer_done.is_set()
-
-        final_default = fast_gateway_client.get(
-            "/mcp/default/info",
-            timeout=20,
-        )
+        overlapping_writes = sum(read_start <= completed <= read_end for completed in completed_at)
+        assert overlapping_writes > 0, "no environment revision was committed during the stats reads"
+        current = fast_gateway_client.get(path + "/info")["document"]
+        history = fast_gateway_client.get(path + f"/revisions/list?limit={len(writer_results) + 1}")
+        assert history["next_cursor"] is None
+        assert len(history["revisions"]) == len(writer_results) + 1
+        assert history["revisions"][-1]["environment"]["revision_id"] == initial_revision
+        for row, expected in zip(history["revisions"][:-1], reversed(writer_results), strict=True):
+            assert row["environment"]["revision_id"] == expected["revision_id"]
+            assert row["previous_revision_id"] == expected["previous_revision_id"]
+            assert row["request_id"] == expected["request_id"] and row["actor"] == "operator"
         return ConcurrentRouteWriteBenchmark(
             timing=timing,
             writer_results=writer_results,
-            final_default_action=final_default["action"],
-            final_default_rule_id=final_default["rule_id"],
+            writes_completed_during_reads=overlapping_writes,
+            final_default_action=current["specification"]["mcps"]["permissions"]["local"]["default"],
+            final_revision_id=current["identity"]["revision_id"],
         )
     finally:
+        if writer_client is not None:
+            writer_client.close()
         if fast_gateway_client is not None:
             fast_gateway_client.close()
         gateway.stop()
@@ -810,11 +819,9 @@ def test_concurrent_route_reads_while_writes_are_active() -> None:
     """Route reads must stay responsive while public routes write ledgers.
 
     Both clients cross the owned authenticated gateway. The reader path is
-    `/stats`, which reads through the main DB handle. The writer
-    path is a public policy mutation route, which edits settings.toml and writes
-    `policy_mutation_events` through the same DB boundary. No direct SQLite
-    fixture writes are allowed here: the point is to measure the user-visible
-    route contract while Capsem is doing real service work.
+    `/stats`, which reads through the main DB handle. The writer commits approved
+    environment revisions through the same host ledger boundary. The public
+    history readback verifies every revision and its predecessor.
     """
 
     # Keep IronBank identical to the archived route-latency benchmark: one
@@ -823,6 +830,7 @@ def test_concurrent_route_reads_while_writes_are_active() -> None:
     result = run_concurrent_route_read_write_benchmark(samples=160, mutation_repeats=8)
     assert len(result.writer_results) == 24
     assert {row["action"] for row in result.writer_results} == {"allow", "ask", "block"}
+    assert result.writes_completed_during_reads > 0
     # This overlaps 160 `/stats` reads with 24 real policy mutation writes. Gate
     # the tail on p99, matching the route-latency benchmark contract, so one
     # scheduler outlier does not fail a run whose p95 and CPU prove the route
@@ -837,7 +845,7 @@ def test_concurrent_route_reads_while_writes_are_active() -> None:
     )
 
     assert result.final_default_action == result.writer_results[-1]["action"]
-    assert result.final_default_rule_id
+    assert result.final_revision_id == result.writer_results[-1]["revision_id"]
 
 
 @pytest.mark.serial

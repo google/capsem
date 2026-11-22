@@ -60,22 +60,23 @@ def test_route_read_write_contention_benchmark() -> None:
     actions = [row["action"] for row in result.writer_results]
     budget = concurrent_stats_budget()
     data = {
-        "version": "0.2.0",
+        "version": "0.3.0",
         "timestamp": time.time(),
-        "scenario": "gateway_stats_reads_during_policy_mutation_writes",
+        "scenario": "gateway_stats_reads_during_environment_revision_writes",
         "reader": {
             "route": "/stats",
             "transport": "authenticated_gateway_tcp",
             "summary": summary,
         },
         "writer": {
-            "route": "/mcp/default/edit",
+            "route": "/environments/{id}/changes",
             "transport": "authenticated_gateway_tcp",
             "writes": len(actions),
+            "writes_completed_during_reads": result.writes_completed_during_reads,
             "actions": actions,
             "unique_actions": sorted(set(actions)),
             "final_default_action": result.final_default_action,
-            "final_default_rule_id": result.final_default_rule_id,
+            "final_revision_id": result.final_revision_id,
         },
         "gates": {
             "p95_ms_max": budget.p95_ms,
@@ -92,8 +93,9 @@ def test_route_read_write_contention_benchmark() -> None:
     }
 
     assert actions == ["allow", "ask", "block"] * 8
+    assert result.writes_completed_during_reads > 0
     assert result.final_default_action == actions[-1]
-    assert result.final_default_rule_id
+    assert result.final_revision_id == result.writer_results[-1]["revision_id"]
     assert summary["samples"] == 160
     _assert_route_contention_benchmark_budget(summary, data["gates"])
 
