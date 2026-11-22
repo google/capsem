@@ -12,6 +12,9 @@ pub(crate) async fn handle_provision(
     if let Err(error) = payload.validate_environment() {
         return AppError::new(StatusCode::BAD_REQUEST, error.into()).into_response();
     }
+    if let Err(error) = state.lifecycle.check_accepting_launches() {
+        return AppError::new(StatusCode::CONFLICT, error.to_string()).into_response();
+    }
     if let Some(reference) = &payload.environment {
         if let Err(error) = actor.require_operator() {
             return error.into_response();
