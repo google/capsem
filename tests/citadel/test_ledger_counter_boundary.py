@@ -32,9 +32,6 @@ snapshot to the rows lives in capsem-logger/src/counters/oracle.rs, a test.
 # comments stripped and whitespace collapsed, so editing an allowed statement
 # makes it a new one to justify, and adding one beside it fails.
 AGGREGATE_DEBT: dict[str, str] = {
-    "crates/capsem-logger/src/schema/environment.rs:2ad612532094": (
-        "Open-time incompatible-cohort probe over bounded SQLite catalog tables, never a status poll."
-    ),
     "crates/capsem-logger/src/writer/environment_purges/rewrite/payloads.rs:9cdc4c80cc89": (
         "One explicit purge maintenance pass compares its streamed indices with the whole body index to reject dangling block references; not a poll."
     ),
