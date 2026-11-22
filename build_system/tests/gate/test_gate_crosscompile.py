@@ -455,7 +455,13 @@ def test_package_helper_materializes_locked_inputs_and_runtime_is_offline() -> N
     assert script.index("pnpm --dir sdk/typescript run build") < script.index(
         "check-web-surface.sh frontend-build"
     )
-    assert script.count("cargo build --release --locked --offline") == 2
+    cargo_builds = [
+        line.strip() for line in script.splitlines()
+        if re.match(r"^(?:\w+=\S+ )?cargo build\b", line.strip())
+    ]
+    assert len(cargo_builds) == 3
+    assert all("cargo build --release --locked --offline --target " in command for command in cargo_builds)
+    assert any(command.endswith("-p capsem-ledger") for command in cargo_builds)
     assert "cargo tauri build" in script
     assert "--locked --offline" in script
     assert '"${CARGO_HOME:?}"' in script
