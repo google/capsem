@@ -150,6 +150,7 @@ impl Hypervisor {
         let ram_mb = Self::memory_mb(options.memory)?;
         Ok(models::ProvisionRequest {
             environment: options.environment,
+            follow_image_updates: options.follow_image_updates,
             from: options.from,
             attach: options.attach,
             persistent: name.is_some(),

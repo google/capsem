@@ -33,7 +33,16 @@ pub async fn create_call_options(
         }
         None => 0,
     };
-    Ok(preparation_call_options(transport, startup, options))
+    let image_pull = if request.follow_image_updates {
+        capsem_api::IMAGE_PULL_TIMEOUT_SECS
+    } else {
+        0
+    };
+    Ok(preparation_call_options(
+        transport,
+        u64::from(startup) + image_pull,
+        options,
+    ))
 }
 
 /// Bind a create-from request to the source it observed, and plan the wait for
@@ -59,7 +68,7 @@ pub async fn prepare_create(
         if inherits_startup {
             return Ok(preparation_call_options(
                 transport,
-                readiness.startup_timeout_seconds,
+                u64::from(readiness.startup_timeout_seconds),
                 options,
             ));
         }
@@ -89,7 +98,7 @@ pub async fn prepare_start(
         .as_ref()
         .map_or(0, |_| readiness.startup_timeout_seconds);
     request.expected = Some(readiness.selection);
-    Ok(preparation_call_options(transport, startup, options))
+    Ok(preparation_call_options(transport, u64::from(startup), options))
 }
 
 /// Bind a fork to the source generation and desired revision it observed.
@@ -121,7 +130,7 @@ fn selection_changed() -> Error {
 
 pub(crate) fn preparation_call_options(
     transport: &Transport,
-    startup_seconds: u32,
+    startup_seconds: u64,
     options: CallOptions,
 ) -> CallOptions {
     CallOptions {
@@ -129,7 +138,7 @@ pub(crate) fn preparation_call_options(
             options
                 .timeout
                 .unwrap_or_else(|| transport.timeout())
-                .max(CallOptions::command_timeout(Some(110 + u64::from(startup_seconds)))),
+                .max(CallOptions::command_timeout(Some(110 + startup_seconds))),
         ),
     }
 }
