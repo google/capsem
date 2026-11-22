@@ -668,6 +668,7 @@ async fn negotiated_dispatcher_covers_stream_jobs_queries_and_lifecycle() {
             id: 25,
             namespaced_name: "fixture__echo".to_string(),
             arguments_json: r#"{"text":"hello"}"#.to_string(),
+            caller: Some("operator".into()),
         })
         .await
         .unwrap();
