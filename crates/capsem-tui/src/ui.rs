@@ -577,7 +577,7 @@ fn overlay_height(state: &AppState, overlay: AppOverlay) -> u16 {
         AppOverlay::Home => (state.sessions.len() as u16).saturating_add(11).clamp(12, 24),
         AppOverlay::Create => 24,
         AppOverlay::Fork => 8,
-        AppOverlay::Confirm => 6,
+        AppOverlay::Confirm => 6 + u16::from(state.service.control_message.is_some()),
         AppOverlay::Approvals => 22,
         AppOverlay::None => 0,
     }
