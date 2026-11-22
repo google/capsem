@@ -125,6 +125,7 @@ pub const ROUTES: &[&str] = &[
     "/vms/{id}/logs",
     "/vms/{id}/mcps",
     "/vms/{id}/mcps/{server_id}/tools",
+    "/vms/{id}/mcps/{server_id}/refresh",
     "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
     "/vms/{id}/pause",
     "/vms/{id}/preserve-failure",

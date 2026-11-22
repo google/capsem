@@ -3321,6 +3321,7 @@ measured = [
     "/vms/{id}/skills/list",
     "/vms/{id}/mcps",
     "/vms/{id}/mcps/{server_id}/tools",
+    "/vms/{id}/mcps/{server_id}/refresh",
     "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
     "/status",
     "/version",
