@@ -8,6 +8,7 @@ import re
 import shlex
 import sqlite3
 import time
+import uuid
 from contextlib import contextmanager, suppress
 
 import pytest
@@ -32,6 +33,10 @@ from helpers.service import (
 from helpers.service_gateway import ServiceGateway
 from helpers.session_ledger import open_session_ledger
 from ironbank.approval_fixture import resolve_original_operation
+
+from tests.ironbank.kingslanding.test_environment_startup import (
+    request as environment_request,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -217,32 +222,14 @@ def test_oversized_external_mcp_response_is_refused_and_next_call_succeeds():
 
 
 def test_saved_and_live_mcp_block_prevents_host_and_guest_dispatch():
-    """A settings Block must agree with discovery and never reach upstream."""
+    """A reviewed environment block governs both packed host and guest calls."""
     service = ServiceInstance(isolated_corp_config=True)
     mock_proc = None
     vm_id = None
     request_log = service.tmp_dir / "upstream.jsonl"
-    # Exercise the actual legacy saved shape, including the default-rank tie.
-    (service.home_dir / "settings.toml").write_text(
-        """[default.mcp]
-name = "mcp"
-action = "allow"
-priority = "default"
-match = 'has(mcp.method) || has(mcp.tool_call.name)'
-
-[profiles.rules.mcp_local_http_headers_permission]
-name = "mcp_local_http_headers_permission"
-action = "block"
-priority = "default"
-match = 'mcp.server.name == "local" && mcp.tool_call.name == "http_headers"'
-[profiles.rules.mcp_local_http_headers_permission.managed]
-kind = "mcp_tool"
-server = "local"
-tool = "http_headers"
-operation = "permission"
-""",
-        encoding="utf-8",
-    )
+    settings = service.home_dir / "settings.toml"
+    settings.write_text("[settings]\n", encoding="utf-8")
+    settings_before = settings.read_bytes()
     (service.home_dir / "corp.toml").write_text(
         """[corp.rules.allow_mcp_permission_fixture]
 name = "allow_mcp_permission_fixture"
@@ -256,18 +243,38 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
         mock_proc, ready = start_mock_server(request_log=request_log)
         service.start()
         client = service.client()
+
+        def specification(action):
+            return {"name": "mcp-permission", "mcps": {"permissions": {
+                "local": {"default": "allow", "tools": {"http_headers": action}},
+            }}}
+
+        saved = environment_request(service, "POST", "/environments/create", {
+            "request_id": str(uuid.uuid4()), "specification": specification("block"),
+            "reason": "Start with a reviewed built-in MCP tool block",
+        })
+        assert saved["application"] == "applied", saved
+        boot_revision = saved["result"]
+        current_revision = boot_revision
+        environment_path = f"/environments/{boot_revision['environment_id']}"
         created = client.post(
             "/vms/create",
             {
                 "name": vm_name("mcp-permission"),
                 "ram_mb": DEFAULT_RAM_MB,
                 "cpus": DEFAULT_CPUS,
+                "environment": boot_revision,
             },
             timeout=90,
         )
         vm_id = created["id"]
         assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
-        client.post("/mcp/servers/local/refresh", timeout=30)
+        vm_path = f"/vms/{vm_id}"
+        live = client.get(vm_path + "/info")["environment"]
+        generation = live["owner_generation"]
+        assert live["boot"] == live["live_policy"] == live["desired"] == boot_revision
+        inventory = client.get(vm_path + "/mcps/local/tools")
+        assert any(tool["namespaced_name"] == "local__http_headers" for tool in inventory["tools"])
         arguments = {"url": f"{ready['base_url']}/html/about", "method": "GET"}
         call = {
             "jsonrpc": "2.0",
@@ -286,15 +293,43 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
         def guest_call():
             return _guest_mcp_call(client, vm_id, call["params"])
 
-        def inspect_block():
-            tools = client.get("/mcp/servers/local/tools/list")
-            tool = next(
-                tool
-                for tool in tools
-                if tool["namespaced_name"] == "local__http_headers"
-            )
-            assert tool["permission_action"] == "block"
-            assert tool["permission_source"] == "settings"
+        tool_rule_id = "environment.mcps.local.tool_0"
+
+        def inspect_permission(action):
+            rules = client.get(f"{environment_path}/rules/list?revision_id={current_revision['revision_id']}")
+            assert rules["revision"] == current_revision
+            rule = next(rule for rule in rules["access"] if rule["id"] == tool_rule_id)
+            assert rule["action"] == action and rule["source"] == "environment_mcp", rule
+            assert 'mcp.tool_call.name == "local__http_headers"' in rule["condition"], rule
+
+        def apply_permission(action):
+            nonlocal current_revision
+            changed = environment_request(service, "POST", environment_path + "/changes", {
+                "request_id": str(uuid.uuid4()), "base_revision_id": current_revision["revision_id"],
+                "specification": specification(action), "reason": f"Review MCP tool permission {action}",
+            })
+            assert changed["application"] == "applied", changed
+            revised = changed["result"]
+            owner = client.get(vm_path + "/info")["environment"]
+            assert owner["live_policy"] == owner["desired"] == current_revision, owner
+            target = {"session_id": vm_id, "generation": generation, "base": current_revision}
+            selection = {
+                "base_revision_id": revised["revision_id"], "revision_id": revised["revision_id"], "targets": [target],
+            }
+            preview = environment_request(service, "POST", environment_path + "/apply/preview", selection)
+            assert preview["targets"] == [{
+                "target": target, "boot": boot_revision, "live_policy": current_revision,
+                "live_changes": ["mcp_permissions"], "next_start_changes": [],
+            }], preview
+            applied = environment_request(service, "POST", environment_path + "/apply", {
+                **selection, "request_id": str(uuid.uuid4()), "reason": "Apply the reviewed permission to this running sandbox",
+            })
+            assert applied["application"] == "applied", applied
+            current_revision = revised
+            owner = client.get(vm_path + "/info")["environment"]
+            assert owner["owner_generation"] == generation and owner["boot"] == boot_revision, owner
+            assert owner["live_policy"] == owner["desired"] == current_revision, owner
+            inspect_permission(action)
 
         with delegated_vm_access(service, client, vm_id) as access, packed_npm_mcp(
             gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
@@ -308,31 +343,25 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                 assert "error" not in result, result
                 return result
 
-            inspect_block()
+            inspect_permission("block")
             host_call(blocked=True)
             assert "error" in guest_call()
             assert upstream_calls() == []
 
-            route = "/mcp/servers/local/tools/http_headers/edit"
-            allowed = client.patch(route, {"action": "allow"})
-            assert allowed["mutation"]["status"] == "applied", allowed
+            apply_permission("allow")
             assert "Status: 200 OK" in host_call()["result"]["content"][0]["text"]
             assert len(upstream_calls()) == 1
 
-            blocked = client.patch(route, {"action": "block"})
-            assert blocked["mutation"]["status"] == "applied", blocked
-            inspect_block()
+            apply_permission("block")
             host_call(blocked=True)
             assert "error" in guest_call()
             assert len(upstream_calls()) == 1
 
-            asked = client.patch(route, {"action": "ask"})
-            assert asked["mutation"]["status"] == "applied", asked
+            apply_permission("ask")
             gateway = ServiceGateway(service)
             gateway.start()
             operator_api = TcpHttpClient(gateway.base_url, gateway.token)
             agent_api = TcpHttpClient(gateway.base_url, access.bearer)
-            settings_before = (service.home_dir / "settings.toml").read_bytes()
 
             def before_approval():
                 assert len(upstream_calls()) == 1, "pending MCP call reached upstream"
@@ -348,7 +377,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                 for method, path, body in forbidden:
                     status, _ = agent_api.call_json(method, path, body)
                     assert status == 403, (method, path, status)
-                assert (service.home_dir / "settings.toml").read_bytes() == settings_before
+                assert settings.read_bytes() == settings_before
                 assert len(upstream_calls()) == 1
 
             try:
@@ -409,7 +438,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                     )
                     assert any(
                         rule["rule_id"]
-                        == "profiles.rules.mcp_local_http_headers_permission"
+                        == tool_rule_id
                         and rule["rule_action"] == "block"
                         for rule in rules
                     )
