@@ -41,15 +41,21 @@ pub fn vm(&self, selector: VmSelector) -> Result<VM>
 
 pub fn networks(&self) -> Networks<'_>
 
+pub fn environments(&self) -> Environments<'_>
+
+pub fn skills(&self) -> Skills<'_>
+
+pub fn rules(&self) -> Rules<'_>
+
+pub fn mcps(&self) -> Mcps<'_>
+
+pub fn requests(&self) -> Requests<'_>
+
 pub fn images(&self) -> Images<'_>
 
 pub fn credentials(&self) -> Credentials<'_>
 
 pub fn connections(&self) -> Connections<'_>
-
-pub fn mcp(&self) -> Mcp<'_>
-
-// The MCP servers every VM runs, from settings and corp config.
 
 pub fn debug(&self) -> Debug<'_>
 
@@ -90,6 +96,13 @@ pub struct VM { /* private fields */ }
 
 // A VM handle. Clones share canonical identity and the HTTP connection pool.
 
+pub async fn acknowledge_browser_request(
+    &self,
+    request: &BrowserRequest,
+) -> Result<()>
+
+// Retire metadata after a successful local browser opener. No URL is sent. A different VM process generation cannot be acknowledged by this request.
+
 pub async fn log(&self, options: LogOptions) -> Result<LogsResponse>
 
 pub async fn history(&self, options: HistoryOptions) -> Result<HistoryResponse>
@@ -120,6 +133,53 @@ pub fn id(&self) -> Option<&str>
 pub fn name(&self) -> Option<&str>
 
 pub async fn info(&self) -> Result<SandboxInfo>
+
+pub async fn mcps(&self) -> Result<VmMcpServersResponse>
+
+// List the MCP servers reported by the running VM.
+
+pub async fn mcp_tools(&self, server_id: &str) -> Result<VmMcpToolsResponse>
+
+// List definitions reported by one of the running VM’s MCP servers.
+
+pub async fn search_mcp_tools(
+    &self,
+    server_id: &str,
+    search: &str,
+) -> Result<VmMcpToolsResponse>
+
+// Find live tool definitions by name or description in one MCP server.
+
+pub async fn refresh_mcp_server(
+    &self,
+    server_id: &str,
+) -> Result<VmMcpRefreshResponse>
+
+// Refresh discovery for one of this sandbox’s applied MCP servers.
+
+pub async fn call_mcp_tool(
+    &self,
+    server_id: &str,
+    tool_id: &str,
+    arguments: Value,
+) -> Result<Value>
+
+// Call a tool by its original name using this sandbox’s MCP policy.
+
+pub async fn skills(
+    &self,
+    query: EnvironmentSkillListQuery,
+) -> Result<VmSkillListResponse>
+
+// List skills from the acknowledged boot revision of the running VM.
+
+pub async fn skill(
+    &self,
+    skill_id: &str,
+    revision_id: Option<&str>,
+) -> Result<VmSkillDetailResponse>
+
+// Read the complete pinned file dictionary for a skill in the running VM.
 
 pub async fn exec(
     &self,
@@ -165,6 +225,24 @@ pub async fn close(&mut self, outcome: ManagedSessionOutcome) -> Result<()>
 // Await original-generation cleanup. Failed requests retain authority for explicit retry.
 ```
 
+## capsem_sdk::browser::BrowserCallback
+
+```rust
+pub struct BrowserCallback { /* private fields */ }
+
+// A prepared, single-use callback on this client’s loopback interface. Keep it alive while the user’s browser signs in. Drop cancels the listener and schedules exposure cleanup; close also waits for that cleanup. URLs, OAuth state and preview cookies never enter Debug or error messages.
+
+pub async fn prepare(vm: &VM, browser_url: &str) -> Result<Option<Self>>
+
+// Prepare BEFORE opening a browser request. Ordinary web links return None. A malformed or unavailable loopback callback fails closed. This uses the existing authenticated HTTP-preview transport, never a raw guest-port publication. The current preview service is local-only; a remote gateway is refused rather than binding on the wrong machine.
+
+pub async fn close(self) -> Result<()>
+
+pub fn is_finished(&self) -> bool
+
+// Delivery, cancellation or the ten-minute lifetime has ended and cleanup has completed. Clients can discard finished handles when opening again.
+```
+
 ## capsem_sdk::Error
 
 ```rust
@@ -208,6 +286,76 @@ pub enum VmSelector {
 // Exactly one way to select a VM; names resolve once through the gateway.
 ```
 
+## capsem_sdk::create_call_options
+
+```rust
+pub async fn create_call_options(
+    transport: &Transport,
+    request: &ProvisionRequest,
+    options: CallOptions,
+) -> Result<CallOptions>
+
+// Plan a creation wait from its exact approved revision before issuing the mutation. Timing metadata grants no permission to launch that revision.
+```
+
+## capsem_sdk::prepare_create
+
+```rust
+pub async fn prepare_create(
+    transport: &Transport,
+    request: &mut ProvisionRequest,
+    options: CallOptions,
+) -> Result<CallOptions>
+
+// Bind a create-from request to the source it observed, and plan the wait for the destination’s approved startup.
+```
+
+## capsem_sdk::prepare_fork
+
+```rust
+pub async fn prepare_fork(
+    transport: &Transport,
+    id: &str,
+    request: &mut ForkRequest,
+    options: CallOptions,
+) -> Result<()>
+
+// Bind a fork to the source generation and desired revision it observed.
+```
+
+## capsem_sdk::prepare_start
+
+```rust
+pub async fn prepare_start(
+    transport: &Transport,
+    id: &str,
+    request: &mut VmStartRequest,
+    options: CallOptions,
+) -> Result<CallOptions>
+
+// Bind start or resume to the original VM generation and plan its startup wait.
+```
+
+## capsem_sdk::operations::acknowledge_browser_request
+
+```rust
+pub async fn acknowledge_browser_request(
+    transport: &Transport,
+    input: &AcknowledgeBrowserRequestParams,
+    options: CallOptions,
+) -> Result<BrowserAcknowledgeResponse>
+```
+
+## capsem_sdk::operations::apply_environment
+
+```rust
+pub async fn apply_environment(
+    transport: &Transport,
+    input: &ApplyEnvironmentParams,
+    options: CallOptions,
+) -> Result<EnvironmentMutationResponse>
+```
+
 ## capsem_sdk::operations::attach_network_member
 
 ```rust
@@ -238,6 +386,16 @@ pub async fn call_mcp_tool(
 ) -> Result<Value>
 ```
 
+## capsem_sdk::operations::call_vm_mcp_tool
+
+```rust
+pub async fn call_vm_mcp_tool(
+    transport: &Transport,
+    input: &CallVmMcpToolParams,
+    options: CallOptions,
+) -> Result<Value>
+```
+
 ## capsem_sdk::operations::cancel_connection_authorization
 
 ```rust
@@ -246,6 +404,36 @@ pub async fn cancel_connection_authorization(
     input: &CancelConnectionAuthorizationParams,
     options: CallOptions,
 ) -> Result<AuthorizationTransaction>
+```
+
+## capsem_sdk::operations::change_environment
+
+```rust
+pub async fn change_environment(
+    transport: &Transport,
+    input: &ChangeEnvironmentParams,
+    options: CallOptions,
+) -> Result<EnvironmentMutationResponse>
+```
+
+## capsem_sdk::operations::check_environment_image_update
+
+```rust
+pub async fn check_environment_image_update(
+    transport: &Transport,
+    input: &CheckEnvironmentImageUpdateParams,
+    options: CallOptions,
+) -> Result<EnvironmentImageUpdateResponse>
+```
+
+## capsem_sdk::operations::check_hypervisor_update
+
+```rust
+pub async fn check_hypervisor_update(
+    transport: &Transport,
+    input: &CheckHypervisorUpdateParams,
+    options: CallOptions,
+) -> Result<UpdateActionResponse>
 ```
 
 ## capsem_sdk::operations::claim_managed_session
@@ -266,6 +454,26 @@ pub async fn close_managed_session(
     input: &CloseManagedSessionParams,
     options: CallOptions,
 ) -> Result<ManagedSessionCloseResponse>
+```
+
+## capsem_sdk::operations::create_agent_access
+
+```rust
+pub async fn create_agent_access(
+    transport: &Transport,
+    input: &CreateAgentAccessParams,
+    options: CallOptions,
+) -> Result<CreateAgentAccessResponse>
+```
+
+## capsem_sdk::operations::create_environment
+
+```rust
+pub async fn create_environment(
+    transport: &Transport,
+    input: &CreateEnvironmentParams,
+    options: CallOptions,
+) -> Result<EnvironmentMutationResponse>
 ```
 
 ## capsem_sdk::operations::create_network
@@ -427,6 +635,36 @@ pub async fn get_asset_status(
 ) -> Result<AssetStatus>
 ```
 
+## capsem_sdk::operations::get_catalog_mcp
+
+```rust
+pub async fn get_catalog_mcp(
+    transport: &Transport,
+    input: &GetCatalogMcpParams,
+    options: CallOptions,
+) -> Result<McpCatalogDetailResponse>
+```
+
+## capsem_sdk::operations::get_catalog_rule
+
+```rust
+pub async fn get_catalog_rule(
+    transport: &Transport,
+    input: &GetCatalogRuleParams,
+    options: CallOptions,
+) -> Result<RuleCatalogDetailResponse>
+```
+
+## capsem_sdk::operations::get_catalog_skill
+
+```rust
+pub async fn get_catalog_skill(
+    transport: &Transport,
+    input: &GetCatalogSkillParams,
+    options: CallOptions,
+) -> Result<SkillCatalogDetailResponse>
+```
+
 ## capsem_sdk::operations::get_connection
 
 ```rust
@@ -447,6 +685,46 @@ pub async fn get_connection_authorization(
 ) -> Result<AuthorizationTransaction>
 ```
 
+## capsem_sdk::operations::get_environment_info
+
+```rust
+pub async fn get_environment_info(
+    transport: &Transport,
+    input: &GetEnvironmentInfoParams,
+    options: CallOptions,
+) -> Result<EnvironmentCurrentResponse>
+```
+
+## capsem_sdk::operations::get_environment_readiness
+
+```rust
+pub async fn get_environment_readiness(
+    transport: &Transport,
+    input: &GetEnvironmentReadinessParams,
+    options: CallOptions,
+) -> Result<EnvironmentReadinessResponse>
+```
+
+## capsem_sdk::operations::get_environment_revision
+
+```rust
+pub async fn get_environment_revision(
+    transport: &Transport,
+    input: &GetEnvironmentRevisionParams,
+    options: CallOptions,
+) -> Result<EnvironmentRevisionDetailResponse>
+```
+
+## capsem_sdk::operations::get_environment_skill
+
+```rust
+pub async fn get_environment_skill(
+    transport: &Transport,
+    input: &GetEnvironmentSkillParams,
+    options: CallOptions,
+) -> Result<EnvironmentSkillDetailResponse>
+```
+
 ## capsem_sdk::operations::get_hypervisor_info
 
 ```rust
@@ -464,6 +742,16 @@ pub async fn get_hypervisor_logs(
     input: &GetHypervisorLogsParams,
     options: CallOptions,
 ) -> Result<HostLogsResponse>
+```
+
+## capsem_sdk::operations::get_image_inventory
+
+```rust
+pub async fn get_image_inventory(
+    transport: &Transport,
+    input: &GetImageInventoryParams,
+    options: CallOptions,
+) -> Result<ImageInventoryResponse>
 ```
 
 ## capsem_sdk::operations::get_mcp_default
@@ -512,6 +800,16 @@ pub async fn get_panics(
     input: &GetPanicsParams,
     options: CallOptions,
 ) -> Result<PanicsResponse>
+```
+
+## capsem_sdk::operations::get_request_info
+
+```rust
+pub async fn get_request_info(
+    transport: &Transport,
+    input: &GetRequestInfoParams,
+    options: CallOptions,
+) -> Result<RequestDetailResponse>
 ```
 
 ## capsem_sdk::operations::get_triage
@@ -583,6 +881,26 @@ pub async fn get_vm_logs(
 ) -> Result<LogsResponse>
 ```
 
+## capsem_sdk::operations::get_vm_readiness
+
+```rust
+pub async fn get_vm_readiness(
+    transport: &Transport,
+    input: &GetVmReadinessParams,
+    options: CallOptions,
+) -> Result<VmReadinessResponse>
+```
+
+## capsem_sdk::operations::get_vm_skill
+
+```rust
+pub async fn get_vm_skill(
+    transport: &Transport,
+    input: &GetVmSkillParams,
+    options: CallOptions,
+) -> Result<VmSkillDetailResponse>
+```
+
 ## capsem_sdk::operations::get_vm_stats_detail
 
 ```rust
@@ -643,6 +961,36 @@ pub async fn inject_credential(
 ) -> Result<CredentialInjectResponse>
 ```
 
+## capsem_sdk::operations::list_catalog_mcps
+
+```rust
+pub async fn list_catalog_mcps(
+    transport: &Transport,
+    input: &ListCatalogMcpsParams,
+    options: CallOptions,
+) -> Result<McpCatalogListResponse>
+```
+
+## capsem_sdk::operations::list_catalog_rules
+
+```rust
+pub async fn list_catalog_rules(
+    transport: &Transport,
+    input: &ListCatalogRulesParams,
+    options: CallOptions,
+) -> Result<RuleCatalogListResponse>
+```
+
+## capsem_sdk::operations::list_catalog_skills
+
+```rust
+pub async fn list_catalog_skills(
+    transport: &Transport,
+    input: &ListCatalogSkillsParams,
+    options: CallOptions,
+) -> Result<SkillCatalogListResponse>
+```
+
 ## capsem_sdk::operations::list_connections
 
 ```rust
@@ -651,6 +999,56 @@ pub async fn list_connections(
     input: &ListConnectionsParams,
     options: CallOptions,
 ) -> Result<ConnectionListResponse>
+```
+
+## capsem_sdk::operations::list_environment_plugins
+
+```rust
+pub async fn list_environment_plugins(
+    transport: &Transport,
+    input: &ListEnvironmentPluginsParams,
+    options: CallOptions,
+) -> Result<EnvironmentPluginListResponse>
+```
+
+## capsem_sdk::operations::list_environment_revisions
+
+```rust
+pub async fn list_environment_revisions(
+    transport: &Transport,
+    input: &ListEnvironmentRevisionsParams,
+    options: CallOptions,
+) -> Result<EnvironmentRevisionListResponse>
+```
+
+## capsem_sdk::operations::list_environment_rules
+
+```rust
+pub async fn list_environment_rules(
+    transport: &Transport,
+    input: &ListEnvironmentRulesParams,
+    options: CallOptions,
+) -> Result<EnvironmentRuleListResponse>
+```
+
+## capsem_sdk::operations::list_environment_skills
+
+```rust
+pub async fn list_environment_skills(
+    transport: &Transport,
+    input: &ListEnvironmentSkillsParams,
+    options: CallOptions,
+) -> Result<EnvironmentSkillListResponse>
+```
+
+## capsem_sdk::operations::list_environments
+
+```rust
+pub async fn list_environments(
+    transport: &Transport,
+    input: &ListEnvironmentsParams,
+    options: CallOptions,
+) -> Result<EnvironmentListResponse>
 ```
 
 ## capsem_sdk::operations::list_images
@@ -691,6 +1089,35 @@ pub async fn list_networks(
 ) -> Result<NetworkListResponse>
 ```
 
+## capsem_sdk::operations::list_new_environment_plugins
+
+```rust
+pub async fn list_new_environment_plugins(
+    transport: &Transport,
+    options: CallOptions,
+) -> Result<EnvironmentPluginListResponse>
+```
+
+## capsem_sdk::operations::list_requests
+
+```rust
+pub async fn list_requests(
+    transport: &Transport,
+    input: &ListRequestsParams,
+    options: CallOptions,
+) -> Result<RequestListResponse>
+```
+
+## capsem_sdk::operations::list_security_asks
+
+```rust
+pub async fn list_security_asks(
+    transport: &Transport,
+    input: &ListSecurityAsksParams,
+    options: CallOptions,
+) -> Result<SecurityAskListResponse>
+```
+
 ## capsem_sdk::operations::list_session_credential_grants
 
 ```rust
@@ -721,6 +1148,36 @@ pub async fn list_vm_files(
 ) -> Result<FileListResponse>
 ```
 
+## capsem_sdk::operations::list_vm_mcp_tools
+
+```rust
+pub async fn list_vm_mcp_tools(
+    transport: &Transport,
+    input: &ListVmMcpToolsParams,
+    options: CallOptions,
+) -> Result<VmMcpToolsResponse>
+```
+
+## capsem_sdk::operations::list_vm_mcps
+
+```rust
+pub async fn list_vm_mcps(
+    transport: &Transport,
+    input: &ListVmMcpsParams,
+    options: CallOptions,
+) -> Result<VmMcpServersResponse>
+```
+
+## capsem_sdk::operations::list_vm_skills
+
+```rust
+pub async fn list_vm_skills(
+    transport: &Transport,
+    input: &ListVmSkillsParams,
+    options: CallOptions,
+) -> Result<VmSkillListResponse>
+```
+
 ## capsem_sdk::operations::list_vms
 
 ```rust
@@ -748,6 +1205,26 @@ pub async fn persist_vm(
     input: &PersistVmParams,
     options: CallOptions,
 ) -> Result<PersistResponse>
+```
+
+## capsem_sdk::operations::preview_environment_application
+
+```rust
+pub async fn preview_environment_application(
+    transport: &Transport,
+    input: &PreviewEnvironmentApplicationParams,
+    options: CallOptions,
+) -> Result<EnvironmentApplyPreviewResponse>
+```
+
+## capsem_sdk::operations::promote_environment
+
+```rust
+pub async fn promote_environment(
+    transport: &Transport,
+    input: &PromoteEnvironmentParams,
+    options: CallOptions,
+) -> Result<EnvironmentMutationResponse>
 ```
 
 ## capsem_sdk::operations::pull_image
@@ -780,6 +1257,36 @@ pub async fn refresh_mcp_server(
 ) -> Result<McpRefreshResponse>
 ```
 
+## capsem_sdk::operations::refresh_vm_mcp_server
+
+```rust
+pub async fn refresh_vm_mcp_server(
+    transport: &Transport,
+    input: &RefreshVmMcpServerParams,
+    options: CallOptions,
+) -> Result<VmMcpRefreshResponse>
+```
+
+## capsem_sdk::operations::resolve_request
+
+```rust
+pub async fn resolve_request(
+    transport: &Transport,
+    input: &ResolveRequestParams,
+    options: CallOptions,
+) -> Result<EnvironmentMutationResponse>
+```
+
+## capsem_sdk::operations::resolve_security_ask
+
+```rust
+pub async fn resolve_security_ask(
+    transport: &Transport,
+    input: &ResolveSecurityAskParams,
+    options: CallOptions,
+) -> Result<SecurityAskRequest>
+```
+
 ## capsem_sdk::operations::restart_hypervisor
 
 ```rust
@@ -797,6 +1304,16 @@ pub async fn resume_vm(
     input: &ResumeVmParams,
     options: CallOptions,
 ) -> Result<ProvisionResponse>
+```
+
+## capsem_sdk::operations::revoke_agent_access
+
+```rust
+pub async fn revoke_agent_access(
+    transport: &Transport,
+    input: &RevokeAgentAccessParams,
+    options: CallOptions,
+) -> Result<VmActionResponse>
 ```
 
 ## capsem_sdk::operations::revoke_session_credential_grant
@@ -879,6 +1396,34 @@ pub async fn upload_vm_file(
 ) -> Result<UploadResponse>
 ```
 
+## capsem_sdk::operations::validate_environment_toml
+
+```rust
+pub async fn validate_environment_toml(
+    transport: &Transport,
+    input: &ValidateEnvironmentTomlParams,
+    options: CallOptions,
+) -> Result<EnvironmentTomlValidationResponse>
+```
+
+## capsem_sdk::operations::AcknowledgeBrowserRequestParams
+
+```rust
+pub struct AcknowledgeBrowserRequestParams {
+    pub id: String,
+    pub body: BrowserAcknowledgeRequest,
+}
+```
+
+## capsem_sdk::operations::ApplyEnvironmentParams
+
+```rust
+pub struct ApplyEnvironmentParams {
+    pub id: String,
+    pub body: EnvironmentApplyRequest,
+}
+```
+
 ## capsem_sdk::operations::AttachNetworkMemberParams
 
 ```rust
@@ -906,11 +1451,48 @@ pub struct CallMcpToolParams {
 }
 ```
 
+## capsem_sdk::operations::CallVmMcpToolParams
+
+```rust
+pub struct CallVmMcpToolParams {
+    pub id: String,
+    pub server_id: String,
+    pub tool_id: String,
+    pub body: Value,
+}
+```
+
 ## capsem_sdk::operations::CancelConnectionAuthorizationParams
 
 ```rust
 pub struct CancelConnectionAuthorizationParams {
     pub transaction_id: String,
+}
+```
+
+## capsem_sdk::operations::ChangeEnvironmentParams
+
+```rust
+pub struct ChangeEnvironmentParams {
+    pub id: String,
+    pub body: EnvironmentChangeIntent,
+}
+```
+
+## capsem_sdk::operations::CheckEnvironmentImageUpdateParams
+
+```rust
+pub struct CheckEnvironmentImageUpdateParams {
+    pub id: String,
+    pub revision_id: String,
+}
+```
+
+## capsem_sdk::operations::CheckHypervisorUpdateParams
+
+```rust
+pub struct CheckHypervisorUpdateParams {
+    pub body: UpdateCheckRequest,
 }
 ```
 
@@ -929,6 +1511,22 @@ pub struct ClaimManagedSessionParams {
 pub struct CloseManagedSessionParams {
     pub request_id: String,
     pub body: ManagedSessionCloseRequest,
+}
+```
+
+## capsem_sdk::operations::CreateAgentAccessParams
+
+```rust
+pub struct CreateAgentAccessParams {
+    pub body: CreateAgentAccessRequest,
+}
+```
+
+## capsem_sdk::operations::CreateEnvironmentParams
+
+```rust
+pub struct CreateEnvironmentParams {
+    pub body: EnvironmentCreateRequest,
 }
 ```
 
@@ -1061,6 +1659,36 @@ pub struct ForkVmParams {
 }
 ```
 
+## capsem_sdk::operations::GetCatalogMcpParams
+
+```rust
+pub struct GetCatalogMcpParams {
+    pub mcp_id: String,
+    pub version: String,
+    pub snapshot: String,
+}
+```
+
+## capsem_sdk::operations::GetCatalogRuleParams
+
+```rust
+pub struct GetCatalogRuleParams {
+    pub rule_id: String,
+    pub version: String,
+    pub snapshot: String,
+}
+```
+
+## capsem_sdk::operations::GetCatalogSkillParams
+
+```rust
+pub struct GetCatalogSkillParams {
+    pub skill_id: String,
+    pub version: String,
+    pub snapshot: String,
+}
+```
+
 ## capsem_sdk::operations::GetConnectionAuthorizationParams
 
 ```rust
@@ -1077,6 +1705,42 @@ pub struct GetConnectionParams {
 }
 ```
 
+## capsem_sdk::operations::GetEnvironmentInfoParams
+
+```rust
+pub struct GetEnvironmentInfoParams {
+    pub id: String,
+}
+```
+
+## capsem_sdk::operations::GetEnvironmentReadinessParams
+
+```rust
+pub struct GetEnvironmentReadinessParams {
+    pub id: String,
+    pub revision_id: String,
+}
+```
+
+## capsem_sdk::operations::GetEnvironmentRevisionParams
+
+```rust
+pub struct GetEnvironmentRevisionParams {
+    pub id: String,
+    pub revision_id: String,
+}
+```
+
+## capsem_sdk::operations::GetEnvironmentSkillParams
+
+```rust
+pub struct GetEnvironmentSkillParams {
+    pub id: String,
+    pub skill_id: String,
+    pub revision_id: Option<String>,
+}
+```
+
 ## capsem_sdk::operations::GetHypervisorLogsParams
 
 ```rust
@@ -1085,6 +1749,15 @@ pub struct GetHypervisorLogsParams {
     pub grep: Option<String>,
     pub tail: Option<u64>,
     pub max_bytes: Option<u64>,
+}
+```
+
+## capsem_sdk::operations::GetImageInventoryParams
+
+```rust
+pub struct GetImageInventoryParams {
+    pub name: String,
+    pub image: String,
 }
 ```
 
@@ -1119,6 +1792,14 @@ pub struct GetPanicsParams {
     pub since: Option<String>,
     pub limit: Option<u64>,
     pub id: Option<String>,
+}
+```
+
+## capsem_sdk::operations::GetRequestInfoParams
+
+```rust
+pub struct GetRequestInfoParams {
+    pub id: String,
 }
 ```
 
@@ -1181,6 +1862,25 @@ pub struct GetVmLogsParams {
 }
 ```
 
+## capsem_sdk::operations::GetVmReadinessParams
+
+```rust
+pub struct GetVmReadinessParams {
+    pub id: String,
+    pub intent: VmLifecycleIntent,
+}
+```
+
+## capsem_sdk::operations::GetVmSkillParams
+
+```rust
+pub struct GetVmSkillParams {
+    pub id: String,
+    pub skill_id: String,
+    pub revision_id: Option<String>,
+}
+```
+
 ## capsem_sdk::operations::GetVmStatsDetailParams
 
 ```rust
@@ -1234,12 +1934,92 @@ pub struct InjectCredentialParams {
 }
 ```
 
+## capsem_sdk::operations::ListCatalogMcpsParams
+
+```rust
+pub struct ListCatalogMcpsParams {
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+}
+```
+
+## capsem_sdk::operations::ListCatalogRulesParams
+
+```rust
+pub struct ListCatalogRulesParams {
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+}
+```
+
+## capsem_sdk::operations::ListCatalogSkillsParams
+
+```rust
+pub struct ListCatalogSkillsParams {
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+}
+```
+
 ## capsem_sdk::operations::ListConnectionsParams
 
 ```rust
 pub struct ListConnectionsParams {
     pub limit: Option<u32>,
     pub cursor: Option<String>,
+}
+```
+
+## capsem_sdk::operations::ListEnvironmentPluginsParams
+
+```rust
+pub struct ListEnvironmentPluginsParams {
+    pub id: String,
+    pub revision_id: Option<String>,
+}
+```
+
+## capsem_sdk::operations::ListEnvironmentRevisionsParams
+
+```rust
+pub struct ListEnvironmentRevisionsParams {
+    pub id: String,
+    pub before: Option<i64>,
+    pub limit: Option<u32>,
+}
+```
+
+## capsem_sdk::operations::ListEnvironmentRulesParams
+
+```rust
+pub struct ListEnvironmentRulesParams {
+    pub id: String,
+    pub revision_id: Option<String>,
+}
+```
+
+## capsem_sdk::operations::ListEnvironmentSkillsParams
+
+```rust
+pub struct ListEnvironmentSkillsParams {
+    pub id: String,
+    pub revision_id: Option<String>,
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+}
+```
+
+## capsem_sdk::operations::ListEnvironmentsParams
+
+```rust
+pub struct ListEnvironmentsParams {
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u32>,
 }
 ```
 
@@ -1256,6 +2036,25 @@ pub struct ListImagesParams {
 ```rust
 pub struct ListMcpToolsParams {
     pub server_id: String,
+}
+```
+
+## capsem_sdk::operations::ListRequestsParams
+
+```rust
+pub struct ListRequestsParams {
+    pub after: Option<i64>,
+    pub limit: Option<u32>,
+    pub pending_only: Option<bool>,
+}
+```
+
+## capsem_sdk::operations::ListSecurityAsksParams
+
+```rust
+pub struct ListSecurityAsksParams {
+    pub id: String,
+    pub limit: Option<u32>,
 }
 ```
 
@@ -1286,6 +2085,36 @@ pub struct ListVmFilesParams {
 }
 ```
 
+## capsem_sdk::operations::ListVmMcpToolsParams
+
+```rust
+pub struct ListVmMcpToolsParams {
+    pub id: String,
+    pub server_id: String,
+    pub search: Option<String>,
+}
+```
+
+## capsem_sdk::operations::ListVmMcpsParams
+
+```rust
+pub struct ListVmMcpsParams {
+    pub id: String,
+}
+```
+
+## capsem_sdk::operations::ListVmSkillsParams
+
+```rust
+pub struct ListVmSkillsParams {
+    pub id: String,
+    pub revision_id: Option<String>,
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+}
+```
+
 ## capsem_sdk::operations::PauseVmParams
 
 ```rust
@@ -1300,6 +2129,24 @@ pub struct PauseVmParams {
 pub struct PersistVmParams {
     pub id: String,
     pub body: PersistRequest,
+}
+```
+
+## capsem_sdk::operations::PreviewEnvironmentApplicationParams
+
+```rust
+pub struct PreviewEnvironmentApplicationParams {
+    pub id: String,
+    pub body: EnvironmentApplyPreviewRequest,
+}
+```
+
+## capsem_sdk::operations::PromoteEnvironmentParams
+
+```rust
+pub struct PromoteEnvironmentParams {
+    pub id: String,
+    pub body: EnvironmentPromotionRequest,
 }
 ```
 
@@ -1327,10 +2174,47 @@ pub struct RefreshMcpServerParams {
 }
 ```
 
+## capsem_sdk::operations::RefreshVmMcpServerParams
+
+```rust
+pub struct RefreshVmMcpServerParams {
+    pub id: String,
+    pub server_id: String,
+}
+```
+
+## capsem_sdk::operations::ResolveRequestParams
+
+```rust
+pub struct ResolveRequestParams {
+    pub id: String,
+    pub body: RequestResolveRequest,
+}
+```
+
+## capsem_sdk::operations::ResolveSecurityAskParams
+
+```rust
+pub struct ResolveSecurityAskParams {
+    pub id: String,
+    pub ask_id: String,
+    pub body: SecurityAskResolveRequest,
+}
+```
+
 ## capsem_sdk::operations::ResumeVmParams
 
 ```rust
 pub struct ResumeVmParams {
+    pub id: String,
+    pub body: Option<VmStartRequest>,
+}
+```
+
+## capsem_sdk::operations::RevokeAgentAccessParams
+
+```rust
+pub struct RevokeAgentAccessParams {
     pub id: String,
 }
 ```
@@ -1366,6 +2250,7 @@ pub struct RunVmParams {
 ```rust
 pub struct StartVmParams {
     pub id: String,
+    pub body: Option<VmStartRequest>,
 }
 ```
 
@@ -1402,6 +2287,16 @@ pub struct UploadVmFileParams {
     pub path: String,
     pub exact: Option<bool>,
     pub body: Vec<u8>,
+}
+```
+
+## capsem_sdk::operations::ValidateEnvironmentTomlParams
+
+```rust
+pub struct ValidateEnvironmentTomlParams {
+    pub id: String,
+    pub revision_id: String,
+    pub body: EnvironmentTomlValidationRequest,
 }
 ```
 
@@ -1445,45 +2340,6 @@ pub async fn list(
 ) -> Result<FileListResponse>
 
 // An empty path lists the workspace root.
-```
-
-## capsem_sdk::resources::Mcp
-
-```rust
-pub struct Mcp<'a>(/* private fields */);
-
-// The MCP servers every VM runs: settings.toml [mcp] with corp’s over it.
-
-pub async fn info(&self) -> Result<McpInfoResponse>
-
-pub async fn servers(&self) -> Result<McpServersListResponse>
-
-pub async fn default_permission(&self) -> Result<McpDefaultPermissionResponse>
-
-pub async fn get(&self, name: &str) -> Result<McpServer<'a>>
-```
-
-## capsem_sdk::resources::McpServer
-
-```rust
-pub struct McpServer<'a> {
-    pub info: McpServerInfoResponse,
-    /* private fields */
-}
-
-pub fn tools(&self) -> McpTools<'a>
-
-pub async fn refresh(&self) -> Result<McpRefreshResponse>
-```
-
-## capsem_sdk::resources::McpTools
-
-```rust
-pub struct McpTools<'a> { /* private fields */ }
-
-pub async fn list(&self) -> Result<McpToolsListResponse>
-
-pub async fn call(&self, name: &str, arguments: Value) -> Result<Value>
 ```
 
 ## capsem_sdk::resources::Networks
@@ -1661,7 +2517,11 @@ pub async fn disconnect(&self, id: &str) -> Result<DisconnectResponse>
 ## capsem_sdk::CreateOptions
 
 ```rust
-pub struct CreateOptions {
+pub struct CreateOptions {Show 13 fields
+    pub environment: Option<EnvironmentRevisionReference>,
+    pub follow_image_updates: bool,
+    pub from: Option<String>,
+    pub attach: bool,
     pub name: Option<String>,
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
@@ -1674,6 +2534,12 @@ pub struct CreateOptions {
 }
 
 // Omitted CPU and memory values take the hypervisor’s defaults.
+
+// Follow the current saved environment’s approved automatic image policy.
+
+// ID or name of a persistent VM to clone before launching the destination.
+
+// Stage the saved image for an attached stream without revising its content.
 
 // Guest memory in GiB.
 ```
@@ -1723,6 +2589,134 @@ pub struct DiagnosticOptions {
 }
 ```
 
+## capsem_sdk::Environments
+
+```rust
+pub struct Environments<'a>(/* private fields */);
+
+pub async fn preview_application(
+    &self,
+    id: &str,
+    request: EnvironmentApplyPreviewRequest,
+) -> Result<EnvironmentApplyPreviewResponse>
+
+// Review the live and next-start changes for the exact selected generations.
+
+pub async fn apply(
+    &self,
+    id: &str,
+    request: EnvironmentApplyRequest,
+) -> Result<EnvironmentMutationResponse>
+
+// Apply the exact reviewed revision to the selected sandbox generations.
+
+pub async fn list(
+    &self,
+    query: EnvironmentListQuery,
+) -> Result<EnvironmentListResponse>
+
+// List or search the committed environments visible to this credential.
+
+pub async fn create(
+    &self,
+    request: EnvironmentCreateRequest,
+) -> Result<EnvironmentMutationResponse>
+
+// Submit editable intent with a caller-chosen request ID. Reconcile that same ID explicitly after interruption; approval and application differ.
+
+pub async fn change(
+    &self,
+    id: &str,
+    request: EnvironmentChangeRequest,
+) -> Result<EnvironmentMutationResponse>
+
+// Submit an edit against its observed base, with explicit reconciliation.
+
+pub async fn archive(
+    &self,
+    id: &str,
+    request: EnvironmentArchiveRequest,
+) -> Result<EnvironmentMutationResponse>
+
+// Archive the exact observed head while preserving existing pinned sandboxes.
+
+pub async fn promote(
+    &self,
+    id: &str,
+    request: EnvironmentPromotionRequest,
+) -> Result<EnvironmentMutationResponse>
+
+// Promote an exact fork into its parent for future sandboxes.
+
+pub async fn update_image(
+    &self,
+    id: &str,
+    request: EnvironmentImageUpdateRequest,
+) -> Result<EnvironmentMutationResponse>
+
+// Approve a verified digest against the observed blueprint revision.
+
+pub async fn check_image_update(
+    &self,
+    reference: &EnvironmentRevisionReference,
+) -> Result<EnvironmentImageUpdateResponse>
+
+// Check the current saved revision for a compatible image update.
+
+pub async fn info(&self, id: &str) -> Result<EnvironmentCurrentResponse>
+
+// Read the canonical current revision and its committed provenance.
+
+pub async fn list_revisions(
+    &self,
+    id: &str,
+    query: EnvironmentRevisionListQuery,
+) -> Result<EnvironmentRevisionListResponse>
+
+pub async fn revision(
+    &self,
+    reference: &EnvironmentRevisionReference,
+) -> Result<EnvironmentRevisionDetailResponse>
+
+pub async fn plugins(
+    &self,
+    reference: Option<&EnvironmentRevisionReference>,
+) -> Result<EnvironmentPluginListResponse>
+
+// Read effective plugins for an exact current revision, or defaults for creation.
+
+pub async fn rules(
+    &self,
+    reference: &EnvironmentRevisionReference,
+) -> Result<EnvironmentRuleListResponse>
+
+// Read the rules compiled for an exact current environment revision.
+
+pub async fn validate_toml(
+    &self,
+    base: &EnvironmentRevisionReference,
+    toml: String,
+) -> Result<EnvironmentTomlValidationResponse>
+
+pub async fn skills(
+    &self,
+    reference: &EnvironmentRevisionReference,
+    search: Option<&str>,
+    after: Option<&str>,
+    limit: Option<u16>,
+) -> Result<EnvironmentSkillListResponse>
+
+// Read a page of selected skill pins and their current admission status.
+
+pub async fn skill(
+    &self,
+    reference: &EnvironmentRevisionReference,
+    skill_id: &str,
+) -> Result<EnvironmentSkillDetailResponse>
+
+// Read the complete UTF-8 dictionary for a selected pin.
+```
+
 ## capsem_sdk::HistoryOptions
 
 ```rust
@@ -1764,6 +2758,28 @@ pub struct LogOptions {
 }
 ```
 
+## capsem_sdk::Mcps
+
+```rust
+pub struct Mcps<'a>(/* private fields */);
+
+pub async fn list(
+    &self,
+    query: CatalogListQuery,
+) -> Result<McpCatalogListResponse>
+
+// List published server templates from the configured catalog.
+
+pub async fn get(
+    &self,
+    mcp_id: &str,
+    version: &str,
+    catalog: &CatalogSnapshot,
+) -> Result<McpCatalogDetailResponse>
+
+// Read published configuration requirements and tool metadata for one version.
+```
+
 ## capsem_sdk::NetworkLogOptions
 
 ```rust
@@ -1791,6 +2807,44 @@ pub struct Registry {
 // Credentials and optional trust material used for one registry pull.
 ```
 
+## capsem_sdk::Requests
+
+```rust
+pub struct Requests<'a>(/* private fields */);
+
+pub async fn list(&self, query: RequestListQuery) -> Result<RequestListResponse>
+
+pub async fn info(&self, id: &str) -> Result<RequestDetailResponse>
+
+pub async fn resolve(
+    &self,
+    id: &str,
+    request: RequestResolveRequest,
+) -> Result<EnvironmentMutationResponse>
+```
+
+## capsem_sdk::Rules
+
+```rust
+pub struct Rules<'a>(/* private fields */);
+
+pub async fn list(
+    &self,
+    query: CatalogListQuery,
+) -> Result<RuleCatalogListResponse>
+
+// List the published access and detection rules in the configured catalog.
+
+pub async fn get(
+    &self,
+    rule_id: &str,
+    version: &str,
+    catalog: &CatalogSnapshot,
+) -> Result<RuleCatalogDetailResponse>
+
+// Read the typed definition and parameters of a listed rule version.
+```
+
 ## capsem_sdk::RunOptions
 
 ```rust
@@ -1799,9 +2853,34 @@ pub struct RunOptions {
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
     pub env: Option<HashMap<String, String>>,
+    pub environment: Option<EnvironmentRevisionReference>,
 }
 
 // Guest memory in GiB.
+
+// Exact saved revision for a plain VM. Excludes inline variables.
+```
+
+## capsem_sdk::Skills
+
+```rust
+pub struct Skills<'a>(/* private fields */);
+
+pub async fn list(
+    &self,
+    query: CatalogListQuery,
+) -> Result<SkillCatalogListResponse>
+
+// List published skill versions and the snapshot to use for detail reads.
+
+pub async fn get(
+    &self,
+    skill_id: &str,
+    version: &str,
+    catalog: &CatalogSnapshot,
+) -> Result<SkillCatalogDetailResponse>
+
+// Read the complete file dictionary for the chosen version and snapshot.
 ```
 
 ## capsem_sdk::TimelineOptions
@@ -1841,6 +2920,9 @@ pub enum MediaType {
 pub enum StreamEvent {
     Output(Vec<u8>),
     ErrorOutput(Vec<u8>),
+    Terminal {
+        state: Box<TerminalState>,
+    },
     Exit {
         code: i32,
         truncated: bool,
@@ -1869,7 +2951,15 @@ pub struct GatewayStream { /* private fields */ }
 
 pub async fn send_stdin(&mut self, bytes: &[u8]) -> Result<()>
 
+pub async fn control(&mut self, control: &StreamControl) -> Result<()>
+
+// Send a typed control, including focus or resize, on this stream.
+
 pub async fn close_stdin(&mut self) -> Result<()>
+
+pub async fn next_output(&mut self) -> Result<StreamEvent>
+
+// The next display/exit event for byte-oriented consumers. Structured clients use next to receive terminal metadata as well.
 
 pub async fn next(&mut self) -> Result<StreamEvent>
 ```
@@ -2001,7 +3091,7 @@ pub struct EventBodiesResponse {
 ## capsem_api::CONTRACT_VERSION
 
 ```rust
-pub const CONTRACT_VERSION: &str = "3.3.0";
+pub const CONTRACT_VERSION: &str = "3.6.0";
 
 // The gateway HTTP contract’s own version. It does not track the binary version: a patch release must not invalidate a checked-in specification or force every generated SDK to be regenerated, and an SDK built against the contract keeps working across binary releases. Raise it when the contract changes in a way clients must notice.
 ```
@@ -2012,6 +3102,22 @@ pub const CONTRACT_VERSION: &str = "3.3.0";
 pub const DEFAULT_EXEC_TIMEOUT_SECS: u64 = MAX_EXEC_TIMEOUT_SECS; // 3_600u64
 
 // Exec timeout applied when a request does not name one. Absent used to mean “wait forever”; it now means the ceiling.
+```
+
+## capsem_api::IMAGE_PULL_REQUEST_TIMEOUT_MS
+
+```rust
+pub const IMAGE_PULL_REQUEST_TIMEOUT_MS: u64 = _; // 1_020_000u64
+
+// HTTP budget for image pulls, including the gateway’s ordinary request budget.
+```
+
+## capsem_api::IMAGE_PULL_TIMEOUT_SECS
+
+```rust
+pub const IMAGE_PULL_TIMEOUT_SECS: u64 = _; // 900u64
+
+// Whole image-pull operation: catalog resolution, image and published rootfs. Each registry stage can take five minutes; clients allow gateway headroom.
 ```
 
 ## capsem_api::MAX_EXEC_TIMEOUT_SECS
@@ -2030,6 +3136,22 @@ pub const MAX_REQUEST_BODY_BYTES: usize = _; // 10_485_760usize
 // Largest request body and workspace file the HTTP API accepts, in bytes. One value for every layer: the gateway refuses larger bodies, the service router’s body limit and its file transfer limit use it too. They were three literals, and the service router’s unset limit fell back to axum’s 2 MiB, refusing uploads the other two allowed.
 ```
 
+## capsem_api::AgentOperation
+
+```rust
+pub enum AgentOperation {
+    Discover,
+    Inspect,
+    Propose,
+    CancelOwn,
+    Execute,
+    Launch,
+    ManageOwnedSessions,
+}
+
+// These are the only delegable operations. Each still requires target visibility/ownership; none conveys approval or configuration authority.
+```
+
 ## capsem_api::AssetFileState
 
 ```rust
@@ -2040,6 +3162,26 @@ pub enum AssetFileState {
 }
 
 // On disk with a size the manifest does not record for it.
+```
+
+## capsem_api::CallerActor
+
+```rust
+pub enum CallerActor {
+    Operator,
+    DelegatedAgent {
+        access_id: String,
+    },
+    VmOwner {
+        session_id: String,
+        owner_generation: String,
+    },
+    Corporate,
+}
+
+// Authenticated provenance for mutations and approval decisions. Service extractors require their own sealed authentication proof, not this DTO.
+
+pub fn ledger_id(&self) -> String
 ```
 
 ## capsem_api::CaptureStatus
@@ -2092,6 +3234,7 @@ pub enum ContainerState {
     Staging,
     Staged,
     Starting,
+    Preparing,
     Running,
     Exited,
     Failed,
@@ -2106,6 +3249,8 @@ pub enum ContainerState {
 // Staged for an attached start; waiting for a container stream.
 
 // The guest launcher has been started and the workload is not yet up.
+
+// Approved startup is running inside the container; entrypoint readiness is pending.
 
 // The guest reports the workload running.
 
@@ -2412,6 +3557,49 @@ pub enum ImageCacheState {
 // The owner verified all required local bytes for the retained image.
 ```
 
+## capsem_api::ImageDownloadPhase
+
+```rust
+pub enum ImageDownloadPhase {
+    Preparing,
+    Downloading,
+    Verifying,
+}
+```
+
+## capsem_api::ImageEvidenceKind
+
+```rust
+pub enum ImageEvidenceKind {
+    Obom,
+    Sbom,
+    Abom,
+    PackageInventory,
+}
+```
+
+## capsem_api::ImageInterface
+
+```rust
+pub enum ImageInterface {
+    Terminal,
+    Graphical,
+    Web,
+    Api,
+}
+```
+
+## capsem_api::ImageSurface
+
+```rust
+pub enum ImageSurface {
+    Terminal,
+    Xpra,
+}
+
+// How a catalog application presents itself to the user.
+```
+
 ## capsem_api::InteractionBlockKind
 
 ```rust
@@ -2649,6 +3837,27 @@ pub enum RevokedCredentialAuthority {
 }
 ```
 
+## capsem_api::SecurityAskDecision
+
+```rust
+pub enum SecurityAskDecision {
+    Approve,
+    Deny,
+}
+```
+
+## capsem_api::SecurityAskStatus
+
+```rust
+pub enum SecurityAskStatus {
+    Pending,
+    Approved,
+    Denied,
+    Expired,
+    Cancelled,
+}
+```
+
 ## capsem_api::ServiceAvailability
 
 ```rust
@@ -2797,6 +4006,24 @@ pub enum VmAction {
 }
 ```
 
+## capsem_api::VmLifecycleIntent
+
+```rust
+pub enum VmLifecycleIntent {
+    Start,
+    Fork,
+    Clone,
+}
+
+// Names which retained launch selection supplies a wait budget. This is matching context only; the eventual mutation still requires admission.
+
+// Start or resume the VM; an active owner’s current boot remains selected.
+
+// Fork the source into a new VM using its desired environment revision.
+
+// Create from a persistent source using its saved environment revision.
+```
+
 ## capsem_api::VmLifecycleState
 
 ```rust
@@ -2809,6 +4036,1400 @@ pub enum VmLifecycleState {
 }
 
 pub fn available_actions(self, can_resume: bool) -> Vec<VmAction>
+```
+
+## capsem_api::VmMcpServerKind
+
+```rust
+pub enum VmMcpServerKind {
+    Builtin,
+    Remote,
+    Sandbox,
+}
+```
+
+## capsem_api::environments::CatalogAvailability
+
+```rust
+pub enum CatalogAvailability {
+    Unverified,
+    Available,
+    Stale,
+    Unavailable,
+}
+
+// What the service learned on the last explicit catalog refresh.
+```
+
+## capsem_api::environments::CatalogKind
+
+```rust
+pub enum CatalogKind {
+    Skills,
+    Rules,
+    Mcp,
+}
+
+pub const ALL: [CatalogKind; 3]
+
+pub const fn as_str(self) -> &'static str
+```
+
+## capsem_api::environments::CatalogRefreshError
+
+```rust
+pub enum CatalogRefreshError {
+    MissingSource,
+    InvalidSource,
+    PolicyUnavailable,
+    RegistryUnavailable,
+    VerificationFailed,
+    LocalUnavailable,
+    Unsupported,
+}
+
+// Bounded diagnostic code. Registry responses and local configuration errors may contain credentials or private details and are never exposed here.
+```
+
+## capsem_api::environments::CatalogRuleKind
+
+```rust
+pub enum CatalogRuleKind {
+    Access,
+    Detection,
+}
+
+// The family of facts and decisions described by a published rule.
+```
+
+## capsem_api::environments::CatalogSourceOrigin
+
+```rust
+pub enum CatalogSourceOrigin {
+    Manifest,
+    Corporate,
+}
+```
+
+## capsem_api::environments::EnvironmentArchiveAction
+
+```rust
+pub enum EnvironmentArchiveAction {
+    Archive,
+}
+```
+
+## capsem_api::environments::EnvironmentCapabilityDecision
+
+```rust
+pub enum EnvironmentCapabilityDecision {
+    Allow,
+    Ask,
+    Block,
+}
+```
+
+## capsem_api::environments::EnvironmentChangeIntent
+
+```rust
+pub enum EnvironmentChangeIntent {
+    Edit(Box<EnvironmentChangeRequest>),
+    Archive(EnvironmentArchiveRequest),
+    ImageUpdate(EnvironmentImageUpdateRequest),
+}
+
+pub fn request_id(&self) -> &str
+```
+
+## capsem_api::environments::EnvironmentImageUpdateAction
+
+```rust
+pub enum EnvironmentImageUpdateAction {
+    UpdateImage,
+}
+```
+
+## capsem_api::environments::EnvironmentImageUpdatePolicy
+
+```rust
+pub enum EnvironmentImageUpdatePolicy {
+    Pinned,
+    Manual,
+    Ask,
+    Auto,
+}
+```
+
+## capsem_api::environments::EnvironmentMcpDefinition
+
+```rust
+pub enum EnvironmentMcpDefinition {
+    Remote {
+        url: String,
+        headers: BTreeMap<String, String>,
+        binding_id: Option<String>,
+    },
+    Sandbox {
+        executable: String,
+        args: Vec<String>,
+        workdir: Option<String>,
+        variables: BTreeMap<String, String>,
+        secrets: BTreeMap<String, EnvironmentSecretBinding>,
+    },
+}
+
+pub fn validate_for_environment(&self, has_image: bool) -> Result<(), String>
+
+// Validate the structural configuration independently of launch admission.
+
+pub fn into_catalog_input(self) -> EnvironmentMcpCatalogInput
+
+// Recover the editable values and references from a materialized definition.
+```
+
+## capsem_api::environments::EnvironmentPluginFieldValue
+
+```rust
+pub enum EnvironmentPluginFieldValue {
+    Toggle(bool),
+    Text(String),
+}
+
+// The descriptor projection used by standard plugin controls. General settings support file and collection values that no built-in plugin field accepts.
+```
+
+## capsem_api::environments::EnvironmentRuleParameter
+
+```rust
+pub enum EnvironmentRuleParameter {
+    Boolean(bool),
+    Integer(i64),
+    Text(String),
+    Choices(Vec<String>),
+}
+
+// Parameter kinds supported by the initial rule catalogs. The registry’s typed descriptor additionally validates names, choices and numeric bounds.
+```
+
+## capsem_api::environments::EnvironmentRuleSource
+
+```rust
+pub enum EnvironmentRuleSource {
+    Builtin,
+    Corporate,
+    Environment,
+    Catalog,
+    EnvironmentMcp,
+}
+```
+
+## capsem_api::environments::EnvironmentSkillAvailability
+
+```rust
+pub enum EnvironmentSkillAvailability {
+    Available,
+    Revoked,
+    Unavailable,
+}
+```
+
+## capsem_api::environments::McpCatalogDefinition
+
+```rust
+pub enum McpCatalogDefinition {
+    Remote {
+        url: String,
+        headers: BTreeMap<String, McpCatalogRequirement>,
+        secret_binding: Option<McpCatalogRequirement>,
+    },
+    Sandbox {
+        executable: String,
+        args: Vec<String>,
+        workdir: Option<String>,
+        variables: BTreeMap<String, McpCatalogRequirement>,
+        secret_variables: BTreeMap<String, McpCatalogRequirement>,
+    },
+}
+
+// Ordinary header inputs supplied during environment configuration.
+
+// Values supplied as ordinary guest environment variables.
+
+// Names of guest variables backed by approved secret bindings.
+
+pub fn kind(&self) -> McpCatalogKind
+
+pub fn configure(
+    self,
+    input: EnvironmentMcpCatalogInput,
+    image: bool,
+) -> Result<EnvironmentMcpDefinition, String>
+
+// Compose caller-supplied values with the exact verified template. The result contains references that still require runtime binding admission.
+```
+
+## capsem_api::environments::McpCatalogKind
+
+```rust
+pub enum McpCatalogKind {
+    Remote,
+    Sandbox,
+}
+```
+
+## capsem_api::environments::CatalogEntryMetadata
+
+```rust
+pub struct CatalogEntryMetadata {
+    pub id: String,
+    pub version: String,
+    pub name: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub publisher: String,
+    pub provenance: String,
+    pub license: String,
+    pub compatibility: CatalogCompatibility,
+    pub status: CatalogEntryStatus,
+    pub status_reason: Option<String>,
+}
+
+// Publisher-claimed labels, not a verified signing identity.
+
+pub fn validate(&self) -> Result<(), &'static str>
+
+pub fn is_selectable(&self) -> bool
+
+// A valid descriptor may remain enumerable for diagnosis even when its runtime contract is newer than this client. This predicate alone grants no authority and does not verify integrity or current corporate policy.
+```
+
+## capsem_api::environments::CatalogEntryQuery
+
+```rust
+pub struct CatalogEntryQuery {
+    pub version: String,
+    pub snapshot: String,
+}
+
+// Exact published entry version.
+
+// Source and digest token returned by the list.
+```
+
+## capsem_api::environments::CatalogListQuery
+
+```rust
+pub struct CatalogListQuery {
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u16>,
+}
+
+// Case-insensitive match on catalog entry metadata.
+
+// Continue with the cursor for the same source and catalog digest.
+
+// Number of matches per page, from 1 to 64. Defaults to 24.
+```
+
+## capsem_api::environments::CatalogSnapshot
+
+```rust
+pub struct CatalogSnapshot {
+    pub reference: String,
+    pub digest: String,
+    pub snapshot: String,
+}
+
+// Supply this token when reading an entry from the snapshot.
+```
+
+## capsem_api::environments::CatalogStatus
+
+```rust
+pub struct CatalogStatus {
+    pub kind: CatalogKind,
+    pub availability: CatalogAvailability,
+    pub reference: Option<String>,
+    pub origin: Option<CatalogSourceOrigin>,
+    pub digest: Option<String>,
+    pub last_successful_refresh: Option<i64>,
+    pub error: Option<CatalogRefreshError>,
+}
+
+// Cached operator view for one effective catalog. Last success belongs to the shown source only and remains informational when availability is stale.
+
+// Last verified OCI manifest digest.
+
+// Unix milliseconds of the last successful verified refresh.
+```
+
+## capsem_api::environments::EnvironmentAccessRule
+
+```rust
+pub struct EnvironmentAccessRule {
+    pub name: String,
+    pub action: SecurityRuleAction,
+    pub condition: String,
+    pub enabled: bool,
+    pub priority: Option<i32>,
+}
+
+pub fn validate(&self, id: &str) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentApplyPreviewRequest
+
+```rust
+pub struct EnvironmentApplyPreviewRequest {
+    pub base_revision_id: String,
+    pub revision_id: String,
+    pub targets: Vec<EnvironmentApplyTarget>,
+}
+
+// The current revision of the environment being applied.
+
+// The exact saved revision to review.
+
+pub fn validate(&self) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentApplyPreviewResponse
+
+```rust
+pub struct EnvironmentApplyPreviewResponse {
+    pub targets: Vec<EnvironmentApplyTargetPreview>,
+}
+```
+
+## capsem_api::environments::EnvironmentApplyRequest
+
+```rust
+pub struct EnvironmentApplyRequest {
+    pub request_id: String,
+    pub base_revision_id: String,
+    pub revision_id: String,
+    pub targets: Vec<EnvironmentApplyTarget>,
+    pub reason: String,
+}
+
+// The destination environment’s current revision when reviewed.
+
+// The exact saved revision to apply to the selected generations.
+
+pub fn validate(&self) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentApplyTarget
+
+```rust
+pub struct EnvironmentApplyTarget {
+    pub session_id: String,
+    pub generation: String,
+    pub base: EnvironmentRevisionReference,
+}
+
+// The target’s desired revision observed during review.
+```
+
+## capsem_api::environments::EnvironmentApplyTargetPreview
+
+```rust
+pub struct EnvironmentApplyTargetPreview {
+    pub target: EnvironmentApplyTarget,
+    pub boot: EnvironmentRevisionReference,
+    pub live_policy: EnvironmentRevisionReference,
+    pub live_changes: Vec<String>,
+    pub next_start_changes: Vec<String>,
+}
+
+// Changed settings compared with the currently acknowledged live policy.
+
+// Changed settings compared with the booted workload.
+```
+
+## capsem_api::environments::EnvironmentArchiveRequest
+
+```rust
+pub struct EnvironmentArchiveRequest {
+    pub action: EnvironmentArchiveAction,
+    pub request_id: String,
+    pub base_revision_id: String,
+    pub reason: String,
+}
+
+pub fn validate(&self) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentCatalogPin
+
+```rust
+pub struct EnvironmentCatalogPin {
+    pub id: String,
+    pub version: String,
+    pub catalog_reference: String,
+    pub resolved_digest: String,
+}
+
+// The registry owner verifies the OCI source and digest before constructing a canonical revision. Format validation alone does not attest provenance.
+```
+
+## capsem_api::environments::EnvironmentCatalogSelection
+
+```rust
+pub struct EnvironmentCatalogSelection {
+    pub id: String,
+    pub version: String,
+    pub expected_catalog: Option<EnvironmentCatalogExpectation>,
+}
+
+// Optional precondition from a catalog detail read. The host still verifies the selection.
+
+pub fn expects(&self, pin: &EnvironmentCatalogPin) -> bool
+```
+
+## capsem_api::environments::EnvironmentCatalogSelections
+
+```rust
+pub struct EnvironmentCatalogSelections<C> {
+    pub selected: Vec<C>,
+}
+```
+
+## capsem_api::environments::EnvironmentChangeRequest
+
+```rust
+pub struct EnvironmentChangeRequest {
+    pub request_id: String,
+    pub base_revision_id: String,
+    pub specification: EnvironmentDraft,
+    pub reason: String,
+    pub requesting_sandbox: Option<EnvironmentSandboxTarget>,
+}
+
+// Exact observed base. Changed meaning requires another review.
+
+pub fn validate(&self) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentCreateRequest
+
+```rust
+pub struct EnvironmentCreateRequest {
+    pub request_id: String,
+    pub specification: EnvironmentDraft,
+    pub reason: String,
+    pub requesting_sandbox: Option<EnvironmentSandboxTarget>,
+}
+
+// Client-chosen UUIDv4 for explicit reconciliation, never an authority token.
+
+// Requested target only. The service verifies live authenticated ownership and derives the requester’s base environment rather than trusting a label.
+
+pub fn validate(&self) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentCurrentResponse
+
+```rust
+pub struct EnvironmentCurrentResponse {
+    pub document: EnvironmentDocument,
+    pub archived: bool,
+    pub timestamp_unix_ms: i64,
+    pub actor: String,
+    pub reason: String,
+    pub request_id: Option<String>,
+}
+
+// Canonical current content verified against the committed host-ledger revision. Effective corporate policy is a separate view of this same revision.
+```
+
+## capsem_api::environments::EnvironmentDetectionRule
+
+```rust
+pub struct EnvironmentDetectionRule {
+    pub name: String,
+    pub condition: String,
+    pub level: DetectionLevel,
+    pub enabled: bool,
+}
+
+pub fn validate(&self, id: &str) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentDocument
+
+```rust
+pub struct EnvironmentDocument {
+    pub identity: EnvironmentIdentity,
+    pub specification: EnvironmentSpecification,
+}
+
+// Binary history uses this typed envelope; the canonical TOML file is flat.
+
+pub fn draft_from_toml(
+    &self,
+    source: &str,
+) -> Result<EnvironmentSpecification<EnvironmentImageSelection, EnvironmentRepositorySelection, EnvironmentCatalogSelection, EnvironmentMcpCatalogInput>, String>
+
+// Convert canonical TOML edits to typed intent. New selectors omit old resolution fields. Identical fields are checked against the observed base and stripped before the resolver makes any admission decision.
+
+pub fn from_toml(source: &str) -> Result<EnvironmentDocument, String>
+
+pub fn to_toml(&self) -> Result<String, String>
+```
+
+## capsem_api::environments::EnvironmentEffectiveAccessRule
+
+```rust
+pub struct EnvironmentEffectiveAccessRule {
+    pub id: String,
+    pub name: String,
+    pub condition: String,
+    pub action: SecurityRuleAction,
+    pub priority: i32,
+    pub enabled: bool,
+    pub source: EnvironmentRuleSource,
+    pub locked: bool,
+    pub detection_level: Option<DetectionLevel>,
+    pub editable_key: Option<String>,
+}
+
+// A direct custom rule’s key in the saved specification, when editable.
+```
+
+## capsem_api::environments::EnvironmentEffectiveDetectionRule
+
+```rust
+pub struct EnvironmentEffectiveDetectionRule {
+    pub id: String,
+    pub name: String,
+    pub condition: String,
+    pub level: DetectionLevel,
+    pub enabled: bool,
+    pub source: EnvironmentRuleSource,
+    pub editable_key: Option<String>,
+}
+```
+
+## capsem_api::environments::EnvironmentIdentity
+
+```rust
+pub struct EnvironmentIdentity {
+    pub schema_version: u16,
+    pub id: String,
+    pub revision_id: String,
+    pub parent_environment_id: Option<String>,
+    pub parent_revision_id: Option<String>,
+}
+```
+
+## capsem_api::environments::EnvironmentImage
+
+```rust
+pub struct EnvironmentImage {
+    pub reference: String,
+    pub resolved_digest: String,
+    pub resolved_version: Option<String>,
+    pub update_policy: EnvironmentImageUpdatePolicy,
+    pub auto_update: Option<EnvironmentImageUpdateConstraint>,
+}
+
+// Software version from the same catalog entry as the digest.
+```
+
+## capsem_api::environments::EnvironmentImageSelection
+
+```rust
+pub struct EnvironmentImageSelection {
+    pub reference: String,
+    pub update_policy: EnvironmentImageUpdatePolicy,
+    pub auto_update: Option<EnvironmentImageUpdateConstraint>,
+}
+```
+
+## capsem_api::environments::EnvironmentImageUpdateConstraint
+
+```rust
+pub struct EnvironmentImageUpdateConstraint {
+    pub repository: String,
+    pub max_version: String,
+}
+
+// Exact OCI repository, including its registry authority.
+
+// Highest permitted software version, inclusive.
+
+pub fn allows(&self, repository: &str, current: &str, candidate: &str) -> bool
+```
+
+## capsem_api::environments::EnvironmentImageUpdateRequest
+
+```rust
+pub struct EnvironmentImageUpdateRequest {
+    pub action: EnvironmentImageUpdateAction,
+    pub request_id: String,
+    pub base_revision_id: String,
+    pub expected_digest: String,
+    pub expected_version: Option<String>,
+    pub reason: String,
+}
+
+// Immutable SHA-256 candidate the operator reviewed, including the sha256: prefix.
+
+// Published software version reviewed with that digest, when available.
+
+pub fn validate(&self) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentImageUpdateResponse
+
+```rust
+pub struct EnvironmentImageUpdateResponse {
+    pub environment: EnvironmentRevisionReference,
+    pub current: Option<EnvironmentImage>,
+    pub available: Option<EnvironmentImage>,
+}
+
+// A verified image candidate for an immutable saved revision.
+
+// Empty for an environment with no image, a pinned image, or the latest compatible digest.
+```
+
+## capsem_api::environments::EnvironmentLimits
+
+```rust
+pub struct EnvironmentLimits {Show 20 fields
+    pub max_name_bytes: usize,
+    pub max_description_bytes: usize,
+    pub max_startup_script_bytes: usize,
+    pub max_variables: usize,
+    pub max_variable_name_bytes: usize,
+    pub max_variable_value_bytes: usize,
+    pub max_variable_total_bytes: usize,
+    pub max_secret_bindings: usize,
+    pub max_repositories: usize,
+    pub max_spec_bytes: usize,
+    pub max_catalog_selections: usize,
+    pub max_catalog_reference_bytes: usize,
+    pub max_rules: usize,
+    pub max_rule_bytes: usize,
+    pub max_configuration_entries: usize,
+    pub max_configuration_text_bytes: usize,
+    pub max_mcp_servers: usize,
+    pub max_mcp_arguments: usize,
+    pub max_mcp_tool_overrides: usize,
+    pub max_package_registries: usize,
+}
+
+// The API can expose these exact compiled bounds to SDKs and editors.
+
+pub const CURRENT: EnvironmentLimits
+```
+
+## capsem_api::environments::EnvironmentListItem
+
+```rust
+pub struct EnvironmentListItem {
+    pub environment: EnvironmentRevisionReference,
+    pub archived: bool,
+    pub summary: Option<EnvironmentListSummary>,
+    pub instance_count: Option<u32>,
+}
+
+// Missing when the current file cannot be verified against committed history.
+
+// Number of VMs currently bound to this environment, visible to the operator.
+```
+
+## capsem_api::environments::EnvironmentListQuery
+
+```rust
+pub struct EnvironmentListQuery {
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u16>,
+}
+
+// Case-insensitive substring of the environment name, description, image, or ID.
+
+// Continue from the response cursor, keeping the same search and caller scope.
+
+// Maximum number of returned items, from 1 to 64. Defaults to 24.
+
+pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::environments::EnvironmentListResponse
+
+```rust
+pub struct EnvironmentListResponse {
+    pub environments: Vec<EnvironmentListItem>,
+    pub next_cursor: Option<String>,
+}
+
+// A bounded search can return an empty page with a continuation cursor.
+```
+
+## capsem_api::environments::EnvironmentListSummary
+
+```rust
+pub struct EnvironmentListSummary {
+    pub name: String,
+    pub description: String,
+    pub image: Option<EnvironmentImage>,
+    pub timestamp_unix_ms: i64,
+}
+```
+
+## capsem_api::environments::EnvironmentMcpCatalogInput
+
+```rust
+pub struct EnvironmentMcpCatalogInput {
+    pub values: BTreeMap<String, String>,
+    pub binding_id: Option<String>,
+    pub secrets: BTreeMap<String, EnvironmentSecretBinding>,
+}
+
+// Values an operator can supply for a catalog definition. The host supplies its remote endpoint or sandbox command when resolving the exact pin.
+
+// Ordinary HTTP headers or guest variables declared by the template.
+
+// Sandbox secret references with an explicit declared target variable.
+```
+
+## capsem_api::environments::EnvironmentMcpPermissions
+
+```rust
+pub struct EnvironmentMcpPermissions {
+    pub enabled: bool,
+    pub default: EnvironmentCapabilityDecision,
+    pub tools: BTreeMap<String, EnvironmentCapabilityDecision>,
+}
+
+pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::environments::EnvironmentMcps
+
+```rust
+pub struct EnvironmentMcps<C = EnvironmentCatalogPin, M = EnvironmentMcpDefinition> {
+    pub catalog: EnvironmentCatalogSelections<C>,
+    pub catalog_configuration: Option<BTreeMap<String, M>>,
+    pub servers: BTreeMap<String, EnvironmentMcpDefinition>,
+    pub permissions: BTreeMap<String, EnvironmentMcpPermissions>,
+}
+
+// Configuration for catalog selections keyed by entry ID. Saved revisions carry the complete definition resolved by the host.
+```
+
+## capsem_api::environments::EnvironmentMutationResponse
+
+```rust
+pub struct EnvironmentMutationResponse {
+    pub request_id: String,
+    pub environment_id: String,
+    pub decision: RequestState,
+    pub application: RequestApplicationState,
+    pub result: Option<EnvironmentRevisionReference>,
+    pub application_error: Option<String>,
+    pub observed_revision: Option<String>,
+}
+
+// Reconciliation result for a submitted mutation, including an accepted decision whose effect remains pending or failed. Request IDs are stable; clients must not infer a completed revision from HTTP success alone.
+
+// Exact observation available to the scoped requester for cancellation.
+```
+
+## capsem_api::environments::EnvironmentPackages
+
+```rust
+pub struct EnvironmentPackages {
+    pub allows_package_manager: bool,
+    pub registries: Vec<String>,
+}
+```
+
+## capsem_api::environments::EnvironmentPluginDescriptor
+
+```rust
+pub struct EnvironmentPluginDescriptor {Show 14 fields
+    pub id: PluginId,
+    pub version: u16,
+    pub name: String,
+    pub description: String,
+    pub stage: PluginStage,
+    pub event_families: Vec<PluginEventFamily>,
+    pub directions: Vec<PluginDirection>,
+    pub modes: Vec<SecurityPluginMode>,
+    pub required: bool,
+    pub diagnostic: bool,
+    pub groups: Vec<PluginControlGroup>,
+    pub fields: Vec<EnvironmentPluginField>,
+    pub limitations: Vec<String>,
+    pub detail_capabilities: Vec<PluginDetailCapability>,
+}
+```
+
+## capsem_api::environments::EnvironmentPluginDirectionState
+
+```rust
+pub struct EnvironmentPluginDirectionState {
+    pub direction: PluginDirection,
+    pub mode: SecurityPluginMode,
+    pub detection_level: Option<DetectionLevel>,
+}
+```
+
+## capsem_api::environments::EnvironmentPluginEntry
+
+```rust
+pub struct EnvironmentPluginEntry {
+    pub descriptor: EnvironmentPluginDescriptor,
+    pub source: EnvironmentPluginSource,
+    pub locked: bool,
+    pub configured: BTreeMap<String, EnvironmentPluginFieldValue>,
+    pub effective: BTreeMap<String, EnvironmentPluginFieldValue>,
+    pub directions: Vec<EnvironmentPluginDirectionState>,
+}
+
+// Fields from the saved entry, keyed by descriptor field ID. Empty when inherited.
+
+// Fields selected by the runtime’s whole-entry precedence.
+```
+
+## capsem_api::environments::EnvironmentPluginField
+
+```rust
+pub struct EnvironmentPluginField {
+    pub id: String,
+    pub category: String,
+    pub name: String,
+    pub description: String,
+    pub default_value: EnvironmentPluginFieldValue,
+    pub widget: Option<Widget>,
+    pub choices: Vec<String>,
+    pub dependencies: Vec<EnvironmentPluginFieldDependency>,
+}
+```
+
+## capsem_api::environments::EnvironmentPluginFieldDependency
+
+```rust
+pub struct EnvironmentPluginFieldDependency {
+    pub field: String,
+    pub not_equals: EnvironmentPluginFieldValue,
+}
+```
+
+## capsem_api::environments::EnvironmentPluginListResponse
+
+```rust
+pub struct EnvironmentPluginListResponse {
+    pub revision: Option<EnvironmentRevisionReference>,
+    pub plugins: Vec<EnvironmentPluginEntry>,
+}
+
+// Policy inputs for a new or saved environment under current corporate policy.
+
+// Null for a new environment. Reading plugins never applies policy to a running sandbox.
+```
+
+## capsem_api::environments::EnvironmentPolicyListQuery
+
+```rust
+pub struct EnvironmentPolicyListQuery {
+    pub revision_id: Option<String>,
+}
+
+// Require the current environment to match this saved revision.
+```
+
+## capsem_api::environments::EnvironmentPromotionRequest
+
+```rust
+pub struct EnvironmentPromotionRequest {
+    pub request_id: String,
+    pub base_revision_id: String,
+    pub source: EnvironmentRevisionReference,
+    pub reason: String,
+}
+
+// The parent revision observed during review.
+
+// The exact reviewed, committed fork revision.
+
+pub fn validate(&self) -> Result<(), String>
+```
+
+## capsem_api::environments::EnvironmentReadinessResponse
+
+```rust
+pub struct EnvironmentReadinessResponse {
+    pub environment: EnvironmentRevisionReference,
+    pub startup_timeout_seconds: u32,
+}
+
+// Immutable timing metadata for a selected revision. This grants no launch authority; current admission still applies when the workload is dispatched.
+
+// Approved startup deadline, or zero when the revision has no image startup.
+```
+
+## capsem_api::environments::EnvironmentRepository
+
+```rust
+pub struct EnvironmentRepository {
+    pub url: String,
+    pub reference: String,
+    pub resolved_commit: String,
+    pub destination: String,
+}
+```
+
+## capsem_api::environments::EnvironmentRepositorySelection
+
+```rust
+pub struct EnvironmentRepositorySelection {
+    pub url: String,
+    pub reference: String,
+    pub destination: String,
+}
+```
+
+## capsem_api::environments::EnvironmentRevisionDetailResponse
+
+```rust
+pub struct EnvironmentRevisionDetailResponse {
+    pub summary: EnvironmentRevisionSummary,
+    pub availability: RequestReviewAvailability,
+    pub canonical_toml: Option<String>,
+    pub partial_specification: Option<Box<EnvironmentSpecification>>,
+    pub purged_variables: Vec<String>,
+}
+
+// Exact canonical serialization, present only for complete history.
+
+// Retained fields of a purged revision, never replayable.
+```
+
+## capsem_api::environments::EnvironmentRevisionListQuery
+
+```rust
+pub struct EnvironmentRevisionListQuery {
+    pub before: Option<i64>,
+    pub limit: Option<u16>,
+}
+
+// Continue into older revisions from the cursor on the previous page.
+
+// Maximum returned revisions, from 1 to 64. Defaults to 24.
+
+pub fn validated_limit(&self) -> Result<u16, &'static str>
+```
+
+## capsem_api::environments::EnvironmentRevisionListResponse
+
+```rust
+pub struct EnvironmentRevisionListResponse {
+    pub revisions: Vec<EnvironmentRevisionSummary>,
+    pub next_cursor: Option<i64>,
+}
+```
+
+## capsem_api::environments::EnvironmentRevisionReference
+
+```rust
+pub struct EnvironmentRevisionReference {
+    pub environment_id: String,
+    pub revision_id: String,
+}
+
+pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::environments::EnvironmentRevisionSummary
+
+```rust
+pub struct EnvironmentRevisionSummary {
+    pub environment: EnvironmentRevisionReference,
+    pub previous_revision_id: Option<String>,
+    pub fork_parent: Option<EnvironmentRevisionReference>,
+    pub timestamp_unix_ms: i64,
+    pub actor: String,
+    pub reason: String,
+    pub request_id: Option<String>,
+    pub replayable: bool,
+}
+```
+
+## capsem_api::environments::EnvironmentRuleListResponse
+
+```rust
+pub struct EnvironmentRuleListResponse {
+    pub revision: EnvironmentRevisionReference,
+    pub access: Vec<EnvironmentEffectiveAccessRule>,
+    pub detection: Vec<EnvironmentEffectiveDetectionRule>,
+}
+
+// Compiled rules for a saved blueprint under current corporate policy. A running VM can still be bound to an older revision or policy snapshot.
+
+// Enforcement order, with lower priorities evaluated first.
+
+// Observations have severity and do not make access decisions.
+```
+
+## capsem_api::environments::EnvironmentRules
+
+```rust
+pub struct EnvironmentRules<C, R> {
+    pub catalog: EnvironmentCatalogSelections<C>,
+    pub parameters: BTreeMap<String, BTreeMap<String, EnvironmentRuleParameter>>,
+    pub custom: BTreeMap<String, R>,
+}
+
+pub fn validate(&self) -> Result<(), String>
+
+// Validate a selected canonical section without requiring an unrelated workload specification. This does not verify catalog provenance.
+
+pub fn validate(&self) -> Result<(), String>
+
+// The same canonical limits and pin validation used by a full revision.
+```
+
+## capsem_api::environments::EnvironmentSandboxTarget
+
+```rust
+pub struct EnvironmentSandboxTarget {
+    pub session_id: String,
+    pub generation: String,
+}
+
+pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::environments::EnvironmentSecretBinding
+
+```rust
+pub struct EnvironmentSecretBinding {
+    pub binding_id: String,
+    pub env_name: Option<String>,
+}
+```
+
+## capsem_api::environments::EnvironmentSkillDetailResponse
+
+```rust
+pub struct EnvironmentSkillDetailResponse {
+    pub revision: EnvironmentRevisionReference,
+    pub selection: EnvironmentCatalogPin,
+    pub metadata: CatalogEntryMetadata,
+    pub discovery_fresh: bool,
+    pub files: BTreeMap<String, String>,
+}
+
+// Complete UTF-8 content keyed by normalized relative path.
+```
+
+## capsem_api::environments::EnvironmentSkillListQuery
+
+```rust
+pub struct EnvironmentSkillListQuery {
+    pub revision_id: Option<String>,
+    pub search: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u16>,
+}
+
+// Require this exact current saved revision.
+
+// Case-insensitive match on protected selection metadata.
+
+// Continue with the cursor for the same saved revision.
+
+// Number of matches per page, from 1 to 64. Defaults to 24.
+```
+
+## capsem_api::environments::EnvironmentSkillListResponse
+
+```rust
+pub struct EnvironmentSkillListResponse {
+    pub revision: EnvironmentRevisionReference,
+    pub skills: Vec<EnvironmentSkillSummary>,
+    pub discovery_fresh: bool,
+    pub next_cursor: Option<String>,
+}
+
+// Whether the current catalog was checked. A verified retained pin may be available offline.
+```
+
+## capsem_api::environments::EnvironmentSkillSummary
+
+```rust
+pub struct EnvironmentSkillSummary {
+    pub selection: EnvironmentCatalogPin,
+    pub metadata: Option<CatalogEntryMetadata>,
+    pub availability: EnvironmentSkillAvailability,
+}
+```
+
+## capsem_api::environments::EnvironmentSpecification
+
+```rust
+pub struct EnvironmentSpecification<I = EnvironmentImage, R = EnvironmentRepository, C = EnvironmentCatalogPin, M = EnvironmentMcpDefinition> {Show 13 fields
+    pub name: String,
+    pub description: String,
+    pub image: Option<I>,
+    pub startup: Option<EnvironmentStartup>,
+    pub variables: BTreeMap<String, String>,
+    pub secrets: BTreeMap<String, EnvironmentSecretBinding>,
+    pub repositories: Vec<R>,
+    pub packages: EnvironmentPackages,
+    pub skills: EnvironmentCatalogSelections<C>,
+    pub access: EnvironmentRules<C, EnvironmentAccessRule>,
+    pub detection: EnvironmentRules<C, EnvironmentDetectionRule>,
+    pub mcps: EnvironmentMcps<C, M>,
+    pub plugins: EnvironmentPlugins,
+}
+
+// Editable content contains no service-assigned revision/history metadata.
+
+pub fn into_draft(
+    self,
+) -> EnvironmentSpecification<EnvironmentImageSelection, EnvironmentRepositorySelection, EnvironmentCatalogSelection, EnvironmentMcpCatalogInput>
+
+// Consume resolved content to recover the exact editable intent. Only host resolution fields are discarded; large user buffers retain ownership. The resulting draft follows the ordinary validation and approval flow.
+
+pub fn matches_draft(
+    self,
+    requested: &EnvironmentSpecification<EnvironmentImageSelection, EnvironmentRepositorySelection, EnvironmentCatalogSelection, EnvironmentMcpCatalogInput>,
+) -> bool
+
+// A retry can reuse the receipt when its expectations match the recorded host-verified pins and the rest of the intent matches exactly.
+
+pub fn preparation_timeout_seconds(&self) -> u32
+
+// Total approved work before entering the original OCI command.
+
+pub fn validate(&self) -> Result<(), String>
+
+// Validate host-resolved revision content. A selector alone is not a pin.
+
+pub fn validate(&self) -> Result<(), String>
+
+// Validate intent before resolution; the ledger admission bounds the final encoded proposal. Errors and Debug never expose variable/script values.
+```
+
+## capsem_api::environments::EnvironmentStartup
+
+```rust
+pub struct EnvironmentStartup {
+    pub script: String,
+    pub timeout_seconds: u32,
+}
+
+pub fn validate(&self) -> Result<(), String>
+
+// Shared validation for canonical documents and trusted launcher staging.
+```
+
+## capsem_api::environments::EnvironmentTomlValidationRequest
+
+```rust
+pub struct EnvironmentTomlValidationRequest {
+    pub toml: String,
+}
+```
+
+## capsem_api::environments::EnvironmentTomlValidationResponse
+
+```rust
+pub struct EnvironmentTomlValidationResponse {
+    pub base: EnvironmentRevisionReference,
+    pub specification: EnvironmentDraft,
+}
+
+// Validated selectors for the existing change and review operation.
+```
+
+## capsem_api::environments::McpCatalogDetailResponse
+
+```rust
+pub struct McpCatalogDetailResponse {
+    pub selection: EnvironmentCatalogPin,
+    pub metadata: CatalogEntryMetadata,
+    pub definition: McpCatalogDefinition,
+    pub published_tools: Option<Vec<McpPublishedTool>>,
+}
+
+// Published endpoint or sandbox command and the inputs required for configuration.
+
+// Optional index from the publisher. Live discovery has its own scope and policy.
+```
+
+## capsem_api::environments::McpCatalogListResponse
+
+```rust
+pub struct McpCatalogListResponse {
+    pub catalog: CatalogSnapshot,
+    pub mcps: Vec<McpCatalogSummary>,
+    pub next_cursor: Option<String>,
+}
+```
+
+## capsem_api::environments::McpCatalogRequirement
+
+```rust
+pub struct McpCatalogRequirement {
+    pub description: String,
+    pub required: bool,
+}
+```
+
+## capsem_api::environments::McpCatalogSummary
+
+```rust
+pub struct McpCatalogSummary {
+    pub metadata: CatalogEntryMetadata,
+    pub kind: McpCatalogKind,
+}
+```
+
+## capsem_api::environments::McpPublishedTool
+
+```rust
+pub struct McpPublishedTool {
+    pub name: String,
+    pub description: String,
+}
+```
+
+## capsem_api::environments::RuleCatalogDetailResponse
+
+```rust
+pub struct RuleCatalogDetailResponse {
+    pub selection: EnvironmentCatalogPin,
+    pub metadata: CatalogEntryMetadata,
+    pub parameters: BTreeMap<String, CatalogRuleParameter>,
+    pub definition: RuleCatalogDefinition,
+}
+
+// Typed inputs available when selecting this version.
+
+// Published, validated rule template with parameter placeholders intact.
+```
+
+## capsem_api::environments::RuleCatalogListResponse
+
+```rust
+pub struct RuleCatalogListResponse {
+    pub catalog: CatalogSnapshot,
+    pub rules: Vec<RuleCatalogSummary>,
+    pub next_cursor: Option<String>,
+}
+```
+
+## capsem_api::environments::RuleCatalogSummary
+
+```rust
+pub struct RuleCatalogSummary {
+    pub metadata: CatalogEntryMetadata,
+    pub kind: CatalogRuleKind,
+}
+```
+
+## capsem_api::environments::SkillCatalogDetailResponse
+
+```rust
+pub struct SkillCatalogDetailResponse {
+    pub selection: EnvironmentCatalogPin,
+    pub metadata: CatalogEntryMetadata,
+    pub files: BTreeMap<String, String>,
+}
+
+// Complete UTF-8 content keyed by normalized relative path.
+```
+
+## capsem_api::environments::SkillCatalogListResponse
+
+```rust
+pub struct SkillCatalogListResponse {
+    pub catalog: CatalogSnapshot,
+    pub skills: Vec<CatalogEntryMetadata>,
+    pub next_cursor: Option<String>,
+}
+```
+
+## capsem_api::environments::VmSkillDetailResponse
+
+```rust
+pub struct VmSkillDetailResponse {
+    pub vm_id: String,
+    pub owner_generation: String,
+    pub skill: EnvironmentSkillDetailResponse,
+}
+```
+
+## capsem_api::environments::VmSkillListResponse
+
+```rust
+pub struct VmSkillListResponse {
+    pub vm_id: String,
+    pub owner_generation: String,
+    pub revision: Option<EnvironmentRevisionReference>,
+    pub skills: Vec<EnvironmentSkillSummary>,
+    pub discovery_fresh: bool,
+    pub next_cursor: Option<String>,
+}
+
+// Applied selections for the exact acknowledged sandbox generation.
+```
+
+## capsem_api::environments::EnvironmentAccessRules
+
+```rust
+pub type EnvironmentAccessRules<C = EnvironmentCatalogPin> = EnvironmentRules<C, EnvironmentAccessRule>;
+
+pub struct EnvironmentAccessRules<C = EnvironmentCatalogPin> {
+    pub catalog: EnvironmentCatalogSelections<C>,
+    pub parameters: BTreeMap<String, BTreeMap<String, EnvironmentRuleParameter>>,
+    pub custom: BTreeMap<String, EnvironmentAccessRule>,
+}
+```
+
+## capsem_api::environments::EnvironmentDetectionRules
+
+```rust
+pub type EnvironmentDetectionRules<C = EnvironmentCatalogPin> = EnvironmentRules<C, EnvironmentDetectionRule>;
+
+pub struct EnvironmentDetectionRules<C = EnvironmentCatalogPin> {
+    pub catalog: EnvironmentCatalogSelections<C>,
+    pub parameters: BTreeMap<String, BTreeMap<String, EnvironmentRuleParameter>>,
+    pub custom: BTreeMap<String, EnvironmentDetectionRule>,
+}
+```
+
+## capsem_api::environments::EnvironmentDraft
+
+```rust
+pub type EnvironmentDraft = EnvironmentSpecification<EnvironmentImageSelection, EnvironmentRepositorySelection, EnvironmentCatalogSelection, EnvironmentMcpCatalogInput>;
+
+// Agent/operator intent has selectors and optional content expectations. The host resolves all pins.
+
+pub struct EnvironmentDraft {Show 13 fields
+    pub name: String,
+    pub description: String,
+    pub image: Option<EnvironmentImageSelection>,
+    pub startup: Option<EnvironmentStartup>,
+    pub variables: BTreeMap<String, String>,
+    pub secrets: BTreeMap<String, EnvironmentSecretBinding>,
+    pub repositories: Vec<EnvironmentRepositorySelection>,
+    pub packages: EnvironmentPackages,
+    pub skills: EnvironmentCatalogSelections<EnvironmentCatalogSelection>,
+    pub access: EnvironmentRules<EnvironmentCatalogSelection, EnvironmentAccessRule>,
+    pub detection: EnvironmentRules<EnvironmentCatalogSelection, EnvironmentDetectionRule>,
+    pub mcps: EnvironmentMcps<EnvironmentCatalogSelection, EnvironmentMcpCatalogInput>,
+    pub plugins: EnvironmentPlugins,
+}
 ```
 
 ## capsem_api::exec_target
@@ -2854,18 +5475,224 @@ pub fn validate_name(kind: &str, value: &str) -> Result<(), String>
 // Validate a VM name or identifier (1..=64 ASCII [A-Za-z0-9_-] characters, starting with an ASCII letter or digit) so service paths and gateway routes enforce one rule.
 ```
 
+## capsem_api::requests::RequestApplicationState
+
+```rust
+pub enum RequestApplicationState {
+    Pending,
+    Applying,
+    Applied,
+    Failed,
+}
+```
+
+## capsem_api::requests::RequestDecision
+
+```rust
+pub enum RequestDecision {
+    Approve,
+    Deny,
+    Cancel,
+}
+```
+
+## capsem_api::requests::RequestKind
+
+```rust
+pub enum RequestKind {
+    EnvironmentChange,
+    EnvironmentArchive,
+    EnvironmentImageUpdate,
+    EnvironmentPromotion,
+    EnvironmentApply,
+}
+```
+
+## capsem_api::requests::RequestReviewAvailability
+
+```rust
+pub enum RequestReviewAvailability {
+    Complete,
+    Purged,
+    Unavailable,
+}
+```
+
+## capsem_api::requests::RequestState
+
+```rust
+pub enum RequestState {
+    Pending,
+    Approved,
+    Denied,
+    Cancelled,
+    Expired,
+    Stale,
+}
+
+// A durable decision never implies that its approved effect has been applied.
+```
+
+## capsem_api::requests::EnvironmentReviewContent
+
+```rust
+pub struct EnvironmentReviewContent {
+    pub availability: RequestReviewAvailability,
+    pub specification: Option<Box<EnvironmentSpecification>>,
+    pub purged_variables: Vec<String>,
+}
+```
+
+## capsem_api::requests::RequestApplicationComposition
+
+```rust
+pub struct RequestApplicationComposition {
+    pub boot: EnvironmentRevisionReference,
+    pub live_policy: EnvironmentRevisionReference,
+    pub desired: EnvironmentRevisionReference,
+    pub corporate_policy_id: String,
+    pub pending_restart: bool,
+}
+```
+
+## capsem_api::requests::RequestDecisionDetails
+
+```rust
+pub struct RequestDecisionDetails {
+    pub actor: String,
+    pub reason: String,
+    pub timestamp_unix_ms: i64,
+}
+```
+
+## capsem_api::requests::RequestDetailResponse
+
+```rust
+pub struct RequestDetailResponse {
+    pub summary: RequestSummary,
+    pub observed_revision: String,
+    pub disposition: Option<RequestDecisionDetails>,
+    pub base: Option<EnvironmentReviewContent>,
+    pub proposed: EnvironmentReviewContent,
+    pub targets: Vec<EnvironmentSandboxTarget>,
+    pub applications: Vec<RequestTargetApplication>,
+    pub restart_required: Option<bool>,
+}
+
+// Immutable observation required when resolving the reviewed request.
+
+// Exact selected generations and their individual application outcomes.
+
+// Whether the reviewed change would need a restart on the requesting VM’s current boot revision. Absent when the live preview is unavailable.
+```
+
+## capsem_api::requests::RequestListQuery
+
+```rust
+pub struct RequestListQuery {
+    pub after: Option<i64>,
+    pub limit: Option<u16>,
+    pub pending_only: Option<bool>,
+}
+
+// Continue after the cursor returned by the previous page.
+```
+
+## capsem_api::requests::RequestListResponse
+
+```rust
+pub struct RequestListResponse {
+    pub requests: Vec<RequestSummary>,
+    pub next_cursor: Option<i64>,
+}
+```
+
+## capsem_api::requests::RequestResolveRequest
+
+```rust
+pub struct RequestResolveRequest {
+    pub observed_revision: String,
+    pub decision: RequestDecision,
+    pub reason: String,
+}
+
+// Opaque observation returned by request info. A durable request uses its immutable payload event identity; a security ask uses its live generation. Neither value conveys approval authority.
+
+pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::requests::RequestSummary
+
+```rust
+pub struct RequestSummary {Show 13 fields
+    pub request_id: String,
+    pub kind: RequestKind,
+    pub environment_id: String,
+    pub base: Option<EnvironmentRevisionReference>,
+    pub source: Option<EnvironmentRevisionReference>,
+    pub requester: Option<EnvironmentSandboxTarget>,
+    pub actor: String,
+    pub reason: String,
+    pub timestamp_unix_ms: i64,
+    pub expires_at_unix_ms: i64,
+    pub decision: RequestState,
+    pub application: RequestApplicationState,
+    pub result: Option<EnvironmentRevisionReference>,
+}
+```
+
+## capsem_api::requests::RequestTargetApplication
+
+```rust
+pub struct RequestTargetApplication {
+    pub target: EnvironmentSandboxTarget,
+    pub state: RequestApplicationState,
+    pub composition: Option<RequestApplicationComposition>,
+    pub timestamp_unix_ms: Option<i64>,
+    pub failure_reason: Option<String>,
+}
+
+// Absent until the ledger records an application for this generation.
+```
+
+## capsem_api::stream::DEFAULT_TERMINAL_COLS
+
+```rust
+pub const DEFAULT_TERMINAL_COLS: usize = 80; // 80usize
+```
+
+## capsem_api::stream::DEFAULT_TERMINAL_ROWS
+
+```rust
+pub const DEFAULT_TERMINAL_ROWS: usize = 24; // 24usize
+```
+
+## capsem_api::stream::MAX_STREAM_DATA_BYTES
+
+```rust
+pub const MAX_STREAM_DATA_BYTES: usize = crate::exec_stream::MAX_EXEC_DATA_BYTES; // 262_143usize
+
+// Shared frame and binary-payload budgets, including envelope headroom. Data shares the existing exec lane budget.
+```
+
 ## capsem_api::stream::MAX_STREAM_FRAME_BYTES
 
 ```rust
-pub const MAX_STREAM_FRAME_BYTES: usize = _; // 262_144usize
+pub const MAX_STREAM_FRAME_BYTES: usize = _; // 524_288usize
 
-// Largest frame either side accepts, channel byte included.
+// Shared frame and binary-payload budgets, including envelope headroom. A MessagePack record, excluding a byte-stream length prefix.
+```
+
+## capsem_api::stream::MAX_TERMINAL_VIEW_UPDATES
+
+```rust
+pub const MAX_TERMINAL_VIEW_UPDATES: usize = 64; // 64usize
 ```
 
 ## capsem_api::stream::STREAM_SUBPROTOCOL
 
 ```rust
-pub const STREAM_SUBPROTOCOL: &str = "capsem.stream.v1";
+pub const STREAM_SUBPROTOCOL: &str = "capsem.stream.v3";
 
 // WebSocket subprotocol a client must request.
 ```
@@ -2892,12 +5719,10 @@ pub enum ServerFrame<'a> {
 ## capsem_api::stream::StreamChannel
 
 ```rust
-#[repr(u8)]pub enum StreamChannel {
-    Stdin = 0,
-    Stdout = 1,
-    Stderr = 2,
-    Control = 3,
-    Status = 4,
+pub enum StreamChannel {
+    Stdin,
+    Stdout,
+    Stderr,
 }
 
 // Client to server: bytes for the stream’s stdin or terminal.
@@ -2905,10 +5730,6 @@ pub enum ServerFrame<'a> {
 // Server to client: standard output.
 
 // Server to client: standard error.
-
-// Client to server: StreamControl.
-
-// Server to client: StreamStatus.
 ```
 
 ## capsem_api::stream::StreamControl
@@ -2923,6 +5744,10 @@ pub enum StreamControl {
         cols: u16,
         rows: u16,
     },
+    Focus {
+        cols: u16,
+        rows: u16,
+    },
     CloseStdin,
 }
 
@@ -2930,23 +5755,22 @@ pub enum StreamControl {
 
 // Terminal window size; both dimensions must be non-zero.
 
+// This view explicitly takes input and resize authority.
+
 // No more stdin will follow.
+
+pub fn validate(&self) -> Result<(), &'static str>
 ```
 
 ## capsem_api::stream::StreamFrameError
 
 ```rust
 pub enum StreamFrameError {
-    Empty,
-    TooLarge(usize),
-    UnknownChannel(u8),
-    WrongDirection(u8),
-    Control(String),
+    TooLarge,
+    WrongDirection,
+    Invalid(String),
+    Io(Error),
 }
-
-// A channel the receiving side never accepts.
-
-// A control or status payload that is not valid for the protocol.
 ```
 
 ## capsem_api::stream::StreamKind
@@ -2960,7 +5784,7 @@ pub enum StreamKind {
 
 // What a stream attaches to.
 
-// The VM’s interactive terminal, with its replayed recent output.
+// The VM’s interactive terminal, with its reconstructed current display.
 
 // One command, streaming its output until it exits.
 
@@ -2972,6 +5796,9 @@ pub enum StreamKind {
 ```rust
 pub enum StreamStatus {
     Started,
+    Terminal {
+        state: Box<TerminalState>,
+    },
     Exit {
         code: i32,
         truncated: bool,
@@ -2982,6 +5809,8 @@ pub enum StreamStatus {
 }
 
 // The stream is attached; data may follow.
+
+// Authoritative terminal metadata, followed by normalized display bytes.
 
 // The command or workload ended. truncated means output was dropped.
 
@@ -3007,21 +5836,26 @@ pub fn decode_server_frame(
 ## capsem_api::stream::encode_control
 
 ```rust
-pub fn encode_control(control: &StreamControl) -> Vec<u8>
+pub fn encode_control(
+    control: &StreamControl,
+) -> Result<Vec<u8>, StreamFrameError>
 ```
 
 ## capsem_api::stream::encode_data
 
 ```rust
-pub fn encode_data(channel: StreamChannel, data: &[u8]) -> Vec<u8>
+pub fn encode_data(
+    channel: StreamChannel,
+    data: &[u8],
+) -> Result<Vec<u8>, StreamFrameError>
 
-// A data frame on channel.
+// Callers split data at MAX_STREAM_DATA_BYTES before encoding.
 ```
 
 ## capsem_api::stream::encode_status
 
 ```rust
-pub fn encode_status(status: &StreamStatus) -> Vec<u8>
+pub fn encode_status(status: &StreamStatus) -> Result<Vec<u8>, StreamFrameError>
 ```
 
 ## capsem_api::stream::golden_frames
@@ -3029,7 +5863,82 @@ pub fn encode_status(status: &StreamStatus) -> Vec<u8>
 ```rust
 pub fn golden_frames() -> Value
 
-// The frames every other implementation of this protocol is held to, exported as sdk/specification/stream-v1.json. Client frames are what this module encodes; each server frame’s expectation is this module’s own decoding of it, refusals included, so the fixture cannot disagree with Rust.
+// The frames every other implementation of this protocol is held to, exported as sdk/specification/stream-v3.json. Client frames are what this module encodes; each server frame’s expectation is this module’s own decoding of it, refusals included, so the fixture cannot disagree with Rust.
+```
+
+## capsem_api::stream::TerminalState
+
+```rust
+pub struct TerminalState {
+    pub revision: u64,
+    pub reset: bool,
+    pub cols: u16,
+    pub rows: u16,
+    pub cursor: TerminalCursor,
+    pub modes: TerminalModes,
+    pub title: String,
+    pub icon_name: String,
+    pub bell_count: u64,
+    pub last_notification: Option<TerminalNotification>,
+    pub events: Vec<TerminalEvent>,
+}
+
+// Metadata precedes the corresponding display projection. A reset replaces the display at these dimensions. Snapshot events are always empty.
+
+pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::AgentAccessScope
+
+```rust
+pub struct AgentAccessScope { /* private fields */ }
+
+// Empty target lists convey no target access; there is no wildcard or default environment. New sessions launched within this scope are bound by the service to this access id and their actual generation before use.
+
+pub fn new(
+    operations: Vec<AgentOperation>,
+    environment_ids: Vec<String>,
+    sessions: Vec<AgentSessionScope>,
+) -> Result<Self, &'static str>
+
+pub fn operations(&self) -> &[AgentOperation]
+
+pub fn environment_ids(&self) -> &[String]
+
+pub fn sessions(&self) -> &[AgentSessionScope]
+
+pub fn permits(&self, operation: AgentOperation) -> bool
+
+pub fn permits_launch(&self, environment_id: &str) -> bool
+
+pub fn permits_session(&self, session_id: &str, owner_generation: &str) -> bool
+```
+
+## capsem_api::AgentAccessSummary
+
+```rust
+pub struct AgentAccessSummary {
+    pub id: String,
+    pub scope: AgentAccessScope,
+    pub expires_at: String,
+}
+```
+
+## capsem_api::AgentSessionScope
+
+```rust
+pub struct AgentSessionScope { /* private fields */ }
+
+// Exact existing generation; deletion/name reuse cannot retarget a grant.
+
+pub fn new(
+    session_id: String,
+    owner_generation: String,
+) -> Result<Self, &'static str>
+
+pub fn session_id(&self) -> &str
+
+pub fn owner_generation(&self) -> &str
 ```
 
 ## capsem_api::AssetFileStatus
@@ -3170,6 +6079,41 @@ pub struct AuthorizeGoogleResponse {
     pub transaction: AuthorizationTransaction,
     pub authorization_url: Option<String>,
 }
+```
+
+## capsem_api::BrowserAcknowledgeRequest
+
+```rust
+pub struct BrowserAcknowledgeRequest {
+    pub owner_generation: String,
+    pub request_id: u64,
+}
+
+pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::BrowserAcknowledgeResponse
+
+```rust
+pub struct BrowserAcknowledgeResponse {
+    pub vm_id: String,
+    pub owner_generation: String,
+    pub request_id: u64,
+}
+```
+
+## capsem_api::BrowserRequest
+
+```rust
+pub struct BrowserRequest {
+    pub owner_generation: Option<String>,
+    pub id: u64,
+    pub url: String,
+}
+
+// Actual per-VM spawn UUID, stamped by its service observer. An owner process supplies no epoch itself; legacy clients may receive none.
+
+pub fn validated_url(&self) -> Result<String, &'static str>
 ```
 
 ## capsem_api::CapabilitySummary
@@ -3325,6 +6269,39 @@ pub struct ContainerSurface {
 // Container loopback port the surface listens on (org.capsem.surface.port).
 
 // The http_preview exposure that reaches it, once the workload runs and the VM’s policy admitted it.
+```
+
+## capsem_api::CostCoverage
+
+```rust
+pub struct CostCoverage {
+    pub priced_calls: u64,
+    pub unpriced_calls: u64,
+    pub unknown_calls: u64,
+}
+
+// Historical calls whose snapshots predate explicit price coverage facts.
+```
+
+## capsem_api::CreateAgentAccessRequest
+
+```rust
+pub struct CreateAgentAccessRequest {
+    pub request_id: String,
+    pub ownership_token: ManagedOwnershipToken,
+    pub scope: AgentAccessScope,
+    pub lease_seconds: u32,
+}
+
+// The operator supplies a random managed capability using the same format as managed-session ownership. It is write-only; responses never echo it.
+```
+
+## capsem_api::CreateAgentAccessResponse
+
+```rust
+pub struct CreateAgentAccessResponse {
+    pub access: AgentAccessSummary,
+}
 ```
 
 ## capsem_api::CreateNetworkRequest
@@ -3645,11 +6622,16 @@ pub struct FileListResponse {
 ```rust
 pub struct ForkRequest {
     pub name: String,
+    pub expected: Option<VmLifecycleSelection>,
     pub description: Option<String>,
     pub labels: Option<HashMap<String, String>>,
 }
 
+// Expected original source selection; the service compares it before copying.
+
 // Key-value metadata labels for the forked sandbox. If absent, inherits the source’s labels.
+
+pub fn validate_expected(&self, id: &str) -> Result<(), &'static str>
 ```
 
 ## capsem_api::ForkResponse
@@ -3757,7 +6739,58 @@ pub struct HypervisorInfo {
     pub resource_summary: Option<ResourceSummary>,
     pub assets: Option<AssetStatus>,
     pub updates: Option<UpdateStatusResponse>,
+    pub catalogs: Option<Vec<CatalogStatus>>,
 }
+```
+
+## capsem_api::ImageApp
+
+```rust
+pub struct ImageApp {
+    pub catalog_name: String,
+    pub image: String,
+    pub display_name: String,
+    pub description: String,
+    pub architecture: String,
+    pub publisher: Option<String>,
+    pub url: Option<String>,
+    pub icon: Option<String>,
+    pub category: Option<String>,
+    pub interfaces: Vec<ImageInterface>,
+    pub evidence: Vec<ImageEvidence>,
+}
+
+// Application identity and evidence captured from one catalog version. Descriptive metadata grants no execution, network or filesystem authority.
+
+// Descriptive capabilities are independent of the execution surface.
+
+// Only actually published artifact references for this version/platform.
+```
+
+## capsem_api::ImageDownloadProgress
+
+```rust
+pub struct ImageDownloadProgress {
+    pub phase: ImageDownloadPhase,
+    pub completed_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+// Bytes made available by an app download, including verified cache reuse.
+
+// Absent until every required transfer size is known.
+```
+
+## capsem_api::ImageEvidence
+
+```rust
+pub struct ImageEvidence {
+    pub kind: ImageEvidenceKind,
+    pub reference: String,
+    pub media_type: String,
+}
+
+// Immutable registry reference. A reference is not a browser download URL.
 ```
 
 ## capsem_api::ImageInfo
@@ -3769,6 +6802,10 @@ pub struct ImageInfo {
     pub architectures: Vec<String>,
     pub image: Option<String>,
     pub cached: ImageCacheState,
+    pub previous_image: Option<String>,
+    pub app: Option<ImageApp>,
+    pub surface: Option<ImageSurface>,
+    pub progress: Option<ImageDownloadProgress>,
 }
 
 // One catalog entry.
@@ -3778,6 +6815,41 @@ pub struct ImageInfo {
 // Every architecture some version is built for (arm64, amd64).
 
 // The newest version this host can run, as repository@digest; absent when no version is built for this host’s architecture and runtime.
+
+// A verified retained earlier compatible catalog version, only while the selected version is known missing or partial. Absent for first download, unknown observations, or an already-ready selected version.
+
+// Canonical metadata for this selected immutable image; absent on older services.
+
+// The image’s declared interface. Older catalogs may omit it.
+
+// Active request-owned preparation progress; absent once the request ends.
+```
+
+## capsem_api::ImageInventoryQuery
+
+```rust
+pub struct ImageInventoryQuery {
+    pub image: String,
+}
+
+// The exact selected catalog pin the Info panel is displaying.
+```
+
+## capsem_api::ImageInventoryResponse
+
+```rust
+pub struct ImageInventoryResponse {
+    pub image: String,
+    pub architecture: String,
+    pub artifact_reference: Option<String>,
+    pub inventory: Option<ImagePackageInventory>,
+}
+
+// On-demand evidence, separate from the frequently polled image catalog.
+
+// Absent only when the selected catalog version declares no inventory.
+
+// Failed or invalid artifacts are HTTP errors, never a fabricated empty list.
 ```
 
 ## capsem_api::ImageListQuery
@@ -3805,6 +6877,30 @@ pub struct ImageListResponse {
 // The catalog version listed; absent when the policy turns the catalog off or no catalog could ever be read, and then images is empty.
 
 // Entries in name order.
+```
+
+## capsem_api::ImagePackage
+
+```rust
+pub struct ImagePackage {
+    pub name: String,
+    pub version: String,
+    pub architecture: String,
+}
+```
+
+## capsem_api::ImagePackageInventory
+
+```rust
+pub struct ImagePackageInventory {
+    pub schema: String,
+    pub subject: String,
+    pub architecture: String,
+    pub packages: Vec<ImagePackage>,
+    pub tools: Vec<ImageTool>,
+}
+
+// Exact native-platform image manifest, which may differ from the catalog index.
 ```
 
 ## capsem_api::ImagePullRequest
@@ -3838,6 +6934,15 @@ pub struct ImagePullResponse {
 // What the request resolved to, as repository@digest: the pin a session records, never a tag.
 
 // The platform manifest pulled for this host.
+```
+
+## capsem_api::ImageTool
+
+```rust
+pub struct ImageTool {
+    pub name: String,
+    pub version: String,
+}
 ```
 
 ## capsem_api::Interaction
@@ -4007,6 +7112,10 @@ pub struct ManagedOwnershipToken(/* private fields */);
 // Lowercase hex encodes the client’s 256-bit capability without URL transport.
 
 pub fn new(value: String) -> Result<Self, &'static str>
+
+pub fn to_bytes(&self) -> [u8; 32]
+
+// Decode the validated managed capability for hashing or private IPC. Construction enforces lowercase ASCII and the exact byte length.
 
 pub fn as_str(&self) -> &str
 ```
@@ -4201,6 +7310,7 @@ pub struct ModelUsage {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub estimated_cost_usd: f64,
+    pub cost_coverage: Option<CostCoverage>,
     pub duration_ms: u64,
 }
 
@@ -4410,13 +7520,17 @@ pub struct ProcessEvent {Show 13 fields
 ## capsem_api::ProvisionRequest
 
 ```rust
-pub struct ProvisionRequest {
+pub struct ProvisionRequest {Show 14 fields
     pub name: Option<String>,
+    pub environment: Option<EnvironmentRevisionReference>,
+    pub follow_image_updates: bool,
+    pub attach: bool,
     pub ram_mb: Option<u64>,
     pub cpus: Option<u32>,
     pub persistent: bool,
     pub env: Option<HashMap<String, String>>,
     pub from: Option<String>,
+    pub expected_source: Option<VmLifecycleSelection>,
     pub networks: Vec<String>,
     pub container: Option<ContainerSpec>,
     pub managed: Option<ManagedSessionCreate>,
@@ -4424,6 +7538,12 @@ pub struct ProvisionRequest {
 }
 
 // Unknown fields are refused rather than ignored.
+
+// Exact approved environment revision. Inline workload overrides are refused.
+
+// Allow the current saved environment’s approved automatic image policy to advance the selected revision before a fresh unmanaged creation.
+
+// Start the selected environment’s image when a container stream attaches. This invocation-only transport choice does not modify the approved revision. Requires a saved environment with an image; detached execution is the default.
 
 // RAM in megabytes. If absent, the service’s default (12 GiB).
 
@@ -4435,6 +7555,8 @@ pub struct ProvisionRequest {
 
 // Sandbox to clone state from. If provided, the new sandbox’s session will be cloned from this existing persistent sandbox.
 
+// Expected original clone-source selection. This is a precondition, never authority.
+
 // Existing named networks joined atomically during provisioning.
 
 // OCI image the service pulls, stages and starts as this VM’s workload.
@@ -4442,6 +7564,8 @@ pub struct ProvisionRequest {
 // Optional finite ownership for an unnamed ephemeral SDK session.
 
 // Key-value metadata labels attached to the sandbox at creation.
+
+pub fn validate_environment(&self) -> Result<(), &'static str>
 ```
 
 ## capsem_api::ProvisionResponse
@@ -4570,6 +7694,7 @@ pub struct RunRequest {
     pub ram_mb: Option<u64>,
     pub cpus: Option<u32>,
     pub env: Option<HashMap<String, String>>,
+    pub environment: Option<EnvironmentRevisionReference>,
 }
 
 // Guest RAM in MiB. If absent, the service’s default (12 GiB).
@@ -4577,12 +7702,36 @@ pub struct RunRequest {
 // Guest CPU count. If absent, the service’s default (4).
 
 // Environment variables to inject into the guest at boot.
+
+// Exact saved blueprint revision for the one-shot VM. Excludes inline variables and OCI workloads.
+
+pub fn validate_environment(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::SandboxEnvironment
+
+```rust
+pub struct SandboxEnvironment {
+    pub boot: Option<EnvironmentRevisionReference>,
+    pub live_policy: Option<EnvironmentRevisionReference>,
+    pub desired: EnvironmentRevisionReference,
+    pub owner_generation: Option<String>,
+    pub policy_digest: Option<String>,
+    pub pending_restart: Option<bool>,
+}
+
+// Environment-qualified application facts for the actual live owner. Missing boot/live values are unacknowledged, never inferred from a desired selection.
 ```
 
 ## capsem_api::SandboxInfo
 
 ```rust
-pub struct SandboxInfo {Show 33 fields
+pub struct SandboxInfo {Show 39 fields
+    pub environment: Option<SandboxEnvironment>,
+    pub app: Option<ImageApp>,
+    pub pending_approval_count: u32,
+    pub browser_request: Option<BrowserRequest>,
+    pub terminal: Option<TerminalSummary>,
     pub id: String,
     pub name: Option<String>,
     pub pid: u32,
@@ -4606,6 +7755,7 @@ pub struct SandboxInfo {Show 33 fields
     pub total_thinking_tokens: Option<u64>,
     pub total_output_tokens: Option<u64>,
     pub total_estimated_cost: Option<f64>,
+    pub cost_coverage: Option<CostCoverage>,
     pub total_tool_calls: Option<u64>,
     pub total_requests: Option<u64>,
     pub allowed_requests: Option<u64>,
@@ -4617,6 +7767,14 @@ pub struct SandboxInfo {Show 33 fields
     pub resume_blocked_reason: Option<String>,
     pub available_actions: Vec<VmAction>,
 }
+
+// Source app metadata captured for this session’s immutable image.
+
+// Actionable approvals for the live generation; never a historical count.
+
+// Latest browser navigation requested by the live guest. Ephemeral and opened only by an explicit action on the attached client.
+
+// Session terminal metadata, including while no terminal view is open.
 
 // Key-value metadata labels attached when the sandbox was created.
 
@@ -4654,6 +7812,60 @@ pub struct ScopeProfileSummary {
     pub capabilities: Vec<CapabilitySummary>,
     pub enabled: bool,
 }
+```
+
+## capsem_api::SecurityAskListQuery
+
+```rust
+pub struct SecurityAskListQuery {
+    pub limit: Option<u16>,
+}
+```
+
+## capsem_api::SecurityAskListResponse
+
+```rust
+pub struct SecurityAskListResponse {
+    pub vm_id: String,
+    pub generation: String,
+    pub pending_count: u32,
+    pub requests: Vec<SecurityAskRequest>,
+}
+
+// Actionable live requests only; historical pending rows never count.
+```
+
+## capsem_api::SecurityAskRequest
+
+```rust
+pub struct SecurityAskRequest {
+    pub ask_id: String,
+    pub event_id: String,
+    pub event_type: String,
+    pub rule_id: String,
+    pub rule_name: String,
+    pub summary: String,
+    pub status: SecurityAskStatus,
+    pub created_at_unix_ms: i64,
+    pub expires_at_unix_ms: i64,
+    pub resolved_at_unix_ms: Option<i64>,
+    pub resolution_reason: Option<String>,
+}
+
+// Bounded safe action facts, without request payloads or credentials.
+```
+
+## capsem_api::SecurityAskResolveRequest
+
+```rust
+pub struct SecurityAskResolveRequest {
+    pub generation: String,
+    pub decision: SecurityAskDecision,
+}
+
+// Exact boot generation returned by the list, never a display name.
+
+pub fn validate(&self) -> Result<(), &'static str>
 ```
 
 ## capsem_api::SessionDbStatus
@@ -4784,6 +7996,29 @@ pub struct SupplyChainReference {
     pub route: Option<String>,
     pub workflow: Option<String>,
 }
+```
+
+## capsem_api::TerminalNotification
+
+```rust
+pub struct TerminalNotification {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+}
+```
+
+## capsem_api::TerminalSummary
+
+```rust
+pub struct TerminalSummary {
+    pub revision: u64,
+    pub title: String,
+    pub bell_count: u64,
+    pub last_notification: Option<TerminalNotification>,
+}
+
+pub fn validate(&self) -> Result<(), &'static str>
 ```
 
 ## capsem_api::TextContent
@@ -5001,6 +8236,7 @@ pub struct VmAiInfo {
     pub total_output_tokens: u64,
     pub total_tool_calls: u64,
     pub total_estimated_cost_usd: f64,
+    pub cost_coverage: Option<CostCoverage>,
     pub models: Vec<ModelUsage>,
     pub mcp: Vec<McpUsage>,
 }
@@ -5023,6 +8259,97 @@ pub struct VmFilesInfo {
 // Recorded filesystem activity, not a recursive workspace inventory.
 ```
 
+## capsem_api::VmLifecycleSelection
+
+```rust
+pub struct VmLifecycleSelection {
+    pub id: String,
+    pub generation: Option<String>,
+    pub running: bool,
+    pub environment: Option<EnvironmentRevisionReference>,
+}
+
+// The exact host selection used to plan a lifecycle wait. The service must compare every field with its actual selection before admitting a mutation. A stopped legacy VM may have no prior spawn generation; an active owner may not.
+
+// Actual owner generation, or the retained last spawn when stopped. Absence is a legacy matching fact, never a wildcard for any generation.
+
+// Whether an actual native owner was registered, including preparation.
+
+// Effective intended launch revision, not an applied-policy receipt.
+
+pub fn validate(&self) -> Result<(), &'static str>
+
+pub fn validate_target(&self, id: &str) -> Result<(), &'static str>
+```
+
+## capsem_api::VmMcpRefreshResponse
+
+```rust
+pub struct VmMcpRefreshResponse {
+    pub vm_id: String,
+    pub owner_generation: String,
+    pub server_id: String,
+}
+```
+
+## capsem_api::VmMcpServer
+
+```rust
+pub struct VmMcpServer {
+    pub name: String,
+    pub kind: VmMcpServerKind,
+    pub enabled: bool,
+    pub connected: bool,
+    pub tool_count: usize,
+}
+```
+
+## capsem_api::VmMcpServersResponse
+
+```rust
+pub struct VmMcpServersResponse {
+    pub vm_id: String,
+    pub owner_generation: String,
+    pub servers: Vec<VmMcpServer>,
+}
+```
+
+## capsem_api::VmMcpTool
+
+```rust
+pub struct VmMcpTool {
+    pub namespaced_name: String,
+    pub original_name: String,
+    pub description: Option<String>,
+    pub input_schema: Value,
+    pub annotations: Option<Value>,
+    pub definition_digest: String,
+}
+
+// Digest of the definition currently reported by this VM’s MCP runtime.
+```
+
+## capsem_api::VmMcpToolsQuery
+
+```rust
+pub struct VmMcpToolsQuery {
+    pub search: Option<String>,
+}
+
+// Case-insensitive match on the reported tool name or description.
+```
+
+## capsem_api::VmMcpToolsResponse
+
+```rust
+pub struct VmMcpToolsResponse {
+    pub vm_id: String,
+    pub owner_generation: String,
+    pub server_id: String,
+    pub tools: Vec<VmMcpTool>,
+}
+```
+
 ## capsem_api::VmNetworkInfo
 
 ```rust
@@ -5034,6 +8361,29 @@ pub struct VmNetworkInfo {
     pub bytes_sent: u64,
     pub bytes_received: u64,
 }
+```
+
+## capsem_api::VmReadinessResponse
+
+```rust
+pub struct VmReadinessResponse {
+    pub selection: VmLifecycleSelection,
+    pub startup_timeout_seconds: u32,
+}
+
+// Timing for the original host selection. It grants no permission and makes no claim that the workload has finished preparing or that policy is applied.
+```
+
+## capsem_api::VmStartRequest
+
+```rust
+pub struct VmStartRequest {
+    pub expected: Option<VmLifecycleSelection>,
+}
+
+// Omit the expectation for compatibility with earlier empty start/resume calls. New clients carry a verified selection; it is checked at admission, not trusted.
+
+pub fn validate(&self, id: &str) -> Result<(), &'static str>
 ```
 
 ## capsem_api::VmStatsDetailResponse
@@ -5070,13 +8420,15 @@ pub struct VmStatsSummaryResponse {
     pub total_output_tokens: u64,
     pub total_tool_calls: u64,
     pub total_estimated_cost: f64,
+    pub cost_coverage: Option<CostCoverage>,
 }
 ```
 
 ## capsem_api::VmStatusResponse
 
 ```rust
-pub struct VmStatusResponse {
+pub struct VmStatusResponse {Show 13 fields
+    pub pending_approval_count: u32,
     pub id: String,
     pub name: String,
     pub status: VmLifecycleState,
@@ -5095,7 +8447,11 @@ pub struct VmStatusResponse {
 ## capsem_api::VmSummary
 
 ```rust
-pub struct VmSummary {Show 18 fields
+pub struct VmSummary {Show 23 fields
+    pub app: Option<ImageApp>,
+    pub pending_approval_count: u32,
+    pub browser_request: Option<BrowserRequest>,
+    pub terminal: Option<TerminalSummary>,
     pub id: String,
     pub name: Option<String>,
     pub status: VmLifecycleState,
@@ -5104,6 +8460,7 @@ pub struct VmSummary {Show 18 fields
     pub total_input_tokens: Option<u64>,
     pub total_output_tokens: Option<u64>,
     pub total_estimated_cost: Option<f64>,
+    pub cost_coverage: Option<CostCoverage>,
     pub total_tool_calls: Option<u64>,
     pub total_requests: Option<u64>,
     pub allowed_requests: Option<u64>,
@@ -5115,6 +8472,14 @@ pub struct VmSummary {Show 18 fields
     pub last_error: Option<String>,
     pub available_actions: Vec<VmAction>,
 }
+
+// Source app metadata captured for this session’s immutable image.
+
+// Actionable original operations awaiting a human decision in this boot.
+
+// Latest ephemeral guest request for the client’s browser.
+
+// Session terminal metadata, including while no terminal view is open.
 
 // Why a crashed VM died: the process.log tail the service captured. The service splits the two on purpose – a defunct session carries its reason here and leaves resume_blocked_reason empty – so a consumer that reads only the latter has nothing to show for the one state where the user most needs a reason.
 ```

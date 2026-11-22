@@ -15,9 +15,13 @@ class Hypervisor(Client):
     connections: Connections
     credentials: Credentials
     debug: Debug
+    environments: Environments
     images: Images
-    mcp: Mcp
+    mcps: Mcps
     networks: Networks
+    requests: Requests
+    rules: Rules
+    skills: Skills
     def __init__(self, url: str | None=None, token: str | None=None, *, run_dir: str | Path | None=None, timeout: float=30) -> None:
         ...
     @classmethod
@@ -31,15 +35,15 @@ class Hypervisor(Client):
     def vm(self, *, name: str | None=None, id: str | None=None) -> VM:
         "A handle for an existing VM on this hypervisor's transport, selected by\nexactly one nonempty name or id."
         ...
-    async def create(self, *, name: str='', cpus: int | None=None, memory: int | None=None, env: dict[str, str] | None=None, labels: dict[str, str] | None=None, networks: Sequence[models.NetworkInfo]=(), image: str | None=None, command: Sequence[str]=(), registry: Registry | None=None) -> VM:
-        'Provision a VM or container workload.\n\nArgs:\n    name: Persistent VM name; omit or pass empty string for an ephemeral VM.\n    cpus: Optional vCPU count override.\n    memory: Optional RAM size in GiB.\n    env: Optional environment variables for the VM or container workload.\n    labels: Optional string labels attached at creation.\n    networks: Private networks to attach to the VM at creation.\n    image: Optional OCI image reference to run as a container workload.\n    command: Optional command argv override for the container workload.\n    registry: Optional custom OCI registry configuration for pulling ``image``.'
+    async def create(self, *, name: str='', cpus: int | None=None, memory: int | None=None, env: dict[str, str] | None=None, environment: models.EnvironmentRevisionReference | None=None, from_vm: str | None=None, follow_image_updates: bool=False, attach: bool=False, labels: dict[str, str] | None=None, networks: Sequence[models.NetworkInfo]=(), image: str | None=None, command: Sequence[str]=(), registry: Registry | None=None) -> VM:
+        "Provision a VM or container workload.\n\nArgs:\n    name: Persistent VM name; omit or pass empty string for an ephemeral VM.\n    cpus: Optional vCPU count override.\n    memory: Optional RAM size in GiB.\n    env: Optional environment variables for the VM or container workload.\n    environment: Exact approved environment revision; excludes inline workload overrides.\n    follow_image_updates: Follow the current saved environment's approved automatic image policy.\n    from_vm: ID or name of a persistent VM whose state to clone.\n    attach: Stage the saved environment's image for an attached container stream.\n    labels: Optional string labels attached at creation.\n    networks: Private networks to attach to the VM at creation.\n    image: Optional OCI image reference to run as a container workload.\n    command: Optional command argv override for the container workload.\n    registry: Optional custom OCI registry configuration for pulling ``image``."
         ...
-    def managed(self, *, cpus: int | None=None, memory: int | None=None, env: dict[str, str] | None=None, labels: dict[str, str] | None=None, networks: Sequence[models.NetworkInfo]=(), image: str | None=None, command: Sequence[str]=(), registry: Registry | None=None) -> ManagedSession:
+    def managed(self, *, cpus: int | None=None, memory: int | None=None, env: dict[str, str] | None=None, labels: dict[str, str] | None=None, environment: models.EnvironmentRevisionReference | None=None, from_vm: str | None=None, attach: bool=False, networks: Sequence[models.NetworkInfo]=(), image: str | None=None, command: Sequence[str]=(), registry: Registry | None=None) -> ManagedSession:
         'An ephemeral ownership scope: renew while entered, await cleanup on exit.'
         ...
     async def log(self, source: models.HostLogSource=models.HostLogSource.SERVICE, *, grep: str | None=None, tail: int | None=None, max_bytes: int | None=None) -> models.HostLogsResponse:
         ...
-    async def run(self, command: str, *, timeout_secs: int | None=None, cpus: int | None=None, memory: int | None=None, env: dict[str, str] | None=None) -> ExecResult:
+    async def run(self, command: str, *, timeout_secs: int | None=None, cpus: int | None=None, memory: int | None=None, env: dict[str, str] | None=None, environment: models.EnvironmentRevisionReference | None=None) -> ExecResult:
         ...
     async def purge(self, *, all: bool=False) -> models.PurgeResponse:
         ...
@@ -70,6 +74,24 @@ class VM(Client):
     def name(self) -> str | None:
         ...
     async def info(self) -> models.SandboxInfo:
+        ...
+    async def mcps(self, *, request_timeout: float | None=None) -> models.VmMcpServersResponse:
+        'List the MCP servers reported by the running VM.'
+        ...
+    async def mcp_tools(self, server_id: str, *, search: str | None=None, request_timeout: float | None=None) -> models.VmMcpToolsResponse:
+        "List definitions reported by one of the running VM's MCP servers."
+        ...
+    async def refresh_mcp_server(self, server_id: str, *, request_timeout: float | None=None) -> models.VmMcpRefreshResponse:
+        "Refresh discovery for one of this sandbox's applied MCP servers."
+        ...
+    async def call_mcp_tool(self, server_id: str, tool_id: str, arguments: models.Value, *, request_timeout: float | None=None) -> models.Value:
+        "Call a tool by its original name using this sandbox's MCP policy."
+        ...
+    async def skills(self, *, revision_id: str | None=None, search: str | None=None, after: str | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.VmSkillListResponse:
+        'List skills from the acknowledged boot revision of the running VM.'
+        ...
+    async def skill(self, skill_id: str, *, revision_id: str | None=None, request_timeout: float | None=None) -> models.VmSkillDetailResponse:
+        "Read the complete pinned skill dictionary from the running VM's boot revision."
         ...
     async def exec(self, command: str, *, timeout_secs: int | None=None, target: models.ExecTarget | None=None) -> ExecResult:
         ...
@@ -143,6 +165,40 @@ class Registry():
     ca_pem: str | None = None
 ```
 
+## Skills, Rules, Mcps
+
+```python
+class Skills():
+    def __init__(self, transport: Transport) -> None:
+        ...
+    async def list(self, *, search: str | None=None, after: str | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.SkillCatalogListResponse:
+        'List published skill versions and the snapshot to use for detail reads.'
+        ...
+    async def get(self, skill_id: str, version: str, catalog: models.CatalogSnapshot, *, request_timeout: float | None=None) -> models.SkillCatalogDetailResponse:
+        'Read the complete file dictionary for the chosen version and snapshot.'
+        ...
+
+class Rules():
+    def __init__(self, transport: Transport) -> None:
+        ...
+    async def list(self, *, search: str | None=None, after: str | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.RuleCatalogListResponse:
+        'List the published access and detection rules in the configured catalog.'
+        ...
+    async def get(self, rule_id: str, version: str, catalog: models.CatalogSnapshot, *, request_timeout: float | None=None) -> models.RuleCatalogDetailResponse:
+        'Read the typed definition and parameters of a listed rule version.'
+        ...
+
+class Mcps():
+    def __init__(self, transport: Transport) -> None:
+        ...
+    async def list(self, *, search: str | None=None, after: str | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.McpCatalogListResponse:
+        'List published server templates from the configured catalog.'
+        ...
+    async def get(self, mcp_id: str, version: str, catalog: models.CatalogSnapshot, *, request_timeout: float | None=None) -> models.McpCatalogDetailResponse:
+        'Read published configuration requirements and tool metadata for one version.'
+        ...
+```
+
 ## Connections, CredentialGrants
 
 ```python
@@ -210,6 +266,55 @@ class Debug():
         ...
 ```
 
+## Environments
+
+```python
+class Environments():
+    def __init__(self, transport: Transport) -> None:
+        ...
+    async def preview_application(self, id: str, request: models.EnvironmentApplyPreviewRequest, *, request_timeout: float | None=None) -> models.EnvironmentApplyPreviewResponse:
+        'Review live and next-start changes for the exact selected generations.'
+        ...
+    async def apply(self, id: str, request: models.EnvironmentApplyRequest, *, request_timeout: float | None=None) -> models.EnvironmentMutationResponse:
+        'Apply the exact reviewed revision to the selected sandbox generations.'
+        ...
+    async def list(self, *, search: str | None=None, after: str | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.EnvironmentListResponse:
+        'List visible committed environments; follow the cursor to continue search.'
+        ...
+    async def create(self, request: models.EnvironmentCreateRequest, *, request_timeout: float | None=None) -> models.EnvironmentMutationResponse:
+        'Submit an explicit request ID; approval may precede application.'
+        ...
+    async def change(self, id: str, request: models.EnvironmentChangeIntent, *, request_timeout: float | None=None) -> models.EnvironmentMutationResponse:
+        'Submit an edit, archive, or exact image update with a caller-chosen request ID.'
+        ...
+    async def info(self, id: str, *, request_timeout: float | None=None) -> models.EnvironmentCurrentResponse:
+        'Read the verified current revision and committed provenance.'
+        ...
+    async def promote(self, id: str, request: models.EnvironmentPromotionRequest, *, request_timeout: float | None=None) -> models.EnvironmentMutationResponse:
+        'Promote an exact fork into its parent for future sandboxes.'
+        ...
+    async def check_image_update(self, reference: models.EnvironmentRevisionReference, *, request_timeout: float | None=None) -> models.EnvironmentImageUpdateResponse:
+        ...
+    async def list_revisions(self, id: str, *, before: int | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.EnvironmentRevisionListResponse:
+        ...
+    async def revision(self, reference: models.EnvironmentRevisionReference, *, request_timeout: float | None=None) -> models.EnvironmentRevisionDetailResponse:
+        ...
+    async def plugins(self, reference: models.EnvironmentRevisionReference | None=None, *, request_timeout: float | None=None) -> models.EnvironmentPluginListResponse:
+        'Read plugins against an exact current revision, or defaults for creation.'
+        ...
+    async def validate_toml(self, base: models.EnvironmentRevisionReference, toml: str, *, request_timeout: float | None=None) -> models.EnvironmentTomlValidationResponse:
+        ...
+    async def rules(self, reference: models.EnvironmentRevisionReference, *, request_timeout: float | None=None) -> models.EnvironmentRuleListResponse:
+        'Read the rules compiled for an exact current environment revision.'
+        ...
+    async def skills(self, reference: models.EnvironmentRevisionReference, *, search: str | None=None, after: str | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.EnvironmentSkillListResponse:
+        'List selected skill pins and their admission status for an exact saved revision.'
+        ...
+    async def skill(self, reference: models.EnvironmentRevisionReference, skill_id: str, *, request_timeout: float | None=None) -> models.EnvironmentSkillDetailResponse:
+        'Read the complete UTF-8 dictionary for a selected skill.'
+        ...
+```
+
 ## Images
 
 ```python
@@ -221,38 +326,6 @@ class Images():
         ...
     async def pull(self, image: str, *, registry: Registry | None=None, request_timeout: float | None=None) -> models.ImagePullResponse:
         'Prefetch an admitted image; registry access belongs to this call only.'
-        ...
-```
-
-## McpTools, McpServer, Mcp
-
-```python
-class McpTools():
-    def __init__(self, transport: Transport, server_id: str) -> None:
-        ...
-    async def list(self) -> models.McpToolsListResponse:
-        ...
-    async def call(self, name: str, arguments: models.Value) -> models.Value:
-        ...
-
-class McpServer():
-    info: object
-    tools: McpTools
-    def __init__(self, transport: Transport, info: models.McpServerInfoResponse) -> None:
-        ...
-    async def refresh(self) -> models.McpRefreshResponse:
-        ...
-
-class Mcp():
-    def __init__(self, transport: Transport) -> None:
-        ...
-    async def info(self) -> models.McpInfoResponse:
-        ...
-    async def servers(self) -> models.McpServersListResponse:
-        ...
-    async def default_permission(self) -> models.McpDefaultPermissionResponse:
-        ...
-    async def get(self, name: str) -> McpServer:
         ...
 ```
 
@@ -304,6 +377,20 @@ class Ports():
     async def list(self) -> builtins.list[Port]:
         ...
     async def close(self, port: Port) -> models.VmActionResponse:
+        ...
+```
+
+## Requests
+
+```python
+class Requests():
+    def __init__(self, transport: Transport) -> None:
+        ...
+    async def list(self, *, after: int | None=None, limit: int | None=None, pending_only: bool | None=None, request_timeout: float | None=None) -> models.RequestListResponse:
+        ...
+    async def info(self, id: str, *, request_timeout: float | None=None) -> models.RequestDetailResponse:
+        ...
+    async def resolve(self, id: str, request: models.RequestResolveRequest, *, request_timeout: float | None=None) -> models.EnvironmentMutationResponse:
         ...
 ```
 
@@ -400,6 +487,45 @@ class VmNotFoundError(HttpError, LookupError):
     vm_name: str | None
     def __init__(self, body: str, *, vm_id: str | None=None, vm_name: str | None=None, status: int=404) -> None:
         ...
+```
+
+## models.AgentAccessScope
+
+```python
+class AgentAccessScope(Model):
+    environment_ids: list[StrictStr]
+    operations: list[AgentOperation]
+    sessions: list[AgentSessionScope]
+```
+
+## models.AgentAccessSummary
+
+```python
+class AgentAccessSummary(Model):
+    expires_at: StrictStr
+    id: StrictStr
+    scope: AgentAccessScope
+```
+
+## models.AgentOperation
+
+```python
+class AgentOperation(StrEnum):
+    DISCOVER = 'discover'
+    INSPECT = 'inspect'
+    PROPOSE = 'propose'
+    CANCEL_OWN = 'cancel_own'
+    EXECUTE = 'execute'
+    LAUNCH = 'launch'
+    MANAGE_OWNED_SESSIONS = 'manage_owned_sessions'
+```
+
+## models.AgentSessionScope
+
+```python
+class AgentSessionScope(Model):
+    owner_generation: StrictStr
+    session_id: StrictStr
 ```
 
 ## models.ArchivedEventBody
@@ -554,6 +680,32 @@ class BodyEncoding(StrEnum):
     BASE64 = 'base64'
 ```
 
+## models.BrowserAcknowledgeRequest
+
+```python
+class BrowserAcknowledgeRequest(Model):
+    owner_generation: StrictStr
+    request_id: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.BrowserAcknowledgeResponse
+
+```python
+class BrowserAcknowledgeResponse(Model):
+    owner_generation: StrictStr
+    request_id: Annotated[StrictInt, Field(ge=0)]
+    vm_id: StrictStr
+```
+
+## models.BrowserRequest
+
+```python
+class BrowserRequest(Model):
+    id: Annotated[StrictInt, Field(ge=0)]
+    owner_generation: StrictStr | None = None
+    url: Annotated[StrictStr, Field(max_length=8192)]
+```
+
 ## models.CapabilitySummary
 
 ```python
@@ -582,6 +734,50 @@ class CapturedPayload(Model):
     status: CaptureStatus
 ```
 
+## models.CatalogAvailability
+
+```python
+class CatalogAvailability(StrEnum):
+    UNVERIFIED = 'unverified'
+    AVAILABLE = 'available'
+    STALE = 'stale'
+    UNAVAILABLE = 'unavailable'
+```
+
+## models.CatalogCompatibility
+
+```python
+class CatalogCompatibility(Model):
+    min_runtime_contract: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.CatalogEntryMetadata
+
+```python
+class CatalogEntryMetadata(Model):
+    nonnullable_optional = frozenset(['description', 'tags'])
+    compatibility: CatalogCompatibility
+    description: StrictStr | None = None
+    id: StrictStr
+    license: StrictStr
+    name: StrictStr
+    provenance: StrictStr
+    publisher: StrictStr
+    status: CatalogEntryStatus
+    status_reason: StrictStr | None = None
+    tags: list[StrictStr] | None = None
+    version: StrictStr
+```
+
+## models.CatalogEntryStatus
+
+```python
+class CatalogEntryStatus(StrEnum):
+    ACTIVE = 'active'
+    DEPRECATED = 'deprecated'
+    REVOKED = 'revoked'
+```
+
 ## models.CatalogInfo
 
 ```python
@@ -590,6 +786,104 @@ class CatalogInfo(Model):
     digest: StrictStr
     generated_at: StrictStr | None = None
     reference: StrictStr
+```
+
+## models.CatalogKind
+
+```python
+class CatalogKind(StrEnum):
+    SKILLS = 'skills'
+    RULES = 'rules'
+    MCP = 'mcp'
+```
+
+## models.CatalogRefreshError
+
+```python
+class CatalogRefreshError(StrEnum):
+    MISSING_SOURCE = 'missing_source'
+    INVALID_SOURCE = 'invalid_source'
+    POLICY_UNAVAILABLE = 'policy_unavailable'
+    REGISTRY_UNAVAILABLE = 'registry_unavailable'
+    VERIFICATION_FAILED = 'verification_failed'
+    LOCAL_UNAVAILABLE = 'local_unavailable'
+    UNSUPPORTED = 'unsupported'
+```
+
+## models.CatalogRuleKind
+
+```python
+class CatalogRuleKind(StrEnum):
+    ACCESS = 'access'
+    DETECTION = 'detection'
+```
+
+## models.CatalogRuleParameterBoolean
+
+```python
+class CatalogRuleParameterBoolean(Model):
+    default: StrictBool
+    type: Literal['boolean']
+```
+
+## models.CatalogRuleParameterChoice
+
+```python
+class CatalogRuleParameterChoice(Model):
+    choices: list[StrictStr]
+    default: StrictStr
+    type: Literal['choice']
+```
+
+## models.CatalogRuleParameterInteger
+
+```python
+class CatalogRuleParameterInteger(Model):
+    default: StrictInt
+    max: StrictInt
+    min: StrictInt
+    type: Literal['integer']
+```
+
+## models.CatalogRuleParameterText
+
+```python
+class CatalogRuleParameterText(Model):
+    nonnullable_optional = frozenset(['allow_empty'])
+    allow_empty: StrictBool | None = None
+    default: StrictStr
+    max_bytes: Annotated[StrictInt, Field(ge=0)]
+    type: Literal['text']
+```
+
+## models.CatalogSnapshot
+
+```python
+class CatalogSnapshot(Model):
+    digest: StrictStr
+    reference: StrictStr
+    snapshot: StrictStr
+```
+
+## models.CatalogSourceOrigin
+
+```python
+class CatalogSourceOrigin(StrEnum):
+    MANIFEST = 'manifest'
+    CORPORATE = 'corporate'
+```
+
+## models.CatalogStatus
+
+```python
+class CatalogStatus(Model):
+    availability: CatalogAvailability
+    digest: StrictStr | None
+    error: CatalogRefreshError | None
+    kind: CatalogKind
+    last_successful_refresh: StrictInt | None
+    origin: CatalogSourceOrigin | None
+    reference: StrictStr | None
 ```
 
 ## models.ConnectionListResponse
@@ -658,6 +952,7 @@ class ContainerState(StrEnum):
     STAGING = 'staging'
     STAGED = 'staged'
     STARTING = 'starting'
+    PREPARING = 'preparing'
     RUNNING = 'running'
     EXITED = 'exited'
     FAILED = 'failed'
@@ -690,6 +985,33 @@ class ContainerSurface(Model):
 ```python
 class ContainerSurfaceKind(StrEnum):
     XPRA = 'xpra'
+```
+
+## models.CostCoverage
+
+```python
+class CostCoverage(Model):
+    priced_calls: Annotated[StrictInt, Field(ge=0)]
+    unknown_calls: Annotated[StrictInt, Field(ge=0)]
+    unpriced_calls: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.CreateAgentAccessRequest
+
+```python
+class CreateAgentAccessRequest(Model):
+    private_input = True
+    lease_seconds: Annotated[StrictInt, Field(ge=0)]
+    ownership_token: Annotated[StrictStr, Field(pattern='^[0-9a-f]{64}$', min_length=64, max_length=64)] = Field(repr=False)
+    request_id: UuidString
+    scope: AgentAccessScope
+```
+
+## models.CreateAgentAccessResponse
+
+```python
+class CreateAgentAccessResponse(Model):
+    access: AgentAccessSummary
 ```
 
 ## models.CreateNetworkRequest
@@ -843,6 +1165,17 @@ class CredentialStorage(StrEnum):
     MEMORY = 'memory'
 ```
 
+## models.DetectionLevel
+
+```python
+class DetectionLevel(StrEnum):
+    INFORMATIONAL = 'informational'
+    LOW = 'low'
+    MEDIUM = 'medium'
+    HIGH = 'high'
+    CRITICAL = 'critical'
+```
+
 ## models.DisconnectResponse
 
 ```python
@@ -878,6 +1211,860 @@ class DnsEvent(Model):
 class EnrollmentKind(StrEnum):
     OWNED_OAUTH_CLIENT = 'owned_oauth_client'
     NATIVE_CONSUMER_SIGN_IN = 'native_consumer_sign_in'
+```
+
+## models.EnvironmentAccessRule
+
+```python
+class EnvironmentAccessRule(Model):
+    nonnullable_optional = frozenset(['enabled'])
+    action: EnvironmentCapabilityDecision
+    enabled: StrictBool | None = None
+    match: StrictStr
+    name: StrictStr
+    priority: StrictInt | None = None
+```
+
+## models.EnvironmentApplyPreviewRequest
+
+```python
+class EnvironmentApplyPreviewRequest(Model):
+    base_revision_id: UuidString
+    revision_id: UuidString
+    targets: list[EnvironmentApplyTarget]
+```
+
+## models.EnvironmentApplyPreviewResponse
+
+```python
+class EnvironmentApplyPreviewResponse(Model):
+    targets: list[EnvironmentApplyTargetPreview]
+```
+
+## models.EnvironmentApplyRequest
+
+```python
+class EnvironmentApplyRequest(Model):
+    base_revision_id: UuidString
+    reason: StrictStr
+    request_id: UuidString
+    revision_id: UuidString
+    targets: list[EnvironmentApplyTarget]
+```
+
+## models.EnvironmentApplyTarget
+
+```python
+class EnvironmentApplyTarget(Model):
+    base: EnvironmentRevisionReference
+    generation: UuidString
+    session_id: UuidString
+```
+
+## models.EnvironmentApplyTargetPreview
+
+```python
+class EnvironmentApplyTargetPreview(Model):
+    boot: EnvironmentRevisionReference
+    live_changes: list[StrictStr]
+    live_policy: EnvironmentRevisionReference
+    next_start_changes: list[StrictStr]
+    target: EnvironmentApplyTarget
+```
+
+## models.EnvironmentArchiveAction
+
+```python
+class EnvironmentArchiveAction(StrEnum):
+    ARCHIVE = 'archive'
+```
+
+## models.EnvironmentArchiveRequest
+
+```python
+class EnvironmentArchiveRequest(Model):
+    action: EnvironmentArchiveAction
+    base_revision_id: UuidString
+    reason: StrictStr
+    request_id: UuidString
+```
+
+## models.EnvironmentCapabilityDecision
+
+```python
+class EnvironmentCapabilityDecision(StrEnum):
+    ALLOW = 'allow'
+    ASK = 'ask'
+    BLOCK = 'block'
+```
+
+## models.EnvironmentCatalogExpectation
+
+```python
+class EnvironmentCatalogExpectation(Model):
+    digest: StrictStr
+    reference: StrictStr
+```
+
+## models.EnvironmentCatalogPin
+
+```python
+class EnvironmentCatalogPin(Model):
+    catalog_reference: StrictStr
+    id: StrictStr
+    resolved_digest: StrictStr
+    version: StrictStr
+```
+
+## models.EnvironmentCatalogSelections_EnvironmentCatalogPin
+
+```python
+class EnvironmentCatalogSelections_EnvironmentCatalogPin(Model):
+    nonnullable_optional = frozenset(['selected'])
+    selected: list[EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem] | None = None
+```
+
+## models.EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem
+
+```python
+class EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem(Model):
+    catalog_reference: StrictStr
+    id: StrictStr
+    resolved_digest: StrictStr
+    version: StrictStr
+```
+
+## models.EnvironmentCatalogSelections_EnvironmentCatalogSelection
+
+```python
+class EnvironmentCatalogSelections_EnvironmentCatalogSelection(Model):
+    nonnullable_optional = frozenset(['selected'])
+    selected: list[EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem] | None = None
+```
+
+## models.EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem
+
+```python
+class EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem(Model):
+    expected_catalog: EnvironmentCatalogExpectation | None = None
+    id: StrictStr
+    version: StrictStr
+```
+
+## models.EnvironmentChangeRequest
+
+```python
+class EnvironmentChangeRequest(Model):
+    base_revision_id: UuidString
+    reason: StrictStr
+    request_id: UuidString
+    requesting_sandbox: EnvironmentSandboxTarget | None = None
+    specification: EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+```
+
+## models.EnvironmentCreateRequest
+
+```python
+class EnvironmentCreateRequest(Model):
+    reason: StrictStr
+    request_id: UuidString
+    requesting_sandbox: EnvironmentSandboxTarget | None = None
+    specification: EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+```
+
+## models.EnvironmentCurrentResponse
+
+```python
+class EnvironmentCurrentResponse(Model):
+    actor: StrictStr
+    archived: StrictBool
+    document: EnvironmentDocument
+    reason: StrictStr
+    request_id: StrictStr | None = None
+    timestamp_unix_ms: StrictInt
+```
+
+## models.EnvironmentDetectionRule
+
+```python
+class EnvironmentDetectionRule(Model):
+    nonnullable_optional = frozenset(['enabled'])
+    enabled: StrictBool | None = None
+    level: DetectionLevel
+    match: StrictStr
+    name: StrictStr
+```
+
+## models.EnvironmentDocument
+
+```python
+class EnvironmentDocument(Model):
+    identity: EnvironmentIdentity
+    specification: EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition
+```
+
+## models.EnvironmentEffectiveAccessRule
+
+```python
+class EnvironmentEffectiveAccessRule(Model):
+    action: SecurityRuleAction
+    condition: StrictStr
+    detection_level: DetectionLevel | None
+    editable_key: StrictStr | None
+    enabled: StrictBool
+    id: StrictStr
+    locked: StrictBool
+    name: StrictStr
+    priority: StrictInt
+    source: EnvironmentRuleSource
+```
+
+## models.EnvironmentEffectiveDetectionRule
+
+```python
+class EnvironmentEffectiveDetectionRule(Model):
+    condition: StrictStr
+    editable_key: StrictStr | None
+    enabled: StrictBool
+    id: StrictStr
+    level: DetectionLevel
+    name: StrictStr
+    source: EnvironmentRuleSource
+```
+
+## models.EnvironmentIdentity
+
+```python
+class EnvironmentIdentity(Model):
+    id: StrictStr
+    parent_environment_id: StrictStr | None = None
+    parent_revision_id: StrictStr | None = None
+    revision_id: StrictStr
+    schema_version: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.EnvironmentImage
+
+```python
+class EnvironmentImage(Model):
+    nonnullable_optional = frozenset(['update_policy'])
+    auto_update: EnvironmentImageUpdateConstraint | None = None
+    reference: StrictStr
+    resolved_digest: StrictStr
+    resolved_version: StrictStr | None = None
+    update_policy: EnvironmentImageUpdatePolicy | None = None
+```
+
+## models.EnvironmentImageUpdateAction
+
+```python
+class EnvironmentImageUpdateAction(StrEnum):
+    UPDATE_IMAGE = 'update_image'
+```
+
+## models.EnvironmentImageUpdateConstraint
+
+```python
+class EnvironmentImageUpdateConstraint(Model):
+    max_version: StrictStr
+    repository: StrictStr
+```
+
+## models.EnvironmentImageUpdatePolicy
+
+```python
+class EnvironmentImageUpdatePolicy(StrEnum):
+    PINNED = 'pinned'
+    MANUAL = 'manual'
+    ASK = 'ask'
+    AUTO = 'auto'
+```
+
+## models.EnvironmentImageUpdateRequest
+
+```python
+class EnvironmentImageUpdateRequest(Model):
+    action: EnvironmentImageUpdateAction
+    base_revision_id: UuidString
+    expected_digest: StrictStr
+    expected_version: StrictStr | None = None
+    reason: StrictStr
+    request_id: UuidString
+```
+
+## models.EnvironmentImageUpdateResponse
+
+```python
+class EnvironmentImageUpdateResponse(Model):
+    available: EnvironmentImage | None = None
+    current: EnvironmentImage | None = None
+    environment: EnvironmentRevisionReference
+```
+
+## models.EnvironmentListItem
+
+```python
+class EnvironmentListItem(Model):
+    archived: StrictBool
+    environment: EnvironmentRevisionReference
+    instance_count: Annotated[StrictInt, Field(ge=0)] | None = None
+    summary: EnvironmentListSummary | None = None
+```
+
+## models.EnvironmentListResponse
+
+```python
+class EnvironmentListResponse(Model):
+    environments: list[EnvironmentListItem]
+    next_cursor: StrictStr | None = None
+```
+
+## models.EnvironmentListSummary
+
+```python
+class EnvironmentListSummary(Model):
+    description: StrictStr
+    image: EnvironmentImage | None = None
+    name: StrictStr
+    timestamp_unix_ms: StrictInt
+```
+
+## models.EnvironmentMcpDefinitionRemote
+
+```python
+class EnvironmentMcpDefinitionRemote(Model):
+    nonnullable_optional = frozenset(['headers'])
+    binding_id: StrictStr | None = None
+    headers: dict[str, StrictStr] | None = None
+    kind: Literal['remote']
+    url: StrictStr
+```
+
+## models.EnvironmentMcpDefinitionSandbox
+
+```python
+class EnvironmentMcpDefinitionSandbox(Model):
+    nonnullable_optional = frozenset(['args', 'secrets', 'variables'])
+    args: list[StrictStr] | None = None
+    executable: StrictStr
+    kind: Literal['sandbox']
+    secrets: dict[str, EnvironmentSecretBinding] | None = None
+    variables: dict[str, StrictStr] | None = None
+    workdir: StrictStr | None = None
+```
+
+## models.EnvironmentMcpPermissions
+
+```python
+class EnvironmentMcpPermissions(Model):
+    nonnullable_optional = frozenset(['default', 'enabled', 'tools'])
+    default: EnvironmentCapabilityDecision | None = None
+    enabled: StrictBool | None = None
+    tools: dict[str, EnvironmentCapabilityDecision] | None = None
+```
+
+## models.EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition
+
+```python
+class EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition(Model):
+    nonnullable_optional = frozenset(['catalog', 'permissions', 'servers'])
+    catalog: EnvironmentCatalogSelections_EnvironmentCatalogPin | None = None
+    catalog_configuration: dict[str, EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0 | EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1] | None = None
+    permissions: dict[str, EnvironmentMcpPermissions] | None = None
+    servers: dict[str, EnvironmentMcpDefinition] | None = None
+```
+
+## models.EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0
+
+```python
+class EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0(Model):
+    nonnullable_optional = frozenset(['headers'])
+    binding_id: StrictStr | None = None
+    headers: dict[str, StrictStr] | None = None
+    kind: Literal['remote']
+    url: StrictStr
+```
+
+## models.EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1
+
+```python
+class EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1(Model):
+    nonnullable_optional = frozenset(['args', 'secrets', 'variables'])
+    args: list[StrictStr] | None = None
+    executable: StrictStr
+    kind: Literal['sandbox']
+    secrets: dict[str, EnvironmentSecretBinding] | None = None
+    variables: dict[str, StrictStr] | None = None
+    workdir: StrictStr | None = None
+```
+
+## models.EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+
+```python
+class EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput(Model):
+    nonnullable_optional = frozenset(['catalog', 'permissions', 'servers'])
+    catalog: EnvironmentCatalogSelections_EnvironmentCatalogSelection | None = None
+    catalog_configuration: dict[str, EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue] | None = None
+    permissions: dict[str, EnvironmentMcpPermissions] | None = None
+    servers: dict[str, EnvironmentMcpDefinition] | None = None
+```
+
+## models.EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue
+
+```python
+class EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue(Model):
+    nonnullable_optional = frozenset(['secrets', 'values'])
+    binding_id: StrictStr | None = None
+    secrets: dict[str, EnvironmentSecretBinding] | None = None
+    values: dict[str, StrictStr] | None = None
+```
+
+## models.EnvironmentMutationResponse
+
+```python
+class EnvironmentMutationResponse(Model):
+    application: RequestApplicationState
+    application_error: StrictStr | None = None
+    decision: RequestState
+    environment_id: UuidString
+    observed_revision: StrictStr | None = None
+    request_id: UuidString
+    result: EnvironmentRevisionReference | None = None
+```
+
+## models.EnvironmentPackages
+
+```python
+class EnvironmentPackages(Model):
+    nonnullable_optional = frozenset(['allows_package_manager', 'registries'])
+    allows_package_manager: StrictBool | None = None
+    registries: list[StrictStr] | None = None
+```
+
+## models.EnvironmentPluginDescriptor
+
+```python
+class EnvironmentPluginDescriptor(Model):
+    description: StrictStr
+    detail_capabilities: list[PluginDetailCapability]
+    diagnostic: StrictBool
+    directions: list[PluginDirection]
+    event_families: list[PluginEventFamily]
+    fields: list[EnvironmentPluginField]
+    groups: list[PluginControlGroup]
+    id: PluginId
+    limitations: list[StrictStr]
+    modes: list[SecurityPluginMode]
+    name: StrictStr
+    required: StrictBool
+    stage: PluginStage
+    version: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.EnvironmentPluginDirectionState
+
+```python
+class EnvironmentPluginDirectionState(Model):
+    detection_level: DetectionLevel | None
+    direction: PluginDirection
+    mode: SecurityPluginMode
+```
+
+## models.EnvironmentPluginEntry
+
+```python
+class EnvironmentPluginEntry(Model):
+    configured: dict[str, EnvironmentPluginFieldValue]
+    descriptor: EnvironmentPluginDescriptor
+    directions: list[EnvironmentPluginDirectionState]
+    effective: dict[str, EnvironmentPluginFieldValue]
+    locked: StrictBool
+    source: EnvironmentPluginSource
+```
+
+## models.EnvironmentPluginField
+
+```python
+class EnvironmentPluginField(Model):
+    category: StrictStr
+    choices: list[StrictStr]
+    default_value: EnvironmentPluginFieldValue
+    dependencies: list[EnvironmentPluginFieldDependency]
+    description: StrictStr
+    id: StrictStr
+    name: StrictStr
+    widget: Widget | None = None
+```
+
+## models.EnvironmentPluginFieldDependency
+
+```python
+class EnvironmentPluginFieldDependency(Model):
+    field: StrictStr
+    not_equals: EnvironmentPluginFieldValue
+```
+
+## models.EnvironmentPluginListResponse
+
+```python
+class EnvironmentPluginListResponse(Model):
+    plugins: list[EnvironmentPluginEntry]
+    revision: EnvironmentRevisionReference | None
+```
+
+## models.EnvironmentPluginSource
+
+```python
+class EnvironmentPluginSource(StrEnum):
+    BUILTIN = 'builtin'
+    ENVIRONMENT = 'environment'
+    CORPORATE = 'corporate'
+```
+
+## models.EnvironmentPlugins
+
+```python
+class EnvironmentPlugins(Model):
+    credential_broker: PluginConfiguration_CredentialBrokerOptions | None = None
+    dummy_post_allow: PluginConfiguration_DummyPostAllowOptions | None = None
+    dummy_pre_eicar: PluginConfiguration_DummyPreEicarOptions | None = None
+    log_sanitizer: PluginConfiguration_LogSanitizerOptions | None = None
+    pii_filter: PiiFilterConfiguration | None = None
+    secret_exfiltration: PluginConfiguration_SecretExfiltrationOptions | None = None
+    utf8_guard: PluginConfiguration_Utf8GuardOptions | None = None
+```
+
+## models.EnvironmentPromotionRequest
+
+```python
+class EnvironmentPromotionRequest(Model):
+    base_revision_id: UuidString
+    reason: StrictStr
+    request_id: UuidString
+    source: EnvironmentRevisionReference
+```
+
+## models.EnvironmentReadinessResponse
+
+```python
+class EnvironmentReadinessResponse(Model):
+    environment: EnvironmentRevisionReference
+    startup_timeout_seconds: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.EnvironmentReviewContent
+
+```python
+class EnvironmentReviewContent(Model):
+    availability: RequestReviewAvailability
+    purged_variables: list[StrictStr]
+    specification: EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition | None = None
+```
+
+## models.EnvironmentRevisionDetailResponse
+
+```python
+class EnvironmentRevisionDetailResponse(Model):
+    availability: RequestReviewAvailability
+    canonical_toml: StrictStr | None = None
+    partial_specification: EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition | None = None
+    purged_variables: list[StrictStr]
+    summary: EnvironmentRevisionSummary
+```
+
+## models.EnvironmentRevisionListResponse
+
+```python
+class EnvironmentRevisionListResponse(Model):
+    next_cursor: StrictInt | None = None
+    revisions: list[EnvironmentRevisionSummary]
+```
+
+## models.EnvironmentRevisionReference
+
+```python
+class EnvironmentRevisionReference(Model):
+    environment_id: UuidString
+    revision_id: UuidString
+```
+
+## models.EnvironmentRevisionSummary
+
+```python
+class EnvironmentRevisionSummary(Model):
+    actor: StrictStr
+    environment: EnvironmentRevisionReference
+    fork_parent: EnvironmentRevisionReference | None = None
+    previous_revision_id: StrictStr | None = None
+    reason: StrictStr
+    replayable: StrictBool
+    request_id: StrictStr | None = None
+    timestamp_unix_ms: StrictInt
+```
+
+## models.EnvironmentRuleListResponse
+
+```python
+class EnvironmentRuleListResponse(Model):
+    access: list[EnvironmentEffectiveAccessRule]
+    detection: list[EnvironmentEffectiveDetectionRule]
+    revision: EnvironmentRevisionReference
+```
+
+## models.EnvironmentRuleSource
+
+```python
+class EnvironmentRuleSource(StrEnum):
+    BUILTIN = 'builtin'
+    CORPORATE = 'corporate'
+    ENVIRONMENT = 'environment'
+    CATALOG = 'catalog'
+    ENVIRONMENT_MCP = 'environment_mcp'
+```
+
+## models.EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule
+
+```python
+class EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule(Model):
+    nonnullable_optional = frozenset(['catalog', 'custom', 'parameters'])
+    catalog: EnvironmentCatalogSelections_EnvironmentCatalogPin | None = None
+    custom: dict[str, EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue] | None = None
+    parameters: dict[str, dict[str, EnvironmentRuleParameter]] | None = None
+```
+
+## models.EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue
+
+```python
+class EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue(Model):
+    nonnullable_optional = frozenset(['enabled'])
+    action: EnvironmentCapabilityDecision
+    enabled: StrictBool | None = None
+    match: StrictStr
+    name: StrictStr
+    priority: StrictInt | None = None
+```
+
+## models.EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule
+
+```python
+class EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule(Model):
+    nonnullable_optional = frozenset(['catalog', 'custom', 'parameters'])
+    catalog: EnvironmentCatalogSelections_EnvironmentCatalogPin | None = None
+    custom: dict[str, EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue] | None = None
+    parameters: dict[str, dict[str, EnvironmentRuleParameter]] | None = None
+```
+
+## models.EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue
+
+```python
+class EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue(Model):
+    nonnullable_optional = frozenset(['enabled'])
+    enabled: StrictBool | None = None
+    level: DetectionLevel
+    match: StrictStr
+    name: StrictStr
+```
+
+## models.EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule
+
+```python
+class EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule(Model):
+    nonnullable_optional = frozenset(['catalog', 'custom', 'parameters'])
+    catalog: EnvironmentCatalogSelections_EnvironmentCatalogSelection | None = None
+    custom: dict[str, EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue] | None = None
+    parameters: dict[str, dict[str, EnvironmentRuleParameter]] | None = None
+```
+
+## models.EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue
+
+```python
+class EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue(Model):
+    nonnullable_optional = frozenset(['enabled'])
+    action: EnvironmentCapabilityDecision
+    enabled: StrictBool | None = None
+    match: StrictStr
+    name: StrictStr
+    priority: StrictInt | None = None
+```
+
+## models.EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule
+
+```python
+class EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule(Model):
+    nonnullable_optional = frozenset(['catalog', 'custom', 'parameters'])
+    catalog: EnvironmentCatalogSelections_EnvironmentCatalogSelection | None = None
+    custom: dict[str, EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue] | None = None
+    parameters: dict[str, dict[str, EnvironmentRuleParameter]] | None = None
+```
+
+## models.EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue
+
+```python
+class EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue(Model):
+    nonnullable_optional = frozenset(['enabled'])
+    enabled: StrictBool | None = None
+    level: DetectionLevel
+    match: StrictStr
+    name: StrictStr
+```
+
+## models.EnvironmentSandboxTarget
+
+```python
+class EnvironmentSandboxTarget(Model):
+    generation: UuidString
+    session_id: UuidString
+```
+
+## models.EnvironmentSecretBinding
+
+```python
+class EnvironmentSecretBinding(Model):
+    binding_id: StrictStr
+    env_name: StrictStr | None = None
+```
+
+## models.EnvironmentSkillAvailability
+
+```python
+class EnvironmentSkillAvailability(StrEnum):
+    AVAILABLE = 'available'
+    REVOKED = 'revoked'
+    UNAVAILABLE = 'unavailable'
+```
+
+## models.EnvironmentSkillDetailResponse
+
+```python
+class EnvironmentSkillDetailResponse(Model):
+    discovery_fresh: StrictBool
+    files: dict[str, StrictStr]
+    metadata: CatalogEntryMetadata
+    revision: EnvironmentRevisionReference
+    selection: EnvironmentCatalogPin
+```
+
+## models.EnvironmentSkillListResponse
+
+```python
+class EnvironmentSkillListResponse(Model):
+    discovery_fresh: StrictBool
+    next_cursor: StrictStr | None = None
+    revision: EnvironmentRevisionReference
+    skills: list[EnvironmentSkillSummary]
+```
+
+## models.EnvironmentSkillSummary
+
+```python
+class EnvironmentSkillSummary(Model):
+    availability: EnvironmentSkillAvailability
+    metadata: CatalogEntryMetadata | None = None
+    selection: EnvironmentCatalogPin
+```
+
+## models.EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition
+
+```python
+class EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition(Model):
+    nonnullable_optional = frozenset(['access', 'description', 'detection', 'image', 'mcps', 'packages', 'plugins', 'repositories', 'secrets', 'skills', 'variables'])
+    access: EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule | None = None
+    description: StrictStr | None = None
+    detection: EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule | None = None
+    image: EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage | None = None
+    mcps: EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition | None = None
+    name: StrictStr
+    packages: EnvironmentPackages | None = None
+    plugins: EnvironmentPlugins | None = None
+    repositories: list[EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem] | None = None
+    secrets: dict[str, EnvironmentSecretBinding] | None = None
+    skills: EnvironmentCatalogSelections_EnvironmentCatalogPin | None = None
+    startup: EnvironmentStartup | None = None
+    variables: dict[str, StrictStr] | None = None
+```
+
+## models.EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage
+
+```python
+class EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage(Model):
+    nonnullable_optional = frozenset(['update_policy'])
+    auto_update: EnvironmentImageUpdateConstraint | None = None
+    reference: StrictStr
+    resolved_digest: StrictStr
+    resolved_version: StrictStr | None = None
+    update_policy: EnvironmentImageUpdatePolicy | None = None
+```
+
+## models.EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem
+
+```python
+class EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem(Model):
+    destination: StrictStr
+    ref: StrictStr
+    resolved_commit: StrictStr
+    url: StrictStr
+```
+
+## models.EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+
+```python
+class EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput(Model):
+    nonnullable_optional = frozenset(['access', 'description', 'detection', 'image', 'mcps', 'packages', 'plugins', 'repositories', 'secrets', 'skills', 'variables'])
+    access: EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule | None = None
+    description: StrictStr | None = None
+    detection: EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule | None = None
+    image: EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage | None = None
+    mcps: EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput | None = None
+    name: StrictStr
+    packages: EnvironmentPackages | None = None
+    plugins: EnvironmentPlugins | None = None
+    repositories: list[EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem] | None = None
+    secrets: dict[str, EnvironmentSecretBinding] | None = None
+    skills: EnvironmentCatalogSelections_EnvironmentCatalogSelection | None = None
+    startup: EnvironmentStartup | None = None
+    variables: dict[str, StrictStr] | None = None
+```
+
+## models.EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage
+
+```python
+class EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage(Model):
+    nonnullable_optional = frozenset(['update_policy'])
+    auto_update: EnvironmentImageUpdateConstraint | None = None
+    reference: StrictStr
+    update_policy: EnvironmentImageUpdatePolicy | None = None
+```
+
+## models.EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem
+
+```python
+class EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem(Model):
+    destination: StrictStr
+    ref: StrictStr
+    url: StrictStr
+```
+
+## models.EnvironmentStartup
+
+```python
+class EnvironmentStartup(Model):
+    script: StrictStr
+    timeout_seconds: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.EnvironmentTomlValidationRequest
+
+```python
+class EnvironmentTomlValidationRequest(Model):
+    toml: StrictStr
+```
+
+## models.EnvironmentTomlValidationResponse
+
+```python
+class EnvironmentTomlValidationResponse(Model):
+    base: EnvironmentRevisionReference
+    specification: EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
 ```
 
 ## models.ErrorCode
@@ -1130,6 +2317,7 @@ class FileListResponse(Model):
 ```python
 class ForkRequest(Model):
     description: StrictStr | None = None
+    expected: VmLifecycleSelection | None = None
     labels: dict[str, StrictStr] | None = None
     name: StrictStr
 ```
@@ -1249,12 +2437,31 @@ class HttpEvent(Model):
 ```python
 class HypervisorInfo(Model):
     assets: AssetStatus | None = None
+    catalogs: list[CatalogStatus] | None = None
     gateway_version: StrictStr
     resource_summary: ResourceSummary | None = None
     service: ServiceAvailability
     updates: UpdateStatusResponse | None = None
     vm_count: Annotated[StrictInt, Field(ge=0)]
     vms: list[VmSummary]
+```
+
+## models.ImageApp
+
+```python
+class ImageApp(Model):
+    nonnullable_optional = frozenset(['evidence', 'interfaces'])
+    architecture: StrictStr
+    catalog_name: StrictStr
+    category: StrictStr | None = None
+    description: StrictStr
+    display_name: StrictStr
+    evidence: list[ImageEvidence] | None = None
+    icon: StrictStr | None = None
+    image: StrictStr
+    interfaces: list[ImageInterface] | None = None
+    publisher: StrictStr | None = None
+    url: StrictStr | None = None
 ```
 
 ## models.ImageCacheState
@@ -1267,15 +2474,76 @@ class ImageCacheState(StrEnum):
     READY = 'ready'
 ```
 
+## models.ImageDownloadPhase
+
+```python
+class ImageDownloadPhase(StrEnum):
+    PREPARING = 'preparing'
+    DOWNLOADING = 'downloading'
+    VERIFYING = 'verifying'
+```
+
+## models.ImageDownloadProgress
+
+```python
+class ImageDownloadProgress(Model):
+    completed_bytes: Annotated[StrictInt, Field(ge=0)]
+    phase: ImageDownloadPhase
+    total_bytes: Annotated[StrictInt, Field(ge=0)] | None = None
+```
+
+## models.ImageEvidence
+
+```python
+class ImageEvidence(Model):
+    kind: ImageEvidenceKind
+    media_type: StrictStr
+    reference: StrictStr
+```
+
+## models.ImageEvidenceKind
+
+```python
+class ImageEvidenceKind(StrEnum):
+    OBOM = 'obom'
+    SBOM = 'sbom'
+    ABOM = 'abom'
+    PACKAGE_INVENTORY = 'package_inventory'
+```
+
 ## models.ImageInfo
 
 ```python
 class ImageInfo(Model):
+    app: ImageApp | None = None
     architectures: list[StrictStr]
     cached: ImageCacheState
     description: StrictStr
     image: StrictStr | None = None
     name: StrictStr
+    previous_image: StrictStr | None = None
+    progress: ImageDownloadProgress | None = None
+    surface: ImageSurface | None = None
+```
+
+## models.ImageInterface
+
+```python
+class ImageInterface(StrEnum):
+    TERMINAL = 'terminal'
+    GRAPHICAL = 'graphical'
+    WEB = 'web'
+    API = 'api'
+```
+
+## models.ImageInventoryResponse
+
+```python
+class ImageInventoryResponse(Model):
+    architecture: StrictStr
+    artifact_reference: StrictStr | None = None
+    image: StrictStr
+    inventory: ImagePackageInventory | None = None
 ```
 
 ## models.ImageListResponse
@@ -1284,6 +2552,26 @@ class ImageInfo(Model):
 class ImageListResponse(Model):
     catalog: CatalogInfo | None = None
     images: list[ImageInfo]
+```
+
+## models.ImagePackage
+
+```python
+class ImagePackage(Model):
+    architecture: StrictStr
+    name: StrictStr
+    version: StrictStr
+```
+
+## models.ImagePackageInventory
+
+```python
+class ImagePackageInventory(Model):
+    architecture: StrictStr
+    packages: list[ImagePackage]
+    schema_: StrictStr = Field(alias='schema')
+    subject: StrictStr
+    tools: list[ImageTool]
 ```
 
 ## models.ImagePullRequest
@@ -1301,6 +2589,22 @@ class ImagePullResponse(Model):
     digest: StrictStr
     image: StrictStr
     resolved: StrictStr
+```
+
+## models.ImageSurface
+
+```python
+class ImageSurface(StrEnum):
+    TERMINAL = 'terminal'
+    XPRA = 'xpra'
+```
+
+## models.ImageTool
+
+```python
+class ImageTool(Model):
+    name: StrictStr
+    version: StrictStr
 ```
 
 ## models.Interaction
@@ -1588,6 +2892,73 @@ class MaterialClass(StrEnum):
     CREDENTIAL = 'credential'
 ```
 
+## models.McpCatalogDefinitionRemote
+
+```python
+class McpCatalogDefinitionRemote(Model):
+    nonnullable_optional = frozenset(['headers'])
+    headers: dict[str, McpCatalogRequirement] | None = None
+    kind: Literal['remote']
+    secret_binding: McpCatalogRequirement | None = None
+    url: StrictStr
+```
+
+## models.McpCatalogDefinitionSandbox
+
+```python
+class McpCatalogDefinitionSandbox(Model):
+    nonnullable_optional = frozenset(['args', 'secret_variables', 'variables'])
+    args: list[StrictStr] | None = None
+    executable: StrictStr
+    kind: Literal['sandbox']
+    secret_variables: dict[str, McpCatalogRequirement] | None = None
+    variables: dict[str, McpCatalogRequirement] | None = None
+    workdir: StrictStr | None = None
+```
+
+## models.McpCatalogDetailResponse
+
+```python
+class McpCatalogDetailResponse(Model):
+    definition: McpCatalogDefinition
+    metadata: CatalogEntryMetadata
+    published_tools: list[McpPublishedTool] | None = None
+    selection: EnvironmentCatalogPin
+```
+
+## models.McpCatalogKind
+
+```python
+class McpCatalogKind(StrEnum):
+    REMOTE = 'remote'
+    SANDBOX = 'sandbox'
+```
+
+## models.McpCatalogListResponse
+
+```python
+class McpCatalogListResponse(Model):
+    catalog: CatalogSnapshot
+    mcps: list[McpCatalogSummary]
+    next_cursor: StrictStr | None = None
+```
+
+## models.McpCatalogRequirement
+
+```python
+class McpCatalogRequirement(Model):
+    description: StrictStr
+    required: StrictBool
+```
+
+## models.McpCatalogSummary
+
+```python
+class McpCatalogSummary(Model):
+    kind: McpCatalogKind
+    metadata: CatalogEntryMetadata
+```
+
 ## models.McpDefaultPermissionResponse
 
 ```python
@@ -1616,6 +2987,15 @@ class McpPermissionAction(StrEnum):
     PREPROCESS = 'preprocess'
     REWRITE = 'rewrite'
     POSTPROCESS = 'postprocess'
+```
+
+## models.McpPublishedTool
+
+```python
+class McpPublishedTool(Model):
+    nonnullable_optional = frozenset(['description'])
+    description: StrictStr | None = None
+    name: StrictStr
 ```
 
 ## models.McpRefreshResponse
@@ -1710,6 +3090,7 @@ class ModelEvent(Model):
 ```python
 class ModelUsage(Model):
     call_count: Annotated[StrictInt, Field(ge=0)]
+    cost_coverage: CostCoverage | None = None
     duration_ms: Annotated[StrictInt, Field(ge=0)]
     estimated_cost_usd: StrictFloat
     input_tokens: Annotated[StrictInt, Field(ge=0)]
@@ -1829,6 +3210,249 @@ class PersistResponse(Model):
     success: StrictBool
 ```
 
+## models.PiiFilterConfiguration
+
+```python
+class PiiFilterConfiguration(Model):
+    nonnullable_optional = frozenset(['inbound', 'outbound'])
+    inbound: PluginConfiguration_PiiFilterOptions | None = None
+    outbound: PluginConfiguration_PiiFilterOptions | None = None
+```
+
+## models.PluginConfiguration_CredentialBrokerOptions
+
+```python
+class PluginConfiguration_CredentialBrokerOptions(Model):
+    nonnullable_optional = frozenset(['detection_level', 'mode', 'options'])
+    detection_level: DetectionLevel | None = None
+    mode: Literal['rewrite'] | None = None
+    options: PluginConfiguration_CredentialBrokerOptionsOptions | None = None
+```
+
+## models.PluginConfiguration_CredentialBrokerOptionsOptions
+
+```python
+class PluginConfiguration_CredentialBrokerOptionsOptions(Model):
+    nonnullable_optional = frozenset(['capture_enabled'])
+    capture_enabled: StrictBool | None = None
+```
+
+## models.PluginConfiguration_DummyPostAllowOptions
+
+```python
+class PluginConfiguration_DummyPostAllowOptions(Model):
+    nonnullable_optional = frozenset(['detection_level', 'mode', 'options'])
+    detection_level: DetectionLevel | None = None
+    mode: PluginConfiguration_DummyPostAllowOptionsMode | None = None
+    options: PluginConfiguration_DummyPostAllowOptionsOptions | None = None
+```
+
+## models.PluginConfiguration_DummyPostAllowOptionsMode
+
+```python
+class PluginConfiguration_DummyPostAllowOptionsMode(StrEnum):
+    DISABLE = 'disable'
+    ALLOW = 'allow'
+```
+
+## models.PluginConfiguration_DummyPostAllowOptionsOptions
+
+```python
+class PluginConfiguration_DummyPostAllowOptionsOptions(Model):
+    pass
+```
+
+## models.PluginConfiguration_DummyPreEicarOptions
+
+```python
+class PluginConfiguration_DummyPreEicarOptions(Model):
+    nonnullable_optional = frozenset(['detection_level', 'mode', 'options'])
+    detection_level: DetectionLevel | None = None
+    mode: PluginConfiguration_DummyPreEicarOptionsMode | None = None
+    options: PluginConfiguration_DummyPreEicarOptionsOptions | None = None
+```
+
+## models.PluginConfiguration_DummyPreEicarOptionsMode
+
+```python
+class PluginConfiguration_DummyPreEicarOptionsMode(StrEnum):
+    DISABLE = 'disable'
+    BLOCK = 'block'
+```
+
+## models.PluginConfiguration_DummyPreEicarOptionsOptions
+
+```python
+class PluginConfiguration_DummyPreEicarOptionsOptions(Model):
+    pass
+```
+
+## models.PluginConfiguration_LogSanitizerOptions
+
+```python
+class PluginConfiguration_LogSanitizerOptions(Model):
+    nonnullable_optional = frozenset(['detection_level', 'mode', 'options'])
+    detection_level: DetectionLevel | None = None
+    mode: Literal['rewrite'] | None = None
+    options: PluginConfiguration_LogSanitizerOptionsOptions | None = None
+```
+
+## models.PluginConfiguration_LogSanitizerOptionsOptions
+
+```python
+class PluginConfiguration_LogSanitizerOptionsOptions(Model):
+    pass
+```
+
+## models.PluginConfiguration_PiiFilterOptions
+
+```python
+class PluginConfiguration_PiiFilterOptions(Model):
+    nonnullable_optional = frozenset(['detection_level', 'mode', 'options'])
+    detection_level: DetectionLevel | None = None
+    mode: PluginConfiguration_PiiFilterOptionsMode | None = None
+    options: PluginConfiguration_PiiFilterOptionsOptions | None = None
+```
+
+## models.PluginConfiguration_PiiFilterOptionsMode
+
+```python
+class PluginConfiguration_PiiFilterOptionsMode(StrEnum):
+    DISABLE = 'disable'
+    ALLOW = 'allow'
+    ASK = 'ask'
+    BLOCK = 'block'
+    REWRITE = 'rewrite'
+```
+
+## models.PluginConfiguration_PiiFilterOptionsOptions
+
+```python
+class PluginConfiguration_PiiFilterOptionsOptions(Model):
+    nonnullable_optional = frozenset(['card', 'email', 'phone', 'ssn'])
+    card: StrictBool | None = None
+    email: StrictBool | None = None
+    phone: StrictBool | None = None
+    ssn: StrictBool | None = None
+```
+
+## models.PluginConfiguration_SecretExfiltrationOptions
+
+```python
+class PluginConfiguration_SecretExfiltrationOptions(Model):
+    nonnullable_optional = frozenset(['detection_level', 'mode', 'options'])
+    detection_level: DetectionLevel | None = None
+    mode: PluginConfiguration_SecretExfiltrationOptionsMode | None = None
+    options: PluginConfiguration_SecretExfiltrationOptionsOptions | None = None
+```
+
+## models.PluginConfiguration_SecretExfiltrationOptionsMode
+
+```python
+class PluginConfiguration_SecretExfiltrationOptionsMode(StrEnum):
+    DISABLE = 'disable'
+    ALLOW = 'allow'
+    ASK = 'ask'
+    BLOCK = 'block'
+    REWRITE = 'rewrite'
+```
+
+## models.PluginConfiguration_SecretExfiltrationOptionsOptions
+
+```python
+class PluginConfiguration_SecretExfiltrationOptionsOptions(Model):
+    pass
+```
+
+## models.PluginConfiguration_Utf8GuardOptions
+
+```python
+class PluginConfiguration_Utf8GuardOptions(Model):
+    nonnullable_optional = frozenset(['detection_level', 'mode', 'options'])
+    detection_level: DetectionLevel | None = None
+    mode: PluginConfiguration_Utf8GuardOptionsMode | None = None
+    options: PluginConfiguration_Utf8GuardOptionsOptions | None = None
+```
+
+## models.PluginConfiguration_Utf8GuardOptionsMode
+
+```python
+class PluginConfiguration_Utf8GuardOptionsMode(StrEnum):
+    DISABLE = 'disable'
+    ALLOW = 'allow'
+    ASK = 'ask'
+    BLOCK = 'block'
+```
+
+## models.PluginConfiguration_Utf8GuardOptionsOptions
+
+```python
+class PluginConfiguration_Utf8GuardOptionsOptions(Model):
+    nonnullable_optional = frozenset(['inbound', 'outbound'])
+    inbound: StrictBool | None = None
+    outbound: StrictBool | None = None
+```
+
+## models.PluginControlGroup
+
+```python
+class PluginControlGroup(Model):
+    name: StrictStr
+    path: StrictStr
+```
+
+## models.PluginDetailCapability
+
+```python
+class PluginDetailCapability(StrEnum):
+    CREDENTIAL_INVENTORY = 'credential_inventory'
+```
+
+## models.PluginDirection
+
+```python
+class PluginDirection(StrEnum):
+    INBOUND = 'inbound'
+    OUTBOUND = 'outbound'
+```
+
+## models.PluginEventFamily
+
+```python
+class PluginEventFamily(StrEnum):
+    HTTP = 'http'
+    MODEL = 'model'
+    MCP = 'mcp'
+    FILE = 'file'
+    CREDENTIAL = 'credential'
+    NETWORK = 'network'
+    DNS = 'dns'
+    PROCESS = 'process'
+    SECURITY = 'security'
+```
+
+## models.PluginId
+
+```python
+class PluginId(StrEnum):
+    PII_FILTER = 'pii_filter'
+    SECRET_EXFILTRATION = 'secret_exfiltration'
+    UTF8_GUARD = 'utf8_guard'
+    CREDENTIAL_BROKER = 'credential_broker'
+    LOG_SANITIZER = 'log_sanitizer'
+    DUMMY_PRE_EICAR = 'dummy_pre_eicar'
+    DUMMY_POST_ALLOW = 'dummy_post_allow'
+```
+
+## models.PluginStage
+
+```python
+class PluginStage(StrEnum):
+    PREPROCESS = 'preprocess'
+    POSTPROCESS = 'postprocess'
+    LOGGING = 'logging'
+```
+
 ## models.PreviewSessionResponse
 
 ```python
@@ -1879,10 +3503,14 @@ class ProviderRevocationState(StrEnum):
 ```python
 class ProvisionRequest(Model):
     private_input = True
-    nonnullable_optional = frozenset(['networks', 'persistent'])
+    nonnullable_optional = frozenset(['attach', 'follow_image_updates', 'networks', 'persistent'])
+    attach: StrictBool | None = None
     container: ContainerSpec | None = None
     cpus: Annotated[StrictInt, Field(ge=0)] | None = None
     env: dict[str, StrictStr] | None = None
+    environment: EnvironmentRevisionReference | None = None
+    expected_source: VmLifecycleSelection | None = None
+    follow_image_updates: StrictBool | None = None
     from_: StrictStr | None = Field(default=None, alias='from')
     labels: dict[str, StrictStr] | None = None
     managed: ManagedSessionCreate | None = None
@@ -1972,6 +3600,139 @@ class RegistryAccess(Model):
     username: StrictStr | None = None
 ```
 
+## models.RequestApplicationComposition
+
+```python
+class RequestApplicationComposition(Model):
+    boot: EnvironmentRevisionReference
+    corporate_policy_id: StrictStr
+    desired: EnvironmentRevisionReference
+    live_policy: EnvironmentRevisionReference
+    pending_restart: StrictBool
+```
+
+## models.RequestApplicationState
+
+```python
+class RequestApplicationState(StrEnum):
+    PENDING = 'pending'
+    APPLYING = 'applying'
+    APPLIED = 'applied'
+    FAILED = 'failed'
+```
+
+## models.RequestDecision
+
+```python
+class RequestDecision(StrEnum):
+    APPROVE = 'approve'
+    DENY = 'deny'
+    CANCEL = 'cancel'
+```
+
+## models.RequestDecisionDetails
+
+```python
+class RequestDecisionDetails(Model):
+    actor: StrictStr
+    reason: StrictStr
+    timestamp_unix_ms: StrictInt
+```
+
+## models.RequestDetailResponse
+
+```python
+class RequestDetailResponse(Model):
+    nonnullable_optional = frozenset(['applications'])
+    applications: list[RequestTargetApplication] | None = None
+    base: EnvironmentReviewContent | None = None
+    disposition: RequestDecisionDetails | None = None
+    observed_revision: StrictStr
+    proposed: EnvironmentReviewContent
+    restart_required: StrictBool | None = None
+    summary: RequestSummary
+    targets: list[EnvironmentSandboxTarget]
+```
+
+## models.RequestKind
+
+```python
+class RequestKind(StrEnum):
+    ENVIRONMENT_CHANGE = 'environment_change'
+    ENVIRONMENT_ARCHIVE = 'environment_archive'
+    ENVIRONMENT_IMAGE_UPDATE = 'environment_image_update'
+    ENVIRONMENT_PROMOTION = 'environment_promotion'
+    ENVIRONMENT_APPLY = 'environment_apply'
+```
+
+## models.RequestListResponse
+
+```python
+class RequestListResponse(Model):
+    next_cursor: StrictInt | None = None
+    requests: list[RequestSummary]
+```
+
+## models.RequestResolveRequest
+
+```python
+class RequestResolveRequest(Model):
+    decision: RequestDecision
+    observed_revision: StrictStr
+    reason: StrictStr
+```
+
+## models.RequestReviewAvailability
+
+```python
+class RequestReviewAvailability(StrEnum):
+    COMPLETE = 'complete'
+    PURGED = 'purged'
+    UNAVAILABLE = 'unavailable'
+```
+
+## models.RequestState
+
+```python
+class RequestState(StrEnum):
+    PENDING = 'pending'
+    APPROVED = 'approved'
+    DENIED = 'denied'
+    CANCELLED = 'cancelled'
+    EXPIRED = 'expired'
+    STALE = 'stale'
+```
+
+## models.RequestSummary
+
+```python
+class RequestSummary(Model):
+    actor: StrictStr
+    application: RequestApplicationState
+    base: EnvironmentRevisionReference | None = None
+    decision: RequestState
+    environment_id: UuidString
+    expires_at_unix_ms: StrictInt
+    kind: RequestKind
+    reason: StrictStr
+    request_id: UuidString
+    requester: EnvironmentSandboxTarget | None = None
+    result: EnvironmentRevisionReference | None = None
+    source: EnvironmentRevisionReference | None = None
+    timestamp_unix_ms: StrictInt
+```
+
+## models.RequestTargetApplication
+
+```python
+class RequestTargetApplication(Model):
+    composition: RequestApplicationComposition | None = None
+    failure_reason: StrictStr | None = None
+    state: RequestApplicationState
+    target: EnvironmentSandboxTarget
+    timestamp_unix_ms: StrictInt | None = None
+```
+
 ## models.ResourceSummary
 
 ```python
@@ -2021,6 +3782,49 @@ class RevokedCredentialAuthority(StrEnum):
     REVOKED = 'revoked'
 ```
 
+## models.RuleCatalogDefinitionAccess
+
+```python
+class RuleCatalogDefinitionAccess(Model):
+    kind: Literal['access']
+    rule: EnvironmentAccessRule
+```
+
+## models.RuleCatalogDefinitionDetection
+
+```python
+class RuleCatalogDefinitionDetection(Model):
+    kind: Literal['detection']
+    rule: EnvironmentDetectionRule
+```
+
+## models.RuleCatalogDetailResponse
+
+```python
+class RuleCatalogDetailResponse(Model):
+    definition: RuleCatalogDefinition
+    metadata: CatalogEntryMetadata
+    parameters: dict[str, CatalogRuleParameter]
+    selection: EnvironmentCatalogPin
+```
+
+## models.RuleCatalogListResponse
+
+```python
+class RuleCatalogListResponse(Model):
+    catalog: CatalogSnapshot
+    next_cursor: StrictStr | None = None
+    rules: list[RuleCatalogSummary]
+```
+
+## models.RuleCatalogSummary
+
+```python
+class RuleCatalogSummary(Model):
+    kind: CatalogRuleKind
+    metadata: CatalogEntryMetadata
+```
+
 ## models.RunRequest
 
 ```python
@@ -2028,23 +3832,40 @@ class RunRequest(Model):
     command: StrictStr
     cpus: Annotated[StrictInt, Field(ge=0)] | None = None
     env: dict[str, StrictStr] | None = None
+    environment: EnvironmentRevisionReference | None = None
     ram_mb: Annotated[StrictInt, Field(ge=0)] | None = None
     timeout_secs: Annotated[StrictInt, Field(ge=0)] | None = None
+```
+
+## models.SandboxEnvironment
+
+```python
+class SandboxEnvironment(Model):
+    boot: EnvironmentRevisionReference | None = None
+    desired: EnvironmentRevisionReference
+    live_policy: EnvironmentRevisionReference | None = None
+    owner_generation: StrictStr | None = None
+    pending_restart: StrictBool | None = None
+    policy_digest: StrictStr | None = None
 ```
 
 ## models.SandboxInfo
 
 ```python
 class SandboxInfo(Model):
-    nonnullable_optional = frozenset(['can_resume', 'persistent'])
+    nonnullable_optional = frozenset(['can_resume', 'pending_approval_count', 'persistent'])
     ai: VmAiInfo | None = None
     allowed_requests: Annotated[StrictInt, Field(ge=0)] | None = None
+    app: ImageApp | None = None
     available_actions: list[VmAction]
+    browser_request: BrowserRequest | None = None
     can_resume: StrictBool | None = None
+    cost_coverage: CostCoverage | None = None
     cpus: Annotated[StrictInt, Field(ge=0)] | None = None
     created_at: StrictStr | None = None
     denied_requests: Annotated[StrictInt, Field(ge=0)] | None = None
     description: StrictStr | None = None
+    environment: SandboxEnvironment | None = None
     files: VmFilesInfo | None = None
     forked_from: StrictStr | None = None
     id: StrictStr
@@ -2053,6 +3874,7 @@ class SandboxInfo(Model):
     model_call_count: Annotated[StrictInt, Field(ge=0)] | None = None
     name: StrictStr | None = None
     network: VmNetworkInfo | None = None
+    pending_approval_count: Annotated[StrictInt, Field(ge=0)] | None = None
     persistent: StrictBool | None = None
     pid: Annotated[StrictInt, Field(ge=0)]
     ram_mb: Annotated[StrictInt, Field(ge=0)] | None = None
@@ -2061,6 +3883,7 @@ class SandboxInfo(Model):
     size_bytes: Annotated[StrictInt, Field(ge=0)] | None = None
     status: VmLifecycleState
     storage: StorageDiagnostics | None = None
+    terminal: TerminalSummary | None = None
     total_estimated_cost: StrictFloat | None = None
     total_file_events: Annotated[StrictInt, Field(ge=0)] | None = None
     total_input_tokens: Annotated[StrictInt, Field(ge=0)] | None = None
@@ -2083,6 +3906,83 @@ class ScopeProfileSummary(Model):
     id: StrictStr
     label: StrictStr
     requested_scopes: list[StrictStr]
+```
+
+## models.SecurityAskDecision
+
+```python
+class SecurityAskDecision(StrEnum):
+    APPROVE = 'approve'
+    DENY = 'deny'
+```
+
+## models.SecurityAskListResponse
+
+```python
+class SecurityAskListResponse(Model):
+    generation: StrictStr
+    pending_count: Annotated[StrictInt, Field(ge=0)]
+    requests: list[SecurityAskRequest]
+    vm_id: StrictStr
+```
+
+## models.SecurityAskRequest
+
+```python
+class SecurityAskRequest(Model):
+    ask_id: StrictStr
+    created_at_unix_ms: StrictInt
+    event_id: StrictStr
+    event_type: StrictStr
+    expires_at_unix_ms: StrictInt
+    resolution_reason: StrictStr | None = None
+    resolved_at_unix_ms: StrictInt | None = None
+    rule_id: StrictStr
+    rule_name: StrictStr
+    status: SecurityAskStatus
+    summary: StrictStr
+```
+
+## models.SecurityAskResolveRequest
+
+```python
+class SecurityAskResolveRequest(Model):
+    decision: SecurityAskDecision
+    generation: StrictStr
+```
+
+## models.SecurityAskStatus
+
+```python
+class SecurityAskStatus(StrEnum):
+    PENDING = 'pending'
+    APPROVED = 'approved'
+    DENIED = 'denied'
+    EXPIRED = 'expired'
+    CANCELLED = 'cancelled'
+```
+
+## models.SecurityPluginMode
+
+```python
+class SecurityPluginMode(StrEnum):
+    DISABLE = 'disable'
+    ALLOW = 'allow'
+    ASK = 'ask'
+    BLOCK = 'block'
+    REWRITE = 'rewrite'
+```
+
+## models.SecurityRuleAction
+
+```python
+class SecurityRuleAction(StrEnum):
+    ALLOW = 'allow'
+    ASK = 'ask'
+    BLOCK = 'block'
+    PREPROCESS = 'preprocess'
+    REWRITE = 'rewrite'
+    POSTPROCESS = 'postprocess'
 ```
 
 ## models.ServiceAvailability
@@ -2136,6 +4036,24 @@ class SessionGrantSummary(Model):
     state: GrantState
 ```
 
+## models.SkillCatalogDetailResponse
+
+```python
+class SkillCatalogDetailResponse(Model):
+    files: dict[str, StrictStr]
+    metadata: CatalogEntryMetadata
+    selection: EnvironmentCatalogPin
+```
+
+## models.SkillCatalogListResponse
+
+```python
+class SkillCatalogListResponse(Model):
+    catalog: CatalogSnapshot
+    next_cursor: StrictStr | None = None
+    skills: list[CatalogEntryMetadata]
+```
+
 ## models.SlowOpEvent
 
 ```python
@@ -2174,6 +4092,81 @@ class StorageDiagnostics(Model):
     rootfs_image_logical_bytes: Annotated[StrictInt, Field(ge=0)]
     rootfs_image_path: StrictStr
     rootfs_image_physical_bytes: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.StreamControlCloseStdin
+
+```python
+class StreamControlCloseStdin(Model):
+    type: Literal['close_stdin']
+```
+
+## models.StreamControlFocus
+
+```python
+class StreamControlFocus(Model):
+    cols: Annotated[Annotated[StrictInt, Field(ge=1)], Field(le=512)]
+    rows: Annotated[Annotated[StrictInt, Field(ge=1)], Field(le=256)]
+    type: Literal['focus']
+```
+
+## models.StreamControlResize
+
+```python
+class StreamControlResize(Model):
+    cols: Annotated[Annotated[StrictInt, Field(ge=1)], Field(le=512)]
+    rows: Annotated[Annotated[StrictInt, Field(ge=1)], Field(le=256)]
+    type: Literal['resize']
+```
+
+## models.StreamControlStart
+
+```python
+class StreamControlStart(Model):
+    command: StrictStr | None = None
+    kind: StreamKind
+    type: Literal['start']
+```
+
+## models.StreamKind
+
+```python
+class StreamKind(StrEnum):
+    TERMINAL = 'terminal'
+    EXEC = 'exec'
+    CONTAINER = 'container'
+```
+
+## models.StreamStatusError
+
+```python
+class StreamStatusError(Model):
+    message: StrictStr
+    type: Literal['error']
+```
+
+## models.StreamStatusExit
+
+```python
+class StreamStatusExit(Model):
+    code: StrictInt
+    truncated: StrictBool
+    type: Literal['exit']
+```
+
+## models.StreamStatusStarted
+
+```python
+class StreamStatusStarted(Model):
+    type: Literal['started']
+```
+
+## models.StreamStatusTerminal
+
+```python
+class StreamStatusTerminal(Model):
+    state: TerminalState
+    type: Literal['terminal']
 ```
 
 ## models.SupplyChainChannelEvidence
@@ -2216,6 +4209,80 @@ class SupplyChainReference(Model):
     route: StrictStr | None = None
     scope: StrictStr | None = None
     workflow: StrictStr | None = None
+```
+
+## models.TerminalCursor
+
+```python
+class TerminalCursor(Model):
+    col: Annotated[StrictInt, Field(ge=0)]
+    hidden: StrictBool
+    row: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.TerminalEvent
+
+```python
+class TerminalEvent(Model):
+    kind: TerminalEventKind
+    notification: TerminalNotification | None = None
+    visual: StrictBool
+```
+
+## models.TerminalEventKind
+
+```python
+class TerminalEventKind(StrEnum):
+    BELL = 'bell'
+    NOTIFICATION = 'notification'
+```
+
+## models.TerminalModes
+
+```python
+class TerminalModes(Model):
+    alternate_screen: StrictBool
+    application_cursor: StrictBool
+    application_keypad: StrictBool
+    bracketed_paste: StrictBool
+    mouse_encoding: Annotated[StrictStr, Field(max_length=1024)]
+    mouse_protocol: Annotated[StrictStr, Field(max_length=1024)]
+```
+
+## models.TerminalNotification
+
+```python
+class TerminalNotification(Model):
+    body: Annotated[StrictStr, Field(max_length=1024)]
+    id: Annotated[StrictStr, Field(max_length=1024)]
+    title: Annotated[StrictStr, Field(max_length=1024)]
+```
+
+## models.TerminalState
+
+```python
+class TerminalState(Model):
+    bell_count: Annotated[StrictInt, Field(ge=0)]
+    cols: Annotated[Annotated[StrictInt, Field(ge=1)], Field(le=512)]
+    cursor: TerminalCursor
+    events: Annotated[list[TerminalEvent], Field(max_length=32)]
+    icon_name: Annotated[StrictStr, Field(max_length=1024)]
+    last_notification: TerminalNotification | None = None
+    modes: TerminalModes
+    reset: StrictBool
+    revision: Annotated[StrictInt, Field(ge=0)]
+    rows: Annotated[Annotated[StrictInt, Field(ge=1)], Field(le=256)]
+    title: Annotated[StrictStr, Field(max_length=1024)]
+```
+
+## models.TerminalSummary
+
+```python
+class TerminalSummary(Model):
+    bell_count: Annotated[StrictInt, Field(ge=0)]
+    last_notification: TerminalNotification | None = None
+    revision: Annotated[StrictInt, Field(ge=0)]
+    title: Annotated[StrictStr, Field(max_length=1024)]
 ```
 
 ## models.TextContent
@@ -2362,6 +4429,14 @@ class UpdateApplyRequest(Model):
     dry_run: StrictBool | None = None
 ```
 
+## models.UpdateCheckRequest
+
+```python
+class UpdateCheckRequest(Model):
+    nonnullable_optional = frozenset(['dry_run'])
+    dry_run: StrictBool | None = None
+```
+
 ## models.UpdateCommandPlan
 
 ```python
@@ -2461,6 +4536,7 @@ class VmActionResponse(Model):
 
 ```python
 class VmAiInfo(Model):
+    cost_coverage: CostCoverage | None = None
     mcp: list[McpUsage]
     model_call_count: Annotated[StrictInt, Field(ge=0)]
     models: list[ModelUsage]
@@ -2479,6 +4555,25 @@ class VmFilesInfo(Model):
     total_events: Annotated[StrictInt, Field(ge=0)]
 ```
 
+## models.VmLifecycleIntent
+
+```python
+class VmLifecycleIntent(StrEnum):
+    START = 'start'
+    FORK = 'fork'
+    CLONE = 'clone'
+```
+
+## models.VmLifecycleSelection
+
+```python
+class VmLifecycleSelection(Model):
+    environment: EnvironmentRevisionReference | None = None
+    generation: UuidString | None = None
+    id: StrictStr
+    running: StrictBool
+```
+
 ## models.VmLifecycleState
 
 ```python
@@ -2488,6 +4583,66 @@ class VmLifecycleState(StrEnum):
     SUSPENDED = 'Suspended'
     DEFUNCT = 'Defunct'
     INCOMPATIBLE = 'Incompatible'
+```
+
+## models.VmMcpRefreshResponse
+
+```python
+class VmMcpRefreshResponse(Model):
+    owner_generation: UuidString
+    server_id: StrictStr
+    vm_id: StrictStr
+```
+
+## models.VmMcpServer
+
+```python
+class VmMcpServer(Model):
+    connected: StrictBool
+    enabled: StrictBool
+    kind: VmMcpServerKind
+    name: StrictStr
+    tool_count: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.VmMcpServerKind
+
+```python
+class VmMcpServerKind(StrEnum):
+    BUILTIN = 'builtin'
+    REMOTE = 'remote'
+    SANDBOX = 'sandbox'
+```
+
+## models.VmMcpServersResponse
+
+```python
+class VmMcpServersResponse(Model):
+    owner_generation: UuidString
+    servers: list[VmMcpServer]
+    vm_id: StrictStr
+```
+
+## models.VmMcpTool
+
+```python
+class VmMcpTool(Model):
+    annotations: JsonValue = None
+    definition_digest: StrictStr
+    description: StrictStr | None = None
+    input_schema: JsonValue
+    namespaced_name: StrictStr
+    original_name: StrictStr
+```
+
+## models.VmMcpToolsResponse
+
+```python
+class VmMcpToolsResponse(Model):
+    owner_generation: UuidString
+    server_id: StrictStr
+    tools: list[VmMcpTool]
+    vm_id: StrictStr
 ```
 
 ## models.VmNetworkInfo
@@ -2500,6 +4655,42 @@ class VmNetworkInfo(Model):
     denied_requests: Annotated[StrictInt, Field(ge=0)]
     errors: Annotated[StrictInt, Field(ge=0)]
     total_requests: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.VmReadinessResponse
+
+```python
+class VmReadinessResponse(Model):
+    selection: VmLifecycleSelection
+    startup_timeout_seconds: Annotated[StrictInt, Field(ge=0)]
+```
+
+## models.VmSkillDetailResponse
+
+```python
+class VmSkillDetailResponse(Model):
+    owner_generation: UuidString
+    skill: EnvironmentSkillDetailResponse
+    vm_id: StrictStr
+```
+
+## models.VmSkillListResponse
+
+```python
+class VmSkillListResponse(Model):
+    discovery_fresh: StrictBool
+    next_cursor: StrictStr | None = None
+    owner_generation: UuidString
+    revision: EnvironmentRevisionReference | None = None
+    skills: list[EnvironmentSkillSummary]
+    vm_id: StrictStr
+```
+
+## models.VmStartRequest
+
+```python
+class VmStartRequest(Model):
+    expected: VmLifecycleSelection | None = None
 ```
 
 ## models.VmStatsDetailResponse
@@ -2524,6 +4715,7 @@ class VmStatsDetailResponse(Model):
 ```python
 class VmStatsSummaryResponse(Model):
     allowed_requests: Annotated[StrictInt, Field(ge=0)]
+    cost_coverage: CostCoverage | None = None
     denied_requests: Annotated[StrictInt, Field(ge=0)]
     total_estimated_cost: StrictFloat
     total_input_tokens: Annotated[StrictInt, Field(ge=0)]
@@ -2537,13 +4729,14 @@ class VmStatsSummaryResponse(Model):
 
 ```python
 class VmStatusResponse(Model):
-    nonnullable_optional = frozenset(['can_resume', 'persistent'])
+    nonnullable_optional = frozenset(['can_resume', 'pending_approval_count', 'persistent'])
     available_actions: list[VmAction]
     can_resume: StrictBool | None = None
     created_at: StrictStr | None = None
     id: StrictStr
     last_error: StrictStr | None = None
     name: StrictStr
+    pending_approval_count: Annotated[StrictInt, Field(ge=0)] | None = None
     persistent: StrictBool | None = None
     pid: Annotated[StrictInt, Field(ge=0)] | None = None
     resume_blocked_reason: StrictStr | None = None
@@ -2556,18 +4749,23 @@ class VmStatusResponse(Model):
 
 ```python
 class VmSummary(Model):
-    nonnullable_optional = frozenset(['can_resume'])
+    nonnullable_optional = frozenset(['can_resume', 'pending_approval_count'])
     allowed_requests: Annotated[StrictInt, Field(ge=0)] | None = None
+    app: ImageApp | None = None
     available_actions: list[VmAction]
+    browser_request: BrowserRequest | None = None
     can_resume: StrictBool | None = None
+    cost_coverage: CostCoverage | None = None
     denied_requests: Annotated[StrictInt, Field(ge=0)] | None = None
     id: StrictStr
     last_error: StrictStr | None = None
     model_call_count: Annotated[StrictInt, Field(ge=0)] | None = None
     name: StrictStr | None = None
+    pending_approval_count: Annotated[StrictInt, Field(ge=0)] | None = None
     persistent: StrictBool
     resume_blocked_reason: StrictStr | None = None
     status: VmLifecycleState
+    terminal: TerminalSummary | None = None
     total_estimated_cost: StrictFloat | None = None
     total_file_events: Annotated[StrictInt, Field(ge=0)] | None = None
     total_input_tokens: Annotated[StrictInt, Field(ge=0)] | None = None
@@ -2575,4 +4773,20 @@ class VmSummary(Model):
     total_requests: Annotated[StrictInt, Field(ge=0)] | None = None
     total_tool_calls: Annotated[StrictInt, Field(ge=0)] | None = None
     uptime_secs: Annotated[StrictInt, Field(ge=0)] | None = None
+```
+
+## models.Widget
+
+```python
+class Widget(StrEnum):
+    TOGGLE = 'toggle'
+    TEXT_INPUT = 'text_input'
+    NUMBER_INPUT = 'number_input'
+    PASSWORD_INPUT = 'password_input'
+    SELECT = 'select'
+    FILE_EDITOR = 'file_editor'
+    DOMAIN_CHIPS = 'domain_chips'
+    STRING_CHIPS = 'string_chips'
+    SLIDER = 'slider'
+    KV_EDITOR = 'kv_editor'
 ```
