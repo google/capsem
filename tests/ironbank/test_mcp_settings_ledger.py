@@ -23,6 +23,7 @@ from helpers.delegated_access import delegated_vm_access
 from helpers.gateway import TcpHttpClient
 from helpers.mock_server import MOCK_SERVER_BINARY, start_mock_server, stop_process
 from helpers.npm_mcp import packed_npm_mcp, structured
+from helpers.route_matrix import VM_MCP_SERVER_FIELDS, VM_MCP_TOOL_FIELDS
 from helpers.service import (
     ServiceInstance,
     exec_output_text,
@@ -39,30 +40,6 @@ from tests.ironbank.kingslanding.test_environment_startup import (
 )
 
 pytestmark = pytest.mark.integration
-
-EXPECTED_MCP_SERVER_FIELDS = {
-    "name",
-    "url",
-    "has_auth_credential",
-    "custom_header_count",
-    "source",
-    "enabled",
-    "running",
-    "tool_count",
-    "is_stdio",
-}
-
-EXPECTED_MCP_TOOL_FIELDS = {
-    "namespaced_name",
-    "original_name",
-    "description",
-    "server_name",
-    "annotations",
-    "pin_hash",
-    "pin_changed",
-    "permission_action",
-    "permission_source",
-}
 
 
 @contextmanager
@@ -207,7 +184,8 @@ def test_oversized_external_mcp_response_is_refused_and_next_call_succeeds():
             timeout=90,
         )["id"]
         assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
-        client.post("/mcp/servers/fixture/refresh", timeout=30)
+        refreshed = client.post(f"/vms/{vm_id}/mcps/fixture/refresh", timeout=30)
+        assert refreshed["vm_id"] == vm_id and refreshed["server_id"] == "fixture"
 
         def call(query: str, **extra):
             return _guest_mcp_call(
@@ -545,11 +523,8 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
         assert isinstance(vm_id, str)
         assert created.get("name") == session_id
         assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
-        assert client.post("/mcp/servers/local/refresh", timeout=30) == {
-            "success": True,
-            "server_id": "local",
-            "instances": 1,
-        }
+        refreshed = client.post(f"/vms/{vm_id}/mcps/local/refresh", timeout=30)
+        assert refreshed["vm_id"] == vm_id and refreshed["server_id"] == "local"
 
         with delegated_vm_access(service, client, vm_id) as access, packed_npm_mcp(
             gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
@@ -576,44 +551,21 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                 for tool in listed["result"]["tools"]
             )
 
-            route_servers = client.get(
-                "/mcp/servers/list",
-                timeout=30,
-            )
-            assert isinstance(route_servers, list)
-            assert route_servers
-            assert all(
-                set(server) == EXPECTED_MCP_SERVER_FIELDS for server in route_servers
-            )
-            local_route_server = next(
-                server for server in route_servers if server["name"] == "local"
-            )
-            assert local_route_server["enabled"] is True
-            assert local_route_server["is_stdio"] is True
-            assert local_route_server["source"] == "builtin"
-            assert local_route_server["tool_count"] >= 3
+            route_servers = client.get(f"/vms/{vm_id}/mcps", timeout=30)
+            assert route_servers["vm_id"] == vm_id and route_servers["owner_generation"] == refreshed["owner_generation"]
+            assert all(set(server) == VM_MCP_SERVER_FIELDS for server in route_servers["servers"])
+            local_server = next(server for server in route_servers["servers"] if server["name"] == "local")
+            assert local_server["enabled"] and local_server["connected"]
+            assert local_server["kind"] == "builtin"
+            assert local_server["tool_count"] >= 3
 
-            route_tools = client.get(
-                "/mcp/servers/local/tools/list",
-                timeout=30,
-            )
-            assert isinstance(route_tools, list)
-            assert route_tools
-            assert all(set(tool) == EXPECTED_MCP_TOOL_FIELDS for tool in route_tools)
-            route_http_tool = next(
-                tool
-                for tool in route_tools
-                if tool["namespaced_name"] == "local__http_headers"
-            )
+            route_tools = client.get(f"/vms/{vm_id}/mcps/local/tools", timeout=30)
+            assert route_tools["vm_id"] == vm_id and route_tools["owner_generation"] == refreshed["owner_generation"]
+            assert route_tools["server_id"] == "local"
+            assert all(set(tool) == VM_MCP_TOOL_FIELDS for tool in route_tools["tools"])
+            route_http_tool = next(tool for tool in route_tools["tools"] if tool["namespaced_name"] == "local__http_headers")
             assert route_http_tool["original_name"] == "http_headers"
-            assert route_http_tool["server_name"] == "local"
-            assert route_http_tool["permission_action"] in {"allow", "ask"}
-            assert route_http_tool["permission_source"] in {
-                "corp",
-                "settings",
-                "default",
-            }
-            assert route_http_tool["pin_changed"] is False
+            assert route_http_tool["definition_digest"] and route_http_tool["input_schema"]["type"] == "object"
 
             # Execute alone does not grant inventory reads, even in this VM.
             for name, arguments in [

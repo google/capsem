@@ -20,7 +20,6 @@ from ironbank.approval_native import (
 
 pytestmark = pytest.mark.integration
 SURFACES = ["direct", "internal-http", "observed-http"]
-DIRECT = "/mcp/servers/local/tools/local__http_headers/call"
 POLICY = """
 [corp.rules.ask_native_mcp]
 name = "ask_native_mcp"
@@ -97,7 +96,7 @@ def guest_result(result):
 
 def operation(client, api, vm_id, surface, ready, nonce, uploaded=None, *, timeout=40):
     if surface == "direct":
-        return api.call_json("POST", DIRECT, arguments(ready, nonce), timeout=timeout)
+        return api.call_json("POST", f"/vms/{vm_id}/mcps/local/tools/http_headers/call", arguments(ready, nonce), timeout=timeout)
     assert uploaded is not None
     result = client.post(
         f"/vms/{vm_id}/exec",

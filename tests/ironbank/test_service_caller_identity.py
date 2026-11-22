@@ -55,7 +55,7 @@ def test_service_private_gateway_status_requires_the_brokered_channel():
             ("PATCH", "/settings/edit"),
             ("PATCH", "/plugins/absent/edit"),
             ("PUT", "/corp/edit"),
-            ("PATCH", "/mcp/default/edit"),
+            ("POST", "/vms/absent/mcps/local/refresh"),
             ("POST", "/vms/absent/security/asks/absent/resolve"),
         ]:
             status, _, _ = direct.call(

@@ -96,16 +96,8 @@ def test_policy_mutation_routes_edit_settings_and_record_the_ledger(monkeypatch:
         service.start()
         client = service.client()
 
-        mcp_default = client.patch("/mcp/default/edit", {"action": "ask"}, timeout=30)
-        assert set(mcp_default) == {"action", "mutation"}
-        assert mcp_default["action"] == "ask"
-        assert mcp_default["mutation"]["target_kind"] == "mcp_default"
-        assert client.get("/mcp/default/info") == {
-            "action": "ask",
-            "source": "settings",
-            "rule_id": "default.mcp",
-        }
-        assert _settings(service)["default"]["mcp"]["action"] == "ask"
+        blocked = client.patch("/plugins/dummy_pre_eicar/edit", {"mode": "block"}, timeout=30)
+        assert blocked["id"] == "dummy_pre_eicar" and blocked["config"]["mode"] == "block"
 
         plugin = client.patch(
             "/plugins/dummy_pre_eicar/edit",
@@ -143,11 +135,11 @@ def test_policy_mutation_routes_edit_settings_and_record_the_ledger(monkeypatch:
             (row["category"], row["target_kind"], row["target_key"], row["operation"])
             for row in rows
         ] == [
-            ("mcp", "mcp_default", "default.mcp", "permission"),
+            ("plugin", "plugin", "dummy_pre_eicar", "edit"),
             ("plugin", "plugin", "dummy_pre_eicar", "edit"),
         ]
-        _assert_applied(rows[0], category="mcp", target_kind="mcp_default", target_key="default.mcp",
-                        operation="permission", rule_id="default.mcp")
+        _assert_applied(rows[0], category="plugin", target_kind="plugin", target_key="dummy_pre_eicar",
+                        operation="edit", rule_id=None)
         _assert_applied(rows[1], category="plugin", target_kind="plugin", target_key="dummy_pre_eicar",
                         operation="edit", rule_id=None)
         # Each edit starts from the file the previous one wrote.

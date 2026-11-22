@@ -25,6 +25,7 @@ from helpers.constants import (
     EXEC_READY_TIMEOUT,
 )
 from helpers.mock_server import MOCK_SERVER_BINARY, start_mock_server, stop_process
+from helpers.route_matrix import VM_MCP_SERVER_FIELDS, VM_MCP_TOOL_FIELDS
 from helpers.service import (
     ServiceInstance,
     exec_output_text,
@@ -71,30 +72,6 @@ EXPECTED_SECURITY_LATEST_FIELDS = {
     "trace_id",
     "turn_id",
     "credential_ref",
-}
-
-EXPECTED_MCP_SERVER_FIELDS = {
-    "name",
-    "url",
-    "has_auth_credential",
-    "custom_header_count",
-    "source",
-    "enabled",
-    "running",
-    "tool_count",
-    "is_stdio",
-}
-
-EXPECTED_MCP_TOOL_FIELDS = {
-    "namespaced_name",
-    "original_name",
-    "description",
-    "server_name",
-    "annotations",
-    "pin_hash",
-    "pin_changed",
-    "permission_action",
-    "permission_source",
 }
 
 BROKER_OUTCOMES = {"captured", "brokered", "injected", "error"}
@@ -308,42 +285,27 @@ def test_capsem_doctor_pays_protocol_and_security_ledger_debt():
             for row in security_latest
         )
         assert all(json.loads(row["rule_json"]) for row in security_latest)
-        mcp_default = client.get("/mcp/default/info", timeout=30)
-        assert set(mcp_default) == {"action", "source", "rule_id"}
-        assert mcp_default["action"] in {"allow", "ask", "block", "disable"}
-        assert mcp_default["source"] in {"corp", "settings", "default"}
-
-        mcp_refresh = client.post("/mcp/servers/local/refresh", timeout=30)
-        assert mcp_refresh["success"] is True
-        assert mcp_refresh["instances"] >= 1
-
-        mcp_servers = client.get("/mcp/servers/list", timeout=30)
-        assert isinstance(mcp_servers, list)
-        assert mcp_servers
-        assert all(set(server) == EXPECTED_MCP_SERVER_FIELDS for server in mcp_servers)
-        local_server = next(server for server in mcp_servers if server["name"] == "local")
-        assert local_server["enabled"] is True
-        assert local_server["is_stdio"] is True
+        mcp_servers = client.get(f"/vms/{vm_id}/mcps", timeout=30)
+        owner_generation = mcp_servers["owner_generation"]
+        assert mcp_servers["vm_id"] == vm_id
+        assert all(set(server) == VM_MCP_SERVER_FIELDS for server in mcp_servers["servers"])
+        local_server = next(server for server in mcp_servers["servers"] if server["name"] == "local")
+        assert local_server["enabled"] and local_server["connected"]
+        assert local_server["kind"] == "builtin"
         assert local_server["tool_count"] >= 3
-        assert local_server["url"] == ""
-        assert local_server["source"] == "builtin"
 
-        mcp_tools = client.get(
-            "/mcp/servers/local/tools/list",
-            timeout=30,
-        )
-        assert isinstance(mcp_tools, list)
-        assert mcp_tools
-        assert all(set(tool) == EXPECTED_MCP_TOOL_FIELDS for tool in mcp_tools)
-        tools_by_name = {tool["original_name"]: tool for tool in mcp_tools}
+        mcp_refresh = client.post(f"/vms/{vm_id}/mcps/local/refresh", timeout=30)
+        assert mcp_refresh == {"vm_id": vm_id, "owner_generation": owner_generation, "server_id": "local"}
+        mcp_tools = client.get(f"/vms/{vm_id}/mcps/local/tools", timeout=30)
+        assert mcp_tools["vm_id"] == vm_id and mcp_tools["owner_generation"] == owner_generation
+        assert mcp_tools["server_id"] == "local"
+        assert all(set(tool) == VM_MCP_TOOL_FIELDS for tool in mcp_tools["tools"])
+        tools_by_name = {tool["original_name"]: tool for tool in mcp_tools["tools"]}
         for tool_name in ("fetch_http", "grep_http", "http_headers"):
             tool = tools_by_name[tool_name]
-            assert tool["server_name"] == "local"
             assert tool["namespaced_name"] == f"local__{tool_name}"
-            assert tool["description"]
-            assert tool["pin_changed"] is False
-            assert tool["permission_action"] in {"allow", "ask", "block", "disable"}
-            assert tool["permission_source"] in {"corp", "settings", "default"}
+            assert tool["description"] and tool["definition_digest"]
+            assert tool["input_schema"]["type"] == "object"
 
         # Live routes above read accepted events; offline archive proof needs
         # every producer and its body indexes drained first.

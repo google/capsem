@@ -47,7 +47,7 @@ def test_operator_agent_access_issuance_retry_revocation_and_history():
         assert set(issued["access"]) == {"id", "scope", "expires_at"}
         assert issued["access"]["id"] == access_id
         assert issued["access"]["scope"] == scope
-        expiry = datetime.fromisoformat(issued["access"]["expires_at"].replace("Z", "+00:00"))
+        expiry = datetime.fromisoformat(issued["access"]["expires_at"])
         assert 0 < (expiry - datetime.now(UTC)).total_seconds() <= request["lease_seconds"]
         assert capability not in json.dumps(issued)
         status, retried = client.call_json("POST", "/agent-access", request)
@@ -138,10 +138,10 @@ def test_delegated_credentials_cannot_mutate_operator_state_on_either_transport(
         ("PATCH", "/settings/edit"),
         ("PUT", "/corp/edit"),
         ("PATCH", "/plugins/absent/edit"),
-        ("PATCH", "/mcp/default/edit"),
+        ("POST", "/vms/absent/mcps/local/refresh"),
         ("POST", "/credentials/inject"),
         ("POST", "/vms/absent/security/asks/absent/resolve"),
-        ("POST", "/mcp/servers/absent/tools/absent/call"),
+        ("POST", "/vms/absent/mcps/local/tools/echo/call"),
         ("POST", "/vms/create"),
         ("POST", "/run"),
         ("POST", "/agent-access"),
@@ -187,7 +187,8 @@ def test_delegated_credentials_cannot_mutate_operator_state_on_either_transport(
         templates = {
             "/plugins/absent/edit": "/plugins/{plugin_id}/edit",
             "/vms/absent/security/asks/absent/resolve": "/vms/{id}/security/asks/{ask_id}/resolve",
-            "/mcp/servers/absent/tools/absent/call": "/mcp/servers/{server_id}/tools/{tool_id}/call",
+            "/vms/absent/mcps/local/refresh": "/vms/{id}/mcps/{server_id}/refresh",
+            "/vms/absent/mcps/local/tools/echo/call": "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
             f"/agent-access/{access_id}": "/agent-access/{id}",
         }
         for index, (method, route) in enumerate(forbidden):

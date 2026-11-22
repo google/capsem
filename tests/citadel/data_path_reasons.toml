@@ -62,7 +62,7 @@ json = { count = 4, reason = "mock-readiness" }
 json = { count = 1, reason = "http" }
 
 [sources."crates/capsem/src/main.rs"]
-json = { count = 40, reason = "http" }
+json = { count = 29, reason = "http" }
 
 [sources."crates/capsem/src/network_commands.rs"]
 json = { count = 1, reason = "http" }
@@ -145,7 +145,7 @@ json = { count = 3, reason = "http" }
 
 [sources."crates/capsem-api/src/mcp.rs"]
 # The HTTP inventory carries each MCP tool's native schema and annotations for inspection.
-json = { count = 4, reason = "http" }
+json = { count = 3, reason = "http" }
 
 [sources."crates/capsem-api/src/networks.rs"]
 json = { count = 1, reason = "http" }
@@ -190,7 +190,8 @@ hash = { count = 2, reason = "hash-removal-journal" }
 hash = { count = 2, reason = "hash-mixed-oci-cache" }
 
 [sources."crates/capsem-assets/src/oci/catalog.rs"]
-json = { count = 1, reason = "oci" }
+# Decode catalog content and the OCI image software version metadata.
+json = { count = 2, reason = "oci" }
 
 [sources."crates/capsem-assets/src/oci/identity.rs"]
 hash = { count = 1, reason = "hash-identity" }
@@ -507,7 +508,7 @@ json = { count = 3, reason = "mcp" }
 [sources."crates/capsem-mcp-aggregator/src/server_manager.rs"]
 # Parse the admitted external MCP JSON-RPC bytes explicitly, replacing the
 # unbounded reqwest Response::json collector (not an internal JSON envelope).
-json = { count = 19, reason = "mcp" }
+json = { count = 13, reason = "mcp" }
 
 [sources."crates/capsem-mcp-builtin/src/main.rs"]
 json = { count = 6, reason = "mcp" }
@@ -618,9 +619,6 @@ json = { count = 12, reason = "http" }
 [sources."crates/capsem-service/src/main.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."crates/capsem-service/src/mcp_routes.rs"]
-json = { count = 9, reason = "http" }
-
 [sources."crates/capsem-service/src/network_routes.rs"]
 json = { count = 3, reason = "http" }
 
@@ -643,7 +641,7 @@ json = { count = 2, reason = "http" }
 json = { count = 2, reason = "http" }
 
 [sources."crates/capsem-service/src/settings_routes.rs"]
-json = { count = 17, reason = "http" }
+json = { count = 16, reason = "http" }
 
 [sources."crates/capsem-service/src/startup.rs"]
 json = { count = 2, reason = "http" }
@@ -683,9 +681,6 @@ json = { count = 2, reason = "http" }
 json = { count = 1, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/authorize_google_connection.rs"]
-json = { count = 2, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/call_mcp_tool.rs"]
 json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/cancel_connection_authorization.rs"]
@@ -751,12 +746,6 @@ json = { count = 1, reason = "http" }
 [sources."sdk/rust/src/operations/generated/get_hypervisor_logs.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."sdk/rust/src/operations/generated/get_mcp_default.rs"]
-json = { count = 1, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/get_mcp_info.rs"]
-json = { count = 1, reason = "http" }
-
 [sources."sdk/rust/src/operations/generated/get_network.rs"]
 json = { count = 1, reason = "http" }
 
@@ -811,12 +800,6 @@ json = { count = 1, reason = "http" }
 [sources."sdk/rust/src/operations/generated/list_images.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."sdk/rust/src/operations/generated/list_mcp_servers.rs"]
-json = { count = 1, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/list_mcp_tools.rs"]
-json = { count = 1, reason = "http" }
-
 [sources."sdk/rust/src/operations/generated/list_networks.rs"]
 json = { count = 1, reason = "http" }
 
@@ -843,9 +826,6 @@ json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/purge_vms.rs"]
 json = { count = 2, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/refresh_mcp_server.rs"]
-json = { count = 1, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/restart_hypervisor.rs"]
 json = { count = 1, reason = "http" }
@@ -1063,3 +1043,35 @@ json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/validate_environment_toml.rs"]
 json = { count = 2, reason = "http" }
+
+[sources."crates/capsem-mcp-aggregator/src/server_manager/discovery.rs"]
+# Keep the external tool schemas and prompt arguments. Account for each upstream page before publishing a bounded catalog.
+json = { count = 5, reason = "mcp" }
+
+[sources."crates/capsem-mcp-aggregator/src/server_manager/http_client.rs"]
+# Decode the admitted external JSON-RPC message under the MCP transport limit.
+json = { count = 1, reason = "mcp" }
+
+[sources."crates/capsem-service/src/mcp_routes/scoped.rs"]
+# Accept native tool arguments and return the exact upstream JSON-RPC envelope at the HTTP boundary.
+json = { count = 2, reason = "mcp" }
+
+[sources."sdk/rust/src/operations/generated/apply_environment.rs"]
+# Send the typed apply request and decode its application response.
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/call_vm_mcp_tool.rs"]
+# Encode the tool arguments and decode the sandbox-owned MCP envelope.
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/preview_environment_application.rs"]
+# Send the preview request and decode the returned target information.
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/promote_environment.rs"]
+# Send the typed promotion request and decode its application response.
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/refresh_vm_mcp_server.rs"]
+# Decode the selected sandbox, generation and server identity returned by refresh.
+json = { count = 1, reason = "http" }
