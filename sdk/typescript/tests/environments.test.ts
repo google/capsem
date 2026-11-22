@@ -21,7 +21,16 @@ it('binds the application preview to the selected sandbox generation', async () 
       expect(await hv.environments.previewApplication(environmentId, body)).toEqual(response);
       expect(received[0]?.url).toBe(`/environments/${environmentId}/apply/preview`);
       expect(received[0]?.method).toBe('POST');
-      preview.target = {...target, generation: environmentId};
+      for (const wrongTarget of [
+        {...target, session_id: requestId},
+        {...target, generation: environmentId},
+        {...target, base: {...reference, environment_id: requestId}},
+        {...target, base: {...reference, revision_id: environmentId}},
+      ]) {
+        preview.target = wrongTarget;
+        await expect(hv.environments.previewApplication(environmentId, body)).rejects.toThrow('review selection changed');
+      }
+      response.targets = [];
       await expect(hv.environments.previewApplication(environmentId, body)).rejects.toThrow('review selection changed');
     } finally { hv.close(); }
   });
@@ -39,7 +48,7 @@ it('lists selected skill pins and rejects detail with substituted metadata', asy
     const hv = new Hypervisor(url, 'token');
     try {
       expect((await hv.environments.skills(revision, {search: 'fixture', limit: 12})).skills[0]?.selection).toEqual(selection);
-      const query = new URL(received[0]!.url!, url).searchParams;
+      const query = new URL(received[0]!.url, url).searchParams;
       expect(query.get('revision_id')).toBe(requestId);
       expect(query.get('search')).toBe('fixture');
       expect(query.get('limit')).toBe('12');
@@ -73,7 +82,7 @@ it('correlates applied VM skills with the requested owner and revision', async (
     try {
       const vm = hv.vm({id: 'vm-1'});
       expect(await vm.skills({revisionId: requestId, limit: 1})).toEqual(page);
-      const query = new URL(received[0]!.url!, url);
+      const query = new URL(received[0]!.url, url);
       expect(query.pathname).toBe('/vms/vm-1/skills/list');
       expect(query.searchParams.get('revision_id')).toBe(requestId);
       expect(query.searchParams.get('limit')).toBe('1');
@@ -110,6 +119,7 @@ it('checks the VM and server identity of live MCP inventory', async () => {
     try {
       const vm = hv.vm({id: 'vm-1'});
       expect((await vm.mcps()).owner_generation).toBe(requestId);
+      expect((await vm.mcps({timeoutMs: 1000})).vm_id).toBe('vm-1');
       expect(received.at(-1)?.url).toBe('/vms/vm-1/mcps');
       payload = {...scope, vm_id: 'vm-2', servers: []};
       await expect(vm.mcps()).rejects.toThrow('inventory identity changed');
@@ -120,6 +130,38 @@ it('checks the VM and server identity of live MCP inventory', async () => {
       expect((await vm.mcpTools('library')).tools[0]?.input_schema).toEqual(inputSchema);
       expect(received.at(-1)?.url).toBe('/vms/vm-1/mcps/library/tools');
       await expect(vm.mcpTools('other')).rejects.toThrow('inventory identity changed');
+      payload = {...scope, vm_id: 'vm-2', server_id: 'library', tools: []};
+      await expect(vm.mcpTools('library', {timeoutMs: 1000})).rejects.toThrow('inventory identity changed');
+
+      const args = {query: 'read only'};
+      payload = {jsonrpc: '2.0', id: 1, result: {content: [{type: 'text', text: 'book'}]}};
+      expect(await vm.callMcpTool('library', 'search', args)).toEqual(payload);
+      expect(received.at(-1)?.method).toBe('POST');
+      expect(received.at(-1)?.url).toBe('/vms/vm-1/mcps/library/tools/search/call');
+      expect(JSON.parse(received.at(-1)?.body.toString() ?? '')).toEqual(args);
+      payload = {jsonrpc: '2.0', id: 2, error: {code: -32000, message: 'blocked by sandbox policy'}};
+      expect(await vm.callMcpTool('library', 'search', args, {timeoutMs: 1000})).toEqual(payload);
+    } finally { hv.close(); }
+  });
+});
+
+it('correlates plugin descriptors with creation defaults or the requested revision', async () => {
+  const revision = {environment_id: environmentId, revision_id: requestId};
+  let payload: unknown = {revision: null, plugins: []};
+  await gateway((_request, reply) => reply.end(JSON.stringify(payload)), async (url, received) => {
+    const hv = new Hypervisor(url, 'token');
+    try {
+      expect(await hv.environments.plugins()).toEqual(payload);
+      expect(received.at(-1)?.url).toBe('/environments/plugins/list');
+      await expect(hv.environments.plugins(revision)).rejects.toThrow('plugin revision identity changed');
+
+      payload = {revision, plugins: []};
+      expect(await hv.environments.plugins(revision, {timeoutMs: 1000})).toEqual(payload);
+      expect(received.at(-1)?.url).toBe(`/environments/${environmentId}/plugins/list?revision_id=${requestId}`);
+      await expect(hv.environments.plugins(null)).rejects.toThrow('plugin revision identity changed');
+
+      payload = {revision: {...revision, revision_id: environmentId}, plugins: []};
+      await expect(hv.environments.plugins(revision)).rejects.toThrow('revision identity changed');
     } finally { hv.close(); }
   });
 });
@@ -134,7 +176,7 @@ it('runs a command from an exact saved revision and refuses inline variables', a
       await expect(hv.run('printf test', {environment: reference, env: {}})).rejects.toThrow('inline variables');
       await hv.run('printf test');
       expect(received.map(request => request.url)).toEqual(['/run', '/run']);
-      expect(JSON.parse(received[0]?.body.toString() ?? '').environment).toEqual(reference);
+      expect(JSON.parse(received[0]?.body.toString() ?? '')).toHaveProperty('environment', reference);
       expect(JSON.parse(received[1]?.body.toString() ?? '')).not.toHaveProperty('environment');
     } finally { hv.close(); }
   });

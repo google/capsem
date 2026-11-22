@@ -98,6 +98,11 @@ export class VM extends Client {
     }
     return result;
   }
+  /** Call a tool by its original name using this sandbox's MCP policy. */
+  async callMcpTool(serverId: string, toolId: string, args: models.Value, options: CallOptions = {}): Promise<models.Value> {
+    const {transport, id} = await this.context(options);
+    return api.callVmMcpTool(transport, {id, server_id: serverId, tool_id: toolId, body: args}, options);
+  }
   /** List selections applied to the running VM's boot revision. */
   async skills({revisionId, signal, timeoutMs, ...query}: EnvironmentListOptions & {revisionId?: string} = {}): Promise<models.VmSkillListResponse> {
     const options = {signal, timeoutMs};

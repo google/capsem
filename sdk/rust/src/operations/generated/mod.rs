@@ -9,6 +9,8 @@ mod authorize_google_connection;
 pub use authorize_google_connection::{authorize_google_connection, AuthorizeGoogleConnectionParams};
 mod call_mcp_tool;
 pub use call_mcp_tool::{call_mcp_tool, CallMcpToolParams};
+mod call_vm_mcp_tool;
+pub use call_vm_mcp_tool::{call_vm_mcp_tool, CallVmMcpToolParams};
 mod cancel_connection_authorization;
 pub use cancel_connection_authorization::{cancel_connection_authorization, CancelConnectionAuthorizationParams};
 mod change_environment;

@@ -124,6 +124,8 @@ async def gateway() -> AsyncIterator[tuple[str, GatewayState]]:
             )]})
         if request.path == "/mcp/servers/list":
             return web.json_response([response_model("McpServerInfoResponse", name="filesystem")])
+        if request.path == "/vms/00000000-0000-4000-8000-000000000001/mcps/local/tools/echo/call":
+            return web.json_response({"jsonrpc": "2.0", "id": 1, "result": {"content": [], "data": json.loads(body)}})
         if request.path.endswith("/fork"):
             payload = json.loads(body)
             source_id = request.path.split("/")[2]

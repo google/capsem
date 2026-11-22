@@ -179,6 +179,22 @@ impl VM {
         Ok(result)
     }
 
+    /// Call a tool by its original name using this sandbox's MCP policy.
+    pub async fn call_mcp_tool(
+        &self,
+        server_id: &str,
+        tool_id: &str,
+        arguments: models::Value,
+    ) -> Result<models::Value> {
+        let input = api::CallVmMcpToolParams {
+            id: self.resolve().await?,
+            server_id: server_id.to_owned(),
+            tool_id: tool_id.to_owned(),
+            body: arguments,
+        };
+        api::call_vm_mcp_tool(&self.client.transport, &input, self.client.options).await
+    }
+
     /// List skills from the acknowledged boot revision of the running VM.
     pub async fn skills(
         &self,

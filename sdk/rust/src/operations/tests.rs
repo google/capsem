@@ -67,6 +67,7 @@ operation!(get_catalog_skill, "getCatalogSkill", GetCatalogSkillParams);
 operation!(list_vm_skills, "listVmSkills", ListVmSkillsParams);
 operation!(list_vm_mcps, "listVmMcps", ListVmMcpsParams);
 operation!(list_vm_mcp_tools, "listVmMcpTools", ListVmMcpToolsParams);
+operation!(call_vm_mcp_tool, "callVmMcpTool", CallVmMcpToolParams);
 operation!(get_vm_skill, "getVmSkill", GetVmSkillParams);
 operation!(
     list_environment_revisions,

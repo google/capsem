@@ -5,6 +5,7 @@ export {applyEnvironment} from "./applyEnvironment.js";
 export {attachNetworkMember} from "./attachNetworkMember.js";
 export {authorizeGoogleConnection} from "./authorizeGoogleConnection.js";
 export {callMcpTool} from "./callMcpTool.js";
+export {callVmMcpTool} from "./callVmMcpTool.js";
 export {cancelConnectionAuthorization} from "./cancelConnectionAuthorization.js";
 export {changeEnvironment} from "./changeEnvironment.js";
 export {checkEnvironmentImageUpdate} from "./checkEnvironmentImageUpdate.js";

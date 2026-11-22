@@ -12,6 +12,19 @@ from capsem import VM, ExecResult, HttpError, Hypervisor, Registry, models
 from .facade_gateway import gateway
 
 
+def test_vm_tool_call_forwards_arguments_to_the_selected_sandbox() -> None:
+    async def run() -> None:
+        vm_id = "00000000-0000-4000-8000-000000000001"
+        async with gateway() as (url, state), Hypervisor(url, "token") as hv:
+            result = await hv.vm(id=vm_id).call_mcp_tool("local", "echo", {"value": "hello"})
+            assert result == {"jsonrpc": "2.0", "id": 1, "result": {"content": [], "data": {"value": "hello"}}}
+            [(method, path, body)] = state.requests
+            assert (method, path) == ("POST", f"/vms/{vm_id}/mcps/local/tools/echo/call")
+            assert json.loads(body) == {"value": "hello"}
+
+    asyncio.run(run())
+
+
 def test_exec_result_prints_stdout_and_preserves_exact_bytes() -> None:
     result = ExecResult(
         exit_code=0,

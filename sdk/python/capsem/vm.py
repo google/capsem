@@ -127,6 +127,15 @@ class VM(Client):
             raise ValueError("sandbox MCP inventory identity changed")
         return result
 
+    async def call_mcp_tool(self, server_id: str, tool_id: str, arguments: models.Value, *,
+                            request_timeout: float | None = None) -> models.Value:
+        """Call a tool by its original name using this sandbox's MCP policy."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        return await self._call(vm_id, api.call_vm_mcp_tool(
+            self._transport, id=vm_id, server_id=server_id, tool_id=tool_id,
+            body=arguments, request_timeout=request_timeout,
+        ))
+
     async def skills(self, *, revision_id: str | None = None, search: str | None = None,
                      after: str | None = None, limit: int | None = None,
                      request_timeout: float | None = None) -> models.VmSkillListResponse:

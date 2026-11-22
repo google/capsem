@@ -9,6 +9,7 @@ from .authorize_google_connection import (
     authorize_google_connection as authorize_google_connection,
 )
 from .call_mcp_tool import call_mcp_tool as call_mcp_tool
+from .call_vm_mcp_tool import call_vm_mcp_tool as call_vm_mcp_tool
 from .cancel_connection_authorization import (
     cancel_connection_authorization as cancel_connection_authorization,
 )
