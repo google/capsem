@@ -14,6 +14,9 @@ pub(super) struct CreateArgs {
     #[arg(long, value_name = "ENVIRONMENT_ID@REVISION_ID", value_parser = environment_reference,
           conflicts_with_all = ["env", "image", "registry_ca", "registry_user"])]
     pub environment: Option<capsem_api::environments::EnvironmentRevisionReference>,
+    /// Follow the current saved environment's approved automatic image policy.
+    #[arg(long, requires = "environment", conflicts_with = "from")]
+    pub follow_image_updates: bool,
     /// Name for the session (makes it persistent -- "if you name it, you keep it")
     #[arg(short = 'n', long)]
     pub name: Option<String>,
@@ -56,6 +59,7 @@ pub(super) async fn create(client: &GatewayClient, args: &CreateArgs) -> Result<
     let labels = client::parse_env_vars(&args.label)?;
     let mut request = ProvisionRequest {
         environment: args.environment.clone(),
+        follow_image_updates: args.follow_image_updates,
         name: args.name.clone(),
         ram_mb: ram_mb(args.ram),
         cpus: args.cpu,

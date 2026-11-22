@@ -52,6 +52,18 @@ fn image_only_flags_do_not_mix_with_plain_create() {
     }
 }
 
+#[test]
+fn following_automatic_image_updates_requires_a_saved_environment_and_no_clone_source() {
+    let revision = "00000000-0000-4000-8000-000000000001@00000000-0000-4000-8000-000000000002";
+    let valid = ["capsem", "create", "--follow-image-updates", "--environment", revision];
+    let Commands::Session(SessionCommands::Create(args)) = Cli::parse_from(valid).command.unwrap() else {
+        panic!("expected Create")
+    };
+    assert!(args.follow_image_updates && args.environment.is_some());
+    assert!(Cli::try_parse_from(["capsem", "create", "--follow-image-updates"]).is_err());
+    assert!(Cli::try_parse_from(valid.into_iter().chain(["--from", "source"])).is_err());
+}
+
 mod against_the_service {
     use super::super::*;
     use crate::client::tests::fake_service::FakeService;
