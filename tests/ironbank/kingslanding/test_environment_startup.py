@@ -20,6 +20,7 @@ from urllib.request import urlopen
 
 import pytest
 from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB
+from helpers.delegated_access import delegated_vm_access
 from helpers.gateway import TcpHttpClient
 from helpers.mock_server import start_mock_server, stop_process
 from helpers.service import ServiceInstance, exec_output_text, vm_name, wait_exec_ready
@@ -320,6 +321,65 @@ def test_withdrawn_pinned_image_refuses_restart_without_advancing_the_revision(s
         request(service, "POST", f"/vms/{vm}/start", {})
         assert observe(service, vm, selected, 2) != running_generation
         assert request(service, "GET", f"/vms/{vm}/container")["resolved"] == image
+
+
+def test_mcp_refresh_targets_one_server_in_one_sandbox(service, tmp_path):
+    log = tmp_path / "refresh-upstream.jsonl"
+    upstream, ready = start_mock_server(addr="127.0.0.1:0", request_log=log)
+    try:
+        endpoint = f"{ready['base_url']}/mcp"
+        port = urlsplit(endpoint).port
+        sandboxes = {}
+        client = service.client()
+        for name in ("first", "second"):
+            reference = save(service, {
+                "name": f"refresh-{name}",
+                "access": {"custom": {"fixture": {
+                    "name": "Local MCP fixture", "action": "allow",
+                    "match": f'http.host == "127.0.0.1" && tcp.port == "{port}"',
+                }}},
+                "mcps": {"servers": {
+                    server: {"kind": "remote", "url": endpoint, "headers": {"X-Workspace": f"{name}-{server}"}}
+                    for server in ("selected", "other")
+                }, "permissions": {
+                    server: {"default": "block", "tools": {"fixture_lookup": "allow"}}
+                    for server in ("selected", "other")
+                }},
+            })
+            vm = create(service, reference, vm_name(f"refresh-{name}"))
+            assert wait_exec_ready(client, vm)
+            sandboxes[name] = vm
+
+        def upstream_calls():
+            return [
+                (row["headers"]["x-workspace"], json.loads(row["request_body"])["method"])
+                for line in log.read_text().splitlines()
+                if (row := json.loads(line))["path"] == "/mcp" and row["method"] == "POST"
+            ]
+
+        before = upstream_calls()
+        assert {tag for tag, method in before if method == "tools/list"} == {
+            "first-selected", "first-other", "second-selected", "second-other",
+        }
+        vm = sandboxes["first"]
+        scope = f"/vms/{vm}/mcps"
+        servers_before = request(service, "GET", scope)
+        status, refreshed = client.call_json("POST", scope + "/selected/refresh", {})
+        assert status == 200, (status, refreshed)
+        assert refreshed == {"vm_id": vm, "owner_generation": servers_before["owner_generation"], "server_id": "selected"}
+        assert request(service, "GET", scope) == servers_before
+        assert client.call_json("POST", scope + "/unknown/refresh", {})[0] == 404
+        with delegated_vm_access(service, client, vm) as access, closing(
+            TcpHttpClient(access.gateway_url, access.bearer)
+        ) as agent:
+            assert agent.call_json("POST", scope + "/selected/refresh", {}) == (200, refreshed)
+            other_scope = f"/vms/{sandboxes['second']}/mcps/selected/refresh"
+            assert agent.call_json("POST", other_scope, {})[0] == 403
+        changes = upstream_calls()[len(before):]
+        assert changes.count(("first-selected", "tools/list")) == 2
+        assert all(tag == "first-selected" and method != "initialize" for tag, method in changes), changes
+    finally:
+        stop_process(upstream)
 
 
 def test_saved_environment_remote_mcp_is_scoped_to_its_guest(service, tmp_path):

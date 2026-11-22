@@ -31,7 +31,7 @@ pub(crate) async fn handle_exec(
             .as_ref()
             .is_err_and(|error| error.status == StatusCode::FORBIDDEN)
     {
-        crate::agent_access::refusals::record_execution(&state, actor.evidence().clone()).await?;
+        crate::agent_access::refusals::record_execution(&state, actor.evidence().clone(), "/vms/{id}/exec").await?;
     }
     result
 }

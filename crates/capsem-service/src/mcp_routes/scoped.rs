@@ -8,10 +8,15 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use capsem_api::{AgentOperation, VmMcpServer, VmMcpServerKind, VmMcpServersResponse, VmMcpTool, VmMcpToolsResponse};
+use capsem_api::{
+    AgentOperation, VmMcpRefreshResponse, VmMcpServer, VmMcpServerKind, VmMcpServersResponse, VmMcpTool,
+    VmMcpToolsResponse,
+};
 use capsem_proto::ipc::{McpServerStatus, ProcessToService, ServiceToProcess};
+use capsem_proto::mcp_aggregator::McpServerRefreshOutcome;
 use capsem_proto::mcp_contracts::{namespace_name, parse_namespaced, McpToolDef, BUILTIN_SERVER_NAME};
 use serde_json::Value;
+use std::future::Future;
 use std::sync::Arc;
 
 pub(crate) async fn list_servers(
@@ -99,24 +104,95 @@ pub(crate) async fn call_tool(
     Json(arguments): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
     let call = dispatch_tool(&actor, &state, &id, &server_id, &tool_id, arguments);
+    with_execution_grant(&actor, &state, "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call", call).await
+}
+
+async fn with_execution_grant<T>(
+    actor: &AuthenticatedActor,
+    state: &ServiceState,
+    route: &'static str,
+    operation: impl Future<Output = Result<T, AppError>>,
+) -> Result<T, AppError> {
     let result = if let Some(grant) = actor.agent_grant() {
         tokio::select! {
             biased;
             () = grant.revoked() => Err(crate::caller_auth::session::denied()),
             () = tokio::time::sleep_until(grant.deadline().into()) => Err(crate::caller_auth::session::denied()),
-            result = call => result,
+            result = operation => result,
         }
     } else {
-        call.await
+        operation.await
     };
     if actor.agent_grant().is_some()
         && result
             .as_ref()
             .is_err_and(|error| error.status == StatusCode::FORBIDDEN)
     {
-        crate::agent_access::refusals::record_execution(&state, actor.evidence().clone()).await?;
+        crate::agent_access::refusals::record_execution(state, actor.evidence().clone(), route).await?;
     }
     result
+}
+
+pub(crate) async fn refresh_server(
+    actor: AuthenticatedActor,
+    State(state): State<Arc<ServiceState>>,
+    Path((id, server_id)): Path<(String, String)>,
+) -> Result<Json<VmMcpRefreshResponse>, AppError> {
+    with_execution_grant(&actor, &state, "/vms/{id}/mcps/{server_id}/refresh", async {
+        let operation = AgentOperation::Execute;
+        let owner = actor.session_owner(&state, &id, operation)?;
+        let command = ServiceToProcess::McpRefreshServer {
+            id: state.next_job_id(),
+            server_id: server_id.clone(),
+        };
+        let result = send_owner_command_guarded(&state, &owner, command, Some(60), || {
+            actor
+                .check_session(&state, &owner, operation)
+                .map_err(|_| IpcCommandError::AccessDenied)
+        })
+        .await;
+        actor.check_session(&state, &owner, operation)?;
+        owner.validate(&state, false).map_err(|_| {
+            AppError::new(
+                StatusCode::CONFLICT,
+                "sandbox generation changed during MCP discovery".into(),
+            )
+        })?;
+        match result {
+            Ok(ProcessToService::McpServerRefreshResult {
+                outcome: McpServerRefreshOutcome::Refreshed,
+                ..
+            }) => Ok(Json(VmMcpRefreshResponse {
+                vm_id: id,
+                owner_generation: owner.generation().to_string(),
+                server_id,
+            })),
+            Ok(ProcessToService::McpServerRefreshResult {
+                outcome: McpServerRefreshOutcome::NotConfigured,
+                ..
+            }) => Err(AppError::new(
+                StatusCode::NOT_FOUND,
+                "MCP server not configured for this sandbox".into(),
+            )),
+            Ok(ProcessToService::McpServerRefreshResult {
+                outcome: McpServerRefreshOutcome::Disabled,
+                ..
+            }) => Err(AppError::new(
+                StatusCode::CONFLICT,
+                "MCP server is disabled for this sandbox".into(),
+            )),
+            Err(IpcCommandError::AccessDenied) => Err(crate::caller_auth::session::denied()),
+            Err(IpcCommandError::Timeout { .. }) => Err(AppError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "sandbox MCP refresh timed out".into(),
+            )),
+            _ => Err(AppError::new(
+                StatusCode::BAD_GATEWAY,
+                "sandbox MCP refresh failed".into(),
+            )),
+        }
+    })
+    .await
 }
 
 async fn dispatch_tool(

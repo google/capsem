@@ -138,6 +138,10 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/vms/{id}/mcps", get(mcp_routes::scoped::list_servers))
         .route("/vms/{id}/mcps/{server_id}/tools", get(mcp_routes::scoped::list_tools))
         .route(
+            "/vms/{id}/mcps/{server_id}/refresh",
+            post(mcp_routes::scoped::refresh_server),
+        )
+        .route(
             "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
             post(mcp_routes::scoped::call_tool),
         )

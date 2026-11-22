@@ -92,7 +92,9 @@ pub(crate) async fn restrict_owner_routes(
                     .is_some_and(|path| {
                         matches!(
                             path.as_str(),
-                            "/vms/{id}/exec" | "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call"
+                            "/vms/{id}/exec"
+                                | "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call"
+                                | "/vms/{id}/mcps/{server_id}/refresh"
                         )
                     });
             let admitted = execute

@@ -98,13 +98,17 @@ async fn record_detail(state: &ServiceState, actor: Option<CallerActor>, detail:
     super::audit(state, actor, capsem_logger::HostEventKind::AccessDenied, detail).await
 }
 
-pub(crate) async fn record_execution(state: &ServiceState, actor: CallerActor) -> Result<(), AppError> {
+pub(crate) async fn record_execution(
+    state: &ServiceState,
+    actor: CallerActor,
+    route: &'static str,
+) -> Result<(), AppError> {
     record_detail(
         state,
         Some(actor),
         Detail {
             method: Some("POST"),
-            route: Some("/vms/{id}/exec"),
+            route: Some(route),
             reason: Reason::ScopeRequired,
         },
     )
