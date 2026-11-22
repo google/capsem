@@ -828,6 +828,32 @@ pub(crate) async fn handle_ipc_connection(
                     }
                 });
             }
+            ServiceToProcess::McpRefreshServer { id, server_id } => {
+                use capsem_proto::mcp_aggregator::McpServerRefreshOutcome;
+
+                let mcp = Arc::clone(&mcp_runtime);
+                let ipc_tx_out = ipc_tx_out.clone();
+                let cancellation = cancellation.clone();
+                let permit = Arc::clone(&mcp_capacity).try_acquire_owned();
+                mcp_calls.spawn(async move {
+                    let outcome = match permit {
+                        Ok(_permit) => tokio::select! {
+                            biased;
+                            () = cancellation.cancelled() => return,
+                            result = mcp.aggregator.refresh_server(server_id) => {
+                                result.unwrap_or(McpServerRefreshOutcome::Failed)
+                            },
+                        },
+                        Err(_) => McpServerRefreshOutcome::Failed,
+                    };
+                    capsem_core::try_send!(
+                        "ipc_mcp_refresh_server",
+                        ipc_tx_out
+                            .send(ProcessToService::McpServerRefreshResult { id, outcome })
+                            .await
+                    );
+                });
+            }
             message @ ServiceToProcess::McpCallTool { .. } => {
                 mcp_call::spawn(
                     &mcp_capacity,
