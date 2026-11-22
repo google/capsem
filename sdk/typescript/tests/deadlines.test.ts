@@ -145,4 +145,6 @@ it('refuses a different lifecycle target before sending the mutation', async () 
 it.each([0, 600, 2 ** 32 - 1])('creation includes the exact approved %i seconds without timer truncation', seconds => {
   expect(createDeadlineMs(30_000, seconds)).toBe((230 + seconds) * 1000);
   expect(createDeadlineMs(10_000_000_000_000, seconds)).toBe(10_000_000_000_000);
+  expect(createDeadlineMs(30_000, seconds, true)).toBe((1130 + seconds) * 1000);
+  expect(createDeadlineMs(10_000_000_000_000, seconds, true)).toBe(10_000_000_000_000);
 });

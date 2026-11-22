@@ -7,6 +7,8 @@ export interface ImageListOptions extends CallOptions {refresh?: boolean}
 export interface ImagePullOptions extends CallOptions {registry?: Registry}
 export interface CreateOptions extends CallOptions {
   environment?: EnvironmentRevisionReference;
+  /** Follow the current saved environment's approved automatic image policy. */
+  follow_image_updates?: boolean;
   /** ID or name of a persistent VM to clone before launching the destination. */
   from?: string;
   /** Stage the saved image for an attached container stream, without revising its content. */
@@ -16,7 +18,7 @@ export interface CreateOptions extends CallOptions {
   image?: string; command?: readonly string[]; registry?: Registry;
 }
 /** Managed ownership is always unnamed and ephemeral. */
-export type ManagedCreateOptions = Omit<CreateOptions, 'name'> & {name?: never};
+export type ManagedCreateOptions = Omit<CreateOptions, 'name' | 'follow_image_updates'> & {name?: never};
 export interface RunOptions extends CallOptions {
   /** Exact saved revision for a plain VM. Excludes inline variables. */
   environment?: EnvironmentRevisionReference;

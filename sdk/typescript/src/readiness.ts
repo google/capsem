@@ -64,6 +64,5 @@ export async function creationDeadlineMs(transport: Transport, request: Provisio
     }
     seconds = response.startup_timeout_seconds;
   }
-  const planned = createDeadlineMs(transport.timeoutMs, request.attach === true ? 0 : seconds);
-  return options.timeoutMs ?? planned;
+  return options.timeoutMs ?? createDeadlineMs(transport.timeoutMs, request.attach === true ? 0 : seconds, request.follow_image_updates);
 }

@@ -106,6 +106,12 @@ export class Hypervisor extends Client {
 }
 
 function provisionRequest(options: CreateOptions): models.ProvisionRequest {
+  if (options.follow_image_updates !== undefined && typeof options.follow_image_updates !== 'boolean') {
+    throw new TypeError('follow_image_updates must be a boolean');
+  }
+  if (options.follow_image_updates && (options.environment === undefined || options.from !== undefined)) {
+    throw new TypeError('Following image updates requires a fresh creation from a saved environment');
+  }
   if (options.attach !== undefined && typeof options.attach !== 'boolean') throw new TypeError('attach must be a boolean');
   if (options.attach && options.environment === undefined) throw new TypeError('Attached execution requires a saved environment');
   if (options.environment !== undefined && (options.env !== undefined || options.image !== undefined)) {
@@ -131,6 +137,7 @@ function provisionRequest(options: CreateOptions): models.ProvisionRequest {
   };
   return {
     ...(options.environment === undefined ? {} : {environment: options.environment}),
+    ...(options.follow_image_updates === true ? {follow_image_updates: true} : {}),
     ...(options.from === undefined ? {} : {from: options.from}),
     ...(options.attach === true ? {attach: true} : {}),
     name: options.name || null, persistent: Boolean(options.name),
