@@ -126,16 +126,31 @@ accepts VM, connection, event type, decision, and time filters.
 ## Sandbox MCP servers
 
 Each sandbox uses the MCP servers and permissions applied from its saved
-environment and corporate policy. Give the host MCP client `execute` access
-to the running sandbox's owner generation to use these tools.
+environment and corporate policy. The host MCP client needs `inspect` access
+on the running sandbox's owner generation for inventory and search, and
+`execute` access for refresh and tool calls.
 
 | Tool | Main parameters | Purpose |
 | --- | --- | --- |
+| `capsem_mcp_servers` | `vm_id` | List the sandbox's MCP servers and their current status. |
+| `capsem_mcp_tool_list` | `vm_id`, `server_id` | List the server's live tool definitions. |
+| `capsem_mcp_tool_search` | `vm_id`, `server_id`, `search` | Find live tools by name or description. |
 | `capsem_mcp_refresh` | `vm_id`, `server_id` | Refresh discovery for a configured server in the selected sandbox. |
 | `capsem_mcp_tool_call` | `vm_id`, `server_id`, `tool_id`, `arguments` | Call a tool by its original name through the selected sandbox's MCP policy. |
 
 Agents running inside the guest use the VM-owned MCP relay. The relay binds
 tool calls to that VM for policy and ledger attribution.
+
+### Published MCP templates
+
+The `discover` operation grants access to the configured MCP catalog. Pass the
+`catalog` object returned by list or search when reading a template version.
+
+| Tool | Main parameters | Purpose |
+| --- | --- | --- |
+| `capsem_mcp_list` | `limit?`, `after?` | List template versions from the current catalog snapshot. |
+| `capsem_mcp_search` | `search`, `limit?`, `after?` | Find template versions by catalog metadata. |
+| `capsem_mcp_get` | `mcp_id`, `version`, `catalog` | Read a template's configuration requirements and published tool metadata. |
 
 A guest agent also discovers `capsem__expose_port` from its VM-owned endpoint.
 It must select the `container` or `vm` namespace explicitly and may request host

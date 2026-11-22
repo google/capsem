@@ -42,8 +42,12 @@ MCP_TO_CLI: dict[str, str | tuple[None, str]] = {
     "capsem_status": "status",
     "capsem_history": "history",
     # MCP bridge
-    "capsem_mcp_servers": "mcp servers",
-    "capsem_mcp_tools": "mcp tools",
+    "capsem_mcp_list": (None, "published MCP template inventory"),
+    "capsem_mcp_search": (None, "published MCP template search"),
+    "capsem_mcp_get": (None, "exact published MCP template version and snapshot"),
+    "capsem_mcp_servers": (None, "live server inventory for one sandbox"),
+    "capsem_mcp_tool_list": (None, "live tool definitions for one sandbox MCP server"),
+    "capsem_mcp_tool_search": (None, "live tool search for one sandbox MCP server"),
     "capsem_mcp_refresh": (None, "refreshes discovery for one sandbox MCP server"),
     "capsem_mcp_tool_call": (None, "calls a tool through one sandbox MCP server"),
     # MCP-only: bridges / AI-caller helpers with no CLI analog
@@ -84,8 +88,6 @@ MCP_TO_CLI: dict[str, str | tuple[None, str]] = {
     "capsem_port_open": (None, "typed workload port control has no CLI command yet"),
     "capsem_port_list": (None, "typed workload port control has no CLI command yet"),
     "capsem_port_close": (None, "typed workload port control has no CLI command yet"),
-    "capsem_mcp_info": (None, "typed MCP readiness for AI callers"),
-    "capsem_mcp_default": (None, "MCP policy inspection for AI callers"),
     "capsem_network_create": "network create",
     "capsem_network_list": "network list",
     "capsem_network_inspect": "network inspect",
@@ -124,6 +126,8 @@ CLI_ONLY: dict[str, str] = {
     "requests resolve": "operator decision or authenticated requester withdrawal",
     "mcp call": "operator gateway invocation without an equivalent host MCP tool",
     "mcp refresh": "legacy global discovery command pending retirement",
+    "mcp servers": "legacy global server inventory pending retirement",
+    "mcp tools": "legacy global tool inventory pending retirement",
     # MCP sub-namespace: not every entry has a tool
 }
 

@@ -496,9 +496,9 @@ List files in a VM using the gateway file API. Paths are the guest's: /root/x in
 
 </details>
 
-### `capsem_mcp_default`
+### `capsem_mcp_get`
 
-Read the default MCP tool permission.
+Read one version of a published MCP template using the catalog snapshot from list or search.
 
 <details>
 <summary>Input schema</summary>
@@ -506,15 +506,50 @@ Read the default MCP tool permission.
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "mcp_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "catalog": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "digest",
+        "snapshot"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "mcp_id",
+    "version",
+    "catalog"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
 }
 ```
 
 </details>
 
-### `capsem_mcp_info`
+### `capsem_mcp_list`
 
-Count the MCP servers every VM runs and whether the built-in local server is enabled.
+List published MCP templates and the current catalog snapshot.
 
 <details>
 <summary>Input schema</summary>
@@ -522,7 +557,17 @@ Count the MCP servers every VM runs and whether the built-in local server is ena
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "after": {
+      "type": "string"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
 }
 ```
 
@@ -559,9 +604,9 @@ Refresh discovery for one MCP server in the selected running sandbox.
 
 </details>
 
-### `capsem_mcp_servers`
+### `capsem_mcp_search`
 
-List the configured MCP servers every VM runs and their discovery status.
+Search published MCP templates by entry metadata.
 
 <details>
 <summary>Input schema</summary>
@@ -569,7 +614,50 @@ List the configured MCP servers every VM runs and their discovery status.
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "after": {
+      "type": "string"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    },
+    "search": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "search"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+```
+
+</details>
+
+### `capsem_mcp_servers`
+
+List MCP servers and discovery status in the selected running sandbox.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "vm_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
 }
 ```
 
@@ -655,9 +743,9 @@ Call a configured MCP tool through the selected running sandbox and its MCP poli
 
 </details>
 
-### `capsem_mcp_tools`
+### `capsem_mcp_tool_list`
 
-List discovered tools for one configured MCP server.
+List live tool definitions from one MCP server in the selected running sandbox.
 
 <details>
 <summary>Input schema</summary>
@@ -666,13 +754,55 @@ List discovered tools for one configured MCP server.
 {
   "type": "object",
   "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
     "server_id": {
       "type": "string",
       "minLength": 1
     }
   },
   "required": [
+    "vm_id",
     "server_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+```
+
+</details>
+
+### `capsem_mcp_tool_search`
+
+Search live tool names and descriptions on one MCP server in the selected running sandbox.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "server_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "search": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "vm_id",
+    "server_id",
+    "search"
   ],
   "$schema": "http://json-schema.org/draft-07/schema#"
 }

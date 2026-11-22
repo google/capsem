@@ -24,7 +24,9 @@ class DelegatedAccess:
 
 
 @contextmanager
-def delegated_vm_access(service, operator, session_id: str, *, lease_seconds: int = 300):
+def delegated_vm_access(
+    service, operator, session_id: str, *, lease_seconds: int = 300, operations: tuple[str, ...] = ("execute",),
+):
     """Read host identity as operator, then pass only scoped access onward."""
     gateway = ServiceGateway(service)
     gateway.start()
@@ -37,7 +39,7 @@ def delegated_vm_access(service, operator, session_id: str, *, lease_seconds: in
         generation = identity["binding"]["generation"]
         assert str(uuid.UUID(generation)) == generation
         access = DelegatedAccess(gateway.base_url, str(uuid.uuid4()), secrets.token_hex(32))
-        scope = {"operations": ["execute"], "environment_ids": [], "sessions": [
+        scope = {"operations": list(operations), "environment_ids": [], "sessions": [
             {"session_id": session_id, "owner_generation": generation},
         ]}
         issued = operator.post("/agent-access", {

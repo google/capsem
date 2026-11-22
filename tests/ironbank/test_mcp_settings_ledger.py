@@ -155,10 +155,18 @@ def test_packed_host_mcp_refreshes_and_calls_a_tool_in_its_scoped_vm():
             "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
         })["id"]
         assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
-        with delegated_vm_access(service, client, vm_id) as access, packed_npm_mcp(
+        with delegated_vm_access(service, client, vm_id, operations=("inspect", "execute")) as access, packed_npm_mcp(
             gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
         ) as mcp:
             inventory = environment_request(service, "GET", f"/vms/{vm_id}/mcps")
+            assert structured(mcp.call_tool("capsem_mcp_servers", {"vm_id": vm_id})) == inventory
+            listed = structured(mcp.call_tool("capsem_mcp_tool_list", {"vm_id": vm_id, "server_id": "local"}))
+            assert listed == environment_request(service, "GET", f"/vms/{vm_id}/mcps/local/tools")
+            matches = structured(mcp.call_tool("capsem_mcp_tool_search", {
+                "vm_id": vm_id, "server_id": "local", "search": "ECHO",
+            }))
+            assert matches == {**listed, "tools": [tool for tool in listed["tools"] if tool["original_name"] == "echo"]}
+            assert [tool["original_name"] for tool in matches["tools"]] == ["echo"]
             refreshed = structured(mcp.call_tool("capsem_mcp_refresh", {"vm_id": vm_id, "server_id": "local"}))
             assert refreshed == {
                 "vm_id": vm_id, "owner_generation": inventory["owner_generation"], "server_id": "local",
@@ -551,7 +559,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
             assert {
                 "capsem_status",
                 "capsem_mcp_servers",
-                "capsem_mcp_tools",
+                "capsem_mcp_tool_list",
                 "capsem_exec",
             } <= tool_names
             assert {
@@ -559,6 +567,9 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                 "capsem_suspend",
                 "capsem_service_logs",
                 "capsem_mcp_call",
+                "capsem_mcp_default",
+                "capsem_mcp_info",
+                "capsem_mcp_tools",
             }.isdisjoint(tool_names)
             assert all(
                 tool["description"] and tool["inputSchema"]["type"] == "object"
@@ -604,10 +615,11 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
             }
             assert route_http_tool["pin_changed"] is False
 
-            # These legacy tools address global configuration, outside this
-            # credential's VM scope. They must not inherit operator authority.
+            # Execute alone does not grant inventory reads, even in this VM.
             for name, arguments in [
-                ("capsem_mcp_servers", {}), ("capsem_mcp_tools", {"server_id": "local"}),
+                ("capsem_mcp_list", {}),
+                ("capsem_mcp_servers", {"vm_id": vm_id}),
+                ("capsem_mcp_tool_list", {"vm_id": vm_id, "server_id": "local"}),
             ]:
                 response = mcp.request("tools/call", {"name": name, "arguments": arguments})
                 assert response["result"]["isError"] is True

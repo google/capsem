@@ -13,6 +13,13 @@ describe('contracts', () => {
   let closeAll: () => Promise<void>;
   const requests: {method: string; url: string; body: Buffer}[] = [];
   const vmId = '00000000-0000-4000-8000-000000000001';
+  const vmMcps = `/vms/${vmId}/mcps`;
+  const scope = {vm_id: vmId, owner_generation: vmId};
+  const catalog = {reference: 'registry.example.test/mcps:stable', digest: `sha256:${'a'.repeat(64)}`, snapshot: 'fixture-snapshot'};
+  const metadata = {
+    id: 'review', version: '1.0.0', name: 'Review', license: 'MIT', provenance: 'fixture', publisher: 'fixture',
+    compatibility: {min_runtime_contract: 1}, status: 'active',
+  };
   const toolCallPath = `/vms/${vmId}/mcps/local/tools/echo/call`;
   const toolResult = {content: [{type: 'text', text: 'ordinary tool result'}], structuredContent: {echoed: true}};
 
@@ -25,13 +32,14 @@ describe('contracts', () => {
       requests.push(record);
       const path = new URL(record.url, 'http://gateway.test').pathname;
       const fixtures: Record<string, unknown> = {
-        '/mcp/info': {builtin_local_enabled: true, manual_server_count: 1, server_count: 2},
-        '/mcp/servers/list': [{
-          name: 'local', url: 'stdio://local', enabled: true, source: 'settings', running: true,
-          is_stdio: true, tool_count: 1, has_auth_credential: false, custom_header_count: 0,
-        }],
-        '/mcp/default/info': {action: 'allow', source: 'settings'},
-        '/mcp/servers/local/tools/list': [],
+        '/mcps/list': {catalog, mcps: [{metadata, kind: 'remote'}], next_cursor: 'fixture-cursor'},
+        '/mcps/review/info': {
+          metadata,
+          definition: {kind: 'remote', url: 'https://review.example.test/mcp'},
+          selection: {id: metadata.id, version: metadata.version, catalog_reference: catalog.reference, resolved_digest: catalog.digest},
+        },
+        [vmMcps]: {...scope, servers: [{name: 'local', kind: 'builtin', enabled: true, connected: true, tool_count: 1}]},
+        [`${vmMcps}/local/tools`]: {...scope, server_id: 'local', tools: []},
         [`/vms/${vmId}/mcps/local/refresh`]: {vm_id: vmId, owner_generation: vmId, server_id: 'local'},
         [toolCallPath]: {jsonrpc: '2.0', id: 1, result: toolResult},
       };
@@ -84,8 +92,8 @@ describe('contracts', () => {
     ]);
     const mcpTools = tools.filter(tool => tool.name.startsWith('capsem_mcp_'));
     expect(mcpTools.map(tool => tool.name).sort()).toEqual([
-      'capsem_mcp_default', 'capsem_mcp_info', 'capsem_mcp_refresh',
-      'capsem_mcp_servers', 'capsem_mcp_tool_call', 'capsem_mcp_tools',
+      'capsem_mcp_get', 'capsem_mcp_list', 'capsem_mcp_refresh', 'capsem_mcp_search',
+      'capsem_mcp_servers', 'capsem_mcp_tool_call', 'capsem_mcp_tool_list', 'capsem_mcp_tool_search',
     ]);
     const exec = tools.find(tool => tool.name === 'capsem_exec');
     expect(Object.keys(exec?.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(['vm_id', 'command', 'timeout_secs']));
@@ -94,17 +102,26 @@ describe('contracts', () => {
 
   it('exposes MCP discovery through typed SDK calls', async () => {
     const calls = [
-      {name: 'capsem_mcp_info', arguments: {}},
-      {name: 'capsem_mcp_servers', arguments: {}},
-      {name: 'capsem_mcp_default', arguments: {}},
-      {name: 'capsem_mcp_tools', arguments: {server_id: 'local'}},
+      {name: 'capsem_mcp_list', arguments: {limit: 4}},
+      {name: 'capsem_mcp_search', arguments: {search: 'code review', after: 'fixture-cursor'}},
+      {name: 'capsem_mcp_get', arguments: {mcp_id: 'review', version: '1.0.0', catalog}},
+      {name: 'capsem_mcp_servers', arguments: {vm_id: vmId}},
+      {name: 'capsem_mcp_tool_list', arguments: {vm_id: vmId, server_id: 'local'}},
+      {name: 'capsem_mcp_tool_search', arguments: {vm_id: vmId, server_id: 'local', search: 'word + space'}},
       {name: 'capsem_mcp_refresh', arguments: {vm_id: vmId, server_id: 'local'}},
     ];
     for (const call of calls) expect((await client.callTool(call)).isError, call.name).not.toBe(true);
-    expect(requests.map(request => [request.method, request.url])).toEqual([
-      ['GET', '/mcp/info'], ['GET', '/mcp/servers/list'], ['GET', '/mcp/default/info'],
-      ['GET', '/mcp/servers/list'], ['GET', '/mcp/servers/local/tools/list'],
-      ['POST', `/vms/${vmId}/mcps/local/refresh`],
+    expect(requests.map(request => {
+      const url = new URL(request.url, 'http://gateway.test');
+      return [request.method, url.pathname, Object.fromEntries(url.searchParams)];
+    })).toEqual([
+      ['GET', '/mcps/list', {limit: '4'}],
+      ['GET', '/mcps/list', {search: 'code review', after: 'fixture-cursor'}],
+      ['GET', '/mcps/review/info', {version: '1.0.0', snapshot: catalog.snapshot}],
+      ['GET', vmMcps, {}],
+      ['GET', `${vmMcps}/local/tools`, {}],
+      ['GET', `${vmMcps}/local/tools`, {search: 'word + space'}],
+      ['POST', `${vmMcps}/local/refresh`, {}],
     ]);
   });
 
