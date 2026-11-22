@@ -74,6 +74,7 @@ impl RuntimePolicySource {
     /// Return the last authenticated policy snapshot loaded at boot or over
     /// service IPC. The confined owner cannot reopen the coordinator-owned
     /// policy path after startup.
+    #[cfg(test)]
     pub(crate) fn current(&self) -> Result<RuntimePolicyConfig> {
         self.current
             .read()

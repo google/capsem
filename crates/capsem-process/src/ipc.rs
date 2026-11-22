@@ -4,8 +4,6 @@ use capsem_foundation::unix::peer::PeerIdentity;
 use capsem_proto::ipc::{ProcessToService, ServiceToProcess};
 #[cfg(test)]
 use capsem_proto::HostToGuest;
-use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -146,8 +144,6 @@ pub(crate) async fn handle_ipc_connection(
     net_state: Arc<capsem_core::SandboxNetworkState>,
     mcp_runtime: Arc<McpRuntime>,
     runtime_source: RuntimePolicySource,
-    mcp_builtin_binary: Option<PathBuf>,
-    mcp_builtin_env: HashMap<String, String>,
     vm_ready: Arc<AtomicBool>,
 ) -> Result<()> {
     // First frame on every IPC connection is a Hello -- detect cross-version
@@ -770,60 +766,6 @@ pub(crate) async fn handle_ipc_connection(
                                 ipc_tx_out.send(ProcessToService::McpToolsFailed { id, error }).await
                             );
                             warn!(error = %e, "failed to list MCP tools");
-                        }
-                    }
-                });
-            }
-            ServiceToProcess::McpRefreshTools { id } => {
-                let mcp = Arc::clone(&mcp_runtime);
-                let ipc_tx_out = ipc_tx_out.clone();
-                let runtime_source = runtime_source.clone();
-                let mcp_builtin_binary = mcp_builtin_binary.clone();
-                let mcp_builtin_env = mcp_builtin_env.clone();
-                tokio::spawn(async move {
-                    let runtime_config = match runtime_source.current() {
-                        Ok(config) => config,
-                        Err(e) => {
-                            capsem_core::try_send!(
-                                "ipc_mcp_refresh_policy_load_err",
-                                ipc_tx_out
-                                    .send(ProcessToService::McpRefreshResult {
-                                        id,
-                                        success: false,
-                                        error: Some(e.to_string())
-                                    })
-                                    .await
-                            );
-                            return;
-                        }
-                    };
-                    let servers = runtime_config.mcp_servers(mcp_builtin_binary.as_deref(), mcp_builtin_env);
-                    mcp.endpoint
-                        .set_builtin_servers(capsem_core::mcp::builtin_server_names(&servers));
-                    match mcp.aggregator.refresh(servers).await {
-                        Ok(()) => {
-                            capsem_core::try_send!(
-                                "ipc_mcp_refresh",
-                                ipc_tx_out
-                                    .send(ProcessToService::McpRefreshResult {
-                                        id,
-                                        success: true,
-                                        error: None
-                                    })
-                                    .await
-                            );
-                        }
-                        Err(e) => {
-                            capsem_core::try_send!(
-                                "ipc_mcp_refresh_err",
-                                ipc_tx_out
-                                    .send(ProcessToService::McpRefreshResult {
-                                        id,
-                                        success: false,
-                                        error: Some(e.to_string())
-                                    })
-                                    .await
-                            );
                         }
                     }
                 });

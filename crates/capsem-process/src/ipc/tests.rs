@@ -12,7 +12,9 @@ mod publications;
 mod reload;
 mod streams;
 mod write_file;
-use capsem_proto::mcp_aggregator::{AggregatorClient, AggregatorResponse, AggregatorResult, AggregatorServerStatus};
+use capsem_proto::mcp_aggregator::{
+    AggregatorClient, AggregatorResponse, AggregatorResult, AggregatorServerStatus, McpServerRefreshOutcome,
+};
 use capsem_proto::mcp_contracts::McpToolDef;
 use classification::{classify_ipc_message, IpcAction};
 use tokio::io::AsyncWriteExt;
@@ -176,7 +178,15 @@ impl Dispatcher {
                             timeout_secs: None,
                         }],
                     },
-                    capsem_proto::mcp_aggregator::AggregatorMethod::Refresh { .. } => AggregatorResult::Ok { ok: true },
+                    capsem_proto::mcp_aggregator::AggregatorMethod::RefreshServer { server_id } => {
+                        AggregatorResult::ServerRefresh {
+                            outcome: if server_id == "fixture" {
+                                McpServerRefreshOutcome::Refreshed
+                            } else {
+                                McpServerRefreshOutcome::NotConfigured
+                            },
+                        }
+                    }
                     capsem_proto::mcp_aggregator::AggregatorMethod::CallTool { name, arguments, .. } => {
                         AggregatorResult::CallResult {
                             result: serde_json::json!({"tool": name, "arguments": arguments}),
@@ -243,8 +253,6 @@ impl Dispatcher {
             Arc::clone(&self.net_state),
             Arc::clone(&self.mcp_runtime),
             self.runtime_source.clone(),
-            None,
-            HashMap::new(),
             Arc::clone(&self.ready),
         ))
     }
@@ -652,15 +660,17 @@ async fn negotiated_dispatcher_covers_stream_jobs_queries_and_lifecycle() {
     ));
     dispatcher.fail_mcp_list_tools.store(false, Ordering::Relaxed);
     service_tx
-        .send(ServiceToProcess::McpRefreshTools { id: 24 })
+        .send(ServiceToProcess::McpRefreshServer {
+            id: 24,
+            server_id: "fixture".into(),
+        })
         .await
         .unwrap();
     assert!(matches!(
         service_rx.recv().await.unwrap(),
-        ProcessToService::McpRefreshResult {
+        ProcessToService::McpServerRefreshResult {
             id: 24,
-            success: true,
-            error: None,
+            outcome: McpServerRefreshOutcome::Refreshed,
         }
     ));
     service_tx

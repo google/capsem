@@ -70,8 +70,6 @@ struct PreparedOwnerResources {
     aggregator: capsem_proto::mcp_aggregator::AggregatorClient,
     sandbox_mcp: Option<std::os::unix::net::UnixStream>,
     mcp_servers: Vec<capsem_proto::mcp_contracts::McpServerDef>,
-    builtin_bin: Option<PathBuf>,
-    builtin_env: std::collections::HashMap<String, String>,
     ledger: PreparedLedger,
 }
 
@@ -405,8 +403,7 @@ fn main() -> Result<()> {
         .parent()
         .map(|directory| directory.join("capsem-mcp-builtin"))
         .filter(|binary| binary.is_file());
-    let builtin_env = std::collections::HashMap::new();
-    let mcp_servers = runtime_config.mcp_servers(builtin_bin.as_deref(), builtin_env.clone());
+    let mcp_servers = runtime_config.mcp_servers(builtin_bin.as_deref(), Default::default());
     // Native MCP children and their privileged capabilities stay service-owned.
     let (sandbox_mcp, sandbox_broker) = if runtime_config.sandbox_mcps.is_empty() {
         (None, None)
@@ -519,8 +516,6 @@ fn main() -> Result<()> {
         aggregator,
         sandbox_mcp,
         mcp_servers,
-        builtin_bin,
-        builtin_env,
         ledger,
     };
 
@@ -653,8 +648,6 @@ async fn run_async_main_loop(
         aggregator: aggregator_client,
         sandbox_mcp,
         mcp_servers,
-        builtin_bin,
-        builtin_env,
         ledger,
     } = prepared;
     // This runs after owner confinement. The storage worker must inherit
@@ -935,8 +928,6 @@ async fn run_async_main_loop(
         let net_c = Arc::clone(&net_state);
         let mcp_c = Arc::clone(&mcp_runtime);
         let runtime_source_c = runtime_source.clone();
-        let builtin_bin_c = builtin_bin.clone();
-        let builtin_env_c = builtin_env.clone();
         let ready_c = Arc::clone(&vm_ready);
         let vm_id_c = ipc_vm_id.clone();
 
@@ -953,8 +944,6 @@ async fn run_async_main_loop(
                 net_c,
                 mcp_c,
                 runtime_source_c,
-                builtin_bin_c,
-                builtin_env_c,
                 ready_c,
             )
             .await
