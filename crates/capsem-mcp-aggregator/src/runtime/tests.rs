@@ -382,42 +382,34 @@ async fn malformed_namespaced_names_are_rejected_without_panicking() {
 // ── Lifecycle ──────────────────────────────────────────────────────
 
 #[tokio::test]
-async fn refresh_replaces_the_definition_set() {
-    let mgr = manager(vec![http_def("old")]);
+async fn refresh_reports_disabled_and_unconfigured_servers_without_changing_definitions() {
+    let mut disabled = http_def("disabled");
+    disabled.enabled = false;
+    let mgr = manager(vec![http_def("configured"), disabled]);
 
-    // Disabled definitions keep `initialize_all` off the network.
-    let mut replacement = http_def("new");
-    replacement.enabled = false;
-    let resp = dispatch(
-        &mgr,
-        11,
-        AggregatorMethod::Refresh {
-            servers: vec![replacement],
-        },
-    )
-    .await;
-    assert!(matches!(resp.body, AggregatorResult::Ok { ok: true }));
+    for (id, name, expected) in [
+        (11, "disabled", McpServerRefreshOutcome::Disabled),
+        (12, "unconfigured", McpServerRefreshOutcome::NotConfigured),
+    ] {
+        let response = dispatch(&mgr, id, AggregatorMethod::RefreshServer { server_id: name.into() }).await;
+        assert_eq!(response.id, id);
+        assert!(matches!(
+            response.body,
+            AggregatorResult::ServerRefresh { outcome } if outcome == expected
+        ));
+    }
 
-    let listed = dispatch(&mgr, 12, AggregatorMethod::ListServers).await;
+    let listed = dispatch(&mgr, 13, AggregatorMethod::ListServers).await;
     let AggregatorResult::Servers { servers } = listed.body else {
         panic!("expected Servers");
     };
-    assert_eq!(servers.len(), 1);
-    assert_eq!(servers[0].name, "new");
-    assert!(!servers[0].enabled);
-}
-
-#[tokio::test]
-async fn refresh_to_an_empty_set_drops_every_definition() {
-    let mgr = manager(vec![http_def("github"), http_def("gitlab")]);
-    let resp = dispatch(&mgr, 13, AggregatorMethod::Refresh { servers: vec![] }).await;
-    assert!(matches!(resp.body, AggregatorResult::Ok { ok: true }));
-
-    let listed = dispatch(&mgr, 14, AggregatorMethod::ListServers).await;
-    let AggregatorResult::Servers { servers } = listed.body else {
-        panic!("expected Servers");
-    };
-    assert!(servers.is_empty());
+    assert_eq!(servers.len(), 2);
+    assert!(servers
+        .iter()
+        .any(|server| server.name == "configured" && server.enabled));
+    assert!(servers
+        .iter()
+        .any(|server| server.name == "disabled" && !server.enabled));
 }
 
 #[tokio::test]

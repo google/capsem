@@ -193,7 +193,7 @@ pub async fn run(vm_id: String, trace_id: String) -> Result<()> {
                                 },
                             })
                     }
-                    AggregatorMethod::Refresh { .. } | AggregatorMethod::SandboxEnabled { .. } => {
+                    AggregatorMethod::SandboxEnabled { .. } => {
                         let _change = gate.lock().await;
                         handle_request(&mgr_h, req).await
                     }
@@ -462,30 +462,6 @@ async fn handle_request(manager: &Arc<RwLock<McpServerManager>>, req: Aggregator
                         error: format!("{e:#}"),
                     },
                 },
-            }
-        }
-
-        AggregatorMethod::Refresh { servers } => {
-            debug!(count = servers.len(), "refreshing server definitions");
-
-            // Drain old running servers without holding the lock across .await.
-            let drain_fut = {
-                let mut mgr = manager.write().expect("manager rwlock poisoned");
-                mgr.drain_running()
-            };
-            drain_fut.await;
-
-            // Build and initialize the replacement manager off the lock,
-            // then swap it in under a brief write guard.
-            let mut new_mgr = manager.read().expect("manager rwlock poisoned").replacement(servers);
-            if let Err(e) = new_mgr.initialize_static().await {
-                warn!(error = %e, "some servers failed during refresh");
-            }
-            *manager.write().expect("manager rwlock poisoned") = new_mgr;
-
-            AggregatorResponse {
-                id,
-                body: AggregatorResult::Ok { ok: true },
             }
         }
 

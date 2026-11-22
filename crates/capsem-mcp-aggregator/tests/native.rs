@@ -3,6 +3,7 @@
 use capsem_mcp_transport::native_worker::grant_worker;
 use capsem_proto::mcp_aggregator::{
     read_frame, write_frame, AggregatorMethod, AggregatorRequest, AggregatorResponse, AggregatorResult,
+    McpServerRefreshOutcome,
 };
 use capsem_proto::mcp_contracts::{McpAuthConfig, McpAuthKind, McpServerDef};
 use capsem_proto::mcp_worker::{McpHttpRole, McpWorkerBootstrap, MCP_SERVER_HEADER};
@@ -267,18 +268,13 @@ async fn native_calls(asynchronous: bool, resumed: bool) {
     control.set_nonblocking(true).unwrap();
     let (mut output, mut control) = tokio::net::UnixStream::from_std(control).unwrap().into_split();
     write_frame(&mut control, &vec![definition()]).await.unwrap();
-    let unexpected_file = directory.path().join("unapproved-command-ran");
-    let mut unapproved = definition();
-    unapproved.name = "unapproved".into();
-    unapproved.command = Some("/usr/bin/touch".into());
-    unapproved.args = vec![unexpected_file.to_string_lossy().into_owned()];
     let large_echo = "r".repeat(512 * 1024);
     let mut cases = vec![
         (1, AggregatorMethod::ListTools),
         (
             2,
-            AggregatorMethod::Refresh {
-                servers: vec![definition()],
+            AggregatorMethod::RefreshServer {
+                server_id: "assigned".into(),
             },
         ),
         (
@@ -334,8 +330,8 @@ async fn native_calls(asynchronous: bool, resumed: bool) {
         ),
         (
             4,
-            AggregatorMethod::Refresh {
-                servers: vec![unapproved],
+            AggregatorMethod::RefreshServer {
+                server_id: "unconfigured".into(),
             },
         ),
         (5, AggregatorMethod::ListServers),
@@ -353,7 +349,13 @@ async fn native_calls(asynchronous: bool, resumed: bool) {
         assert_eq!(response.id, id);
         match (id, response.body) {
             (1, AggregatorResult::Tools { tools }) => assert_eq!(tools[0].namespaced_name, "assigned__echo"),
-            (2 | 4 | 6, AggregatorResult::Ok { ok }) => assert!(ok),
+            (2, AggregatorResult::ServerRefresh { outcome }) => {
+                assert_eq!(outcome, McpServerRefreshOutcome::Refreshed);
+            }
+            (4, AggregatorResult::ServerRefresh { outcome }) => {
+                assert_eq!(outcome, McpServerRefreshOutcome::NotConfigured);
+            }
+            (6, AggregatorResult::Ok { ok }) => assert!(ok),
             (3, AggregatorResult::CallResult { result }) => {
                 assert_eq!(result["content"][0]["text"], large_echo);
             }
@@ -376,7 +378,11 @@ async fn native_calls(asynchronous: bool, resumed: bool) {
             (12 | 15 | 17 | 19, AggregatorResult::CallResult { result }) => {
                 assert_eq!(result["content"][0]["text"], "after refusal")
             }
-            (5, AggregatorResult::Servers { servers }) => assert!(!servers[0].connected),
+            (5, AggregatorResult::Servers { servers }) => {
+                assert_eq!(servers.len(), 1);
+                assert_eq!(servers[0].name, "assigned");
+                assert!(servers[0].connected);
+            }
             (_, body) => panic!("unexpected response {id}: {body:?}"),
         }
     }
@@ -385,7 +391,6 @@ async fn native_calls(asynchronous: bool, resumed: bool) {
         .unwrap()
         .unwrap()
         .success());
-    assert!(!unexpected_file.exists(), "unapproved stdio executed");
     assert_eq!(
         calls.load(std::sync::atomic::Ordering::Relaxed),
         11,
