@@ -24,7 +24,7 @@ use crate::mcp_contracts::{McpPromptDef, McpResourceDef, McpServerDef, McpToolDe
 // payload: short JSON floating-point values can expand into nine-byte binary
 // values, and typed discovery records include routing metadata. Preserve the
 // existing 16 MiB allowance for a 1 MiB payload, deriving both from one owner.
-const MAX_FRAME_SIZE: u32 = (crate::MCP_PAYLOAD_MAX_BYTES * 16) as u32;
+pub const MAX_FRAME_SIZE: u32 = (crate::MCP_PAYLOAD_MAX_BYTES * 16) as u32;
 
 /// A frame refused before any bytes are written, so the stream stays aligned.
 /// The length is a lower bound: encoding stops at the first excessive write.
@@ -155,6 +155,9 @@ pub enum AggregatorMethod {
         /// New server definitions to use (replaces the current set).
         servers: Vec<McpServerDef>,
     },
+    /// Refresh discovery of one enabled server from the applied definition set.
+    #[serde(rename = "refresh_server")]
+    RefreshServer { server_id: String },
     /// Update only availability of the existing boot slots.
     #[serde(rename = "sandbox_enabled")]
     SandboxEnabled { enabled: Vec<bool> },
@@ -194,6 +197,9 @@ pub enum AggregatorResult {
     Prompts {
         prompts: Vec<McpPromptDef>,
     },
+    ServerRefresh {
+        outcome: McpServerRefreshOutcome,
+    },
     /// Result of a tool call, resource read, or prompt get.
     CallResult {
         result: serde_json::Value,
@@ -202,6 +208,15 @@ pub enum AggregatorResult {
     Ok {
         ok: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpServerRefreshOutcome {
+    Refreshed,
+    NotConfigured,
+    Disabled,
+    Failed,
 }
 
 /// Status of a single MCP server as reported by the aggregator.
@@ -373,6 +388,14 @@ impl AggregatorClient {
             AggregatorResult::Ok { .. } => Ok(()),
             AggregatorResult::Error { error } => Err(anyhow::anyhow!(error)),
             other => Err(anyhow::anyhow!("unexpected response: {:?}", other)),
+        }
+    }
+
+    pub async fn refresh_server(&self, server_id: String) -> Result<McpServerRefreshOutcome> {
+        match self.request(AggregatorMethod::RefreshServer { server_id }).await? {
+            AggregatorResult::ServerRefresh { outcome } => Ok(outcome),
+            AggregatorResult::Error { error } => Err(anyhow::anyhow!(error)),
+            other => Err(anyhow::anyhow!("unexpected response: {other:?}")),
         }
     }
 

@@ -149,6 +149,11 @@ pub enum ServiceToProcess {
     McpRefreshTools {
         id: u64,
     },
+    /// Refresh one server from the sandbox's applied MCP definitions.
+    McpRefreshServer {
+        id: u64,
+        server_id: String,
+    },
     /// Call an MCP tool via the aggregator subprocess.
     ///
     /// `arguments_json` is the JSON-serialized argument object. Keeping the
@@ -419,6 +424,10 @@ pub enum ProcessToService {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    McpServerRefreshResult {
+        id: u64,
+        outcome: crate::mcp_aggregator::McpServerRefreshOutcome,
+    },
     /// Response to McpCallTool. `result_json` preserves the MCP JSON value.
     McpCallToolResult {
         id: u64,
@@ -569,6 +578,7 @@ impl ServiceToProcess {
             | Self::McpListServers { id }
             | Self::McpListTools { id }
             | Self::McpRefreshTools { id }
+            | Self::McpRefreshServer { id, .. }
             | Self::McpCallTool { id, .. }
             | Self::PublishPort { id, .. }
             | Self::DeclarePreview { id, .. }
@@ -607,6 +617,7 @@ impl ProcessToService {
             | Self::McpToolsResult { id, .. }
             | Self::McpToolsFailed { id, .. }
             | Self::McpRefreshResult { id, .. }
+            | Self::McpServerRefreshResult { id, .. }
             | Self::McpCallToolResult { id, .. }
             | Self::PortPublished { id, .. }
             | Self::ExposureRevoked { id, .. }
