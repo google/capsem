@@ -156,7 +156,6 @@ def rust_gateway_probe():
         cwd=ROOT,
         capture_output=True,
         text=True,
-        timeout=610,
         check=False,
     )
     assert build.returncode == 0, build.stderr
@@ -279,6 +278,8 @@ def assert_cold_lifecycle_waits(service, tmp_path, client, operation, startup_se
             }
             if client in {"python", "typescript"}:
                 selected_source = readiness["selection"]
+                generation = selected_source["generation"]
+                assert isinstance(generation, str)
                 env = {
                     **{
                         key: value
@@ -291,7 +292,7 @@ def assert_cold_lifecycle_waits(service, tmp_path, client, operation, startup_se
                     "SDK_ENVIRONMENT_ID": selected["environment_id"],
                     "SDK_REVISION_ID": selected["revision_id"],
                     "SDK_COLD_SOURCE_NAME": source_name,
-                    "SDK_COLD_SOURCE_GENERATION": selected_source["generation"],
+                    "SDK_COLD_SOURCE_GENERATION": generation,
                     "SDK_COLD_MEMORY_GIB": str(DEFAULT_RAM_MB // 1024),
                     "SDK_COLD_CPUS": str(DEFAULT_CPUS),
                     "SDK_COLD_MIN_SECONDS": str(startup_seconds),

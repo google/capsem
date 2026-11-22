@@ -1004,11 +1004,11 @@ error_on_warning = true
 # Reductions must lower the count immediately, so stale exemptions fail too.
 [lint.ty_ratchet]
 call-top-callable = 1
-invalid-argument-type = 19
-invalid-assignment = 5
+invalid-argument-type = 8
+invalid-assignment = 3
 invalid-return-type = 2
-no-matching-overload = 2
-unresolved-attribute = 54
+no-matching-overload = 1
+unresolved-attribute = 51
 unresolved-import = 1
 unsupported-operator = 2
 unused-ignore-comment = 3

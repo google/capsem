@@ -34,7 +34,7 @@ class ServiceGateway:
         self.run_dir = service.tmp_dir
         self.proc = None
         self.port = None
-        self.token = None
+        self._token: str | None = None
         self._log_path = self.run_dir / "gateway.log"
 
     def start(self):
@@ -49,13 +49,18 @@ class ServiceGateway:
         ):
             raise ConnectionError("gateway runtime does not belong to this service fixture")
         self.proc = process
-        self.token, self.port = token, port
+        self._token, self.port = token, port
         print(f"GATEWAY LOG: {self._log_path}")
 
     @property
-    def base_url(self):
+    def base_url(self) -> str:
         assert self.port is not None
         return f"http://127.0.0.1:{self.port}"
+
+    @property
+    def token(self) -> str:
+        assert self._token is not None
+        return self._token
 
     def stop(self):
         """Detach the view; the service remains the sole process owner."""

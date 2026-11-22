@@ -134,7 +134,9 @@ match = 'http.host == "127.0.0.1" && tcp.port == "{port}" && http.path == "/cont
             service.start()
             sandboxes = []
             for direction in ("outbound", "inbound"):
-                configuration = {side: {"mode": "disable"} for side in ("outbound", "inbound")}
+                configuration: dict[str, dict[str, object]] = {
+                    side: {"mode": "disable"} for side in ("outbound", "inbound")
+                }
                 configuration[direction] = {"mode": "rewrite", "options": {"email": True}}
                 saved = save(service, {
                     "name": f"{direction}-plugin",

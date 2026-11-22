@@ -302,12 +302,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
         inventory = client.get(vm_path + "/mcps/local/tools")
         assert any(tool["namespaced_name"] == "local__http_headers" for tool in inventory["tools"])
         arguments = {"url": f"{ready['base_url']}/html/about", "method": "GET"}
-        call = {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {"name": "local__http_headers", "arguments": arguments},
-        }
+        parameters = {"name": "local__http_headers", "arguments": arguments}
 
         def upstream_calls():
             return [
@@ -317,7 +312,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
             ]
 
         def guest_call():
-            return _guest_mcp_call(client, vm_id, call["params"])
+            return _guest_mcp_call(client, vm_id, parameters)
 
         tool_rule_id = "environment.mcps.local.tool_0"
 
@@ -362,7 +357,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
         ) as mcp:
 
             def host_call(*, blocked=False):
-                result = _host_vm_mcp(mcp, vm_id, "tools/call", call["params"])
+                result = _host_vm_mcp(mcp, vm_id, "tools/call", parameters)
                 if blocked:
                     assert "error" in result, result
                     return None

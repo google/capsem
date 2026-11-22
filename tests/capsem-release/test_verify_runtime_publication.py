@@ -170,7 +170,9 @@ def test_runtime_publication_stages_only_manifest_described_inputs(
     (assets / "software-inventory.json").write_bytes(PAYLOADS["inventory"])
     (assets / "build-ledger.log").write_text("must not publish", encoding="utf-8")
     source = tmp_path / "source.json"
-    source.write_text(json.dumps(_manifest(BASE, **PAYLOADS)), encoding="utf-8")
+    source.write_text(json.dumps(_manifest(
+        BASE, kernel=PAYLOADS["kernel"], obom=PAYLOADS["obom"], inventory=PAYLOADS["inventory"],
+    )), encoding="utf-8")
     release_dir = tmp_path / "publication"
 
     staged = STAGE.stage_runtime_publication(source, tmp_path / "assets", release_dir)

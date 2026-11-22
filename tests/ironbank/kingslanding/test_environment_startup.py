@@ -5,7 +5,6 @@ records what startup prepared, proving ordering before a real Redis workload.
 """
 
 import concurrent.futures
-import copy
 import hashlib
 import json
 import secrets
@@ -418,6 +417,9 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
     try:
         endpoint = f"{ready['base_url']}/mcp"
         port = urlsplit(endpoint).port
+        mcp_servers = {"scoped": {
+            "kind": "remote", "url": endpoint, "headers": {"X-Workspace": "approved"},
+        }}
         spec = {
             "name": "scoped-mcp-allowed",
             "access": {"custom": {"fixture": {
@@ -425,23 +427,25 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
                 "match": f'http.host == "127.0.0.1" && tcp.port == "{port}"',
             }}},
             "mcps": {
-                "servers": {"scoped": {
-                    "kind": "remote", "url": endpoint, "headers": {"X-Workspace": "approved"},
-                }},
+                "servers": mcp_servers,
                 "permissions": {
                     "scoped": {"default": "block", "tools": {"fixture_lookup": "allow"}},
                 },
             },
         }
         allowed = save(service, spec)
-        blocked_spec = copy.deepcopy(spec)
-        blocked_spec["name"] = "scoped-mcp-blocked"
-        blocked_spec["mcps"]["permissions"]["scoped"]["tools"].clear()
+        blocked_spec = {
+            **spec,
+            "name": "scoped-mcp-blocked",
+            "mcps": {"servers": mcp_servers, "permissions": {"scoped": {"default": "block", "tools": {}}}},
+        }
         blocked = save(service, blocked_spec)
-        resource_spec = copy.deepcopy(spec)
-        resource_spec["name"] = "scoped-mcp-resource"
-        resource_spec["mcps"]["permissions"]["scoped"] = {
-            "default": "allow", "tools": {"fixture_lookup": "block"},
+        resource_spec = {
+            **spec,
+            "name": "scoped-mcp-resource",
+            "mcps": {"servers": mcp_servers, "permissions": {
+                "scoped": {"default": "allow", "tools": {"fixture_lookup": "block"}},
+            }},
         }
         resource_only = save(service, resource_spec)
         replies = {}
@@ -793,8 +797,9 @@ def test_saved_startup_precedes_entrypoint_on_create_cold_resume_and_fork(servic
         authority = image.split("/", 1)[0]
         publish_catalog(artifacts, "library/catalog", "stable", entry(image))
         use_catalog(service, f"{authority}/library/catalog:stable", certificate)
+        startup = {"script": STARTUP, "timeout_seconds": 10}
         specification = {"name": "startup-acceptance", "image": {"reference": "redis"},
-                         "startup": {"script": STARTUP, "timeout_seconds": 10},
+                         "startup": startup,
                          "variables": {"BOUND_REVISION": "retained-variable"}}
         reference = save(service, specification)
         name = vm_name("startup-order")
@@ -822,8 +827,7 @@ def test_saved_startup_precedes_entrypoint_on_create_cold_resume_and_fork(servic
                 expect_output(socket, b"approved startup output")
         assert any(path.endswith(f'/manifests/{image.rsplit("@", 1)[1]}') for path in requests)
 
-        changed = copy.deepcopy(specification)
-        changed["startup"]["script"] = "exit 99"
+        changed = {**specification, "startup": {**startup, "script": "exit 99"}}
         edited = request(service, "POST", f'/environments/{reference["environment_id"]}/changes', {
             "request_id": str(uuid.uuid4()), "base_revision_id": reference["revision_id"],
             "specification": changed, "reason": "shared edits must not retarget existing owners",

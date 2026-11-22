@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import uuid
 
 import pytest
@@ -63,8 +62,7 @@ def test_environment_revision_survives_shared_edits_resume_and_fork():
         vm = selected["id"]
         created.append(vm)
         first_generation = _environment(client, vm, reference)
-        changed = copy.deepcopy(specification)
-        changed["variables"]["BOUND_REVISION"] = "new-shared-head"
+        changed = {**specification, "variables": {"BOUND_REVISION": "new-shared-head"}}
         edited = _request(client, "POST", f'/environments/{reference["environment_id"]}/changes', {
             "request_id": str(uuid.uuid4()), "base_revision_id": reference["revision_id"],
             "specification": changed, "reason": "future creations only",

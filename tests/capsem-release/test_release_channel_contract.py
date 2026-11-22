@@ -23,6 +23,7 @@ import sys
 import tarfile
 import threading
 from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1076,7 +1077,7 @@ def test_live_manifest_only_treats_http_404_as_unpublished(
     def fail_with(code: int) -> Any:
         def missing(request: Any, *, timeout: int) -> Any:
             assert timeout == 60
-            raise DEPLOY_FRESHNESS.HTTPError(request.full_url, code, "failure", {}, None)
+            raise DEPLOY_FRESHNESS.HTTPError(request.full_url, code, "failure", Message(), None)
 
         return missing
 
@@ -1575,7 +1576,9 @@ def _serve_release_channel(
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            host, port = server.server_address
+            address = server.server_address
+            assert isinstance(address, tuple) and len(address) == 2
+            host, port = address
             yield f"http://{host}:{port}"
         finally:
             server.shutdown()

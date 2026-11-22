@@ -484,6 +484,8 @@ def test_observed_remote_mcp_protocol_pays_full_ledger_blackbox():
         ]
         assert len(mcp_tool_events) == 1
         assert mcp_tool_events[0]["tool_name"] == "fixture_lookup"
+        event_id = mcp_tool_events[0]["event_id"]
+        assert isinstance(event_id, str)
 
         sdk = subprocess.run(
             ["uv", "run", "--frozen", "--no-sync", "python", "-m", "tests.mcp_acceptance"],
@@ -491,7 +493,7 @@ def test_observed_remote_mcp_protocol_pays_full_ledger_blackbox():
             env={**{key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
                  "SDK_GATEWAY_URL": gateway.base_url, "SDK_GATEWAY_TOKEN": gateway.token,
                  "SDK_VM_ID": vm_id, "SDK_MCP_NONCE": nonce,
-                 "SDK_MCP_EVENT_ID": mcp_tool_events[0]["event_id"]},
+                 "SDK_MCP_EVENT_ID": event_id},
             capture_output=True, text=True, timeout=60, check=False,
         )
         assert sdk.returncode == 0, sdk.stdout + sdk.stderr
