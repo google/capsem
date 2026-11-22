@@ -5,7 +5,7 @@ import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {createServer} from '../src/server.js';
 import {authorization, capability, delegated} from './delegated-fixture.js';
-import {hypervisorInfo, provision, routeFixtures, sandbox} from './host-fixtures.js';
+import {hypervisorInfo, lifecycleSelection, provision, routeFixtures, sandbox} from './host-fixtures.js';
 
 interface RequestRecord {method: string; url: string; authorization?: string; body: Buffer}
 
@@ -271,6 +271,13 @@ describe('host-tools', () => {
     for (const call of calls) {
       const result = await client.callTool(call);
       expect(result.isError, `${call.name}: ${JSON.stringify(result.content)}`).not.toBe(true);
+    }
+    expect(requests.filter(request => request.url.startsWith('/vms/vm-1/readiness?')).map(request => request.url))
+      .toEqual(['/vms/vm-1/readiness?intent=start', '/vms/vm-1/readiness?intent=start', '/vms/vm-1/readiness?intent=fork']);
+    for (const action of ['start', 'resume', 'fork']) {
+      const mutation = requests.find(request => request.url === `/vms/vm-1/${action}`);
+      expect(mutation?.method).toBe('POST');
+      expect(JSON.parse(mutation?.body.toString() ?? '').expected).toEqual(lifecycleSelection);
     }
     expect(requests.some(request => request.url.includes('layers=exec%2Cnet'))).toBe(true);
     expect(requests.some(request => request.url === '/panics?since=1h&limit=4')).toBe(true);
