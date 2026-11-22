@@ -465,10 +465,6 @@ fn service_proxy_routes() -> Router<Arc<AppState>> {
         .route("/mcp/servers/{server_id}/tools/list", get(proxy::handle_proxy))
         .route("/mcp/servers/{server_id}/refresh", post(proxy::handle_proxy))
         .route(
-            "/mcp/servers/{server_id}/tools/{tool_id}/edit",
-            patch(proxy::handle_proxy),
-        )
-        .route(
             "/mcp/servers/{server_id}/tools/{tool_id}/call",
             post(proxy::handle_proxy),
         )

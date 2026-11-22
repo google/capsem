@@ -97,6 +97,7 @@ async fn gateway_retired_mcp_mutation_routes_are_not_forwarded() {
     let app = service_proxy_app("/tmp/capsem-gateway-must-not-connect.sock");
     for (method, uri) in [
         ("PUT", "/mcp/servers/local/edit"),
+        ("PATCH", "/mcp/servers/local/tools/echo/edit"),
         ("DELETE", "/mcp/servers/local/delete"),
     ] {
         let resp = app
@@ -271,7 +272,6 @@ async fn gateway_security_routes_are_explicitly_forwarded() {
         ("PATCH", "/mcp/default/edit"),
         ("GET", "/mcp/servers/local/tools/list"),
         ("POST", "/mcp/servers/local/refresh"),
-        ("PATCH", "/mcp/servers/local/tools/echo/edit"),
         ("POST", "/mcp/servers/local/tools/echo/call"),
         ("PUT", "/corp/edit"),
         ("GET", "/settings/info"),
