@@ -4611,6 +4611,56 @@
         }
       }
     },
+    "/vms/{id}/mcps/{server_id}/refresh": {
+      "post": {
+        "operationId": "refreshVmMcpServer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmMcpRefreshResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vms/{id}/mcps/{server_id}/tools": {
       "get": {
         "operationId": "listVmMcpTools",
@@ -15946,6 +15996,26 @@
           "Defunct",
           "Incompatible"
         ]
+      },
+      "VmMcpRefreshResponse": {
+        "type": "object",
+        "required": [
+          "vm_id",
+          "owner_generation",
+          "server_id"
+        ],
+        "properties": {
+          "owner_generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "vm_id": {
+            "type": "string"
+          }
+        }
       },
       "VmMcpServer": {
         "type": "object",

@@ -115,3 +115,11 @@ pub struct VmMcpToolsResponse {
     pub server_id: String,
     pub tools: Vec<VmMcpTool>,
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+pub struct VmMcpRefreshResponse {
+    pub vm_id: String,
+    #[schema(format = "uuid")]
+    pub owner_generation: String,
+    pub server_id: String,
+}
