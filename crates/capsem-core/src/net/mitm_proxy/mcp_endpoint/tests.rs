@@ -209,7 +209,7 @@ where
                 AggregatorMethod::CallTool { .. } => "call_tool",
                 AggregatorMethod::ReadResource { .. } => "read_resource",
                 AggregatorMethod::GetPrompt { .. } => "get_prompt",
-                AggregatorMethod::Refresh { .. } => "refresh",
+                AggregatorMethod::RefreshServer { .. } => "refresh_server",
                 AggregatorMethod::SandboxEnabled { .. } => "sandbox_enabled",
                 AggregatorMethod::Shutdown => "shutdown",
             };

@@ -63,7 +63,7 @@ fn env_duration_secs(key: &str, default_secs: u64) -> Duration {
 pub struct McpEndpointState {
     pub aggregator: AggregatorClient,
     builtin_ledger: Option<Arc<DbWriter>>,
-    builtin_servers: std::sync::RwLock<BTreeSet<String>>,
+    builtin_servers: BTreeSet<String>,
     policy: McpEndpointPolicy,
     pub inflight: Arc<tokio::sync::Semaphore>,
     pub timeouts: McpTimeouts,
@@ -108,7 +108,7 @@ impl McpEndpointState {
         Self {
             aggregator,
             builtin_ledger: None,
-            builtin_servers: std::sync::RwLock::new(BTreeSet::new()),
+            builtin_servers: BTreeSet::new(),
             policy: McpEndpointPolicy::Legacy {
                 security_rules,
                 plugin_policy,
@@ -134,7 +134,7 @@ impl McpEndpointState {
         Self {
             aggregator,
             builtin_ledger: None,
-            builtin_servers: std::sync::RwLock::new(BTreeSet::new()),
+            builtin_servers: BTreeSet::new(),
             policy: McpEndpointPolicy::Unified(policy),
             inflight,
             timeouts,
@@ -191,22 +191,12 @@ impl McpEndpointState {
     /// servers. Other endpoint users have no authority to write this ledger.
     pub fn with_builtin_ledger(mut self, ledger: Arc<DbWriter>, servers: BTreeSet<String>) -> Self {
         self.builtin_ledger = Some(ledger);
-        *self.builtin_servers.get_mut().expect("builtin server set poisoned") = servers;
+        self.builtin_servers = servers;
         self
     }
 
-    /// Replace the builtin server names after a refresh rebuilt the server list.
-    pub fn set_builtin_servers(&self, names: BTreeSet<String>) {
-        *self.builtin_servers.write().expect("builtin server set poisoned") = names;
-    }
-
     fn is_builtin_tool(&self, namespaced_tool: &str) -> bool {
-        parse_namespaced(namespaced_tool).is_some_and(|(server, _)| {
-            self.builtin_servers
-                .read()
-                .expect("builtin server set poisoned")
-                .contains(server)
-        })
+        parse_namespaced(namespaced_tool).is_some_and(|(server, _)| self.builtin_servers.contains(server))
     }
 
     /// Strip the reserved metadata from every tool result and record it only

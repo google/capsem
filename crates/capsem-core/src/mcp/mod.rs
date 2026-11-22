@@ -6,13 +6,10 @@ pub mod policy;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::mcp::policy::McpConfig;
-use capsem_proto::mcp_contracts::{
-    McpServerDef, McpToolDef, ToolAnnotations, BUILTIN_SERVER_NAME, BUILTIN_SERVER_SOURCE,
-};
+use capsem_proto::mcp_contracts::{McpServerDef, McpToolDef, BUILTIN_SERVER_NAME, BUILTIN_SERVER_SOURCE};
 
 /// Compute a CPU-proportional default for framed MCP in-flight handlers.
 ///
@@ -165,39 +162,6 @@ pub fn build_server_list_from_admitted_binary(
     servers
 }
 
-// ---------------------------------------------------------------------------
-// Tool cache with pinning (rug pull protection)
-// ---------------------------------------------------------------------------
-
-/// A cached tool entry with its pin hash.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ToolCacheEntry {
-    pub namespaced_name: String,
-    pub original_name: String,
-    pub description: Option<String>,
-    pub server_name: String,
-    pub annotations: Option<ToolAnnotations>,
-    pub pin_hash: String,
-    pub first_seen: String,
-    pub last_seen: String,
-    pub approved: bool,
-}
-
-/// A detected change in a tool's definition.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PinChange {
-    /// Tool exists in cache but hash changed (rug pull).
-    Changed {
-        namespaced_name: String,
-        old_hash: String,
-        new_hash: String,
-    },
-    /// New tool not previously seen.
-    New { namespaced_name: String },
-    /// Tool was in cache but no longer provided by server.
-    Removed { namespaced_name: String },
-}
-
 /// Compute a deterministic BLAKE3 hash of a tool's definition.
 /// Includes name, description, inputSchema, and annotations.
 pub fn compute_tool_hash(tool: &McpToolDef) -> String {
@@ -216,126 +180,6 @@ pub fn compute_tool_hash(tool: &McpToolDef) -> String {
         serde_json::to_writer(&mut hasher, ann).expect("tool annotations serialize into an infallible hash writer");
     }
     hasher.finalize().to_hex().to_string()
-}
-
-/// Detect changes between newly discovered tools and the cache.
-pub fn detect_pin_changes(new_tools: &[McpToolDef], cache: &[ToolCacheEntry]) -> Vec<PinChange> {
-    let mut changes = Vec::new();
-    let cache_map: HashMap<&str, &ToolCacheEntry> = cache.iter().map(|e| (e.namespaced_name.as_str(), e)).collect();
-
-    let mut seen = std::collections::HashSet::new();
-
-    for tool in new_tools {
-        let hash = compute_tool_hash(tool);
-        seen.insert(tool.namespaced_name.as_str());
-
-        match cache_map.get(tool.namespaced_name.as_str()) {
-            Some(cached) => {
-                if cached.pin_hash != hash {
-                    changes.push(PinChange::Changed {
-                        namespaced_name: tool.namespaced_name.clone(),
-                        old_hash: cached.pin_hash.clone(),
-                        new_hash: hash,
-                    });
-                }
-            }
-            None => {
-                changes.push(PinChange::New {
-                    namespaced_name: tool.namespaced_name.clone(),
-                });
-            }
-        }
-    }
-
-    // Check for removed tools
-    for cached in cache {
-        if !seen.contains(cached.namespaced_name.as_str()) {
-            changes.push(PinChange::Removed {
-                namespaced_name: cached.namespaced_name.clone(),
-            });
-        }
-    }
-
-    changes
-}
-
-/// Detect cross-server name collisions (same original_name from different servers).
-pub fn detect_name_collisions(tools: &[McpToolDef]) -> Vec<(String, Vec<String>)> {
-    let mut by_name: HashMap<&str, Vec<&str>> = HashMap::new();
-    for tool in tools {
-        by_name.entry(&tool.original_name).or_default().push(&tool.server_name);
-    }
-    by_name
-        .into_iter()
-        .filter(|(_, servers)| servers.len() > 1)
-        .map(|(name, servers)| (name.to_string(), servers.into_iter().map(String::from).collect()))
-        .collect()
-}
-
-/// Tool cache file path inside the capsem home dir.
-fn tool_cache_path() -> Option<std::path::PathBuf> {
-    capsem_foundation::paths::capsem_home_opt().map(|h| h.join("mcp_tool_cache.json"))
-}
-
-/// Save tool cache to disk.
-pub fn save_tool_cache(entries: &[ToolCacheEntry]) -> Result<(), String> {
-    let path = tool_cache_path().ok_or("HOME not set")?;
-    if let Some(parent) = path.parent() {
-        capsem_foundation::unix::fs::ensure_private_dir_restrict_existing(parent)
-            .map_err(|e| format!("prepare private cache directory: {e}"))?;
-    }
-    let json = serde_json::to_string_pretty(entries).map_err(|e| format!("serialize: {e}"))?;
-    capsem_foundation::unix::fs::atomic_write_private(&path, json.as_bytes()).map_err(|e| format!("write: {e}"))
-}
-
-/// Load tool cache from disk. Returns empty vec if file missing.
-pub fn load_tool_cache() -> Vec<ToolCacheEntry> {
-    let path = match tool_cache_path() {
-        Some(p) => p,
-        None => return Vec::new(),
-    };
-    match std::fs::read_to_string(&path) {
-        Ok(content) => serde_json::from_str(&content).unwrap_or_else(|e| {
-            warn!(error = %e, "failed to parse tool cache");
-            Vec::new()
-        }),
-        Err(_) => Vec::new(),
-    }
-}
-
-/// Build cache entries from current tool catalog.
-pub fn build_cache_entries(tools: &[McpToolDef], existing: &[ToolCacheEntry]) -> Vec<ToolCacheEntry> {
-    let now = capsem_foundation::time::format_rfc3339(std::time::SystemTime::now());
-    let existing_map: HashMap<&str, &ToolCacheEntry> =
-        existing.iter().map(|e| (e.namespaced_name.as_str(), e)).collect();
-
-    tools
-        .iter()
-        .map(|tool| {
-            let hash = compute_tool_hash(tool);
-            let prev = existing_map.get(tool.namespaced_name.as_str());
-            ToolCacheEntry {
-                namespaced_name: tool.namespaced_name.clone(),
-                original_name: tool.original_name.clone(),
-                description: tool.description.clone(),
-                server_name: tool.server_name.clone(),
-                annotations: tool.annotations.clone(),
-                pin_hash: hash.clone(),
-                first_seen: prev.map(|p| p.first_seen.clone()).unwrap_or_else(|| now.clone()),
-                last_seen: now.clone(),
-                approved: prev
-                    .map(|p| {
-                        // Stay approved only if hash hasn't changed
-                        if p.pin_hash == hash {
-                            p.approved
-                        } else {
-                            false
-                        }
-                    })
-                    .unwrap_or(false),
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]
