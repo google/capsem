@@ -15,7 +15,7 @@ use super::loader::{load_settings_document, write_local_settings_document};
 use super::provider_profile::ProviderRuleProfile;
 use super::security_rule_profile::{
     SecurityPluginConfig, SecurityRule, SecurityRuleAction, SecurityRuleManagedOperation, SecurityRuleManagedTarget,
-    SecurityRulePriority, SecurityRuleProfile, SecurityRuleSource, MANAGED_PERMISSION_PRIORITY,
+    SecurityRuleProfile, SecurityRuleSource,
 };
 use super::types::SettingsFile;
 use crate::mcp::policy::McpConfig;
@@ -168,56 +168,6 @@ impl SettingsPolicyEdit {
         )
     }
 
-    /// Allow, ask or block one tool of a configured MCP server, as a managed
-    /// `profiles.rules.*` rule.
-    pub fn set_mcp_tool_permission(
-        mut self,
-        corp: &SettingsFile,
-        server: &str,
-        tool: &str,
-        action: SecurityRuleAction,
-        actor: &str,
-    ) -> Result<PolicyMutationSummary, String> {
-        let action = mcp_permission_action(action)?;
-        validate_policy_target("mcp server", server)?;
-        validate_policy_target("mcp tool", tool)?;
-        let configured = McpConfig::merged(self.document.mcp.as_ref(), corp.mcp.as_ref());
-        ensure_mcp_server_configured(configured.as_ref(), server)?;
-
-        let managed = mcp_tool_target(server, tool);
-        let rule_key = match managed_rule_keys(&self.document.profiles.rules, &managed)?.first() {
-            Some(key) => key.clone(),
-            None => managed_mcp_rule_key(server, tool),
-        };
-        self.document.profiles.rules.insert(
-            rule_key.clone(),
-            SecurityRule {
-                name: rule_key.clone(),
-                action,
-                condition: managed
-                    .enforced_condition()
-                    .ok_or("an MCP tool permission has no enforced condition")?,
-                enabled: true,
-                detection_level: None,
-                priority: Some(SecurityRulePriority::Explicit(MANAGED_PERMISSION_PRIORITY)),
-                corp_locked: false,
-                reason: Some(format!("Settings-managed MCP tool permission for {server}/{tool}.")),
-                managed: Some(managed.clone()),
-                plugin_config: BTreeMap::new(),
-            },
-        );
-        self.commit(
-            actor,
-            EditTarget {
-                category: managed.category(),
-                target_kind: managed.target_kind(),
-                target_key: managed.target_key(),
-                operation: SecurityRuleManagedOperation::Permission.as_str(),
-                rule_id: Some(format!("profiles.rules.{rule_key}")),
-            },
-        )
-    }
-
     fn commit(self, actor: &str, target: EditTarget<'_>) -> Result<PolicyMutationSummary, String> {
         SecurityRuleProfile {
             default: self.document.default.clone(),
@@ -296,14 +246,6 @@ pub fn mcp_server_configured(config: Option<&McpConfig>, server: &str) -> bool {
     config.is_some_and(|config| config.servers.iter().any(|entry| entry.name == server))
 }
 
-fn ensure_mcp_server_configured(config: Option<&McpConfig>, server: &str) -> Result<(), String> {
-    if mcp_server_configured(config, server) {
-        Ok(())
-    } else {
-        Err(format!("MCP server {server} is not configured"))
-    }
-}
-
 fn mcp_tool_target(server: &str, tool: &str) -> SecurityRuleManagedTarget {
     SecurityRuleManagedTarget::McpTool {
         server: server.to_string(),
@@ -356,43 +298,6 @@ fn content_identity(path: &Path) -> Result<(String, u64), String> {
         format!("blake3:{}", capsem_crypto::blake3::hash(&bytes).to_hex()),
         bytes.len() as u64,
     ))
-}
-
-fn managed_mcp_rule_key(server: &str, tool: &str) -> String {
-    let mut key = format!(
-        "mcp_{}_{}_permission",
-        rule_key_fragment(server),
-        rule_key_fragment(tool)
-    );
-    if key.len() > 64 {
-        key.truncate(64);
-        while key.ends_with('_') || key.ends_with('-') {
-            key.pop();
-        }
-    }
-    key
-}
-
-fn rule_key_fragment(value: &str) -> String {
-    let mut output = String::new();
-    let mut last_was_sep = true;
-    for ch in value.chars() {
-        if ch.is_ascii_alphanumeric() {
-            output.push(ch.to_ascii_lowercase());
-            last_was_sep = false;
-        } else if !last_was_sep {
-            output.push('_');
-            last_was_sep = true;
-        }
-    }
-    while output.ends_with('_') {
-        output.pop();
-    }
-    if output.is_empty() {
-        "target".to_string()
-    } else {
-        output
-    }
 }
 
 #[cfg(test)]
