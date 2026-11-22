@@ -200,6 +200,8 @@ impl McpSpawnClient {
             .await
             .context("MCP spawn capability deadline")??;
         exchange.0.failed = false;
+        drop(exchange);
+        drop(wire);
         result.context("MCP spawn was denied")
     }
 }
