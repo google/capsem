@@ -1,4 +1,4 @@
-import { CatalogAvailability, CatalogRefreshError, EnvironmentDraftSchema, type CatalogStatus, type EnvironmentCatalogPin } from '@capsem/sdk';
+import { CatalogAvailability, CatalogRefreshError, EnvironmentDraftSchema, type CatalogStatus, type EnvironmentCapabilityDecision, type EnvironmentCatalogPin, type EnvironmentMcpPermissions } from '@capsem/sdk';
 import { environmentSections, type EnvironmentDraft, type McpCatalogInput } from './environment-editor';
 
 type SkillOrRuleSection = 'skills' | 'access' | 'detection';
@@ -54,6 +54,32 @@ export function mcpCatalogDraft(value: string) {
   } catch {
     return undefined;
   }
+}
+
+export function mcpPermissionServerIds(draft: NonNullable<EnvironmentDraft['mcps']>): string[] {
+  const ids = new Set([...Object.keys(draft.servers ?? {}), ...(draft.catalog?.selected ?? []).map(entry => entry.id)]);
+  ids.delete('local');
+  return ['local', ...[...ids].sort()];
+}
+
+export type McpPermissionChange = Pick<EnvironmentMcpPermissions, 'default' | 'enabled'>
+  | { tool: string; decision: EnvironmentCapabilityDecision | 'inherit' };
+
+export function stageMcpPermission(value: string, id: string, change: McpPermissionChange): string {
+  const draft = mcpCatalogDraft(value);
+  if (!draft) throw new Error('Check the configuration for MCP servers and permissions.');
+  if (!mcpPermissionServerIds(draft).includes(id)) throw new Error('Choose a configured MCP server.');
+  const permissions = { ...draft.permissions };
+  const current = Object.hasOwn(permissions, id) ? permissions[id] : {};
+  if ('tool' in change) {
+    if (!change.tool.trim() || /[\p{Cc}]/u.test(change.tool)) throw new Error('Enter a valid MCP tool name.');
+    const tools = Object.entries(current.tools ?? {}).filter(([name]) => name !== change.tool);
+    if (change.decision !== 'inherit') tools.push([change.tool, change.decision]);
+    permissions[id] = { ...current, tools: Object.fromEntries(tools) };
+  } else {
+    permissions[id] = { ...current, ...change };
+  }
+  return JSON.stringify({ ...draft, permissions }, null, 2);
 }
 
 export function stageMcpCatalogSelection(

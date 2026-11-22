@@ -5,6 +5,7 @@
   import { environmentSectionKeys, environmentSections, type EnvironmentFields } from '../../models/environment-editor';
   import { sessionActionError } from '../../models/session-action-error';
   import EnvironmentCatalogBrowser from './EnvironmentCatalogBrowser.svelte';
+  import EnvironmentMcpPermissions from './EnvironmentMcpPermissions.svelte';
   import EnvironmentPluginFields from './EnvironmentPluginFields.svelte';
   import EnvironmentRuleView from './EnvironmentRuleView.svelte';
   let { fields = $bindable(), pin, reference, savedMcpPins }: {
@@ -86,6 +87,7 @@
     <EnvironmentCatalogBrowser kind="skills" bind:sections={fields.sections} />
     <EnvironmentCatalogBrowser kind="rules" bind:sections={fields.sections} />
     <EnvironmentCatalogBrowser kind="mcp" bind:sections={fields.sections} {savedMcpPins} />
+    <EnvironmentMcpPermissions bind:value={fields.sections.mcps} />
     {#each environmentSectionKeys as key (key)}
       {#if key === 'plugins'}
       <EnvironmentPluginFields {reference} bind:value={fields.sections.plugins} />

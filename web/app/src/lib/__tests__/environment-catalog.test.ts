@@ -1,7 +1,7 @@
-import type { McpCatalogDetailResponse } from '@capsem/sdk';
+import { EnvironmentCapabilityDecision as Decision, type McpCatalogDetailResponse } from '@capsem/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { reviewedDraft, editableFields, environmentChanges } from '../models/environment-editor';
-import { currentCatalogSelection, removeMcpCatalogSelection, stageCatalogSelection, stageMcpCatalogSelection } from '../models/environment-catalog';
+import { currentCatalogSelection, mcpPermissionServerIds, removeMcpCatalogSelection, stageCatalogSelection, stageMcpCatalogSelection, stageMcpPermission } from '../models/environment-catalog';
 import { prepareMcpCatalogReview } from '../models/environment-mcp-review';
 
 const selection = {
@@ -13,6 +13,39 @@ const expected = {
     reference: selection.catalog_reference, digest: selection.resolved_digest,
   },
 };
+
+describe('MCP permissions in an editable draft', () => {
+  const mcps = {
+    catalog: { selected: [{ id: 'review', version: '2.0.0' }] },
+    servers: { search: { kind: 'remote' as const, url: 'https://search.example/mcp' } },
+    permissions: { review: { default: Decision.ASK }, search: { enabled: false } },
+  };
+  const value = JSON.stringify(mcps);
+
+  it('admits the built-in, inline, and selected catalog server identities only', () => {
+    expect(mcpPermissionServerIds(mcps)).toEqual(['local', 'review', 'search']);
+    expect(() => stageMcpPermission(value, 'removed', { default: Decision.BLOCK })).toThrow('Choose a configured MCP server');
+  });
+
+  it('stages a server default and tool override without changing launch definitions or other permissions', () => {
+    const fields = editableFields();
+    fields.name = 'review workspace';
+    const changed = stageMcpPermission(value, 'review', { enabled: false, default: Decision.BLOCK });
+    fields.sections.mcps = stageMcpPermission(changed, 'review', { tool: 'read', decision: Decision.ALLOW });
+    const staged = reviewedDraft(fields).mcps;
+    expect(staged).toEqual({ ...mcps, permissions: {
+      ...mcps.permissions, review: { enabled: false, default: Decision.BLOCK, tools: { read: Decision.ALLOW } },
+    } });
+  });
+
+  it('inherits the server default by removing only the named override', () => {
+    const changed = stageMcpPermission(value, 'review', { tool: 'read', decision: Decision.BLOCK });
+    const retained = stageMcpPermission(changed, 'review', { tool: 'write', decision: Decision.ASK });
+    const inherited = stageMcpPermission(retained, 'review', { tool: 'read', decision: 'inherit' });
+    expect(JSON.parse(inherited).permissions.review).toEqual({ default: Decision.ASK, tools: { write: Decision.ASK } });
+    expect(() => stageMcpPermission('{', 'review', { default: Decision.ASK })).toThrow('Check the configuration');
+  });
+});
 
 describe('catalog selections in an editable draft', () => {
   it('changes only the selected skill and puts the inspected snapshot in review', () => {
