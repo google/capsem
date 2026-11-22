@@ -866,6 +866,7 @@ async fn catalog_software_version_config_is_verified_and_applied_to_its_exact_im
         let manifest_digest = digest(&bytes);
         blobs.insert("/v2/team/image/manifests/stable".into(), bytes);
         blobs.insert(format!("/v2/team/image/blobs/{config_digest}"), config);
+        drop(blobs);
         manifest_digest
     };
     let parent = tempfile::tempdir().unwrap();
