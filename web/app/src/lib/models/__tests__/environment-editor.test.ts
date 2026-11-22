@@ -41,6 +41,20 @@ describe('environment editing', () => {
     }]);
   });
 
+  it('preserves explicit automatic update bounds and discards them when switching to manual', () => {
+    const bounds = { repository: 'registry.example/library/redis', max_version: '1.5.0' };
+    const fields = editableFields({ ...specification, image: {
+      ...specification.image!, update_policy: EnvironmentImageUpdatePolicy.AUTO, auto_update: bounds,
+    } });
+    expect(reviewedDraft(fields).image).toEqual({
+      reference: 'redis', update_policy: EnvironmentImageUpdatePolicy.AUTO, auto_update: bounds,
+    });
+    fields.imageUpdateMaximum = '';
+    expect(() => reviewedDraft(fields)).toThrow('maximum version');
+    fields.imageUpdates = EnvironmentImageUpdatePolicy.MANUAL;
+    expect(reviewedDraft(fields).image).toEqual({ reference: 'redis', update_policy: EnvironmentImageUpdatePolicy.MANUAL });
+  });
+
   it('edits saved MCP inputs using the catalog selector without copying launch fields', () => {
     const binding_id = '00000000-0000-4000-8000-000000000002';
     const saved: Parameters<typeof environmentDraft>[0] = {

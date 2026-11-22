@@ -24,6 +24,9 @@ describe('desktop session creation', () => {
     expect(sessionCreateRequest('saved', 2048, 2, null, environment)).toEqual({
       name: 'saved', persistent: true, ram_mb: 2048, cpus: 2, environment,
     });
+    expect(sessionCreateRequest('saved', 2048, 2, null, environment, true)).toEqual({
+      name: 'saved', persistent: true, ram_mb: 2048, cpus: 2, environment, follow_image_updates: true,
+    });
     expect(() => sessionCreateRequest('saved', 2048, 2, image, environment)).toThrow('either a saved environment or an image');
   });
 });

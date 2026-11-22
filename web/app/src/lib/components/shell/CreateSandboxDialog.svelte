@@ -102,7 +102,8 @@
       if (!savedMode && imageName && imagesError) throw new Error('Refresh the image catalog before creating this session.');
       const image = savedMode ? null : selectedSessionImage(images, imageName);
       const environment = savedMode ? selectedEnvironment?.environment : undefined;
-      const { id, name: finalName } = await vmStore.provision(sessionCreateRequest(trimmedName, ramMb, cpus, image, environment));
+      const followImageUpdates = savedMode && selectedEnvironment?.summary?.image?.auto_update != null;
+      const { id, name: finalName } = await vmStore.provision(sessionCreateRequest(trimmedName, ramMb, cpus, image, environment, followImageUpdates));
       tabStore.openVM(id, finalName, image ? (image.surface === ImageSurface.XPRA ? 'ui' : 'terminal') : undefined);
       creating = false;
       close(false);
@@ -148,6 +149,9 @@
           <div class="rounded-lg border border-line-2 p-3">
             <p class="text-sm font-medium text-foreground">{selectedEnvironment.summary.name}</p>
             <p class="text-xs text-muted-foreground-1 break-all">Revision {selectedEnvironment.environment.revision_id}</p>
+            {#if selectedEnvironment.summary.image?.auto_update}
+              <p class="text-xs text-muted-foreground-1">Automatic image updates through {selectedEnvironment.summary.image.auto_update.max_version}</p>
+            {/if}
           </div>
           {#if !browsingEnvironments}
             <button type="button" class="text-xs text-primary hover:underline disabled:opacity-50" disabled={creating}

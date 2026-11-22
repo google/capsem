@@ -23,6 +23,8 @@ export interface EnvironmentFields {
   description: string;
   image: string;
   imageUpdates: string;
+  imageUpdateRepository: string;
+  imageUpdateMaximum: string;
   hasStartup: boolean;
   script: string;
   timeout: number | undefined;
@@ -56,7 +58,8 @@ export function environmentDraft(specification: EnvironmentSpecification): Envir
   const { image, repositories, access, detection, skills, mcps, ...rest } = specification;
   return {
     ...rest,
-    ...(image ? { image: { reference: image.reference, ...(image.update_policy ? { update_policy: image.update_policy } : {}) } } : {}),
+    ...(image ? { image: { reference: image.reference, ...(image.update_policy ? { update_policy: image.update_policy } : {}),
+      ...(image.auto_update ? { auto_update: image.auto_update } : {}) } } : {}),
     ...(repositories ? { repositories: repositories.map(({ url, ref, destination }) => ({ url, ref, destination })) } : {}),
     ...(access ? { access: { ...access, catalog: catalogSelections(access.catalog) } } : {}),
     ...(detection ? { detection: { ...detection, catalog: catalogSelections(detection.catalog) } } : {}),
@@ -70,6 +73,8 @@ export function editableFields(specification?: EnvironmentSpecification): Enviro
   return {
     name: draft?.name ?? '', description: draft?.description ?? '', image: draft?.image?.reference ?? '',
     imageUpdates: draft?.image?.update_policy ?? 'manual',
+    imageUpdateRepository: draft?.image?.auto_update?.repository ?? '',
+    imageUpdateMaximum: draft?.image?.auto_update?.max_version ?? '',
     hasStartup: draft?.startup != null, script: draft?.startup?.script ?? '', timeout: draft?.startup?.timeout_seconds ?? 60,
     sections: Object.fromEntries(environmentSectionKeys.map(key => [key, JSON.stringify(draft?.[key] ?? (key === 'repositories' ? [] : {}), null, 2)])) as EnvironmentFields['sections'],
   };
@@ -79,6 +84,12 @@ export function reviewedDraft(fields: EnvironmentFields): EnvironmentDraft {
   const name = fields.name.trim();
   if (!name) throw new Error('Enter an environment name.');
   const reference = fields.image.trim();
+  const automatic = reference && fields.imageUpdates === 'auto';
+  const repository = fields.imageUpdateRepository.trim();
+  const max_version = fields.imageUpdateMaximum.trim();
+  if (automatic && (!repository || !max_version)) {
+    throw new Error('Enter an exact image repository and maximum version for automatic updates.');
+  }
   if (fields.hasStartup && !reference) throw new Error('Choose an image before adding a startup script.');
   if (fields.hasStartup && (!fields.script.trim() || !fields.timeout || !Number.isInteger(fields.timeout) || fields.timeout < 1)) {
     throw new Error('Enter a startup script and a positive timeout in seconds.');
@@ -92,7 +103,8 @@ export function reviewedDraft(fields: EnvironmentFields): EnvironmentDraft {
   }));
   const result = EnvironmentDraftSchema.safeParse({
     ...sections, name, description: fields.description,
-    ...(reference ? { image: { reference, update_policy: fields.imageUpdates } } : {}),
+    ...(reference ? { image: { reference, update_policy: fields.imageUpdates,
+      ...(automatic ? { auto_update: { repository, max_version } } : {}) } } : {}),
     ...(fields.hasStartup ? { startup: { script: fields.script, timeout_seconds: fields.timeout } } : {}),
   });
   if (!result.success) {

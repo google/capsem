@@ -56,7 +56,7 @@ view. Search by name, description, or image, then choose **Use** beside the
 environment you want. Enter a session name, choose resources, and select
 **Create**.
 
-The dialog shows the revision it will boot. Refreshing the library keeps the
+The dialog shows the selected revision. Refreshing the library keeps the
 selected revision. Choose **Change environment** and select the newer revision
 if you want to use it.
 
@@ -76,6 +76,14 @@ reason, then select **Approve image update**. This creates a new revision.
 Existing sandboxes keep their selected revision across restarts. Choose
 **Pinned** under **Image updates** to keep the current digest until you
 explicitly edit the image.
+
+For a versioned catalog image, select **Automatic** under **Image updates**.
+Enter the exact OCI repository and the highest software version you authorize.
+When you create a new sandbox from that environment, Capsem can save and use a
+new revision with a newer version from that repository within the limit.
+Existing sandboxes keep their revisions. For an existing CLI or SDK call that
+selects a revision explicitly, pass `--follow-image-updates` or
+`follow_image_updates` to use the saved policy.
 
 Open **Plugins** to inspect the settings that Capsem will use when this
 environment starts. The editor shows the effective modes for each supported

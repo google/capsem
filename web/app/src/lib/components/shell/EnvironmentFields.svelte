@@ -72,6 +72,16 @@
         <option value="auto">Automatic</option>
       </select>
     </div>
+    {#if fields.imageUpdates === 'auto' && fields.image.trim()}
+      <div class="space-y-1">
+        <label for={`${id}-image-update-repository`} class="text-sm font-medium">Update repository</label>
+        <input id={`${id}-image-update-repository`} class={input} bind:value={fields.imageUpdateRepository} autocomplete="off" />
+      </div>
+      <div class="space-y-1">
+        <label for={`${id}-image-update-maximum`} class="text-sm font-medium">Maximum version</label>
+        <input id={`${id}-image-update-maximum`} class={input} bind:value={fields.imageUpdateMaximum} autocomplete="off" />
+      </div>
+    {/if}
     {#if imageVersion}<p class="break-all text-xs text-muted-foreground-1 sm:col-span-2">Current image version {imageVersion}</p>{/if}
     {#if pin}<p class="break-all text-xs text-muted-foreground-1 sm:col-span-2">Current image digest {pin}</p>{/if}
   </div>
