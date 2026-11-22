@@ -46,12 +46,6 @@ pub(crate) const GROUPED_HELP: &str = "\
   \x1b[32;1mnetwork disconnect\x1b[0m  Disconnect a session from a network
   \x1b[32;1mnetwork logs\x1b[0m        Show a network's audit log (-f to follow)
 
-\x1b[36;1;4mMCP:\x1b[0m
-  \x1b[32;1mmcp servers\x1b[0m  List configured MCP servers with connection status
-  \x1b[32;1mmcp tools\x1b[0m    List discovered MCP tools across all servers
-  \x1b[32;1mmcp refresh\x1b[0m  Re-discover tools from all MCP servers
-  \x1b[32;1mmcp call\x1b[0m     Call an MCP tool
-
 \x1b[36;1;4mMisc:\x1b[0m
   \x1b[32;1mupdate\x1b[0m       Check for updates and install the latest version
   \x1b[32;1mdoctor\x1b[0m       Run diagnostic tests in a fresh session

@@ -124,11 +124,6 @@ CLI_ONLY: dict[str, str] = {
     "requests info": "operator access to the full frozen approval review",
     "requests list": "operator environment approval inbox",
     "requests resolve": "operator decision or authenticated requester withdrawal",
-    "mcp call": "operator gateway invocation without an equivalent host MCP tool",
-    "mcp refresh": "legacy global discovery command pending retirement",
-    "mcp servers": "legacy global server inventory pending retirement",
-    "mcp tools": "legacy global tool inventory pending retirement",
-    # MCP sub-namespace: not every entry has a tool
 }
 
 

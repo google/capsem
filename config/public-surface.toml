@@ -39,7 +39,7 @@ approved = [
 ]
 
 [capsem_cli]
-count = 45
+count = 41
 approved = [
   "assets ensure",
   "assets status",
@@ -57,10 +57,6 @@ approved = [
   "install",
   "list",
   "logs",
-  "mcp call",
-  "mcp refresh",
-  "mcp servers",
-  "mcp tools",
   "network connect",
   "network create",
   "network delete",

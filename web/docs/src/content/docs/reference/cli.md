@@ -99,12 +99,7 @@ immediately and leave workload settings pending until the VM's next start.
 Member traffic uses any protocol and bypasses HTTP inspection.
 See [network connections](/architecture/security/#network-connections).
 
-## MCP and standalone proxy
-
-`capsem mcp servers` lists configured servers; `capsem mcp tools [--server NAME]`
-lists tools; `capsem mcp refresh` rediscovers tools.
-`capsem mcp call SERVER__TOOL --args '{}'` sends JSON arguments through policy.
-See the [MCP reference](/reference/mcp/).
+## Standalone proxy
 
 `capsem proxy [--provider PROVIDER] [--bind IP] [--port PORT]` starts a VM-free
 model endpoint. Defaults: provider `openai`, bind `127.0.0.1`, and an available

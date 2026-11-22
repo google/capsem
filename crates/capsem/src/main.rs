@@ -39,7 +39,7 @@ pub(crate) fn lock_test_env() -> std::sync::MutexGuard<'static, ()> {
     TEST_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use clap::builder::styling::{AnsiColor, Color, Style, Styles};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -95,10 +95,6 @@ enum Commands {
     #[command(flatten)]
     Session(SessionCommands),
 
-    /// Manage MCP (Model Context Protocol) servers and tools
-    #[command(subcommand)]
-    Mcp(McpCommands),
-
     /// Inspect or repair VM assets
     #[command(subcommand)]
     Assets(AssetsCommands),
@@ -134,28 +130,6 @@ enum AssetsCommands {
         /// Output JSON
         #[arg(long)]
         json: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum McpCommands {
-    /// List configured MCP servers with connection status
-    Servers,
-    /// List discovered MCP tools across all servers
-    Tools {
-        /// Filter by server name
-        #[arg(long)]
-        server: Option<String>,
-    },
-    /// Re-discover tools from all MCP servers
-    Refresh,
-    /// Call an MCP tool by namespaced name
-    Call {
-        /// Namespaced tool name (e.g. github__search_repos)
-        name: String,
-        /// JSON arguments
-        #[arg(long, default_value = "{}")]
-        args: String,
     },
 }
 
@@ -1454,101 +1428,6 @@ async fn main() -> Result<()> {
         Commands::Proxy(args) => {
             let result = proxy_command::run(&client, args).await;
             client.finish_direct_request(result).await?;
-        }
-        Commands::Mcp(McpCommands::Servers) => {
-            let resp: ApiResponse<Vec<serde_json::Value>> = client.get("/mcp/servers/list").await?;
-            let servers = resp.into_result()?;
-            if servers.is_empty() {
-                println!("No MCP servers configured.");
-            } else {
-                #[allow(clippy::print_literal)]
-                {
-                    println!(
-                        "{:<20} {:<8} {:<10} {:<8} {}",
-                        "NAME", "ENABLED", "SOURCE", "TOOLS", "URL"
-                    );
-                }
-                for s in &servers {
-                    println!(
-                        "{:<20} {:<8} {:<10} {:<8} {}",
-                        s["name"].as_str().unwrap_or("-"),
-                        if s["enabled"].as_bool().unwrap_or(false) {
-                            "yes"
-                        } else {
-                            "no"
-                        },
-                        s["source"].as_str().unwrap_or("-"),
-                        s["tool_count"].as_u64().unwrap_or(0),
-                        s["url"].as_str().unwrap_or("-"),
-                    );
-                }
-            }
-        }
-        Commands::Mcp(McpCommands::Tools { server }) => {
-            let server_names: Vec<String> = if let Some(server_filter) = server {
-                vec![server_filter.clone()]
-            } else {
-                let resp: ApiResponse<Vec<serde_json::Value>> = client.get("/mcp/servers/list").await?;
-                resp.into_result()?
-                    .into_iter()
-                    .filter_map(|server| server["name"].as_str().map(ToOwned::to_owned))
-                    .collect()
-            };
-            let mut tools = Vec::new();
-            for server_name in server_names {
-                let resp: ApiResponse<Vec<serde_json::Value>> =
-                    client.get(&format!("/mcp/servers/{server_name}/tools/list")).await?;
-                tools.extend(resp.into_result()?);
-            }
-            if tools.is_empty() {
-                println!("No MCP tools discovered.");
-            } else {
-                #[allow(clippy::print_literal)]
-                {
-                    println!("{:<40} {:<20} {:<10} {}", "TOOL", "SERVER", "APPROVED", "DESCRIPTION");
-                }
-                for t in &tools {
-                    let desc = t["description"].as_str().unwrap_or("-");
-                    let short_desc = session_display::table_prefix(desc, 60);
-                    println!(
-                        "{:<40} {:<20} {:<10} {}",
-                        t["namespaced_name"].as_str().unwrap_or("-"),
-                        t["server_name"].as_str().unwrap_or("-"),
-                        if t["approved"].as_bool().unwrap_or(false) {
-                            "yes"
-                        } else {
-                            "no"
-                        },
-                        short_desc,
-                    );
-                }
-            }
-        }
-        Commands::Mcp(McpCommands::Refresh) => {
-            let resp: ApiResponse<Vec<serde_json::Value>> = client.get("/mcp/servers/list").await?;
-            for server in resp.into_result()? {
-                if let Some(server_name) = server["name"].as_str() {
-                    let refresh: ApiResponse<serde_json::Value> = client
-                        .post(&format!("/mcp/servers/{server_name}/refresh"), &serde_json::json!({}))
-                        .await?;
-                    refresh.into_result()?;
-                }
-            }
-            println!("MCP tools refreshed.");
-        }
-        Commands::Mcp(McpCommands::Call { name, args }) => {
-            let (server_name, tool_name) = name
-                .split_once("__")
-                .ok_or_else(|| anyhow!("MCP tool calls must use namespaced names like server__tool; got {name}"))?;
-            let arguments: serde_json::Value = serde_json::from_str(args).context("invalid JSON arguments")?;
-            let resp: ApiResponse<serde_json::Value> = client
-                .post(
-                    &format!("/mcp/servers/{server_name}/tools/{tool_name}/call"),
-                    &arguments,
-                )
-                .await?;
-            let result = resp.into_result()?;
-            println!("{}", serde_json::to_string_pretty(&result)?);
         }
         Commands::Misc(
             MiscCommands::Version
