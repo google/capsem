@@ -457,6 +457,8 @@ describe('api', () => {
     });
 
     it('does not expose retired MCP policy or settings mutators', () => {
+      expect('updateMcpDefaultPermission' in api).toBe(false);
+      expect('updateMcpToolPermission' in api).toBe(false);
       expect('updateMcpServer' in api).toBe(false);
       expect('upsertMcpServer' in api).toBe(false);
       expect('deleteMcpServer' in api).toBe(false);
@@ -677,124 +679,6 @@ describe('api', () => {
       const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
       expect(call[0]).toBe(api.getBaseUrl() + '/plugins/credential_broker/credentials/reload');
       expect(call[1].method).toBe('POST');
-    });
-  });
-
-  // ---- MCP runtime ----
-
-  describe('MCP runtime', () => {
-    beforeEach(async () => {
-      mockFetch
-        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
-        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
-        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
-      await api.init();
-    });
-
-    it('getMcpServers sends GET /mcp/servers/list', async () => {
-      const servers = [{ name: 'srv', url: 'http://x', enabled: true }];
-      mockFetch.mockReturnValueOnce(jsonResponse(servers));
-      const result = await api.getMcpServers();
-      expect(result).toEqual(servers);
-      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
-      expect(call[0]).toBe(api.getBaseUrl() + '/mcp/servers/list');
-    });
-
-    it('getMcpServers returns [] when disconnected', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('fail'));
-      await api.init(); // disconnect
-      const result = await api.getMcpServers();
-      expect(result).toEqual([]);
-    });
-
-    it('getMcpDefaultPermission sends GET /mcp/default/info', async () => {
-      mockFetch
-        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
-        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
-        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
-      await api.init();
-
-      const permission = { action: 'allow', source: 'default', rule_id: 'default.mcp' };
-      mockFetch.mockReturnValueOnce(jsonResponse(permission));
-      const result = await api.getMcpDefaultPermission();
-      expect(result).toEqual(permission);
-      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
-      expect(call[0]).toBe(api.getBaseUrl() + '/mcp/default/info');
-    });
-
-    it('getMcpTools sends GET /mcp/servers/{server_id}/tools/list', async () => {
-      // Re-connect after the disconnected test above.
-      mockFetch
-        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
-        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
-        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
-      await api.init();
-
-      const tools = [{ namespaced_name: 'bash', server_name: 'system' }];
-      mockFetch.mockReturnValueOnce(jsonResponse(tools));
-      const result = await api.getMcpTools('system');
-      expect(result).toEqual(tools);
-      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
-      expect(call[0]).toBe(api.getBaseUrl() + '/mcp/servers/system/tools/list');
-    });
-
-    it('refreshMcpTools sends POST /mcp/servers/{server_id}/refresh', async () => {
-      mockFetch
-        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
-        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
-        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
-      await api.init();
-
-      mockFetch.mockReturnValueOnce(jsonResponse(null));
-      await api.refreshMcpTools('my-server');
-      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
-      expect(call[0]).toBe(api.getBaseUrl() + '/mcp/servers/my-server/refresh');
-      expect(call[1].method).toBe('POST');
-    });
-
-    it('updateMcpToolPermission sends PATCH /mcp/servers/{server_id}/tools/{tool_id}/edit', async () => {
-      mockFetch
-        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
-        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
-        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
-      await api.init();
-
-      mockFetch.mockReturnValueOnce(jsonResponse(null));
-      await api.updateMcpToolPermission('local', 'bash', 'ask');
-      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
-      expect(call[0]).toBe(api.getBaseUrl() + '/mcp/servers/local/tools/bash/edit');
-      expect(call[1].method).toBe('PATCH');
-      expect(JSON.parse(call[1].body)).toEqual({ action: 'ask' });
-    });
-
-    it('updateMcpDefaultPermission sends PATCH /mcp/default/edit', async () => {
-      mockFetch
-        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
-        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
-        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
-      await api.init();
-
-      mockFetch.mockReturnValueOnce(jsonResponse(null));
-      await api.updateMcpDefaultPermission('block');
-      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
-      expect(call[0]).toBe(api.getBaseUrl() + '/mcp/default/edit');
-      expect(call[1].method).toBe('PATCH');
-      expect(JSON.parse(call[1].body)).toEqual({ action: 'block' });
-    });
-
-    it('callMcpTool sends POST /mcp/servers/{server_id}/tools/{tool_id}/call', async () => {
-      mockFetch
-        .mockReturnValueOnce(jsonResponse({ ok: true, version: '1.0.0', service_socket: '/tmp/s' }))
-        .mockReturnValueOnce(jsonResponse({ token: 'tok' }))
-        .mockReturnValueOnce(jsonResponse({ service: 'running', gateway_version: '1.0.0', vm_count: 0, vms: [], resource_summary: null }));
-      await api.init();
-
-      mockFetch.mockReturnValueOnce(jsonResponse({ result: 'ok' }));
-      const result = await api.callMcpTool('local', 'bash', { command: 'ls' });
-      expect(result).toEqual({ result: 'ok' });
-      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
-      expect(call[0]).toBe(api.getBaseUrl() + '/mcp/servers/local/tools/bash/call');
-      expect(JSON.parse(call[1].body)).toEqual({ command: 'ls' });
     });
   });
 

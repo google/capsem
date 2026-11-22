@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: Manage desktop MCP servers and tool permissions from Settings → Environments, with review before saving each environment revision.
 - Added: Add, edit, and remove custom access and detection rules in the desktop environment editor, with exact rule changes shown before saving.
 - Added: Select reviewed package registry reads and see their domains in the desktop environment editor before saving.
 - Added: Edit ordinary environment variables in the desktop and review exact empty or multiline values before saving.

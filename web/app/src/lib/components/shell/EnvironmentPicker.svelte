@@ -5,7 +5,7 @@
   import { sessionActionError } from '../../models/session-action-error';
 
   let { onselect, onedit, disabled = false, refreshVersion = 0 }: {
-    onselect: (item: EnvironmentListItem) => void;
+    onselect?: (item: EnvironmentListItem) => void;
     onedit: (reference: EnvironmentRevisionReference | null) => void;
     disabled?: boolean;
     refreshVersion?: number;
@@ -89,9 +89,9 @@
                 <button type="button" class="text-xs text-primary hover:underline focus-visible:outline-primary disabled:opacity-50"
                   aria-label={`${row.archived ? 'Inspect' : 'Edit'} ${row.summary.name}`} onkeydown={onkey}
                   onclick={() => onedit(row.environment)} {disabled}>{row.archived ? 'Inspect' : 'Edit'}</button>
-                {#if !row.archived}
+                {#if !row.archived && onselect}
                   <button type="button" class="text-xs text-primary hover:underline focus-visible:outline-primary disabled:opacity-50"
-                    aria-label={`Use ${row.summary.name}`} onkeydown={onkey} onclick={() => onselect(row)} {disabled}>Use</button>
+                    aria-label={`Use ${row.summary.name}`} onkeydown={onkey} onclick={() => onselect?.(row)} {disabled}>Use</button>
                 {/if}
               </div>
             </div>

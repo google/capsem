@@ -32,10 +32,6 @@ import type {
   SettingsResponse,
 } from './types/settings';
 import type {
-  McpDefaultPermission,
-  McpServerInfo,
-  McpToolInfo,
-  ToolPermission,
   FileListResponse,
   FileContentResult,
   FileUploadResponse,
@@ -1006,73 +1002,6 @@ export async function getCredentialBrokerInfo(): Promise<CredentialBrokerInfo> {
 
 export async function reloadCredentialBrokerStore(): Promise<CredentialBrokerInfo> {
   const resp = await _post('/plugins/credential_broker/credentials/reload', {});
-  return await resp.json();
-}
-
-// -- MCP --
-
-/** List configured MCP servers with tool counts (runtime). */
-export async function getMcpServers(): Promise<McpServerInfo[]> {
-  if (!_connected) return [];
-  try {
-    const resp = await _get('/mcp/servers/list');
-    return await resp.json();
-  } catch (err) {
-    if (isNetworkError(err)) return [];
-    throw err;
-  }
-}
-
-/** Read the default MCP tool permission and where it comes from. */
-export async function getMcpDefaultPermission(): Promise<McpDefaultPermission> {
-  const resp = await _get('/mcp/default/info');
-  return await resp.json();
-}
-
-/** List discovered MCP tools with their effective permission. */
-export async function getMcpTools(serverId: string): Promise<McpToolInfo[]> {
-  if (!_connected) return [];
-  try {
-    const resp = await _get(`/mcp/servers/${encodeURIComponent(serverId)}/tools/list`);
-    return await resp.json();
-  } catch (err) {
-    if (isNetworkError(err)) return [];
-    throw err;
-  }
-}
-
-/** Re-discover tools from an MCP server. */
-export async function refreshMcpTools(serverId: string): Promise<void> {
-  await _post(`/mcp/servers/${encodeURIComponent(serverId)}/refresh`);
-}
-
-/** Edit the default MCP tool permission in the user's settings.toml. */
-export async function updateMcpDefaultPermission(action: ToolPermission): Promise<void> {
-  await _patch('/mcp/default/edit', { action });
-}
-
-/** Edit one MCP tool's permission in the user's settings.toml. */
-export async function updateMcpToolPermission(
-  serverId: string,
-  toolId: string,
-  action: ToolPermission,
-): Promise<void> {
-  await _patch(
-    `/mcp/servers/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(toolId)}/edit`,
-    { action },
-  );
-}
-
-/** Call a built-in MCP file tool. */
-export async function callMcpTool(
-  serverId: string,
-  toolId: string,
-  args: Record<string, unknown>,
-): Promise<unknown> {
-  const resp = await _post(
-    `/mcp/servers/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(toolId)}/call`,
-    args,
-  );
   return await resp.json();
 }
 

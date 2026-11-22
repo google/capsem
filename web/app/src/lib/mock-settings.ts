@@ -2,8 +2,6 @@
 // backend contract.
 
 import {
-  MOCK_MCP_SERVERS,
-  MOCK_MCP_TOOLS,
   buildMockTree,
   mockSettings,
   recomputeEnabled,
@@ -11,8 +9,6 @@ import {
 import type { SettingsResponse } from './types/settings';
 
 export {
-  MOCK_MCP_SERVERS,
-  MOCK_MCP_TOOLS,
   buildMockTree,
   mockSettings,
   recomputeEnabled,
