@@ -254,6 +254,67 @@ async fn duplicate_tool_definitions_are_advertised_once() {
 }
 
 #[tokio::test]
+async fn scoped_refresh_publishes_only_a_successful_selected_catalog() {
+    use capsem_proto::mcp_aggregator::McpServerRefreshOutcome;
+    use std::sync::RwLock;
+
+    let harness = crate::test_support::spawn_recording_mcp_server().await.unwrap();
+    let mut selected = local_http_mcp_def(harness.url.clone(), None);
+    selected.name = "selected".into();
+    let mut sibling = selected.clone();
+    sibling.name = "sibling".into();
+    let mut disabled = selected.clone();
+    disabled.name = "disabled".into();
+    disabled.enabled = false;
+    let mut manager = McpServerManager::new(
+        vec![selected.clone(), sibling.clone(), disabled],
+        reqwest::Client::new(),
+    );
+    manager.connect_and_initialize(&selected).await.unwrap();
+    manager.connect_and_initialize(&sibling).await.unwrap();
+    for tool in &mut manager.tool_catalog {
+        tool.description = Some(format!("previous {}", tool.server_name));
+    }
+    let manager = RwLock::new(manager);
+    assert_eq!(
+        discovery::refresh_server(&manager, "selected").await,
+        McpServerRefreshOutcome::Refreshed
+    );
+    assert_eq!(
+        discovery::refresh_server(&manager, "disabled").await,
+        McpServerRefreshOutcome::Disabled
+    );
+    assert_eq!(
+        discovery::refresh_server(&manager, "missing").await,
+        McpServerRefreshOutcome::NotConfigured
+    );
+
+    let snapshot = || {
+        manager
+            .read()
+            .unwrap()
+            .tool_catalog
+            .iter()
+            .map(|tool| (tool.server_name.clone(), tool.description.clone().unwrap()))
+            .collect::<HashMap<_, _>>()
+    };
+    let after_success = snapshot();
+    assert_eq!(
+        after_success["selected"],
+        "Echo one message and record the received arguments"
+    );
+    assert_eq!(after_success["sibling"], "previous sibling");
+
+    manager.write().unwrap().running.remove("selected").unwrap();
+    drop(harness);
+    assert_eq!(
+        discovery::refresh_server(&manager, "selected").await,
+        McpServerRefreshOutcome::Failed
+    );
+    assert_eq!(snapshot(), after_success);
+}
+
+#[tokio::test]
 async fn local_http_mcp_e2e_uses_brokered_oauth_and_records_tool_call() {
     let _lock = TEST_ENV_LOCK.lock().await;
     let dir = tempfile::tempdir().unwrap();

@@ -32,7 +32,7 @@ use tracing::{debug, error, info, warn};
 use capsem_proto::mcp_aggregator::*;
 use capsem_proto::mcp_contracts::McpServerDef;
 
-use crate::server_manager::McpServerManager;
+use crate::server_manager::{discovery, McpServerManager};
 
 async fn write_bounded_response<W: tokio::io::AsyncWrite + Unpin>(
     writer: &mut W,
@@ -177,15 +177,30 @@ pub async fn run(vm_id: String, trace_id: String) -> Result<()> {
             let gate = definitions_gate.clone();
             let tx_h = resp_tx.clone();
             handlers.spawn(async move {
-                let resp = if matches!(
-                    req.method,
-                    AggregatorMethod::Refresh { .. } | AggregatorMethod::SandboxEnabled { .. }
-                ) {
-                    let _change = gate.lock().await;
-                    handle_request(&mgr_h, req).await
-                } else {
-                    start_sandbox_servers(&mgr_h, &gate, &req.method).await;
-                    handle_request(&mgr_h, req).await
+                let resp = match req.method {
+                    AggregatorMethod::RefreshServer { .. } => {
+                        let id = req.id;
+                        let refresh = async {
+                            let _change = gate.lock().await;
+                            handle_request(&mgr_h, req).await
+                        };
+                        tokio::time::timeout(discovery::REFRESH_TIMEOUT, refresh)
+                            .await
+                            .unwrap_or(AggregatorResponse {
+                                id,
+                                body: AggregatorResult::ServerRefresh {
+                                    outcome: McpServerRefreshOutcome::Failed,
+                                },
+                            })
+                    }
+                    AggregatorMethod::Refresh { .. } | AggregatorMethod::SandboxEnabled { .. } => {
+                        let _change = gate.lock().await;
+                        handle_request(&mgr_h, req).await
+                    }
+                    _ => {
+                        start_sandbox_servers(&mgr_h, &gate, &req.method).await;
+                        handle_request(&mgr_h, req).await
+                    }
                 };
                 if tx_h.send(resp).await.is_err() {
                     debug!("aggregator writer channel closed; dropping response");
@@ -281,7 +296,7 @@ async fn start_sandbox_servers(
         manager
             .write()
             .expect("manager rwlock poisoned")
-            .publish_sandbox(staged);
+            .publish_staged_servers(staged);
     }
 }
 
@@ -473,6 +488,13 @@ async fn handle_request(manager: &Arc<RwLock<McpServerManager>>, req: Aggregator
                 body: AggregatorResult::Ok { ok: true },
             }
         }
+
+        AggregatorMethod::RefreshServer { server_id } => AggregatorResponse {
+            id,
+            body: AggregatorResult::ServerRefresh {
+                outcome: discovery::refresh_server(manager, &server_id).await,
+            },
+        },
 
         AggregatorMethod::SandboxEnabled { enabled } => {
             let result = manager

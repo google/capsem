@@ -16,6 +16,7 @@ use anyhow::{bail, Context, Result};
 use capsem_mcp_transport::http_transport::BrokerHttpClient;
 use capsem_mcp_transport::native_worker::McpSpawnClient;
 use capsem_proto::mcp_worker::MCP_SERVER_HEADER;
+pub(crate) mod discovery;
 mod http_client;
 mod http_get;
 mod http_pending;
@@ -304,7 +305,7 @@ impl McpServerManager {
         (!definitions.is_empty()).then(|| self.replacement(definitions))
     }
 
-    pub(crate) fn publish_sandbox(&mut self, staged: Self) {
+    pub(crate) fn publish_staged_servers(&mut self, staged: Self) {
         let attempted: HashSet<_> = staged
             .definitions
             .iter()
@@ -312,13 +313,7 @@ impl McpServerManager {
             .collect();
         let keep = |server: &str| !attempted.contains(server);
         self.running.retain(|server, _| keep(server));
-        self.tool_catalog.retain(|tool| keep(&tool.server_name));
-        self.resource_catalog.retain(|resource| keep(&resource.server_name));
-        self.prompt_catalog.retain(|prompt| keep(&prompt.server_name));
-        self.tool_names
-            .retain(|name| parse_namespaced(name).is_none_or(|(server, _)| keep(server)));
-        self.resource_routing.retain(|_, server| keep(server));
-        self.prompt_routing.retain(|_, server| keep(server));
+        self.retain_catalog(keep);
         self.running.extend(staged.running);
         self.tool_catalog.extend(staged.tool_catalog);
         self.resource_catalog.extend(staged.resource_catalog);
@@ -332,6 +327,16 @@ impl McpServerManager {
                 .into_iter()
                 .map(|definition| (definition.name, Instant::now())),
         );
+    }
+
+    fn retain_catalog(&mut self, keep: impl Fn(&str) -> bool) {
+        self.tool_catalog.retain(|tool| keep(&tool.server_name));
+        self.resource_catalog.retain(|resource| keep(&resource.server_name));
+        self.prompt_catalog.retain(|prompt| keep(&prompt.server_name));
+        self.tool_names
+            .retain(|name| parse_namespaced(name).is_none_or(|(server, _)| keep(server)));
+        self.resource_routing.retain(|_, server| keep(server));
+        self.prompt_routing.retain(|_, server| keep(server));
     }
 
     pub(crate) fn update_sandbox_enabled(&mut self, enabled: &[bool]) -> Result<()> {
@@ -358,7 +363,7 @@ impl McpServerManager {
             }
         }
         if !disabled.is_empty() {
-            self.publish_sandbox(self.replacement(disabled));
+            self.publish_staged_servers(self.replacement(disabled));
         }
         Ok(())
     }
@@ -372,6 +377,10 @@ impl McpServerManager {
     /// only; subsequent peers are pure dispatch backends so we don't pay
     /// the `tools/list`/`resources/list`/`prompts/list` cost N times.
     pub(crate) async fn connect_and_initialize(&mut self, def: &McpServerDef) -> Result<()> {
+        self.connect_with_catalog(def, false).await
+    }
+
+    async fn connect_with_catalog(&mut self, def: &McpServerDef, fresh: bool) -> Result<()> {
         // Stdio servers can be pooled; HTTP transports already multiplex
         // via HTTP/2 so additional peers buy nothing at the transport
         // level. Clamp `pool_size` to ≥ 1 (and to 1 for HTTP).
@@ -393,122 +402,13 @@ impl McpServerManager {
         } else {
             self.connect_http(def).await?
         };
-        let client = &server.client;
-        let discovery = async {
-            (
-                client.list_all_tools().await,
-                client.list_all_resources().await,
-                client.list_all_prompts().await,
-            )
-        };
-        // A sandbox peer may leave discovery unanswered. Publish its complete
-        // catalog only after discovery returns, so timeout leaves no routes
-        // for a peer that was never registered.
-        let (tools, resources, prompts) = if def.sandbox_slot.is_some() {
-            tokio::time::timeout(capsem_mcp_transport::native_worker::STARTUP_TIMEOUT, discovery)
-                .await
-                .context("sandbox MCP catalog deadline")?
+        let peer = server.client.peer();
+        let catalog = if fresh {
+            discovery::Catalog::fresh(peer).await?
         } else {
-            discovery.await
+            discovery::Catalog::initial(peer, def).await?
         };
-
-        // Fetch tools with automatic pagination
-        match tools {
-            Ok(tools) => {
-                for tool in tools {
-                    let name = tool.name.as_ref();
-                    if name.is_empty() {
-                        continue;
-                    }
-                    let ns_name = namespace_name(&def.name, name);
-                    if !self.tool_names.insert(ns_name.clone()) {
-                        warn!(
-                            server = %def.name,
-                            tool = name,
-                            "duplicate MCP tool definition ignored"
-                        );
-                        continue;
-                    }
-
-                    let annotations = tool.annotations.as_ref().map(|a| ToolAnnotations {
-                        title: a.title.clone(),
-                        read_only_hint: a.read_only_hint.unwrap_or(false),
-                        destructive_hint: a.destructive_hint.unwrap_or(true),
-                        idempotent_hint: a.idempotent_hint.unwrap_or(false),
-                        open_world_hint: a.open_world_hint.unwrap_or(true),
-                    });
-
-                    let input_schema = serde_json::to_value(&*tool.input_schema).unwrap_or(serde_json::json!({}));
-
-                    self.tool_catalog.push(McpToolDef {
-                        namespaced_name: ns_name.clone(),
-                        original_name: name.to_string(),
-                        description: tool.description.as_ref().map(|d| d.to_string()),
-                        input_schema,
-                        server_name: def.name.clone(),
-                        annotations,
-                        timeout_secs: None,
-                    });
-                }
-            }
-            Err(e) => {
-                warn!(server = %def.name, error = %e, "failed to list tools");
-            }
-        }
-
-        // Fetch resources (optional)
-        match resources {
-            Ok(resources) => {
-                for resource in resources {
-                    let uri = resource.uri.as_str();
-                    if uri.is_empty() {
-                        continue;
-                    }
-                    let ns_uri = namespace_resource_uri(&def.name, uri);
-                    self.resource_catalog.push(McpResourceDef {
-                        namespaced_uri: ns_uri.clone(),
-                        original_uri: uri.to_string(),
-                        name: Some(resource.name.clone()),
-                        description: resource.description.clone(),
-                        mime_type: resource.mime_type.clone(),
-                        server_name: def.name.clone(),
-                    });
-                    self.resource_routing.insert(ns_uri, def.name.clone());
-                }
-            }
-            Err(e) => {
-                debug!(server = %def.name, error = %e, "failed to list resources (may not be supported)");
-            }
-        }
-
-        // Fetch prompts (optional)
-        match prompts {
-            Ok(prompts) => {
-                for prompt in prompts {
-                    let name = prompt.name.as_str();
-                    if name.is_empty() {
-                        continue;
-                    }
-                    let ns_name = namespace_name(&def.name, name);
-                    let arguments: Vec<serde_json::Value> = prompt
-                        .arguments
-                        .as_ref()
-                        .map(|args| args.iter().filter_map(|a| serde_json::to_value(a).ok()).collect())
-                        .unwrap_or_default();
-                    self.prompt_catalog.push(McpPromptDef {
-                        namespaced_name: ns_name.clone(),
-                        original_name: name.to_string(),
-                        description: prompt.description.clone(),
-                        arguments,
-                        server_name: def.name.clone(),
-                    });
-                    self.prompt_routing.insert(ns_name, def.name.clone());
-                }
-            }
-            Err(e) => {
-                debug!(server = %def.name, error = %e, "failed to list prompts (may not be supported)");
-            }
-        }
+        self.store_catalog(&def.name, catalog);
 
         // Catalog discovery is done. Build the pool: peers[0] is the
         // already-connected `client`; peers[1..pool_size] are spawned now
