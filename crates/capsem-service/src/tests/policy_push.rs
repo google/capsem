@@ -7,8 +7,8 @@
 use super::*;
 use crate::tests::OperatorRequestExt;
 
-use crate::mcp_routes::{handle_mcp_default_edit, McpPermissionEditRequest};
 use crate::plugin_routes::{handle_plugin_update, PluginUpdate};
+use crate::policy_mutation::{apply_policy_mutation, MutationRoute};
 use capsem_core::net::policy_config::{ActivePolicyFile, DetectionLevel, SecurityPluginMode, SecurityRuleAction};
 
 const WIKI_SERVER: &str = "[[mcp.servers]]\nname = \"wiki\"\nurl = \"https://wiki.example.invalid/mcp\"\n";
@@ -96,8 +96,23 @@ fn active_policy(session_dir: &StdPath) -> ActivePolicyFile {
     toml::from_str(&std::fs::read_to_string(session_dir.join("vm/active_policy.toml")).unwrap()).unwrap()
 }
 
-fn permission(action: SecurityRuleAction) -> Json<McpPermissionEditRequest> {
-    Json(McpPermissionEditRequest { action })
+async fn edit_mcp_default(
+    state: Arc<ServiceState>,
+    action: SecurityRuleAction,
+) -> Result<capsem_logger::PolicyMutationEvent, AppError> {
+    let route = MutationRoute {
+        name: "mcp_default_test",
+        target_kind: "mcp_default",
+        target_key: "default.mcp",
+        operation: "permission",
+    };
+    apply_policy_mutation(
+        &state,
+        &crate::tests::operator_actor(),
+        route,
+        move |edit, corp, actor| edit.set_mcp_default_permission(corp, action, actor),
+    )
+    .await
 }
 
 /// A plugin edit as a client sends it.
@@ -118,13 +133,9 @@ async fn every_edit_route_materializes_and_reloads_running_vms() {
     // One IPC connection per mutation route below.
     let process = spawn_fake_process_reload_ack(&uds_path(&state, "push-vm"), 2);
 
-    let _ = handle_mcp_default_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        permission(SecurityRuleAction::Block),
-    )
-    .await
-    .expect("mcp default edit");
+    let _ = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
+        .await
+        .expect("mcp default edit");
     assert_eq!(
         active_policy(session_dir).user_rules.default["mcp"].action,
         SecurityRuleAction::Block,
@@ -206,13 +217,9 @@ async fn a_reload_acknowledging_another_active_policy_fails_the_push() {
         Box::pin(async move { reply })
     });
 
-    let error = handle_mcp_default_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        permission(SecurityRuleAction::Block),
-    )
-    .await
-    .expect_err("an acknowledgement of another policy is not this edit applied");
+    let error = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
+        .await
+        .expect_err("an acknowledgement of another policy is not this edit applied");
     assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(
         error
@@ -250,13 +257,9 @@ async fn a_reload_ack_from_a_replaced_generation_cannot_update_its_broker() {
         }
     });
 
-    let error = handle_mcp_default_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        permission(SecurityRuleAction::Block),
-    )
-    .await
-    .expect_err("a stale generation cannot publish into its replacement's broker");
+    let error = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
+        .await
+        .expect_err("a stale generation cannot publish into its replacement's broker");
     assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(
         error
@@ -306,11 +309,7 @@ async fn race_edit_b_against_held_edit_a(
         }
     });
 
-    let mut edit_a = tokio::spawn(handle_mcp_default_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        permission(SecurityRuleAction::Ask),
-    ));
+    let mut edit_a = tokio::spawn(edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Ask));
     tokio::select! {
         () = held.notified() => {}
         finished = &mut edit_a => panic!(
@@ -341,15 +340,7 @@ async fn race_edit_b_against_held_edit_a(
 async fn concurrent_default_edits_keep_their_own_acknowledgements() {
     let _env_lock = SETTINGS_ENV_LOCK.lock().await;
     let active = race_edit_b_against_held_edit_a(|state| {
-        tokio::spawn(async move {
-            handle_mcp_default_edit(
-                crate::tests::operator_actor(),
-                State(state),
-                permission(SecurityRuleAction::Block),
-            )
-            .await
-            .map(drop)
-        })
+        tokio::spawn(async move { edit_mcp_default(state, SecurityRuleAction::Block).await.map(drop) })
     })
     .await;
     assert_eq!(active.user_rules.default["mcp"].action, SecurityRuleAction::Block);
@@ -389,13 +380,9 @@ async fn partial_apply_reaches_every_healthy_vm_and_names_the_failed_one() {
     std::fs::write(sessions[1].join("vm"), b"not a directory").unwrap();
     let healthy = spawn_fake_process_reload_ack(&uds_path(&state, "healthy-vm"), 1);
 
-    let error = handle_mcp_default_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        permission(SecurityRuleAction::Block),
-    )
-    .await
-    .expect_err("an edit that did not reach every running VM is not a success");
+    let error = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
+        .await
+        .expect_err("an edit that did not reach every running VM is not a success");
 
     assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(
@@ -420,15 +407,11 @@ async fn an_edit_is_recorded_in_the_host_ledger() {
     let dir = tempfile::tempdir().unwrap();
     let (state, _, _env) = state_with_running_vms(&dir, &[]);
 
-    let Json(response) = handle_mcp_default_edit(
-        crate::tests::operator_actor(),
-        State(Arc::clone(&state)),
-        permission(SecurityRuleAction::Ask),
-    )
-    .await
-    .expect("mcp default edit");
+    let event = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Ask)
+        .await
+        .expect("mcp default edit");
 
-    let mutation = &response["mutation"];
+    let mutation = serde_json::to_value(event).unwrap();
     assert_eq!(mutation["target_kind"], "mcp_default");
     assert_eq!(mutation["target_key"], "default.mcp");
     assert_eq!(mutation["operation"], "permission");

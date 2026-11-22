@@ -298,7 +298,6 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
         asset_reconcile: Mutex::new(asset_reconcile),
         asset_reconcile_inflight: AtomicBool::new(false),
         asset_status_path,
-        mcp_tool_cache: Mutex::new(capsem_core::mcp::load_tool_cache()),
         plugin_policy_cache: GenerationCache::new("service.plugin_policy"),
         host_ledger,
         environments,

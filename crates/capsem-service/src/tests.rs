@@ -165,7 +165,6 @@ pub(crate) fn test_state(
         asset_reconcile: Mutex::new(AssetReconcileState::default()),
         asset_reconcile_inflight: AtomicBool::new(false),
         asset_status_path: asset_status_path_for_run_dir(&run_dir),
-        mcp_tool_cache: Mutex::new(capsem_core::mcp::load_tool_cache()),
         plugin_policy_cache: GenerationCache::new("service.plugin_policy"),
         host_ledger,
         environments,

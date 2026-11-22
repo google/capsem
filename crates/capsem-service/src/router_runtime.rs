@@ -241,22 +241,6 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/corp/edit", put(handle_corp_config))
         .route("/corp/validate", post(handle_corp_validate))
         .route("/corp/reload", post(handle_corp_reload))
-        .route("/mcp/info", get(mcp_routes::handle_mcp_info))
-        .route("/mcp/servers/list", get(mcp_routes::handle_mcp_servers))
-        .route("/mcp/default/info", get(mcp_routes::handle_mcp_default_info))
-        .route("/mcp/default/edit", patch(mcp_routes::handle_mcp_default_edit))
-        .route(
-            "/mcp/servers/{server_id}/tools/list",
-            get(mcp_routes::handle_mcp_server_tools),
-        )
-        .route(
-            "/mcp/servers/{server_id}/refresh",
-            post(mcp_routes::handle_mcp_server_refresh),
-        )
-        .route(
-            "/mcp/servers/{server_id}/tools/{tool_id}/call",
-            post(mcp_routes::handle_mcp_tool_call),
-        )
         .route("/vms/{id}/history", get(handle_history))
         .route("/vms/{id}/history/processes", get(handle_history_processes))
         .route("/vms/{id}/history/counts", get(handle_history_counts))

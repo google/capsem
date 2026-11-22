@@ -1,5 +1,4 @@
 pub use capsem_api::*;
-use capsem_core::net::policy_config::SecurityRuleAction;
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 
@@ -40,17 +39,6 @@ pub struct SystemStatusResponse {
     pub assets: AssetStatus,
     pub corp: serde_json::Value,
     pub updates: UpdateStatusResponse,
-}
-
-pub fn mcp_permission_action(action: SecurityRuleAction) -> McpPermissionAction {
-    match action {
-        SecurityRuleAction::Allow => McpPermissionAction::Allow,
-        SecurityRuleAction::Ask => McpPermissionAction::Ask,
-        SecurityRuleAction::Block => McpPermissionAction::Block,
-        SecurityRuleAction::Preprocess => McpPermissionAction::Preprocess,
-        SecurityRuleAction::Rewrite => McpPermissionAction::Rewrite,
-        SecurityRuleAction::Postprocess => McpPermissionAction::Postprocess,
-    }
 }
 
 /// Response for GET /vms/{id}/history/processes.

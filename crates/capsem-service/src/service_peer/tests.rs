@@ -110,7 +110,7 @@ async fn a_verified_agent_identity_never_implies_operator_route_authority() {
         ("PATCH", "/settings/edit"),
         ("PATCH", "/plugins/dummy_pre_eicar/edit"),
         ("PUT", "/corp/edit"),
-        ("PATCH", "/mcp/default/edit"),
+        ("POST", "/vms/absent/mcps/local/refresh"),
         ("POST", "/vms/absent/security/asks/absent/resolve"),
         ("GET", "/internal/gateway/status"),
     ] {

@@ -9,10 +9,7 @@ use axum::{
 };
 use caller_auth::routing::{delete, patch, post, put};
 use capsem_cache::{BoundedCache, GenerationCache, IdentityCache, KeyedIdentityCache};
-use capsem_core::{
-    mcp::ToolCacheEntry,
-    net::policy_config::{DetectionLevel, SecurityPluginConfig, SecurityPluginMode, SecurityRuleAction, SettingsFile},
-};
+use capsem_core::net::policy_config::{DetectionLevel, SecurityPluginConfig, SecurityPluginMode};
 use capsem_foundation::ipc_channel::{channel_from_std, Receiver, Sender};
 use capsem_foundation::unix::process::ensure_open_file_limit;
 use capsem_proto::ipc::{FileBoundaryAction, ProcessToService, ServiceToProcess};
@@ -260,7 +257,6 @@ pub struct ServiceState {
     /// Route-owned MCP tool cache loaded once at service startup and refreshed
     /// by explicit MCP discovery routes. Hot MCP list routes must not read the
     /// tool cache JSON from disk.
-    mcp_tool_cache: Mutex<Vec<ToolCacheEntry>>,
     /// Effective plugin settings loaded on the first plugin route read and
     /// invalidated by every service-owned policy edit or explicit reload.
     /// Hot plugin list polls must not parse settings and corp TOML per request.

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Removed: The global `/mcp/*` HTTP routes and their generated SDK operations. Live MCP requests address a running sandbox, and MCP defaults are configured in saved environments.
+
 - Removed: The global `capsem mcp` commands. Use the sandbox-scoped SDK methods or host MCP tools for live inventory, refresh, and invocation.
 
 - Removed: The legacy `Hypervisor.mcp` facade from the Python, TypeScript, and Rust SDKs. Published templates are available through `Hypervisor.mcps`.
