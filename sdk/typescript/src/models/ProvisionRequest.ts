@@ -12,6 +12,7 @@ export interface ProvisionRequest {
   "env"?: Record<string, string> | null;
   "environment"?: null | EnvironmentRevisionReference;
   "expected_source"?: null | VmLifecycleSelection;
+  "follow_image_updates"?: boolean;
   "from"?: string | null;
   "labels"?: Record<string, string> | null;
   "managed"?: null | ManagedSessionCreate;

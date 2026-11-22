@@ -92,11 +92,29 @@ def observe(service, vm, reference, count):
     return info["owner_generation"]
 
 
+def versioned_image(artifacts, original, certificate, version):
+    location, original_digest = original.split("@")
+    authority, repository = location.split("/", 1)
+    with urlopen(
+        f"https://{authority}/v2/{repository}/manifests/{original_digest}",
+        context=ssl.create_default_context(cafile=str(certificate)),
+        timeout=5,
+    ) as response:
+        manifest = json.load(response)
+    manifest["annotations"] = {"org.opencontainers.image.version": version}
+    document = json.dumps(manifest, sort_keys=True).encode()
+    digest = f"sha256:{hashlib.sha256(document).hexdigest()}"
+    artifacts[f"/v2/{repository}/manifests/{digest}"] = (document, manifest["mediaType"])
+    row = entry(f"{location}@{digest}")["redis"]["versions"][0]
+    row["version"] = version
+    return row
+
+
 def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creations(service, tmp_path):
     artifacts = {}
     with registry(tmp_path, image_config=IMAGE_CONFIG, artifacts=artifacts) as (image, certificate, _):
         location, original_digest = image.split("@")
-        authority, repository = location.split("/", 1)
+        authority = location.split("/", 1)[0]
         catalog = entry(image)
         catalog["redis"]["versions"][0]["version"] = "1.4.2"
         publish_catalog(artifacts, "library/catalog", "stable", catalog)
@@ -110,18 +128,8 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
         vm = create(service, selected, vm_name("image-update"))
         generation = observe(service, vm, selected, 1)
 
-        with urlopen(
-            f"https://{authority}/v2/{repository}/manifests/{original_digest}",
-            context=ssl.create_default_context(cafile=str(certificate)),
-            timeout=5,
-        ) as response:
-            manifest = json.load(response)
-        manifest["annotations"] = {"org.opencontainers.image.version": "updated"}
-        candidate = json.dumps(manifest, sort_keys=True).encode()
-        candidate_digest = f"sha256:{hashlib.sha256(candidate).hexdigest()}"
-        artifacts[f"/v2/{repository}/manifests/{candidate_digest}"] = (candidate, manifest["mediaType"])
-        candidate_version = entry(f"{location}@{candidate_digest}")["redis"]["versions"][0]
-        candidate_version["version"] = "1.5.0"
+        candidate_version = versioned_image(artifacts, image, certificate, "1.5.0")
+        candidate_digest = candidate_version["image"].split("@")[1]
         catalog["redis"]["versions"].append(candidate_version)
         publish_catalog(artifacts, "library/catalog", "stable", catalog)
 
@@ -160,6 +168,63 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
         request(service, "POST", f"/vms/{vm}/start", {})
         assert observe(service, vm, selected, 2) != generation
         assert request(service, "GET", f"/vms/{vm}/container")["resolved"] == image
+
+
+def test_automatic_image_update_creates_a_bounded_revision_for_new_workloads(service, tmp_path):
+    artifacts = {}
+    with registry(tmp_path, image_config=IMAGE_CONFIG, artifacts=artifacts) as (image, certificate, _):
+        repository, _ = image.split("@")
+        authority = repository.split("/", 1)[0]
+        catalog = entry(image)
+        versions = catalog["redis"]["versions"]
+        versions[0]["version"] = "1.4.2"
+        publish_catalog(artifacts, "library/catalog", "stable", catalog)
+        use_catalog(service, f"{authority}/library/catalog:stable", certificate)
+        selected = save(service, {
+            "name": "bounded-image-update",
+            "image": {
+                "reference": "redis",
+                "update_policy": "auto",
+                "auto_update": {"repository": repository, "max_version": "1.5.0"},
+            },
+            "startup": {"script": STARTUP.replace("sleep 3\n", ""), "timeout_seconds": 10},
+            "variables": {"BOUND_REVISION": "retained-variable"},
+        })
+        original_vm = create(service, selected, vm_name("automatic-base"))
+        original_generation = observe(service, original_vm, selected, 1)
+        candidate = versioned_image(artifacts, image, certificate, "1.5.0")
+        versions.extend([candidate, versioned_image(artifacts, image, certificate, "2.0.0")])
+        publish_catalog(artifacts, "library/catalog", "stable", catalog)
+
+        environment = f"/environments/{selected['environment_id']}"
+        create_request = {
+            "environment": selected, "follow_image_updates": True,
+            "name": vm_name("automatic-adopted"), "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
+        }
+        gateway = ServiceGateway(service)
+        gateway.start()
+        try:
+            with closing(TcpHttpClient(gateway.base_url, gateway.token)) as operator:
+                status, body = operator.call_json("POST", "/vms/create", create_request, timeout=90)
+                assert status == 200, body
+                advanced_vm = body["id"]
+        finally:
+            gateway.stop()
+        history = request(service, "GET", f"{environment}/revisions/list")["revisions"]
+        assert len(history) == 2
+        assert history[0]["previous_revision_id"] == selected["revision_id"]
+        assert history[0]["actor"] == "system"
+        advanced = history[0]["environment"]
+        observe(service, advanced_vm, advanced, 1)
+        assert request(service, "GET", f"/vms/{advanced_vm}/container")["resolved"] == candidate["image"]
+        request(service, "POST", "/vms/create", {**create_request, "name": vm_name("automatic-stale")}, expected=409)
+        assert request(service, "GET", f"{environment}/revisions/list")["revisions"] == history
+
+        assert observe(service, original_vm, selected, 1) == original_generation
+        request(service, "POST", f"/vms/{original_vm}/stop", {})
+        request(service, "POST", f"/vms/{original_vm}/start", {})
+        assert observe(service, original_vm, selected, 2) != original_generation
+        assert request(service, "GET", f"/vms/{original_vm}/container")["resolved"] == image
 
 
 def test_withdrawn_pinned_image_refuses_restart_without_advancing_the_revision(service, tmp_path):

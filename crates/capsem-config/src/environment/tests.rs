@@ -59,6 +59,7 @@ fn with_image() -> EnvironmentDocument {
         resolved_digest: format!("sha256:{}", "a".repeat(64)),
         resolved_version: None,
         update_policy: EnvironmentImageUpdatePolicy::Manual,
+        auto_update: None,
     });
     document
 }

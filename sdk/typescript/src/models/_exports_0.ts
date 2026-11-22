@@ -92,6 +92,7 @@ export type { EnvironmentEffectiveDetectionRule } from "./EnvironmentEffectiveDe
 export type { EnvironmentIdentity } from "./EnvironmentIdentity.js";
 export type { EnvironmentImage } from "./EnvironmentImage.js";
 export { EnvironmentImageUpdateAction } from "./EnvironmentImageUpdateAction.js";
+export type { EnvironmentImageUpdateConstraint } from "./EnvironmentImageUpdateConstraint.js";
 export { EnvironmentImageUpdatePolicy } from "./EnvironmentImageUpdatePolicy.js";
 export type { EnvironmentImageUpdateRequest } from "./EnvironmentImageUpdateRequest.js";
 export type { EnvironmentImageUpdateResponse } from "./EnvironmentImageUpdateResponse.js";
@@ -199,4 +200,3 @@ export type { ImageInventoryResponse } from "./ImageInventoryResponse.js";
 export type { ImageListResponse } from "./ImageListResponse.js";
 export type { ImagePackage } from "./ImagePackage.js";
 export type { ImagePackageInventory } from "./ImagePackageInventory.js";
-export type { ImagePullRequest } from "./ImagePullRequest.js";

@@ -29,7 +29,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use tokio::time::{Duration, Instant};
 pub(crate) mod inventory;
 mod saved;
-pub(crate) use saved::available_update;
+pub(crate) use saved::{automatic_update, available_update};
 mod transport;
 
 /// How long a catalog read is reused before the next request reads it again.
@@ -716,11 +716,32 @@ async fn fetch_image(
         return Err(ImageError::Failed("current image catalog unavailable".into()).into());
     }
     let requested = decision.resolve(&request.image).await?;
-    decision.check_source(&requested).await?;
+    let mut admitted = pull_admitted(state, &mut decision, &requested, request.registry.unwrap_or_default()).await?;
+    admitted.resolved_version = decision
+        .catalog
+        .as_ref()
+        .and_then(|loaded| loaded.catalog.entry(&request.image))
+        .and_then(|entry| {
+            entry
+                .versions()
+                .iter()
+                .find(|version| version.image() == &admitted.resolved)
+        })
+        .and_then(|version| version.software_version())
+        .map(str::to_owned);
+    info!(image = %request.image, resolved = %admitted.resolved, "pulled image into the host cache");
+    Ok(admitted)
+}
+
+async fn pull_admitted(
+    state: &ServiceState,
+    decision: &mut Decision<'_>,
+    requested: &Requested,
+    registry: capsem_api::RegistryAccess,
+) -> Result<AdmittedImage, AppError> {
+    decision.check_source(requested).await?;
     let download = state.containers.downloads.begin(&requested.pull);
-    let access = decision
-        .registry_access(&requested, request.registry.unwrap_or_default())
-        .await?;
+    let access = decision.registry_access(requested, registry).await?;
     let image = state
         .containers
         .source
@@ -732,28 +753,20 @@ async fn fetch_image(
         )
         .await
         .map_err(|e| ImageError::Failed(format!("pull {}: {e:#}", requested.pull)))?;
-    let resolved = decision.admit(&requested, &image).await?;
+    let resolved = decision.admit(requested, &image).await?;
     decision
         .published_root(
-            &requested,
+            requested,
             &image,
             &resolved,
             access,
             ImageFetch::Fresh.with_progress(download.observer(true)),
         )
         .await?;
-    info!(image = %request.image, resolved = %resolved, "pulled image into the host cache");
-    let resolved_version = decision
-        .catalog
-        .as_ref()
-        .and_then(|loaded| loaded.catalog.entry(&request.image))
-        .and_then(|entry| entry.versions().iter().find(|version| version.image() == &resolved))
-        .and_then(|version| version.software_version())
-        .map(str::to_owned);
     Ok(AdmittedImage {
         resolved,
         platform_digest: image.digest.clone(),
-        resolved_version,
+        resolved_version: None,
     })
 }
 

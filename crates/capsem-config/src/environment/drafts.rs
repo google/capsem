@@ -85,6 +85,7 @@ impl EnvironmentSpecification {
             image: image.map(|image| EnvironmentImageSelection {
                 reference: image.reference,
                 update_policy: image.update_policy,
+                auto_update: image.auto_update,
             }),
             startup,
             variables,

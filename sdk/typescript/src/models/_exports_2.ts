@@ -1,5 +1,6 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
+export { VmAction } from "./VmAction.js";
 export type { VmActionResponse } from "./VmActionResponse.js";
 export type { VmAiInfo } from "./VmAiInfo.js";
 export type { VmFilesInfo } from "./VmFilesInfo.js";

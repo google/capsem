@@ -92,6 +92,8 @@ pub struct EnvironmentImageSelection {
     pub reference: String,
     #[serde(default)]
     pub update_policy: EnvironmentImageUpdatePolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_update: Option<EnvironmentImageUpdateConstraint>,
 }
 
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -115,6 +117,32 @@ pub struct EnvironmentImage {
     pub resolved_version: Option<String>,
     #[serde(default)]
     pub update_policy: EnvironmentImageUpdatePolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_update: Option<EnvironmentImageUpdateConstraint>,
+}
+
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvironmentImageUpdateConstraint {
+    /// Exact OCI repository, including its registry authority.
+    pub repository: String,
+    /// Highest permitted software version, inclusive.
+    pub max_version: String,
+}
+
+impl EnvironmentImageUpdateConstraint {
+    pub fn allows(&self, repository: &str, current: &str, candidate: &str) -> bool {
+        use capsem_proto::catalogs::image_software_version as version;
+        let (Some(current), Some(candidate), Some(max_version)) =
+            (version(current), version(candidate), version(&self.max_version))
+        else {
+            return false;
+        };
+        self.repository == repository
+            && candidate.cmp_precedence(&current).is_gt()
+            && candidate.cmp_precedence(&max_version).is_le()
+    }
 }
 
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]

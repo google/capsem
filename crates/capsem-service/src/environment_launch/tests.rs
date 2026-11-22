@@ -50,6 +50,7 @@ async fn dispatch_image_admission_uses_current_policy_and_original_owner() {
         resolved_digest: digest.clone(),
         resolved_version: None,
         update_policy: Default::default(),
+        auto_update: None,
     });
     state.environments.commit(saved, 10).wait().await.unwrap();
     let session = directory.path().join("session");
@@ -355,6 +356,7 @@ async fn startup_deadline_uses_acknowledged_boot_history_without_shared_head_ret
             resolved_digest: format!("sha256:{}", "a".repeat(64)),
             resolved_version: None,
             update_policy: Default::default(),
+            auto_update: None,
         });
         saved.specification.startup = Some(capsem_config::environment::EnvironmentStartup {
             script: ":".into(),

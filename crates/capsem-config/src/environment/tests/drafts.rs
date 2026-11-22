@@ -126,3 +126,36 @@ fn resolved_environment_into_draft_preserves_empty_optional_sections() {
     assert!(draft.repositories.is_empty() && draft.skills.selected.is_empty());
     assert_eq!(draft.variables["NODE_ENV"], "development");
 }
+
+#[test]
+fn automatic_image_updates_require_an_explicit_repository_and_version_ceiling() {
+    let base = "name='development'\n[image]\nreference='codex-cli'\nupdate_policy='auto'\n";
+    let without_bounds: EnvironmentDraft = toml::from_str(base).unwrap();
+    assert!(without_bounds.validate().is_err());
+
+    let allowed =
+        format!("{base}[image.auto_update]\nrepository='ghcr.io/google/capsem/codex-cli'\nmax_version='1.9.0'\n");
+    let draft: EnvironmentDraft = toml::from_str(&allowed).unwrap();
+    draft.validate().unwrap();
+    for (from, to) in [
+        ("1.9.0", "*"),
+        ("1.9.0", "latest"),
+        ("ghcr.io/google/capsem/codex-cli", "ghcr.io/google/capsem/*"),
+        (
+            "ghcr.io/google/capsem/codex-cli",
+            "ghcr.io/google/capsem/codex-cli:stable",
+        ),
+        ("update_policy='auto'", "update_policy='manual'"),
+        (
+            "reference='codex-cli'",
+            "reference='ghcr.io/google/capsem/codex-cli:stable'",
+        ),
+    ] {
+        let invalid: EnvironmentDraft = toml::from_str(&allowed.replace(from, to)).unwrap();
+        assert!(invalid.validate().is_err(), "{from} -> {to}");
+    }
+
+    let legacy_saved: EnvironmentSpecification =
+        toml::from_str(&format!("{base}resolved_digest='sha256:{}'\n", "a".repeat(64))).unwrap();
+    legacy_saved.validate().unwrap();
+}

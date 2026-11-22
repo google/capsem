@@ -14,6 +14,7 @@ async fn commit(state: &crate::ServiceState, revision: u64, previous: Option<u64
         resolved_digest: format!("sha256:{}", "a".repeat(64)),
         resolved_version: None,
         update_policy: Default::default(),
+        auto_update: None,
     });
     state
         .environments

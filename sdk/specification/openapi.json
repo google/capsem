@@ -7889,6 +7889,16 @@
           "resolved_digest"
         ],
         "properties": {
+          "auto_update": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentImageUpdateConstraint"
+              }
+            ]
+          },
           "reference": {
             "type": "string"
           },
@@ -7913,6 +7923,24 @@
         "enum": [
           "update_image"
         ]
+      },
+      "EnvironmentImageUpdateConstraint": {
+        "type": "object",
+        "required": [
+          "repository",
+          "max_version"
+        ],
+        "properties": {
+          "max_version": {
+            "type": "string",
+            "description": "Highest permitted software version, inclusive."
+          },
+          "repository": {
+            "type": "string",
+            "description": "Exact OCI repository, including its registry authority."
+          }
+        },
+        "additionalProperties": false
       },
       "EnvironmentImageUpdatePolicy": {
         "type": "string",
@@ -9461,6 +9489,16 @@
               "reference"
             ],
             "properties": {
+              "auto_update": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EnvironmentImageUpdateConstraint"
+                  }
+                ]
+              },
               "reference": {
                 "type": "string"
               },
@@ -9562,6 +9600,16 @@
               "resolved_digest"
             ],
             "properties": {
+              "auto_update": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EnvironmentImageUpdateConstraint"
+                  }
+                ]
+              },
               "reference": {
                 "type": "string"
               },
@@ -12957,6 +13005,10 @@
                 "description": "Expected original clone-source selection. This is a precondition, never authority."
               }
             ]
+          },
+          "follow_image_updates": {
+            "type": "boolean",
+            "description": "Allow the current saved environment's approved automatic image policy\nto advance the selected revision before a fresh unmanaged creation."
           },
           "from": {
             "type": [

@@ -1,5 +1,6 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
+export {ImagePullRequestSchema} from "./ImagePullRequest.js";
 export {ImagePullResponseSchema} from "./ImagePullResponse.js";
 export {ImageSurfaceSchema} from "./ImageSurface.js";
 export {ImageToolSchema} from "./ImageTool.js";
@@ -199,4 +200,3 @@ export {UpdateTrackStatusSchema} from "./UpdateTrackStatus.js";
 export {UploadResponseSchema} from "./UploadResponse.js";
 export {ValidationStatusSchema} from "./ValidationStatus.js";
 export {ValueSchema} from "./Value.js";
-export {VmActionSchema} from "./VmAction.js";

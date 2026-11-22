@@ -109,6 +109,40 @@ fn validate_image_reference(reference: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_auto_update(
+    reference: &str,
+    policy: EnvironmentImageUpdatePolicy,
+    constraint: Option<&EnvironmentImageUpdateConstraint>,
+) -> Result<(), String> {
+    let Some(constraint) = constraint else {
+        return Ok(());
+    };
+    require(
+        policy == EnvironmentImageUpdatePolicy::Auto && !reference.contains(['/', ':', '@']),
+        "automatic image bounds require an image catalog name and automatic policy",
+    )?;
+    let exact_repository = constraint.repository.split_once('/').is_some_and(|(registry, path)| {
+        !registry.is_empty()
+            && path.split('/').all(|component| {
+                !component.is_empty()
+                    && component.bytes().all(|byte| {
+                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'.' | b'_')
+                    })
+            })
+            && registry
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b':' | b'[' | b']'))
+    });
+    require(
+        exact_repository && constraint.repository.len() <= ENVIRONMENT_MAX_CATALOG_REFERENCE_BYTES,
+        "automatic image updates require an exact OCI repository",
+    )?;
+    require(
+        catalogs::is_image_software_version(&constraint.max_version),
+        "automatic image updates require a semantic version ceiling",
+    )
+}
+
 fn validate_repositories<'a>(
     repositories: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
 ) -> Result<(), String> {
@@ -180,6 +214,7 @@ impl EnvironmentSpecification {
         self.detection.validate()?;
         if let Some(image) = &self.image {
             validate_image_reference(&image.reference)?;
+            validate_auto_update(&image.reference, image.update_policy, image.auto_update.as_ref())?;
             require(
                 crate::validation::is_sha256_digest_shape(&image.resolved_digest),
                 "environment image requires an exact SHA-256 digest",
@@ -242,6 +277,11 @@ impl EnvironmentDraft {
         )?;
         if let Some(image) = &self.image {
             validate_image_reference(&image.reference)?;
+            require(
+                image.update_policy != EnvironmentImageUpdatePolicy::Auto || image.auto_update.is_some(),
+                "automatic image updates require a repository and version ceiling",
+            )?;
+            validate_auto_update(&image.reference, image.update_policy, image.auto_update.as_ref())?;
         }
         validate_repositories(self.repositories.iter().map(|repository| {
             (

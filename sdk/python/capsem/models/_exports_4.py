@@ -1,5 +1,6 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
+from .resource_summary import ResourceSummary
 from .restart_authentication import RestartAuthentication
 from .restart_response import RestartResponse
 from .restart_status import RestartStatus
@@ -79,9 +80,9 @@ from .update_track_status import UpdateTrackStatus
 from .upload_response import UploadResponse
 from .validation_status import ValidationStatus
 from .value import Value
-from .vm_action import VmAction
 
 __all__ = [
+    'ResourceSummary',
     'RestartAuthentication',
     'RestartResponse',
     'RestartStatus',
@@ -161,5 +162,4 @@ __all__ = [
     'UploadResponse',
     'ValidationStatus',
     'Value',
-    'VmAction',
 ]

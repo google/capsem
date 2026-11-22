@@ -1,5 +1,6 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
+from .exec_request import ExecRequest
 from .exec_response import ExecResponse
 from .exec_source import ExecSource
 from .exec_target import ExecTarget
@@ -79,9 +80,9 @@ from .mcp_catalog_definition import McpCatalogDefinition
 from .mcp_catalog_definition_remote import McpCatalogDefinitionRemote
 from .mcp_catalog_definition_sandbox import McpCatalogDefinitionSandbox
 from .mcp_catalog_detail_response import McpCatalogDetailResponse
-from .mcp_catalog_kind import McpCatalogKind
 
 __all__ = [
+    'ExecRequest',
     'ExecResponse',
     'ExecSource',
     'ExecTarget',
@@ -161,5 +162,4 @@ __all__ = [
     'McpCatalogDefinitionRemote',
     'McpCatalogDefinitionSandbox',
     'McpCatalogDetailResponse',
-    'McpCatalogKind',
 ]

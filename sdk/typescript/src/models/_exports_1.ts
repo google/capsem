@@ -1,5 +1,6 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
+export type { ImagePullRequest } from "./ImagePullRequest.js";
 export type { ImagePullResponse } from "./ImagePullResponse.js";
 export { ImageSurface } from "./ImageSurface.js";
 export type { ImageTool } from "./ImageTool.js";
@@ -199,4 +200,3 @@ export type { UpdateTrackStatus } from "./UpdateTrackStatus.js";
 export type { UploadResponse } from "./UploadResponse.js";
 export { ValidationStatus } from "./ValidationStatus.js";
 export type { Value } from "./Value.js";
-export { VmAction } from "./VmAction.js";

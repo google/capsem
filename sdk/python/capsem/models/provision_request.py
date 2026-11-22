@@ -15,7 +15,7 @@ from .vm_lifecycle_selection import VmLifecycleSelection
 
 class ProvisionRequest(Model):
     private_input = True
-    nonnullable_optional = frozenset(['attach', 'networks', 'persistent'])
+    nonnullable_optional = frozenset(['attach', 'follow_image_updates', 'networks', 'persistent'])
     model_config = ConfigDict(strict=True, populate_by_name=True, extra="forbid", hide_input_in_errors=True)
     attach: StrictBool | None = None
     container: ContainerSpec | None = None
@@ -23,6 +23,7 @@ class ProvisionRequest(Model):
     env: dict[str, StrictStr] | None = None
     environment: EnvironmentRevisionReference | None = None
     expected_source: VmLifecycleSelection | None = None
+    follow_image_updates: StrictBool | None = None
     from_: StrictStr | None = Field(default=None, alias='from')
     labels: dict[str, StrictStr] | None = None
     managed: ManagedSessionCreate | None = None

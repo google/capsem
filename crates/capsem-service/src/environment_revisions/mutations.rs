@@ -192,6 +192,68 @@ impl EnvironmentMutationCoordinator {
         }))
     }
 
+    /// Publish a candidate already admitted under the exact current revision's
+    /// advance authorization. The caller never supplies the candidate.
+    pub async fn adopt_automatic_image(
+        &self,
+        base: EnvironmentRevisionReference,
+        candidate: EnvironmentImage,
+    ) -> Result<EnvironmentRevisionReference, EnvironmentMutationError> {
+        use EnvironmentMutationError as Error;
+        let lock = self
+            .revisions
+            .lock_for(&base.environment_id)
+            .map_err(Error::Publication)?;
+        let guard = lock.lock().await;
+        let at = now()?;
+        self.revisions
+            .reconcile_locked(&base.environment_id, at)
+            .await
+            .map_err(Error::Publication)?;
+        let current = self
+            .revisions
+            .files
+            .load_current(&self.revisions.ledger, &base.environment_id)
+            .await
+            .map_err(Error::Publication)?;
+        if self
+            .revisions
+            .is_archived(&base.environment_id)
+            .await
+            .map_err(Error::Publication)?
+        {
+            return Err(Error::Archived);
+        }
+        if current.revision.revision_id != base.revision_id {
+            return Err(Error::Conflict);
+        }
+        let mut specification = current.document.specification;
+        let image = specification.image.as_mut().ok_or(Error::Conflict)?;
+        image.resolved_digest = candidate.resolved_digest;
+        image.resolved_version = candidate.resolved_version;
+        let revision = PreparedEnvironmentRevision {
+            environment_id: base.environment_id,
+            revision_id: capsem_crypto::uuid_v4().to_string(),
+            previous_revision_id: Some(base.revision_id),
+            fork_parent: current.revision.fork_parent,
+            timestamp_unix_ms: at,
+            actor: "system".into(),
+            reason: "automatic image update under saved repository and version bounds".into(),
+            request_id: None,
+            payload_event_id: event_id(),
+            specification: Box::new(specification),
+        };
+        let approved = self
+            .revisions
+            .commit_locked(revision, at, CommitMode::New, &guard)
+            .await
+            .map_err(Error::Publication)?;
+        Ok(EnvironmentRevisionReference {
+            environment_id: approved.environment_id,
+            revision_id: approved.revision_id,
+        })
+    }
+
     async fn update_image<F>(
         &self,
         environment_id: String,

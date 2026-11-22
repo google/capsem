@@ -24,6 +24,7 @@ async fn commit(state: &ServiceState, revision: u64, previous: Option<u64>, seco
         resolved_digest: format!("sha256:{}", "a".repeat(64)),
         resolved_version: None,
         update_policy: Default::default(),
+        auto_update: None,
     });
     specification.startup = Some(EnvironmentStartup {
         script: "printf script-must-stay-private".into(),

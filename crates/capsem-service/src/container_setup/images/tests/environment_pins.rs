@@ -7,6 +7,7 @@ fn saved_image(reference: &str, selected: char) -> capsem_config::environment::E
         resolved_digest: digest(selected),
         resolved_version: None,
         update_policy: Default::default(),
+        auto_update: None,
     }
 }
 
@@ -153,6 +154,49 @@ async fn pinned_environment_images_skip_update_resolution() {
     }
     assert!(fx.pulls().is_empty());
     assert!(fx.catalog_reads.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn automatic_update_fetches_only_a_newer_version_from_the_approved_repository_within_the_ceiling() {
+    use capsem_config::environment::{EnvironmentImageUpdateConstraint, EnvironmentImageUpdatePolicy};
+    let fx = Fixture::default_policy();
+    let mut image = saved_image("codex-cli", 'b');
+    image.update_policy = EnvironmentImageUpdatePolicy::Auto;
+    image.resolved_version = Some("1.4.2".into());
+    assert!(automatic_update(&fx.state, &image).await.unwrap().is_none());
+    assert!(fx.catalog_reads.lock().unwrap().is_empty());
+
+    let repository = "ghcr.io/google/capsem/codex-cli";
+    image.auto_update = Some(EnvironmentImageUpdateConstraint {
+        repository: repository.into(),
+        max_version: "1.5.0".into(),
+    });
+    {
+        let mut catalog = fx.catalog.lock().unwrap();
+        let versions = catalog.as_mut().unwrap()["entries"]["codex-cli"]["versions"]
+            .as_array_mut()
+            .unwrap();
+        let template = versions[1].clone();
+        for (selected, version, source) in [
+            ('1', "1.3.0", repository),
+            ('2', "1.5.0", repository),
+            ('3', "1.5.1", repository),
+            ('4', "1.5.0", "ghcr.io/google/capsem/another"),
+            ('5', "1.4.2+rebuilt", repository),
+        ] {
+            let mut candidate = template.clone();
+            candidate["image"] = json!(format!("{source}@{}", digest(selected)));
+            candidate["version"] = json!(version);
+            versions.push(candidate);
+        }
+    }
+    let admitted = automatic_update(&fx.state, &image).await.unwrap().unwrap();
+    assert_eq!(admitted.resolved_digest, digest('2'));
+    assert_eq!(admitted.resolved_version.as_deref(), Some("1.5.0"));
+    assert_eq!(admitted.auto_update, image.auto_update);
+    assert_eq!(fx.pulls(), [format!("{repository}@{}", digest('2'))]);
+    assert!(automatic_update(&fx.state, &admitted).await.unwrap().is_none());
+    assert_eq!(fx.pulls().len(), 1);
 }
 
 #[tokio::test]

@@ -116,6 +116,7 @@ pub async fn resolve_environment(
             resolved_digest: pin.digest,
             resolved_version: pin.version,
             update_policy: selection.update_policy,
+            auto_update: selection.auto_update,
         })
     } else {
         None

@@ -14,6 +14,7 @@ from .environment_effective_detection_rule import EnvironmentEffectiveDetectionR
 from .environment_identity import EnvironmentIdentity
 from .environment_image import EnvironmentImage
 from .environment_image_update_action import EnvironmentImageUpdateAction
+from .environment_image_update_constraint import EnvironmentImageUpdateConstraint
 from .environment_image_update_policy import EnvironmentImageUpdatePolicy
 from .environment_image_update_request import EnvironmentImageUpdateRequest
 from .environment_image_update_response import EnvironmentImageUpdateResponse
@@ -119,7 +120,6 @@ from .event_body import EventBody
 from .exec_history_details import ExecHistoryDetails
 from .exec_output import ExecOutput
 from .exec_output_encoding import ExecOutputEncoding
-from .exec_request import ExecRequest
 
 __all__ = [
     'EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem',
@@ -134,6 +134,7 @@ __all__ = [
     'EnvironmentIdentity',
     'EnvironmentImage',
     'EnvironmentImageUpdateAction',
+    'EnvironmentImageUpdateConstraint',
     'EnvironmentImageUpdatePolicy',
     'EnvironmentImageUpdateRequest',
     'EnvironmentImageUpdateResponse',
@@ -201,5 +202,4 @@ __all__ = [
     'ExecHistoryDetails',
     'ExecOutput',
     'ExecOutputEncoding',
-    'ExecRequest',
 ]

@@ -14,6 +14,7 @@ export const ProvisionRequestSchema: z.ZodType<ProvisionRequest> = z.strictObjec
   "env": z.record(z.string(), z.string()).nullable().exactOptional(),
   "environment": z.union([z.null(), z.lazy(() => EnvironmentRevisionReferenceSchema)]).exactOptional(),
   "expected_source": z.union([z.null(), z.lazy(() => VmLifecycleSelectionSchema)]).exactOptional(),
+  "follow_image_updates": z.boolean().exactOptional(),
   "from": z.string().nullable().exactOptional(),
   "labels": z.record(z.string(), z.string()).nullable().exactOptional(),
   "managed": z.union([z.null(), z.lazy(() => ManagedSessionCreateSchema)]).exactOptional(),

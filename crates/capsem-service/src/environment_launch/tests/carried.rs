@@ -37,6 +37,7 @@ async fn recompose(behavior: &'static str) {
             resolved_digest: digest.clone(),
             resolved_version: None,
             update_policy: Default::default(),
+            auto_update: None,
         });
         saved.specification.startup = Some(capsem_config::environment::EnvironmentStartup {
             script: format!("printf revision-{number}"),

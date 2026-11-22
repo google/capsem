@@ -44,6 +44,10 @@ pub struct ProvisionRequest {
     /// Exact approved environment revision. Inline workload overrides are refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<crate::environments::EnvironmentRevisionReference>,
+    /// Allow the current saved environment's approved automatic image policy
+    /// to advance the selected revision before a fresh unmanaged creation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_image_updates: bool,
     /// Start the selected environment's image when a `container` stream attaches.
     /// This invocation-only transport choice does not modify the approved revision.
     /// Requires a saved environment with an image; detached execution is the default.
@@ -84,6 +88,9 @@ pub struct ProvisionRequest {
 
 impl ProvisionRequest {
     pub fn validate_environment(&self) -> Result<(), &'static str> {
+        if self.follow_image_updates && (self.environment.is_none() || self.from.is_some() || self.managed.is_some()) {
+            return Err("following image updates requires a fresh unmanaged creation from a saved environment");
+        }
         if let Some(expected) = &self.expected_source {
             if self.from.is_none() {
                 return Err("expected source selection requires a clone source");

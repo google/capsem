@@ -126,8 +126,13 @@ async fn plan_create(
     } else {
         inherited_seconds.map_or(fallback, preparation_deadline)
     };
+    let auto_update = if request.follow_image_updates {
+        capsem_api::IMAGE_PULL_TIMEOUT_SECS
+    } else {
+        0
+    };
     let body = if bound { encode(&request)? } else { body };
-    Ok((deadline, body))
+    Ok((deadline + Duration::from_secs(auto_update), body))
 }
 
 fn request_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {

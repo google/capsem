@@ -46,11 +46,10 @@ pub(crate) async fn handle_provision(
     }
 }
 
-async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Result<Json<ProvisionResponse>, AppError> {
-    let _launch = state
-        .lifecycle
-        .admit()
-        .map_err(|e| AppError::new(StatusCode::CONFLICT, e.to_string()))?;
+async fn provision(
+    state: Arc<ServiceState>,
+    mut payload: ProvisionRequest,
+) -> Result<Json<ProvisionResponse>, AppError> {
     validate_vm_labels(payload.labels.as_ref()).map_err(|e| AppError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
     let labels = non_empty_labels(payload.labels.clone());
     if let Some(reason) = state.off_worker(|state| vm_asset_block_reason(&state)).await? {
@@ -71,6 +70,13 @@ async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Resul
     }
     let id = new_persistent_vm_id();
     let networks = network_routes::resolve_network_names(&*state.networks.lock().await, &payload.networks)?;
+    if let Some(base) = payload.environment.take_if(|_| payload.follow_image_updates) {
+        payload.environment = Some(automatic_image_selection(&state, base).await?);
+    }
+    let _launch = state
+        .lifecycle
+        .admit()
+        .map_err(|e| AppError::new(StatusCode::CONFLICT, e.to_string()))?;
 
     let resources = resolve_vm_resources(payload.ram_mb, payload.cpus);
     let ram_mb = resources.ram_mb;
@@ -214,6 +220,31 @@ async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Resul
             ))
         }
     }
+}
+
+async fn automatic_image_selection(
+    state: &ServiceState,
+    base: capsem_api::environments::EnvironmentRevisionReference,
+) -> Result<capsem_api::environments::EnvironmentRevisionReference, AppError> {
+    use capsem_service::environment_revisions::{EnvironmentMutationCoordinator, EnvironmentMutationError};
+    let mutation_error = crate::environment_routes::mutation_error;
+    let current = state
+        .environments
+        .load_current(&base.environment_id)
+        .await
+        .map_err(|error| mutation_error(EnvironmentMutationError::Publication(error)))?;
+    if current.revision.revision_id != base.revision_id {
+        return Err(mutation_error(EnvironmentMutationError::Conflict));
+    }
+    if let Some(image) = current.document.specification.image {
+        if let Some(candidate) = crate::container_setup::images::automatic_update(state, &image).await? {
+            return EnvironmentMutationCoordinator::new(state.environments.clone())
+                .adopt_automatic_image(base, candidate)
+                .await
+                .map_err(mutation_error);
+        }
+    }
+    Ok(base)
 }
 
 /// Everything `POST /vms/create` does once the VM is registered and running.
