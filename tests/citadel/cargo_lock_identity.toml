@@ -1,2 +1,2 @@
-sha256 = "d9199c8ea85529cf05600008623e283aff2df11a07b418296fd51ad3b100251c"
-reason = "capsem-tray gains a direct Linux dependency on gtk 0.18 so it can initialise GTK and run its main loop for the tray icon. No package version moves and none is added: gtk 0.18 was already locked through tray-icon and muda, and the only lock change is the new edge in capsem-tray's dependency list."
+sha256 = "68e35b2b18e0c39e3c5b35156dae49a08c166c03dbb2db25defe53cdcfad6161"
+reason = "Set workspace packages to 0.7.3 for the release candidate. Update URL to 2.5.9 and form_urlencoded to 1.2.3. Add the already locked semver dependency to capsem-proto for published image version validation."
