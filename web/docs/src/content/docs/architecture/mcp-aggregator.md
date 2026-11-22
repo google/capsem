@@ -188,7 +188,7 @@ predefined builtin peers. Disabled servers are skipped.
 {"id": 5, "method": "call_tool", "params": {"name": "github__search_repos", "arguments": {"query": "rust"}}}
 {"id": 6, "method": "read_resource", "params": {"uri": "capsem://github/repo://owner/repo"}}
 {"id": 7, "method": "get_prompt", "params": {"name": "github__review_pr", "arguments": {}}}
-{"id": 8, "method": "refresh", "params": {"servers": [...]}}
+{"id": 8, "method": "refresh_server", "params": {"server_id": "github"}}
 {"id": 9, "method": "shutdown"}
 ```
 
@@ -223,7 +223,7 @@ Each request carries an `id` (monotonically increasing `AtomicU64`). The respons
 | `call_tool` | Call a namespaced tool on an external server | `result: {...}` |
 | `read_resource` | Read a namespaced resource from an external server | `result: {...}` |
 | `get_prompt` | Get a namespaced prompt from an external server | `result: {...}` |
-| `refresh` | Disconnect all servers, replace definitions, reconnect | `ok: true` |
+| `refresh_server` | Refresh discovery for one server in the applied configuration | `outcome: refreshed / not_configured / disabled / failed` |
 | `shutdown` | Disconnect all servers and exit | `ok: true` |
 
 ## Tool namespacing
