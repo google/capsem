@@ -68,13 +68,13 @@ pub fn image_software_version(value: &str) -> Option<semver::Version> {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct CatalogSources {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<CatalogSourceDescriptor>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<CatalogSourceDescriptor>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<CatalogSourceDescriptor>,
 }
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]

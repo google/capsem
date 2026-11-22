@@ -1,7 +1,7 @@
 //! Private, bounded startup-wrapper status. Script output has a different FD.
 
 use serde::{Deserialize, Serialize};
-use std::io::{self, Cursor};
+use std::io;
 
 /// One u32-BE framed named MessagePack status. No output or script bytes.
 pub const MAX_STATUS_BYTES: u32 = 256;
@@ -73,25 +73,7 @@ pub fn encode(status: &PreparationStatus) -> io::Result<Vec<u8>> {
 /// Refuse truncated, concatenated or oversized status records. The private
 /// pipe is descriptive state only; it never carries credentials or policy.
 pub fn decode(payload: &[u8]) -> io::Result<PreparationStatus> {
-    if payload.is_empty() || payload.len() > MAX_STATUS_BYTES as usize {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid preparation status length",
-        ));
-    }
-    let mut input = Cursor::new(payload);
-    let status = {
-        let mut decoder = rmp_serde::Deserializer::new(&mut input);
-        decoder.set_max_depth(8);
-        PreparationStatus::deserialize(&mut decoder)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid preparation status"))?
-    };
-    if input.position() as usize != payload.len() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "trailing preparation status bytes",
-        ));
-    }
+    let status = crate::framing::decode_record_with_depth(payload, MAX_STATUS_BYTES as usize, 8)?;
     validate(&status)?;
     Ok(status)
 }

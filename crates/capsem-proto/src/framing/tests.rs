@@ -1,6 +1,24 @@
 use super::*;
 use std::cell::Cell;
 
+#[test]
+fn decode_record_reads_legacy_named_bytes_and_requires_one_complete_record() {
+    #[derive(Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+    struct Record {
+        name: String,
+    }
+    let expected = Record { name: "saved".into() };
+    let bytes = rmp_serde::to_vec_named(&expected).unwrap();
+    let limit = bytes.len();
+    assert_eq!(encode_record(&expected, limit).unwrap(), bytes);
+    assert_eq!(decode_record::<Record>(&bytes, limit).unwrap(), expected);
+    assert!(decode_record::<Record>(&bytes, limit - 1).is_err());
+    assert!(decode_record::<Record>(&bytes[..limit - 1], limit).is_err());
+    let mut concatenated = bytes.clone();
+    concatenated.extend_from_slice(&bytes);
+    assert!(decode_record::<Record>(&concatenated, concatenated.len()).is_err());
+}
+
 struct CountedText<'a> {
     calls: &'a Cell<usize>,
     text: &'a str,

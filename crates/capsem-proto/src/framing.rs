@@ -1,7 +1,7 @@
 //! Bounded final storage for internal MessagePack and external JSON records.
-use std::io::{self, Write};
+use std::io::{self, Cursor, Write};
 
-use serde::Serialize;
+use serde::{de::DeserializeOwned, Serialize};
 
 pub use limited_writer::LimitedWriter;
 mod limited_writer;
@@ -101,6 +101,40 @@ pub fn encode_record<T: Serialize>(message: &T, limit: usize) -> io::Result<Vec<
     let mut bytes = Vec::new();
     append_record(&mut bytes, message, limit)?;
     Ok(bytes)
+}
+
+/// Decode one complete MessagePack record within the producer's byte budget.
+pub fn decode_record<T: DeserializeOwned>(payload: &[u8], limit: usize) -> io::Result<T> {
+    decode_record_with_depth(payload, limit, 1024)
+}
+
+pub(crate) fn decode_record_with_depth<T: DeserializeOwned>(
+    payload: &[u8],
+    limit: usize,
+    max_depth: usize,
+) -> io::Result<T> {
+    if payload.is_empty() || payload.len() > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid MessagePack record length",
+        ));
+    }
+    let mut input = Cursor::new(payload);
+    let mut decoder = rmp_serde::Deserializer::new(&mut input);
+    decoder.set_max_depth(max_depth);
+    let record = T::deserialize(&mut decoder).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("decode MessagePack record: {error}"),
+        )
+    })?;
+    if input.position() != payload.len() as u64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "trailing MessagePack record bytes",
+        ));
+    }
+    Ok(record)
 }
 
 /// Encode an external JSON protocol record directly into bounded final storage.
