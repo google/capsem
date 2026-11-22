@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Edit public HTTPS repository selections in the desktop environment editor and see the commit pinned by the saved revision.
 - Added: Add, edit, and remove custom remote or sandbox MCP servers in the desktop environment editor and review the exact launch changes before saving.
 - Fixed: TUI approval refreshes keep the request under review selected and require a fresh selection when that request or sandbox generation changes.
 - Added: Before applying a saved environment revision, operators can see which settings take effect live and which wait for each selected sandbox's next start.

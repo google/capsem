@@ -3,17 +3,20 @@
   import type { EnvironmentCatalogPin, EnvironmentRevisionReference, EnvironmentRuleListResponse } from '@capsem/sdk';
   import { listEnvironmentRules } from '../../api';
   import { environmentSectionKeys, environmentSections, type EnvironmentFields } from '../../models/environment-editor';
+  import type { SavedRepository } from '../../models/environment-repositories';
   import { sessionActionError } from '../../models/session-action-error';
   import EnvironmentCatalogBrowser from './EnvironmentCatalogBrowser.svelte';
   import EnvironmentInlineMcpServers from './EnvironmentInlineMcpServers.svelte';
   import EnvironmentMcpPermissions from './EnvironmentMcpPermissions.svelte';
   import EnvironmentPluginFields from './EnvironmentPluginFields.svelte';
+  import EnvironmentRepositories from './EnvironmentRepositories.svelte';
   import EnvironmentRuleView from './EnvironmentRuleView.svelte';
-  let { fields = $bindable(), pin, reference, savedMcpPins }: {
+  let { fields = $bindable(), pin, reference, savedMcpPins, savedRepositories }: {
     fields: EnvironmentFields;
     pin?: string;
     reference: EnvironmentRevisionReference | null;
     savedMcpPins?: EnvironmentCatalogPin[];
+    savedRepositories?: SavedRepository[];
   } = $props();
   const id = $props.id();
   const input = 'w-full rounded-lg border border-line-2 bg-background-1 px-3 py-2 text-sm text-foreground outline-hidden focus:border-primary';
@@ -93,6 +96,8 @@
     {#each environmentSectionKeys as key (key)}
       {#if key === 'plugins'}
       <EnvironmentPluginFields {reference} bind:value={fields.sections.plugins} />
+      {:else if key === 'repositories'}
+      <EnvironmentRepositories saved={savedRepositories} bind:value={fields.sections.repositories} hasImage={!!fields.image.trim()} />
       {:else if reference && (key === 'access' || key === 'detection')}
       <details class="rounded-lg border border-line-2" ontoggle={event => {
         if (event.currentTarget.open && !effectiveRules && !rulesError) void loadRules();
