@@ -85,17 +85,22 @@ pub(crate) async fn restrict_owner_routes(
         };
         // Delegated routes must opt into an explicit operation/target scope.
         if actor.agent_grant().is_some() {
-            let exec = request.method() == axum::http::Method::POST
+            let execute = request.method() == axum::http::Method::POST
                 && request
                     .extensions()
                     .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| path.as_str() == "/vms/{id}/exec");
-            let admitted = exec
+                    .is_some_and(|path| {
+                        matches!(
+                            path.as_str(),
+                            "/vms/{id}/exec" | "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call"
+                        )
+                    });
+            let admitted = execute
                 && request
                     .uri()
                     .path()
-                    .strip_prefix("/vms/")
-                    .and_then(|path| path.strip_suffix("/exec"))
+                    .split('/')
+                    .nth(2)
                     .is_some_and(|id| actor.bind_session(&state, id, capsem_api::AgentOperation::Execute));
             let vm_inspect = request.method() == axum::http::Method::GET
                 && request

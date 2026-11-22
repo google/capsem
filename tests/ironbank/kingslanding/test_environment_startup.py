@@ -12,13 +12,13 @@ import secrets
 import shlex
 import ssl
 import time
+import tomllib
 import uuid
 from contextlib import closing
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 import pytest
-import tomllib
 from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB
 from helpers.gateway import TcpHttpClient
 from helpers.mock_server import start_mock_server, stop_process
@@ -414,6 +414,14 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
         gateway.start()
         try:
             with closing(TcpHttpClient(gateway.base_url, gateway.token)) as operator:
+                call = "/scoped/tools/fixture_lookup/call"
+                status, result = operator.call_json("POST", route + call, {"query": "operator"})
+                assert status == 200, (status, result)
+                assert result["result"]["content"] == replies["allowed"]["call"]["result"]["content"]
+                blocked_route = f"/vms/{instances['blocked']}/mcps" + call
+                status, denied = operator.call_json("POST", blocked_route, {"query": "blocked-operator"})
+                assert status == 200 and "environment.mcps.scoped.default" in denied["error"]["message"]
+
                 secret = secrets.token_hex(32)
                 status, grant = operator.call_json("POST", "/agent-access", {
                     "request_id": str(uuid.uuid4()), "ownership_token": secret, "lease_seconds": 300,
@@ -425,9 +433,31 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
                 with closing(TcpHttpClient(gateway.base_url, f"{grant['access']['id']}.{secret}")) as agent:
                     assert agent.call_json("GET", f"{route}/scoped/tools") == (200, tool_list)
                     assert agent.call_json("GET", f"/vms/{instances['blocked']}/mcps")[0] == 403
+                    assert agent.call_json("POST", route + call, {"query": "inspect-only"})[0] == 403
+
+                owner_key = secrets.token_hex(32)
+                status, grant = operator.call_json("POST", "/agent-access", {
+                    "request_id": str(uuid.uuid4()), "ownership_token": owner_key, "lease_seconds": 300,
+                    "scope": {"operations": ["execute"], "sessions": [{
+                        "session_id": vm, "owner_generation": inventory["owner_generation"],
+                    }]},
+                })
+                assert status == 200, grant
+                access_id = grant["access"]["id"]
+                with closing(TcpHttpClient(gateway.base_url, f"{access_id}.{owner_key}")) as agent:
+                    assert agent.call_json("POST", blocked_route, {"query": "other-sandbox"})[0] == 403
+                    status, result = agent.call_json("POST", route + call, {"query": "delegated"})
+                    assert status == 200, (status, result)
+                    assert result["result"]["content"] == replies["allowed"]["call"]["result"]["content"]
+                    assert operator.call_json("DELETE", f"/agent-access/{access_id}")[0] == 200
+                    assert agent.call_json("POST", route + call, {"query": "revoked"})[0] in (401, 403)
         finally:
             gateway.stop()
 
+        rows = request(service, "GET", f"/vms/{vm}/stats/detail")["tool_events"]
+        assert {row["process_name"] for row in rows if row["tool_name"] == "scoped__fixture_lookup"} >= {
+            "operator", f"agent:{access_id}",
+        }
         assert replies["allowed"]["call"]["result"]["content"] == [
             {"type": "text", "text": "capsem-mock-server:mcp:fixture_lookup"},
         ]
@@ -448,6 +478,8 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
         calls = [message["params"] for message in messages if message["method"] == "tools/call"]
         assert [(call["name"], call["arguments"]) for call in calls] == [
             ("fixture_lookup", {"query": "allowed"}),
+            ("fixture_lookup", {"query": "operator"}),
+            ("fixture_lookup", {"query": "delegated"}),
         ]
         assert [message["params"]["uri"] for message in messages if message["method"] == "resources/read"] == [
             "doc://fixture",

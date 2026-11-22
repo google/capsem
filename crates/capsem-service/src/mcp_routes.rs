@@ -307,6 +307,7 @@ pub(super) async fn handle_mcp_tool_call(
         id: state.next_job_id(),
         namespaced_name,
         arguments_json,
+        caller: None,
     };
     match send_ipc_command(&state, &uds_path, msg, Some(60))
         .await

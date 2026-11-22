@@ -1,4 +1,4 @@
-//! Live MCP inventory read from one authenticated VM owner.
+//! MCP inventory and calls owned by one authenticated VM generation.
 use crate::caller_auth::AuthenticatedActor;
 use crate::owner_connection::OwnerConnection;
 use crate::vm_files::ipc_command::{send_owner_command_guarded, IpcCommandError};
@@ -10,7 +10,8 @@ use axum::{
 };
 use capsem_api::{AgentOperation, VmMcpServer, VmMcpServerKind, VmMcpServersResponse, VmMcpTool, VmMcpToolsResponse};
 use capsem_proto::ipc::{McpServerStatus, ProcessToService, ServiceToProcess};
-use capsem_proto::mcp_contracts::{McpToolDef, BUILTIN_SERVER_NAME};
+use capsem_proto::mcp_contracts::{namespace_name, parse_namespaced, McpToolDef, BUILTIN_SERVER_NAME};
+use serde_json::Value;
 use std::sync::Arc;
 
 pub(crate) async fn list_servers(
@@ -89,6 +90,98 @@ pub(crate) async fn list_tools(
         server_id,
         tools,
     }))
+}
+
+pub(crate) async fn call_tool(
+    actor: AuthenticatedActor,
+    State(state): State<Arc<ServiceState>>,
+    Path((id, server_id, tool_id)): Path<(String, String, String)>,
+    Json(arguments): Json<Value>,
+) -> Result<Json<Value>, AppError> {
+    let call = dispatch_tool(&actor, &state, &id, &server_id, &tool_id, arguments);
+    let result = if let Some(grant) = actor.agent_grant() {
+        tokio::select! {
+            biased;
+            () = grant.revoked() => Err(crate::caller_auth::session::denied()),
+            () = tokio::time::sleep_until(grant.deadline().into()) => Err(crate::caller_auth::session::denied()),
+            result = call => result,
+        }
+    } else {
+        call.await
+    };
+    if actor.agent_grant().is_some()
+        && result
+            .as_ref()
+            .is_err_and(|error| error.status == StatusCode::FORBIDDEN)
+    {
+        crate::agent_access::refusals::record_execution(&state, actor.evidence().clone()).await?;
+    }
+    result
+}
+
+async fn dispatch_tool(
+    actor: &AuthenticatedActor,
+    state: &ServiceState,
+    id: &str,
+    server_id: &str,
+    tool_id: &str,
+    arguments: Value,
+) -> Result<Json<Value>, AppError> {
+    let operation = AgentOperation::Execute;
+    let owner = actor.session_owner(state, id, operation)?;
+    let namespaced_name = namespace_name(server_id, tool_id);
+    if server_id.is_empty()
+        || tool_id.is_empty()
+        || parse_namespaced(&namespaced_name) != Some((server_id, tool_id))
+        || !arguments.is_object()
+    {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid MCP tool identity or arguments".into(),
+        ));
+    }
+    let arguments_json = arguments.to_string();
+    if arguments_json.len() > capsem_proto::APPROVAL_HELD_BYTES_PER_REQUEST {
+        return Err(AppError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "MCP tool arguments exceed the request limit".into(),
+        ));
+    }
+    let command = ServiceToProcess::McpCallTool {
+        id: state.next_job_id(),
+        namespaced_name,
+        arguments_json,
+        caller: Some(actor.evidence().ledger_id()),
+    };
+    let result = send_owner_command_guarded(state, &owner, command, Some(60), || {
+        actor
+            .check_session(state, &owner, operation)
+            .map_err(|_| IpcCommandError::AccessDenied)
+    })
+    .await;
+    actor.check_session(state, &owner, operation)?;
+    owner.validate(state, false).map_err(|_| {
+        AppError::new(
+            StatusCode::CONFLICT,
+            "sandbox generation changed during MCP call".into(),
+        )
+    })?;
+    match result {
+        Ok(ProcessToService::McpCallToolResult {
+            result_json: Some(payload),
+            ..
+        }) => serde_json::from_str(&payload).map(Json).map_err(|_| call_unavailable()),
+        Err(IpcCommandError::AccessDenied) => Err(crate::caller_auth::session::denied()),
+        Err(IpcCommandError::Timeout { .. }) => Err(AppError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "sandbox MCP call timed out".into(),
+        )),
+        _ => Err(call_unavailable()),
+    }
+}
+
+fn call_unavailable() -> AppError {
+    AppError::new(StatusCode::BAD_GATEWAY, "sandbox MCP call is unavailable".into())
 }
 
 async fn read_servers(

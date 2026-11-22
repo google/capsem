@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Invoke an MCP tool through a specific running sandbox's policy using the SDKs and host MCP server.
+
 - Changed: Legacy `[profiles.rules]` in `settings.toml` now stops settings loads and sandbox launches with migration guidance. Recreate rules in **Settings → Environments**.
 - Removed: The global per-tool MCP permission edit endpoint. Save tool permissions in the environment revision.
 
