@@ -8,6 +8,7 @@
   import EnvironmentCatalogBrowser from './EnvironmentCatalogBrowser.svelte';
   import EnvironmentInlineMcpServers from './EnvironmentInlineMcpServers.svelte';
   import EnvironmentMcpPermissions from './EnvironmentMcpPermissions.svelte';
+  import EnvironmentPackageAccess from './EnvironmentPackageAccess.svelte';
   import EnvironmentPluginFields from './EnvironmentPluginFields.svelte';
   import EnvironmentRepositories from './EnvironmentRepositories.svelte';
   import EnvironmentRuleView from './EnvironmentRuleView.svelte';
@@ -102,6 +103,8 @@
       <EnvironmentRepositories saved={savedRepositories} bind:value={fields.sections.repositories} hasImage={!!fields.image.trim()} />
       {:else if key === 'variables'}
       <EnvironmentVariables bind:value={fields.sections.variables} bindings={fields.sections.secrets} />
+      {:else if key === 'packages'}
+      <EnvironmentPackageAccess bind:value={fields.sections.packages} />
       {:else if reference && (key === 'access' || key === 'detection')}
       <details class="rounded-lg border border-line-2" ontoggle={event => {
         if (event.currentTarget.open && !effectiveRules && !rulesError) void loadRules();

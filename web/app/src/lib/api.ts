@@ -871,8 +871,8 @@ export function onVmStateChanged(cb: (payload: VmStateEvent) => void): () => voi
 // -- Settings --
 
 /** Load the merged settings tree (user + corp + defaults). */
-export async function getSettings(): Promise<SettingsResponse> {
-  const resp = await _get('/settings/info');
+export async function getSettings(signal?: AbortSignal): Promise<SettingsResponse> {
+  const resp = await _request('GET', '/settings/info', undefined, true, signal);
   return await resp.json();
 }
 
