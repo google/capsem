@@ -1148,11 +1148,15 @@ def test_local_glowup_exports_bounded_started_evidence_before_failure(
     module = _load_local_glowup()
     evidence = tmp_path / "evidence"
     package = tmp_path / "Capsem_0.6.0_amd64.deb"
+    monkeypatch.delenv("CAPSEM_RELEASE_BEFORE_MANIFEST", raising=False)
     monkeypatch.setattr(
         sys,
         "argv",
         [
             str(LOCAL_GLOWUP_PATH),
+            "--skip-install",
+            "--release-channel",
+            "stable",
             "--input-deb",
             str(package),
             "--source-commit",
@@ -1168,12 +1172,7 @@ def test_local_glowup_exports_bounded_started_evidence_before_failure(
         ],
     )
 
-    def fail(_args) -> None:
-        raise SystemExit("forced failure")
-
-    monkeypatch.setattr(module, "validate_exact_release_pairing", fail)
-
-    with pytest.raises(SystemExit, match="forced failure"):
+    with pytest.raises(SystemExit, match=r"exact pairing requires.*missing=.*before_manifest"):
         module.main()
 
     assert json.loads((evidence / "started.json").read_text()) == {
