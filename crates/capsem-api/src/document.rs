@@ -288,7 +288,6 @@ pub fn openapi() -> OpenApi {
     doc.add("/vms/{id}/history", HttpMethod::Get, history);
     doc.diagnostics();
     doc.get::<AssetStatus>("/assets/status", "getAssetStatus");
-    doc.mcp();
     doc.get::<UpdateStatusResponse>("/update/status", "getUpdateStatus");
     doc.post::<UpdateCheckRequest, UpdateActionResponse>("/update/check", "checkHypervisorUpdate");
     doc.post::<UpdateApplyRequest, UpdateActionResponse>("/update/apply", "updateHypervisor");
@@ -515,18 +514,6 @@ impl Document {
             .operation::<TriageResponse>("/triage", "getTriage")
             .parameters(Some(TriageQuery::into_params(|| Some(ParameterIn::Query))));
         self.add("/triage", HttpMethod::Get, triage);
-    }
-
-    fn mcp(&mut self) {
-        self.get::<McpInfoResponse>("/mcp/info", "getMcpInfo");
-        self.get::<McpServersListResponse>("/mcp/servers/list", "listMcpServers");
-        self.get::<McpDefaultPermissionResponse>("/mcp/default/info", "getMcpDefault");
-        self.get::<McpToolsListResponse>("/mcp/servers/{server_id}/tools/list", "listMcpTools");
-        self.empty_post::<McpRefreshResponse>("/mcp/servers/{server_id}/refresh", "refreshMcpServer");
-        self.post::<serde_json::Value, serde_json::Value>(
-            "/mcp/servers/{server_id}/tools/{tool_id}/call",
-            "callMcpTool",
-        );
     }
 
     fn logs(&mut self) {

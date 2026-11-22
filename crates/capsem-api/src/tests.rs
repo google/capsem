@@ -399,23 +399,27 @@ fn openapi_exposes_existing_diagnostics_persistence_and_mcp_routes() {
         ("/triage", "get", "getTriage"),
         ("/vms/{id}/save", "post", "persistVm"),
         ("/assets/status", "get", "getAssetStatus"),
-        ("/mcp/info", "get", "getMcpInfo"),
-        ("/mcp/servers/list", "get", "listMcpServers"),
-        ("/mcp/default/info", "get", "getMcpDefault"),
-        ("/mcp/servers/{server_id}/tools/list", "get", "listMcpTools"),
-        ("/mcp/servers/{server_id}/refresh", "post", "refreshMcpServer"),
-        ("/mcp/servers/{server_id}/tools/{tool_id}/call", "post", "callMcpTool"),
+        ("/mcps/list", "get", "listCatalogMcps"),
+        ("/vms/{id}/mcps", "get", "listVmMcps"),
+        ("/vms/{id}/mcps/{server_id}/tools", "get", "listVmMcpTools"),
+        ("/vms/{id}/mcps/{server_id}/refresh", "post", "refreshVmMcpServer"),
+        (
+            "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
+            "post",
+            "callVmMcpTool",
+        ),
     ] {
         assert_eq!(paths[path][method]["operationId"], operation_id, "{method} {path}");
     }
-    let call = &paths["/mcp/servers/{server_id}/tools/{tool_id}/call"]["post"];
+    assert!(paths.as_object().unwrap().keys().all(|path| !path.starts_with("/mcp/")));
+    let call = &paths["/vms/{id}/mcps/{server_id}/tools/{tool_id}/call"]["post"];
     let parameters = call["parameters"].as_array().unwrap();
     assert_eq!(
         parameters
             .iter()
             .map(|parameter| parameter["name"].as_str().unwrap())
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(["server_id", "tool_id"])
+        std::collections::BTreeSet::from(["id", "server_id", "tool_id"])
     );
 }
 
