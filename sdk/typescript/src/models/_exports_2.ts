@@ -1,13 +1,5 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
-export { VmAction } from "./VmAction.js";
-export type { VmActionResponse } from "./VmActionResponse.js";
-export type { VmAiInfo } from "./VmAiInfo.js";
-export type { VmFilesInfo } from "./VmFilesInfo.js";
-export { VmLifecycleIntent } from "./VmLifecycleIntent.js";
-export type { VmLifecycleSelection } from "./VmLifecycleSelection.js";
-export { VmLifecycleState } from "./VmLifecycleState.js";
-export type { VmMcpRefreshResponse } from "./VmMcpRefreshResponse.js";
 export type { VmMcpServer } from "./VmMcpServer.js";
 export { VmMcpServerKind } from "./VmMcpServerKind.js";
 export type { VmMcpServersResponse } from "./VmMcpServersResponse.js";

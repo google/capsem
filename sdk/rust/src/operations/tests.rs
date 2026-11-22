@@ -157,12 +157,6 @@ operation!(
     "revokeSessionCredentialGrant",
     RevokeSessionCredentialGrantParams
 );
-operation!(get_mcp_info, "getMcpInfo");
-operation!(list_mcp_servers, "listMcpServers");
-operation!(get_mcp_default, "getMcpDefault");
-operation!(list_mcp_tools, "listMcpTools", ListMcpToolsParams);
-operation!(refresh_mcp_server, "refreshMcpServer", RefreshMcpServerParams);
-operation!(call_mcp_tool, "callMcpTool", CallMcpToolParams);
 operation!(run_vm, "runVm", RunVmParams);
 operation!(purge_vms, "purgeVms", PurgeVmsParams);
 operation!(get_panics, "getPanics", GetPanicsParams);

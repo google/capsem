@@ -1,13 +1,5 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .resource_summary import ResourceSummary
-from .restart_authentication import RestartAuthentication
-from .restart_response import RestartResponse
-from .restart_status import RestartStatus
-from .revoke_session_grant_response import RevokeSessionGrantResponse
-from .revoked_credential_authority import RevokedCredentialAuthority
-from .rule_catalog_definition import RuleCatalogDefinition
-from .rule_catalog_definition_access import RuleCatalogDefinitionAccess
 from .rule_catalog_definition_detection import RuleCatalogDefinitionDetection
 from .rule_catalog_detail_response import RuleCatalogDetailResponse
 from .rule_catalog_list_response import RuleCatalogListResponse
@@ -80,16 +72,16 @@ from .update_track_status import UpdateTrackStatus
 from .upload_response import UploadResponse
 from .validation_status import ValidationStatus
 from .value import Value
+from .vm_action import VmAction
+from .vm_action_response import VmActionResponse
+from .vm_ai_info import VmAiInfo
+from .vm_files_info import VmFilesInfo
+from .vm_lifecycle_intent import VmLifecycleIntent
+from .vm_lifecycle_selection import VmLifecycleSelection
+from .vm_lifecycle_state import VmLifecycleState
+from .vm_mcp_refresh_response import VmMcpRefreshResponse
 
 __all__ = [
-    'ResourceSummary',
-    'RestartAuthentication',
-    'RestartResponse',
-    'RestartStatus',
-    'RevokeSessionGrantResponse',
-    'RevokedCredentialAuthority',
-    'RuleCatalogDefinition',
-    'RuleCatalogDefinitionAccess',
     'RuleCatalogDefinitionDetection',
     'RuleCatalogDetailResponse',
     'RuleCatalogListResponse',
@@ -162,4 +154,12 @@ __all__ = [
     'UploadResponse',
     'ValidationStatus',
     'Value',
+    'VmAction',
+    'VmActionResponse',
+    'VmAiInfo',
+    'VmFilesInfo',
+    'VmLifecycleIntent',
+    'VmLifecycleSelection',
+    'VmLifecycleState',
+    'VmMcpRefreshResponse',
 ]
