@@ -392,6 +392,7 @@ package_runtime_packages = [
     "acl",
     "kmod",
     "udev",
+    "libayatana-appindicator3-1",
     # Derived from the shipped binaries by build_system/packaging/linux/derive-deb-libc-floor.py,
     # not hand-written: the hand-written list above omitted libc entirely, so
     # the package installed on glibc older than it needs and then every binary
@@ -445,6 +446,7 @@ apt_packages = [
     "acl",
     "kmod",
     "udev",
+    "libayatana-appindicator3-1",
     "libc6",
 ]
 

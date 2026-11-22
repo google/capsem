@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Debian installs pull in the AppIndicator library used by the Linux tray.
 - Fixed: The TUI keeps the confirmation keys visible when a previous lifecycle action shows a status message.
 - Fixed: Active policy reloads stay bound to the VM generation that supplied the policy inputs.
 - Added: Publish software versions for the Codex CLI, Claude Code, and Antigravity CLI images with the shared OCI catalog. Capsem 0.7.2 can still read the catalog.

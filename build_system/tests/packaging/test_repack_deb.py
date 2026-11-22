@@ -305,7 +305,7 @@ def test_version_is_preserved_for_downgrade_and_same_version_reinstall(tmp_path)
 
 
 def test_repacked_deb_declares_tray_runtime_dependency(tmp_path):
-    """The package must install libxdo3 before capsem-tray can execute."""
+    """The tray needs libxdo3 and the dynamically loaded AppIndicator library."""
     fixture = _build_fixture_deb(tmp_path)
     bin_dir = tmp_path / "bin"
     _seed_binaries(bin_dir)
@@ -320,6 +320,7 @@ def test_repacked_deb_declares_tray_runtime_dependency(tmp_path):
         line.strip() for line in control.splitlines() if line.startswith(("Depends:", " "))
     )
     assert "libxdo3" in depends
+    assert "libayatana-appindicator3-1" in depends
 
 
 def test_repacked_deb_declares_the_glibc_floor_it_actually_needs(tmp_path):

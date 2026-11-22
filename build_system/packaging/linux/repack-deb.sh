@@ -229,7 +229,7 @@ echo "=== Extracting .deb ==="
 dpkg-deb -R "$INPUT_DEB" "$WORK_DIR/deb"
 
 echo "=== Ensuring Debian package dependencies ==="
-for dependency in libxdo3 acl kmod udev; do
+for dependency in libxdo3 acl kmod udev libayatana-appindicator3-1; do
     ensure_deb_dependency "$WORK_DIR/deb/DEBIAN/control" "$dependency"
 done
 
