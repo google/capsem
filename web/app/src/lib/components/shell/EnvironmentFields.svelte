@@ -6,6 +6,7 @@
   import type { SavedRepository } from '../../models/environment-repositories';
   import { sessionActionError } from '../../models/session-action-error';
   import EnvironmentCatalogBrowser from './EnvironmentCatalogBrowser.svelte';
+  import EnvironmentCustomRules from './EnvironmentCustomRules.svelte';
   import EnvironmentInlineMcpServers from './EnvironmentInlineMcpServers.svelte';
   import EnvironmentMcpPermissions from './EnvironmentMcpPermissions.svelte';
   import EnvironmentPackageAccess from './EnvironmentPackageAccess.svelte';
@@ -105,20 +106,27 @@
       <EnvironmentVariables bind:value={fields.sections.variables} bindings={fields.sections.secrets} />
       {:else if key === 'packages'}
       <EnvironmentPackageAccess bind:value={fields.sections.packages} />
-      {:else if reference && (key === 'access' || key === 'detection')}
+      {:else if key === 'access' || key === 'detection'}
       <details class="rounded-lg border border-line-2" ontoggle={event => {
         if (event.currentTarget.open && !effectiveRules && !rulesError) void loadRules();
       }}>
         <summary class="cursor-pointer px-3 py-2 text-sm font-medium">{environmentSections[key]}</summary>
         <div class="space-y-3 p-3 pt-0">
-          {#if effectiveRules}
-            <p class="text-xs text-muted-foreground-1">Effective rules for the saved revision under current corporate policy.</p>
-            <EnvironmentRuleView rules={effectiveRules[key]} bind:value={fields.sections[key]} />
-          {:else if rulesError}
-            <p role="alert" class="text-xs text-destructive-text">{rulesError}</p>
-            <button type="button" class="text-xs text-primary hover:underline" onclick={loadRules}>Retry effective rules</button>
-          {:else}
-            <p role="status" class="text-xs text-muted-foreground-1">Loading effective rules…</p>
+          <EnvironmentCustomRules kind={key} bind:value={fields.sections[key]} />
+          {#if reference}
+            <details class="rounded-md border border-line-2 p-2">
+              <summary class="cursor-pointer text-xs font-medium">Effective rules for the saved revision</summary>
+              <div class="mt-2">
+                {#if effectiveRules}
+                  <EnvironmentRuleView rules={effectiveRules[key]} bind:value={fields.sections[key]} />
+                {:else if rulesError}
+                  <p role="alert" class="text-xs text-destructive-text">{rulesError}</p>
+                  <button type="button" class="text-xs text-primary hover:underline" onclick={loadRules}>Retry effective rules</button>
+                {:else}
+                  <p role="status" class="text-xs text-muted-foreground-1">Loading effective rules…</p>
+                {/if}
+              </div>
+            </details>
           {/if}
           <details class="rounded-md border border-line-2 p-2">
             <summary class="cursor-pointer text-xs font-medium">Edit rule definitions</summary>
