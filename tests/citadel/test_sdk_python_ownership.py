@@ -15,43 +15,24 @@ SDK_RATIONALE = (
 
 
 def sdk_modules(root: Path, tracked: list[str]) -> dict[str, set[str]]:
-    modules: dict[str, set[str]] = {}
-    public: dict[str, set[str]] = {}
-    model_groups: set[str] = set()
+    modules = {}
     prefix = "sdk/python/"
     for name in tracked:
         if not name.startswith(prefix + "capsem/") or not name.endswith(".py"):
             continue
         path = Path(name[len(prefix):]).with_suffix("")
         parts = path.parts[:-1] if path.name == "__init__" else path.parts
-        module = ".".join(parts)
         exports = set()
         for node in ast.parse((root / name).read_text()).body:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
                 exports.add(node.name)
             elif isinstance(node, ast.ImportFrom | ast.Import):
-                exports.update(alias.asname or alias.name for alias in node.names if alias.name != "*")
-                if (
-                    module == "capsem.models"
-                    and isinstance(node, ast.ImportFrom)
-                    and node.level == 1
-                    and node.module
-                    and any(alias.name == "*" for alias in node.names)
-                ):
-                    model_groups.add(f"{module}.{node.module}")
+                exports.update(alias.asname or alias.name for alias in node.names)
             elif isinstance(node, ast.Assign):
-                names = {target.id for target in node.targets if isinstance(target, ast.Name)}
-                exports.update(names)
-                if "__all__" in names and isinstance(node.value, ast.List | ast.Tuple):
-                    public[module] = {
-                        item.value for item in node.value.elts
-                        if isinstance(item, ast.Constant) and isinstance(item.value, str)
-                    }
+                exports.update(target.id for target in node.targets if isinstance(target, ast.Name))
             elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
                 exports.add(node.target.id)
-        modules[module] = exports
-    for group in model_groups:
-        modules["capsem.models"].update(public.get(group, set()) & modules.get(group, set()))
+        modules[".".join(parts)] = exports
     return modules
 
 
@@ -94,25 +75,3 @@ def test_sdk_ownership_does_not_revive_build_tool_imports(tmp_path: Path) -> Non
 
 def test_untracked_sdk_source_cannot_authorize_an_import(tmp_path: Path) -> None:
     assert unowned_imports("from capsem import Hypervisor", sdk_modules(tmp_path, [])), SDK_RATIONALE
-
-
-def test_model_group_owns_only_tracked_and_declared_exports(tmp_path: Path) -> None:
-    files = {
-        "sdk/python/capsem/models/__init__.py": "from ._exports_0 import *\n",
-        "sdk/python/capsem/models/_exports_0.py": (
-            "from .status import Status\nfrom .internal import Internal\n"
-            "__all__ = ['Status', 'Missing']\n"
-        ),
-        "sdk/python/capsem/models/status.py": "class Status: pass\n",
-        "sdk/python/capsem/models/internal.py": "class Internal: pass\n",
-    }
-    for name, source in files.items():
-        path = tmp_path / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source)
-    modules = sdk_modules(tmp_path, list(files))
-    assert unowned_imports("from capsem.models import Status", modules) == []
-    assert unowned_imports("from capsem.models import Missing, Internal", modules) == [
-        "capsem.models.Missing",
-        "capsem.models.Internal",
-    ]

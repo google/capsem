@@ -8,6 +8,7 @@ import re
 
 from pydantic import BaseModel
 
+from .python_exports import render_exports
 from .schema import Schema, schema_order
 
 HEADER = '"""Generated from Capsem OpenAPI. Do not edit."""\n\n'
@@ -216,7 +217,7 @@ def _body(name: str, schema: Schema, private: bool) -> str:
 def render_models(schemas: dict[str, Schema]) -> dict[str, str]:
     schema_order(schemas)
     files = {"model_base.py": BASE}
-    exports = []
+    exports = {}
     for name, schema in sorted(schemas.items()):
         if not name.isidentifier() or keyword.iskeyword(name):
             raise ValueError(f"invalid schema identifier: {name}")
@@ -260,24 +261,9 @@ def render_models(schemas: dict[str, Schema]) -> dict[str, str]:
         exported = f"from .{module_name(name)} import {name}"
         if len(exported) > 88:
             exported = f"from .{module_name(name)} import (\n    {name},\n)"
-        exports.append(exported)
-    # Bounded modules own explicit imports and __all__. The package facade
-    # forwards their public names, including static typing, without repeating
-    # the entire growing inventory in one source file.
-    public = []
-    names = sorted(schemas)
-    for index, start in enumerate(range(0, len(exports), 80)):
-        group = f"_exports_{index}"
-        group_names = names[start:start + 80]
-        # Generic class names and their snake-case module paths have different
-        # sort orders; imports follow the actual module path, as Ruff requires.
-        files[group + ".py"] = HEADER + "\n".join(sorted(exports[start:start + 80])) + "\n\n__all__ = [\n" + "\n".join(
-            f"    {name!r}," for name in group_names
-        ) + "\n]\n"
-        public += [
-            f"from .{group} import *  # noqa: F403 - bounded explicit __all__",
-            f"from .{group} import __all__ as _names_{index}",
-        ]
-    names = [f"    *_names_{index}," for index in range((len(exports) + 79) // 80)]
-    files["__init__.py"] = HEADER + "\n".join(public) + "\n\n__all__ = [\n" + "\n".join(names) + "\n]\n"
+        exports[name] = exported
+    for filename, source in render_exports(exports).items():
+        if filename in files:
+            raise ValueError(f"colliding export module: {filename}")
+        files[filename] = HEADER + source
     return files
