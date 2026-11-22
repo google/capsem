@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 /// Extensible MCP arguments and results retain their native JSON shape.
 pub type Value = serde_json::Value;
@@ -105,6 +105,14 @@ pub struct VmMcpTool {
     pub annotations: Option<serde_json::Value>,
     /// Digest of the definition currently reported by this VM's MCP runtime.
     pub definition_digest: String,
+}
+
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct VmMcpToolsQuery {
+    /// Case-insensitive match on the reported tool name or description.
+    pub search: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, ToSchema)]

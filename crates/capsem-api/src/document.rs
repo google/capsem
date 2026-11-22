@@ -189,7 +189,11 @@ pub fn openapi() -> OpenApi {
     doc.post::<PersistRequest, PersistResponse>("/vms/{id}/save", "persistVm");
     doc.get::<SandboxInfo>("/vms/{id}/info", "getVmInfo");
     doc.get::<VmMcpServersResponse>("/vms/{id}/mcps", "listVmMcps");
-    doc.get::<VmMcpToolsResponse>("/vms/{id}/mcps/{server_id}/tools", "listVmMcpTools");
+    let mcp_tools_path = "/vms/{id}/mcps/{server_id}/tools";
+    let mcp_tools = doc
+        .operation::<VmMcpToolsResponse>(mcp_tools_path, "listVmMcpTools")
+        .parameters(Some(VmMcpToolsQuery::into_params(|| Some(ParameterIn::Query))));
+    doc.add(mcp_tools_path, HttpMethod::Get, mcp_tools);
     doc.empty_post::<VmMcpRefreshResponse>("/vms/{id}/mcps/{server_id}/refresh", "refreshVmMcpServer");
     doc.post::<serde_json::Value, serde_json::Value>(
         "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
