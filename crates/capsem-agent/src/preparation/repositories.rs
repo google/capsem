@@ -5,7 +5,6 @@ use capsem_foundation::unix::{
     contained::{ContainedDir, ContainedOpenOptions},
     process::cancellation,
 };
-use nix::sys::stat::{mkdirat, Mode};
 use std::ffi::{CStr, OsStr};
 use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd};
@@ -84,7 +83,9 @@ fn prepare_one(
         .map_err(|_| Failure::RepositoryDestination)?;
     let temporary = format!(".capsem-repository-{:032x}", u128::from_ne_bytes(entropy));
     let temporary = OsStr::new(&temporary);
-    mkdirat(Some(parent.as_fd().as_raw_fd()), temporary, Mode::S_IRWXU).map_err(|_| Failure::RepositoryDestination)?;
+    parent
+        .create_dir(temporary, 0o700)
+        .map_err(|_| Failure::RepositoryDestination)?;
     let staging = parent.descend(temporary).map_err(|_| Failure::RepositoryDestination)?;
     let result = checkout(&staging, repository, deadline, signals).and_then(|()| {
         match parent.rename_to_if_absent(temporary, &parent, name) {
