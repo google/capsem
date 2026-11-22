@@ -22,9 +22,10 @@ def _validate_startup(seconds: int) -> None:
         raise ValueError("readiness timeout exceeds the approved domain")
 
 
-def startup_timeout(transport: Transport, seconds: int) -> float:
+def startup_timeout(transport: Transport, seconds: int, *, follow_image_updates: bool = False) -> float:
     _validate_startup(seconds)
-    return command_deadline(transport.timeout, CREATE_READY_SECS + seconds)
+    image_pull_seconds = 15 * 60 if follow_image_updates else 0
+    return command_deadline(transport.timeout, CREATE_READY_SECS + seconds + image_pull_seconds)
 
 
 async def lifecycle_readiness(
@@ -84,4 +85,6 @@ async def prepare_creation(transport: Transport, request: models.ProvisionReques
         if response.environment != selected:
             raise ValueError("environment readiness identity changed")
         seconds = response.startup_timeout_seconds
-    return startup_timeout(transport, 0 if request.attach else seconds)
+    return startup_timeout(
+        transport, 0 if request.attach else seconds, follow_image_updates=request.follow_image_updates is True,
+    )

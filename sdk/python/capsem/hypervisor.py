@@ -43,12 +43,17 @@ def _provision_request(*, name: str = "", cpus: int | None = None,
                        memory: int | None = None, env: dict[str, str] | None = None,
                        environment: models.EnvironmentRevisionReference | None = None,
                        from_vm: str | None = None,
+                       follow_image_updates: bool = False,
                        attach: bool = False,
                        labels: dict[str, str] | None = None,
                        networks: Sequence[models.NetworkInfo] = (), image: str | None = None,
                        command: Sequence[str] = (), registry: Registry | None = None) -> models.ProvisionRequest:
     if not isinstance(attach, bool):
         raise TypeError("attach must be a boolean")
+    if not isinstance(follow_image_updates, bool):
+        raise TypeError("follow_image_updates must be a boolean")
+    if follow_image_updates and (environment is None or from_vm is not None):
+        raise ValueError("following image updates requires a fresh creation from a saved environment")
     if attach and environment is None:
         raise ValueError("attached execution requires a saved environment")
     if environment is not None:
@@ -83,6 +88,8 @@ def _provision_request(*, name: str = "", cpus: int | None = None,
     )
     if environment is not None:
         request.environment = environment
+    if follow_image_updates:
+        request.follow_image_updates = True
     if from_vm is not None:
         request.from_ = from_vm
     if attach:
@@ -131,6 +138,7 @@ class Hypervisor(Client):
                      memory: int | None = None, env: dict[str, str] | None = None,
                      environment: models.EnvironmentRevisionReference | None = None,
                      from_vm: str | None = None,
+                     follow_image_updates: bool = False,
                      attach: bool = False,
                      labels: dict[str, str] | None = None,
                      networks: Sequence[models.NetworkInfo] = (), image: str | None = None,
@@ -143,6 +151,7 @@ class Hypervisor(Client):
             memory: Optional RAM size in GiB.
             env: Optional environment variables for the VM or container workload.
             environment: Exact approved environment revision; excludes inline workload overrides.
+            follow_image_updates: Follow the current saved environment's approved automatic image policy.
             from_vm: ID or name of a persistent VM whose state to clone.
             attach: Stage the saved environment's image for an attached container stream.
             labels: Optional string labels attached at creation.
@@ -152,7 +161,8 @@ class Hypervisor(Client):
             registry: Optional custom OCI registry configuration for pulling ``image``.
         """
         request = _provision_request(name=name, cpus=cpus, memory=memory, env=env, environment=environment, from_vm=from_vm, attach=attach, labels=labels,
-                                     networks=networks, image=image, command=command, registry=registry)
+                                     networks=networks, image=image, command=command, registry=registry,
+                                     follow_image_updates=follow_image_updates)
         # Detached readiness includes the exact retained startup deadline.
         request_timeout = await prepare_creation(self._transport, request)
         return await _create_vm_with_timeout(
