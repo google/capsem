@@ -2,7 +2,7 @@ import { CatalogAvailability, CatalogRefreshError, EnvironmentDraftSchema, type 
 import type { CatalogRuleParameter, EnvironmentRuleParameter, RuleCatalogDetailResponse } from '@capsem/sdk';
 import { environmentSections, sameEnvironmentValue, type EnvironmentDraft, type McpCatalogInput } from './environment-editor';
 
-type CatalogDraftSection = 'skills' | 'access' | 'detection' | 'mcps';
+export type CatalogDraftSection = 'skills' | 'access' | 'detection' | 'mcps';
 
 function readSection(value: string, section: CatalogDraftSection): EnvironmentDraft {
   try {
@@ -18,12 +18,16 @@ function selected(draft: EnvironmentDraft, section: CatalogDraftSection) {
   return (section === 'skills' ? draft.skills : draft[section]?.catalog)?.selected ?? [];
 }
 
-export function currentCatalogSelection(value: string, section: CatalogDraftSection, id: string) {
+export function catalogDraftSelections(value: string, section: CatalogDraftSection) {
   try {
-    return selected(readSection(value, section), section).find(item => item.id === id);
+    return selected(readSection(value, section), section);
   } catch {
-    return undefined;
+    return [];
   }
+}
+
+export function currentCatalogSelection(value: string, section: CatalogDraftSection, id: string) {
+  return catalogDraftSelections(value, section).find(item => item.id === id);
 }
 
 export function stageSkillCatalogSelection(value: string, pin: EnvironmentCatalogPin): string {
@@ -201,12 +205,23 @@ export function stageMcpCatalogSelection(
   }, null, 2);
 }
 
-export function removeMcpCatalogSelection(value: string, id: string): string {
-  const { catalog, catalog_configuration, permissions, ...other } = readSection(value, 'mcps').mcps ?? {};
+export function removeCatalogSelection(value: string, section: CatalogDraftSection, id: string): string {
+  const draft = readSection(value, section);
+  const entries = selected(draft, section);
+  const remaining = entries.filter(entry => entry.id !== id);
+  if (remaining.length === entries.length) return value;
+  if (section === 'skills') return JSON.stringify({ ...draft.skills, selected: remaining }, null, 2);
+  if (section !== 'mcps') {
+    const { catalog, parameters, ...other } = draft[section] ?? {};
+    const retained = Object.entries(parameters ?? {}).filter(([key]) => key !== id);
+    return JSON.stringify({ ...other, catalog: { ...catalog, selected: remaining },
+      ...(parameters ? { parameters: Object.fromEntries(retained) } : {}) }, null, 2);
+  }
+  const { catalog, catalog_configuration, permissions, ...other } = draft.mcps ?? {};
   const configuration = Object.entries(catalog_configuration ?? {}).filter(([key]) => key !== id);
   const overrides = Object.entries(permissions ?? {}).filter(([key]) => key !== id);
   return JSON.stringify({
-    ...other, catalog: { ...catalog, selected: (catalog?.selected ?? []).filter(entry => entry.id !== id) },
+    ...other, catalog: { ...catalog, selected: remaining },
     ...(configuration.length ? { catalog_configuration: Object.fromEntries(configuration) } : {}),
     ...(overrides.length ? { permissions: Object.fromEntries(overrides) } : {}),
   }, null, 2);

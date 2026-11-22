@@ -8,8 +8,8 @@
   import { environmentCatalogStatus, getPublishedMcp, getPublishedRule, getPublishedSkill, listEnvironmentCatalog } from '../../api';
   import { ApiError } from '../../gateway-sdk';
   import {
-    catalogSelector, catalogStatusText, currentCatalogSelection, currentRuleParameters, matchesCatalogPin, mcpCatalogDraft,
-    removeMcpCatalogSelection, stageMcpCatalogSelection, stageRuleCatalogSelection, stageSkillCatalogSelection, type RuleParameterValues,
+    catalogDraftSelections, catalogSelector, catalogStatusText, currentCatalogSelection, currentRuleParameters, matchesCatalogPin, mcpCatalogDraft,
+    removeCatalogSelection, stageMcpCatalogSelection, stageRuleCatalogSelection, stageSkillCatalogSelection, type CatalogDraftSection, type RuleParameterValues,
   } from '../../models/environment-catalog';
   import type { EnvironmentFields, McpCatalogInput } from '../../models/environment-editor';
   import { sessionActionError } from '../../models/session-action-error';
@@ -30,6 +30,7 @@
   const catalogName = $derived(kind === 'mcp' ? 'MCP' : itemName);
   const collectionName = $derived(kind === 'mcp' ? 'MCP servers' : kind);
   const entryKinds = { access: 'Access', detection: 'Detection', remote: 'Remote HTTP', sandbox: 'Sandbox command' };
+  const selectedLabels = { skills: 'skills', access: 'access rule presets', detection: 'detection rule presets', mcps: 'MCP catalog servers' };
   let status = $state<CatalogStatus | undefined>();
   let catalog = $state<CatalogSnapshot | null>(null);
   let entries = $state<Row[]>([]);
@@ -46,6 +47,9 @@
   let detailRequest: AbortController | undefined;
   let detailTitle = $state<HTMLElement>();
   let detailTrigger: HTMLButtonElement | undefined;
+  let searchInput: HTMLInputElement;
+  const draftSections = $derived<CatalogDraftSection[]>(kind === 'rules' ? ['access', 'detection'] : [kind === 'mcp' ? 'mcps' : 'skills']);
+  const draftSelections = $derived(draftSections.map(section => ({ section, entries: catalogDraftSelections(sections[section], section) })));
   const rowKey = (row: Row) => `${row.metadata.id}:${row.metadata.version}`;
   const target = $derived(kind === 'mcp' ? 'mcps' : detail && 'parameters' in detail ? detail.definition.kind : 'skills');
   const current = $derived(detail ? currentCatalogSelection(sections[target], target, detail.selection.id) : undefined);
@@ -173,12 +177,14 @@
     }
   }
 
-  function removeMcp(entry: { id: string; version: string }) {
+  async function remove(section: CatalogDraftSection, entry: { id: string; version: string }) {
     try {
-      sections.mcps = removeMcpCatalogSelection(sections.mcps, entry.id);
-      if (detail?.selection.id === entry.id) clearDetail();
+      sections[section] = removeCatalogSelection(sections[section], section, entry.id);
+      if (target === section && detail?.selection.id === entry.id) clearDetail();
       notice = `Removed ${entry.id} ${entry.version} from the draft.`;
-      problem = null;
+      if (catalog) problem = null;
+      await tick();
+      searchInput?.focus();
     } catch (error) {
       problem = sessionActionError(error);
     }
@@ -230,21 +236,26 @@
         {#if display.error}<p class="text-muted-foreground-1">{display.error}</p>{/if}
       </div>
     {/if}
-    {#if mcpDraft?.catalog?.selected?.length}
-      <ul aria-label="Selected MCP catalog servers" class="divide-y divide-line-2 rounded-md border border-line-2">
-        {#each mcpDraft.catalog.selected as entry, index (`${entry.id}:${index}`)}
+    {#each draftSelections as { section, entries } (section)}
+      {#if entries.length}
+        {#if section === 'access' || section === 'detection'}
+          <p class="text-xs font-medium">Selected {selectedLabels[section]}</p>
+        {/if}
+        <ul aria-label={`Selected ${selectedLabels[section]}`} class="divide-y divide-line-2 rounded-md border border-line-2">
+        {#each entries as entry, index (`${entry.id}:${index}`)}
           <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
             <span class="break-words">{entry.id} · {entry.version}</span>
-            <button type="button" class={button} aria-label={`Remove ${entry.id} ${entry.version} from draft`}
-              onclick={() => removeMcp(entry)}>Remove</button>
+            <button type="button" class={button} aria-label={`Remove ${entry.id} ${entry.version} from ${section === 'access' || section === 'detection' ? `${section} draft` : 'draft'}`}
+              onclick={() => { void remove(section, entry); }}>Remove</button>
           </li>
         {/each}
-      </ul>
-    {/if}
+        </ul>
+      {/if}
+    {/each}
     <form class="flex flex-wrap items-end gap-2" onsubmit={event => { event.preventDefault(); void load(); }}>
       <label class="min-w-0 flex-1 space-y-1">
         <span class="text-xs font-medium">Search {collectionName}</span>
-        <input type="search" bind:value={search} maxlength="64" class="w-full rounded-md border border-line-2 bg-background-1 px-2.5 py-1.5 text-sm" />
+        <input type="search" bind:this={searchInput} bind:value={search} maxlength="64" class="w-full rounded-md border border-line-2 bg-background-1 px-2.5 py-1.5 text-sm" />
       </label>
       <button type="submit" class={button}>Search</button>
     </form>

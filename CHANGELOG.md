@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Remove selected skills and rule presets from the environment editor and review their removal even when the catalog cannot be browsed.
 - Added: Configure typed parameters for published access and detection rule presets, then review the selected version and overrides before saving.
 - Added: Edit public HTTPS repository selections in the desktop environment editor and see the commit pinned by the saved revision.
 - Added: Add, edit, and remove custom remote or sandbox MCP servers in the desktop environment editor and review the exact launch changes before saving.

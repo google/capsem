@@ -1,7 +1,7 @@
 import { CatalogEntryStatus, DetectionLevel, EnvironmentCapabilityDecision as Decision, type McpCatalogDetailResponse, type RuleCatalogDetailResponse } from '@capsem/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { reviewedDraft, editableFields, environmentChanges } from '../models/environment-editor';
-import { currentCatalogSelection, mcpPermissionServerIds, removeMcpCatalogSelection, stageInlineMcpServer, stageMcpCatalogSelection, stageMcpPermission, stageRuleCatalogSelection, stageSkillCatalogSelection } from '../models/environment-catalog';
+import { catalogDraftSelections, currentCatalogSelection, mcpPermissionServerIds, removeCatalogSelection, stageInlineMcpServer, stageMcpCatalogSelection, stageMcpPermission, stageRuleCatalogSelection, stageSkillCatalogSelection } from '../models/environment-catalog';
 import { prepareMcpCatalogReview } from '../models/environment-mcp-review';
 
 const selection = {
@@ -150,6 +150,34 @@ describe('MCP permissions in an editable draft', () => {
 });
 
 describe('catalog selections in an editable draft', () => {
+  it('removes a selected skill from the draft without requiring a published catalog', () => {
+    const sibling = { id: 'other', version: '1.0.0', expected_catalog: expected.expected_catalog };
+    const draft = JSON.stringify({ selected: [expected, sibling] });
+    expect(catalogDraftSelections(draft, 'skills')).toEqual([expected, sibling]);
+    const changed = removeCatalogSelection(draft, 'skills', 'review');
+    expect(catalogDraftSelections(changed, 'skills')).toEqual([sibling]);
+    expect(removeCatalogSelection(draft, 'skills', 'unknown')).toBe(draft);
+  });
+
+  it('removes only the selected rule and its own overrides in the chosen family', () => {
+    const fields = editableFields();
+    fields.name = 'policy';
+    fields.sections.access = JSON.stringify({
+      catalog: { selected: [expected, { id: 'sibling', version: '1.0.0' }] },
+      parameters: { review: { host: 'old.example' }, sibling: { host: 'still.example' } },
+      custom: { extra: { name: 'Extra', action: 'block', match: 'http.host == "extra.example"' } },
+    });
+    fields.sections.detection = JSON.stringify({ catalog: { selected: [expected] }, parameters: { review: { host: 'observe.example' } } });
+    const before = reviewedDraft(fields);
+    fields.sections.access = removeCatalogSelection(fields.sections.access, 'access', 'review');
+    const after = reviewedDraft(fields);
+    expect(after.access).toEqual({ ...before.access, catalog: { selected: [{ id: 'sibling', version: '1.0.0' }] },
+      parameters: { sibling: { host: 'still.example' } } });
+    expect(after.detection).toEqual(before.detection);
+    expect(environmentChanges(before, after)).toMatchObject([{ label: 'Access rules' }]);
+    expect(() => removeCatalogSelection('{', 'access', 'review')).toThrow('Check the configuration for Access rules');
+  });
+
   it('changes only the selected skill and puts the inspected snapshot in review', () => {
     const fields = editableFields();
     fields.name = 'test-environment';
@@ -188,7 +216,7 @@ describe('catalog selections in an editable draft', () => {
       catalog: { selected: [{ id: 'other', version: '1' }, expected] },
       catalog_configuration: { other: { values: { ROOM: 'keep' } }, review: { values: { 'X-Workspace': 'example' }, binding_id: binding } },
     });
-    const removed = JSON.parse(removeMcpCatalogSelection(staged, 'review'));
+    const removed = JSON.parse(removeCatalogSelection(staged, 'mcps', 'review'));
     expect(removed.catalog.selected).toEqual([{ id: 'other', version: '1' }]);
     expect(Object.keys(removed.catalog_configuration)).toEqual(['other']);
     expect(Object.keys(removed.permissions)).toEqual(['other']);
