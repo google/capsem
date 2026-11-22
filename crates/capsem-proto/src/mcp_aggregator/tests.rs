@@ -128,33 +128,19 @@ fn request_shutdown_roundtrip() {
 }
 
 #[test]
-fn request_refresh_roundtrip() {
-    let req = AggregatorRequest {
+fn request_refresh_server_roundtrip() {
+    let request = AggregatorRequest {
         id: 10,
-        method: AggregatorMethod::Refresh {
-            servers: vec![McpServerDef {
-                name: "test".into(),
-                url: "https://mcp.example.com".into(),
-                command: None,
-                args: vec![],
-                env: Default::default(),
-                headers: Default::default(),
-                auth: None,
-                enabled: true,
-                source: "manual".into(),
-                pool_size: None,
-                pool_safe_tools: Vec::new(),
-                sandbox_slot: None,
-            }],
+        method: AggregatorMethod::RefreshServer {
+            server_id: "fixture".into(),
         },
     };
-    let decoded = msgpack_roundtrip(&req);
-    if let AggregatorMethod::Refresh { servers } = decoded.method {
-        assert_eq!(servers.len(), 1);
-        assert_eq!(servers[0].name, "test");
-    } else {
-        panic!("expected Refresh");
-    }
+    let decoded = msgpack_roundtrip(&request);
+    assert_eq!(decoded.id, 10);
+    assert!(matches!(
+        decoded.method,
+        AggregatorMethod::RefreshServer { server_id } if server_id == "fixture"
+    ));
 }
 
 #[test]

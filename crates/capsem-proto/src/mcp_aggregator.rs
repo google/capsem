@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::mcp_contracts::{McpPromptDef, McpResourceDef, McpServerDef, McpToolDef};
+use crate::mcp_contracts::{McpPromptDef, McpResourceDef, McpToolDef};
 
 // ── Length-prefixed MessagePack framing ────────────────────────────
 //
@@ -149,12 +149,6 @@ pub enum AggregatorMethod {
         timeout_ms: Option<u64>,
     },
 
-    /// Disconnect from all servers, reload definitions, and reconnect.
-    #[serde(rename = "refresh")]
-    Refresh {
-        /// New server definitions to use (replaces the current set).
-        servers: Vec<McpServerDef>,
-    },
     /// Refresh discovery of one enabled server from the applied definition set.
     #[serde(rename = "refresh_server")]
     RefreshServer { server_id: String },
@@ -204,7 +198,7 @@ pub enum AggregatorResult {
     CallResult {
         result: serde_json::Value,
     },
-    /// Acknowledgement (refresh, shutdown).
+    /// Acknowledgement (sandbox enablement, shutdown).
     Ok {
         ok: bool,
     },
@@ -377,15 +371,6 @@ impl AggregatorClient {
             .await?
         {
             AggregatorResult::CallResult { result } => Ok(result),
-            AggregatorResult::Error { error } => Err(anyhow::anyhow!(error)),
-            other => Err(anyhow::anyhow!("unexpected response: {:?}", other)),
-        }
-    }
-
-    /// Refresh: disconnect from all servers and reconnect with new definitions.
-    pub async fn refresh(&self, servers: Vec<McpServerDef>) -> Result<()> {
-        match self.request(AggregatorMethod::Refresh { servers }).await? {
-            AggregatorResult::Ok { .. } => Ok(()),
             AggregatorResult::Error { error } => Err(anyhow::anyhow!(error)),
             other => Err(anyhow::anyhow!("unexpected response: {:?}", other)),
         }

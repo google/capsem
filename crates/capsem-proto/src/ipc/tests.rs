@@ -692,21 +692,22 @@ fn mcp_call_tool_result_roundtrip() {
 }
 
 #[test]
-fn mcp_refresh_result_roundtrip() {
-    let msg = ProcessToService::McpRefreshResult {
-        id: 40,
-        success: true,
-        error: None,
-    };
-    let bytes = serde_json::to_vec(&msg).unwrap();
-    let msg2: ProcessToService = serde_json::from_slice(&bytes).unwrap();
-    match msg2 {
-        ProcessToService::McpRefreshResult { id, success, error } => {
-            assert_eq!(id, 40);
-            assert!(success);
-            assert!(error.is_none());
-        }
-        _ => panic!("wrong variant"),
+fn mcp_server_refresh_result_roundtrip() {
+    use crate::mcp_aggregator::McpServerRefreshOutcome;
+
+    for outcome in [
+        McpServerRefreshOutcome::Refreshed,
+        McpServerRefreshOutcome::NotConfigured,
+        McpServerRefreshOutcome::Disabled,
+        McpServerRefreshOutcome::Failed,
+    ] {
+        let message = ProcessToService::McpServerRefreshResult { id: 40, outcome };
+        let bytes = rmp_serde::to_vec_named(&message).unwrap();
+        let decoded = rmp_serde::from_slice::<ProcessToService>(&bytes).unwrap();
+        assert!(matches!(
+            decoded,
+            ProcessToService::McpServerRefreshResult { id: 40, outcome: decoded } if decoded == outcome
+        ));
     }
 }
 

@@ -21,7 +21,13 @@ fn replies_correlate_to_requests_by_id_and_broadcasts_answer_nothing() {
             },
             Some(8),
         ),
-        (ServiceToProcess::McpRefreshTools { id: 10 }, Some(10)),
+        (
+            ServiceToProcess::McpRefreshServer {
+                id: 10,
+                server_id: "fixture".into(),
+            },
+            Some(10),
+        ),
         (ServiceToProcess::CloneState { id: 12 }, Some(12)),
         (
             ServiceToProcess::LinkDetach {

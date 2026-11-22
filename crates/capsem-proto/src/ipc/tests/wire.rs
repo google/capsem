@@ -96,7 +96,10 @@ fn service_to_process_variant_names_and_roundtrips_are_stable() {
         },
         ServiceToProcess::McpListServers { id: 5 },
         ServiceToProcess::McpListTools { id: 6 },
-        ServiceToProcess::McpRefreshTools { id: 7 },
+        ServiceToProcess::McpRefreshServer {
+            id: 7,
+            server_id: "fixture".into(),
+        },
         ServiceToProcess::McpCallTool {
             id: 9,
             namespaced_name: "server__tool".into(),
@@ -130,7 +133,7 @@ fn service_to_process_variant_names_and_roundtrips_are_stable() {
         "CloneStateComplete",
         "McpListServers",
         "McpListTools",
-        "McpRefreshTools",
+        "McpRefreshServer",
         "McpCallTool",
         "ExecStream",
         "ExecStreamInput",
@@ -187,10 +190,9 @@ fn process_to_service_variant_names_and_roundtrips_are_stable() {
         ProcessToService::McpServersResult { id: 5, servers: vec![] },
         ProcessToService::McpServersFailed { id: 5 },
         ProcessToService::McpToolsResult { id: 6, tools: vec![] },
-        ProcessToService::McpRefreshResult {
+        ProcessToService::McpServerRefreshResult {
             id: 7,
-            success: true,
-            error: None,
+            outcome: crate::mcp_aggregator::McpServerRefreshOutcome::Refreshed,
         },
         ProcessToService::McpCallToolResult {
             id: 9,
@@ -228,7 +230,7 @@ fn process_to_service_variant_names_and_roundtrips_are_stable() {
         "McpServersResult",
         "McpServersFailed",
         "McpToolsResult",
-        "McpRefreshResult",
+        "McpServerRefreshResult",
         "McpCallToolResult",
         "SuspendFailed",
         "SuspendRolledBack",

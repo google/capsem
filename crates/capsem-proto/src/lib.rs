@@ -112,7 +112,8 @@ pub const MAX_BOOT_FILES: usize = 64;
 /// Version 16 adds session-owned terminal state and explicit view focus.
 /// Version 17 unifies terminal stream records and the held-console bridge on
 /// named MessagePack; old console payloads must never reach a new peer.
-pub const PROTOCOL_VERSION: u16 = 17;
+/// Version 18 removes whole-server-set MCP refresh from the service-to-owner IPC.
+pub const PROTOCOL_VERSION: u16 = 18;
 
 /// Guest loopback port of the agent's DNS proxy (port 53 is redirected here).
 pub const GUEST_DNS_PROXY_PORT: u16 = 1053;

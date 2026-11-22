@@ -145,10 +145,6 @@ pub enum ServiceToProcess {
     McpListTools {
         id: u64,
     },
-    /// Tell MCP aggregator to reconnect all servers with fresh config.
-    McpRefreshTools {
-        id: u64,
-    },
     /// Refresh one server from the sandbox's applied MCP definitions.
     McpRefreshServer {
         id: u64,
@@ -417,13 +413,6 @@ pub enum ProcessToService {
         id: u64,
         error: String,
     },
-    /// Response to McpRefreshTools.
-    McpRefreshResult {
-        id: u64,
-        success: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
-    },
     McpServerRefreshResult {
         id: u64,
         outcome: crate::mcp_aggregator::McpServerRefreshOutcome,
@@ -577,7 +566,6 @@ impl ServiceToProcess {
             | Self::CloneState { id }
             | Self::McpListServers { id }
             | Self::McpListTools { id }
-            | Self::McpRefreshTools { id }
             | Self::McpRefreshServer { id, .. }
             | Self::McpCallTool { id, .. }
             | Self::PublishPort { id, .. }
@@ -616,7 +604,6 @@ impl ProcessToService {
             | Self::McpServersFailed { id }
             | Self::McpToolsResult { id, .. }
             | Self::McpToolsFailed { id, .. }
-            | Self::McpRefreshResult { id, .. }
             | Self::McpServerRefreshResult { id, .. }
             | Self::McpCallToolResult { id, .. }
             | Self::PortPublished { id, .. }
