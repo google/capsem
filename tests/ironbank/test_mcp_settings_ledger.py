@@ -137,6 +137,39 @@ def _host_vm_mcp(mcp, vm_id: str, method: str, params: dict):
     return _mcp_exec_reply(result)
 
 
+def test_packed_host_mcp_calls_a_tool_in_its_scoped_vm():
+    service = ServiceInstance(isolated_corp_config=True)
+    try:
+        service.start()
+        client = service.client()
+        saved = environment_request(service, "POST", "/environments/create", {
+            "request_id": str(uuid.uuid4()),
+            "reason": "Allow the built-in echo fixture",
+            "specification": {"name": "scoped-host-echo", "mcps": {"permissions": {
+                "local": {"default": "block", "tools": {"echo": "allow"}},
+            }}},
+        })
+        assert saved["application"] == "applied", saved
+        vm_id = environment_request(service, "POST", "/vms/create", {
+            "name": vm_name("scoped-host-echo"), "environment": saved["result"],
+            "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
+        })["id"]
+        assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+        with delegated_vm_access(service, client, vm_id) as access, packed_npm_mcp(
+            gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
+        ) as mcp:
+            result = mcp.call_tool("capsem_mcp_tool_call", {
+                "vm_id": vm_id, "server_id": "local", "tool_id": "echo",
+                "arguments": {"text": "packed host echo"},
+            })
+            assert result["content"] == [{"type": "text", "text": "packed host echo"}]
+            rows = environment_request(service, "GET", f"/vms/{vm_id}/stats/detail")["tool_events"]
+            assert any(row["tool_name"] == "local__echo" and row["process_name"] == f"agent:{access.access_id}"
+                       for row in rows), rows
+    finally:
+        service.stop()
+
+
 def test_oversized_external_mcp_response_is_refused_and_next_call_succeeds():
     """Real confined HTTP transport rejects excess without retry or truncation."""
     service = ServiceInstance(isolated_corp_config=True)

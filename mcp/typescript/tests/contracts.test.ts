@@ -12,6 +12,9 @@ describe('contracts', () => {
   let client: Client;
   let closeAll: () => Promise<void>;
   const requests: {method: string; url: string; body: Buffer}[] = [];
+  const vmId = '00000000-0000-4000-8000-000000000001';
+  const toolCallPath = `/vms/${vmId}/mcps/local/tools/echo/call`;
+  const toolResult = {content: [{type: 'text', text: 'ordinary tool result'}], structuredContent: {echoed: true}};
 
   beforeEach(async () => {
     requests.length = 0;
@@ -30,6 +33,7 @@ describe('contracts', () => {
         '/mcp/default/info': {action: 'allow', source: 'settings'},
         '/mcp/servers/local/tools/list': [],
         '/mcp/servers/local/refresh': {instances: 1, server_id: 'local', success: true},
+        [toolCallPath]: {jsonrpc: '2.0', id: 1, result: toolResult},
       };
       if (!(path in fixtures)) return response.writeHead(404).end();
       response.setHeader('content-type', 'application/json');
@@ -81,7 +85,7 @@ describe('contracts', () => {
     const mcpTools = tools.filter(tool => tool.name.startsWith('capsem_mcp_'));
     expect(mcpTools.map(tool => tool.name).sort()).toEqual([
       'capsem_mcp_default', 'capsem_mcp_info', 'capsem_mcp_refresh',
-      'capsem_mcp_servers', 'capsem_mcp_tools',
+      'capsem_mcp_servers', 'capsem_mcp_tool_call', 'capsem_mcp_tools',
     ]);
     const exec = tools.find(tool => tool.name === 'capsem_exec');
     expect(Object.keys(exec?.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(['vm_id', 'command', 'timeout_secs']));
@@ -103,6 +107,17 @@ describe('contracts', () => {
       ['GET', '/mcp/servers/list'], ['GET', '/mcp/servers/local/tools/list'],
       ['GET', '/mcp/servers/list'], ['POST', '/mcp/servers/local/refresh'],
     ]);
+  });
+
+  it('calls one tool in the requested VM and forwards its content', async () => {
+    const result = await client.callTool({name: 'capsem_mcp_tool_call', arguments: {
+      vm_id: vmId, server_id: 'local', tool_id: 'echo', arguments: {text: 'hello'},
+    }});
+    expect(result).toEqual(toolResult);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('POST');
+    expect(requests[0]?.url).toBe(toolCallPath);
+    expect(JSON.parse(requests[0]!.body.toString())).toEqual({text: 'hello'});
   });
 });
 
