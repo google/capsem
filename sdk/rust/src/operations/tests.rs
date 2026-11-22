@@ -97,6 +97,13 @@ operation!(
 );
 operation!(create_environment, "createEnvironment", CreateEnvironmentParams);
 operation!(change_environment, "changeEnvironment", ChangeEnvironmentParams);
+operation!(promote_environment, "promoteEnvironment", PromoteEnvironmentParams);
+operation!(apply_environment, "applyEnvironment", ApplyEnvironmentParams);
+operation!(
+    preview_environment_application,
+    "previewEnvironmentApplication",
+    PreviewEnvironmentApplicationParams
+);
 operation!(list_requests, "listRequests", ListRequestsParams);
 operation!(get_request_info, "getRequestInfo", GetRequestInfoParams);
 operation!(resolve_request, "resolveRequest", ResolveRequestParams);

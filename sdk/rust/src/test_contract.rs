@@ -182,11 +182,18 @@ impl Case {
         };
         let binary = response_media != "application/json";
         let response_schema = &content[response_media]["schema"];
-        let response = if binary {
+        let mut response = if binary {
             Value::Null
         } else {
             sample(response_schema, full)
         };
+        if id == "getRequestInfo" && full {
+            // Applied targets must be nonempty to survive the response's serde omission rule.
+            response["applications"] = json!([sample(
+                &CONTRACT["components"]["schemas"]["RequestTargetApplication"],
+                true,
+            )]);
+        }
         Self {
             input: Value::Object(input),
             response,
