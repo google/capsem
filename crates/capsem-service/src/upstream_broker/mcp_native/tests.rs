@@ -2,7 +2,7 @@ use super::*;
 use capsem_core::net::policy_config::{ActivePolicyFile, SecurityRuleProfile, SettingsFile};
 use capsem_core::net::upstream_grant::UpstreamGrantClient;
 use capsem_foundation::unix::fd;
-use capsem_proto::mcp_aggregator::{write_frame, AggregatorClient};
+use capsem_proto::mcp_aggregator::{write_frame, AggregatorClient, McpServerRefreshOutcome};
 use capsem_proto::mcp_contracts::{
     builtin_ledger::{self, BuiltinLedgerRecord, HttpDecision, BUILTIN_LEDGER_META_KEY},
     McpServerDef,
@@ -310,7 +310,10 @@ async fn service_owned_native_sessions_refresh_obey_current_policy_and_retire_in
     assert_eq!(record.decision, HttpDecision::Allowed);
     assert_eq!(record.method, "GET");
     assert_eq!(record.status_code, Some(200));
-    first.client.refresh(definitions()).await.unwrap();
+    assert_eq!(
+        first.client.refresh_server("local".into()).await.unwrap(),
+        McpServerRefreshOutcome::Refreshed
+    );
     let echo = first
         .client
         .call_tool(
