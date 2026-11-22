@@ -46,6 +46,21 @@ fn parse(value: &Value) -> Result<Catalog> {
 }
 
 #[test]
+fn image_versions_accept_only_published_semantic_version_labels() {
+    let mut value = document();
+    let version = &mut value["entries"]["codex"]["versions"][0];
+    version["version"] = json!("1.4.2-rc.1+build.7");
+    let catalog = parse(&value).expect("a digest-pinned entry may declare its software version");
+    let versions = catalog.entry("codex").unwrap().versions();
+    assert_eq!(versions[0].software_version(), Some("1.4.2-rc.1+build.7"));
+    assert_eq!(versions[1].software_version(), None);
+    for invalid in ["latest", "1.2", "v1.4.2", "1.04.2", "1.4.2\n"] {
+        value["entries"]["codex"]["versions"][0]["version"] = json!(invalid);
+        rejected(&value, "invalid image software version");
+    }
+}
+
+#[test]
 fn catalog_exposes_declared_surfaces_without_guessing_missing_metadata() {
     let mut value = document();
     assert_eq!(parse(&value).unwrap().entry("codex").unwrap().surface(), None);

@@ -81,6 +81,7 @@ pub struct CatalogEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogVersion {
     image: ResolvedImage,
+    software_version: Option<String>,
     platforms: Vec<PackageArchitecture>,
     contract: u32,
     obom: BTreeMap<PackageArchitecture, Digest>,
@@ -280,6 +281,13 @@ impl CatalogVersion {
             .cloned()
             .with_context(|| format!("image {:?} must be pinned by @sha256: digest", version.image))?;
         let image = reference.resolve(digest)?;
+        ensure!(
+            version
+                .version
+                .as_deref()
+                .is_none_or(capsem_proto::catalogs::is_image_software_version),
+            "invalid image software version"
+        );
         ensure!(!version.platforms.is_empty(), "version lists no platform");
         let mut platforms = Vec::with_capacity(version.platforms.len());
         for platform in &version.platforms {
@@ -328,6 +336,7 @@ impl CatalogVersion {
             .collect::<Result<BTreeMap<_, _>>>()?;
         Ok(Self {
             image,
+            software_version: version.version,
             platforms,
             contract: version.contract,
             obom,
@@ -342,6 +351,11 @@ impl CatalogVersion {
 
     pub fn image(&self) -> &ResolvedImage {
         &self.image
+    }
+
+    /// Software version declared for this exact catalog image, when published.
+    pub fn software_version(&self) -> Option<&str> {
+        self.software_version.as_deref()
     }
 
     pub fn platforms(&self) -> &[PackageArchitecture] {
@@ -401,6 +415,8 @@ struct EntryDocument {
 #[serde(deny_unknown_fields)]
 struct VersionDocument {
     image: String,
+    #[serde(default)]
+    version: Option<String>,
     platforms: Vec<String>,
     contract: u32,
     #[serde(default)]
