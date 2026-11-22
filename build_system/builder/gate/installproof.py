@@ -176,7 +176,7 @@ class InstallProof:
 
     # -- proofs ------------------------------------------------------------
 
-    def run_install_suite(self) -> None:
+    def run_install_suite(self, *, fixture_environment: Mapping[str, str]) -> None:
         self._runner.note("Running install e2e tests...")
         proof = self._environment
         self._docker.shell(
@@ -194,10 +194,11 @@ class InstallProof:
                 ),
                 "UV_PROJECT_ENVIRONMENT": self._settings.venv,
                 "TMPDIR": self._guest.tmp,
+                **fixture_environment,
             },
         )
 
-    def prove_glowup(self, package: str, *, boots_a_guest: bool) -> None:
+    def prove_glowup(self, package: str, *, boots_a_guest: bool, fixture_environment: Mapping[str, str]) -> None:
         """Install, channel switch, and upgrade against the installed package.
 
         Without a bootable guest this still proves Linux package and channel
@@ -234,6 +235,7 @@ class InstallProof:
                 "XDG_RUNTIME_DIR": self._guest.runtime_dir,
                 "UV_PROJECT_ENVIRONMENT": self._settings.venv,
                 **referenceimage.environment(self._config),
+                **fixture_environment,
             },
         )
         self._runner.note(

@@ -1409,6 +1409,15 @@ Required scenarios include:
 - Preservation of the prior installed state after rejection.
 - Healthy service and functional command after every successful transition.
 
+The Linux install suite and native glow-up serve release fixtures over HTTPS
+inside the sealed install container. Set `CAPSEM_RELEASE_FIXTURE_TLS_DIR` to a
+directory outside the source checkout containing `hostname`, `certificate.pem`
+with a publicly trusted certificate chain for that hostname, and its dedicated
+unencrypted PEM key in `private-key.pem`. The runner maps the fixture hostname
+to container loopback and makes the fixture files available to the proof user with private
+permissions. The installed updater uses its ordinary release-manifest trust
+and HTTPS validation.
+
 An empty first-party bootstrap source is not a successful installed state and
 MUST NOT be inserted into this transition list merely to manufacture an upgrade.
 The first activated runtime of a channel is proved as a fresh candidate

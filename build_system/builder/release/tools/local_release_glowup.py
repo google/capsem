@@ -35,7 +35,7 @@ from .release_first_release import (
     resolve_public_before_package,
     verify_candidate_runtime_publication,
 )
-from .release_fixture_server import serve_release_root
+from .release_fixture_server import FIXTURE_TLS_DIR_ENV, ReleaseFixtureTLS, serve_release_root
 from .release_glowup import (
     ArtifactIdentity,
     PairingIdentity,
@@ -214,6 +214,11 @@ def main() -> int:
             f"exports {qualified_source_commit}. This authors release "
             "provenance and will not resolve one from whatever tree it is in."
         )
+    fixture = ReleaseFixtureTLS.from_environment() if not args.skip_install else None
+    if not args.skip_install and fixture is None:
+        raise SystemExit(
+            f"installed release glow-up requires a trusted HTTPS fixture via {FIXTURE_TLS_DIR_ENV}"
+        )
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     (args.evidence_dir / "started.json").write_text(
         json.dumps({"schema": "capsem.glowup.run.v1", "package": args.input_deb.name}) + "\n",
@@ -237,7 +242,7 @@ def main() -> int:
     if not admin.is_file() or not os.access(admin, os.X_OK):
         raise SystemExit(f"local release glow-up requires executable {admin}")
 
-    with local_release_server(dist) as base_url:
+    with local_release_server(dist, tls=fixture) as base_url:
         exact_transport: ExactReleaseTransport | None = None
         if exact_pairing is not None:
             exact_transport = stage_exact_release_transport(

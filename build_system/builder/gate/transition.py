@@ -154,6 +154,7 @@ class TransitionGate:
                 "The public channel publishes no package yet; nothing to update from."
             )
             return
+        self._container.require_release_fixture()
         # Under the install proof's evidence root, which the container mounts
         # at its own address; the work directory is the proof's own, owned
         # path. This container runs after that proof's container is gone.
@@ -185,6 +186,7 @@ class TransitionGate:
             pairing.before_release_inputs: str(self._before / RUNTIME),
             pairing.after_release_inputs: str(self._inputs),
             **referenceimage.environment(self._config),
+            **self._container.release_fixture_environment(),
         }
         command = (
             f"{settings.venv_python} {settings.suite.glowup_script} "

@@ -11,20 +11,17 @@ import json
 import os
 import platform
 import shutil
-import socketserver
 import subprocess
-import threading
-import tomllib
 import urllib.request
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+import tomllib
 from blake3 import blake3
 from helpers.update_release import (
     _copy_user_dir_capsem,
-    _HealthHandler,
     _serve_manifest_release,
     _update_release_graph,
     _write_manifest_metadata,
@@ -157,46 +154,20 @@ def _load_test_asset_manifest() -> dict:
 def _serve_health(body: bytes):
     manifest = _manifest_bytes(_health_body_to_manifest(body))
     manifest_path = "/assets/stable/manifest.json"
-    handler = type(
-        "HealthHandler",
-        (_HealthHandler,),
-        {"body": b"", "files": {manifest_path: manifest}, "requests": []},
-    )
-    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}{manifest_path}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    with _serve_manifest_release({manifest_path: manifest}) as (base, _):
+        yield f"{base}{manifest_path}"
 
 
 @contextmanager
 def _serve_release(health: dict | Callable[[str], dict], files: dict[str, bytes]):
-    handler = type(
-        "ReleaseHandler",
-        (_HealthHandler,),
-        {"body": b"", "files": {}, "requests": []},
-    )
-    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    health_payload = health if isinstance(health, dict) else health(base)
     manifest_path = "/assets/stable/manifest.json"
-    served_files = {
-        **files,
-        manifest_path: _manifest_bytes(_health_to_manifest(health_payload)),
-    }
-    handler.files = served_files
-    thread.start()
-    try:
+
+    def served_files(base: str) -> dict[str, bytes]:
+        health_payload = health if isinstance(health, dict) else health(base)
+        return {**files, manifest_path: _manifest_bytes(_health_to_manifest(health_payload))}
+
+    with _serve_manifest_release(served_files) as (base, _):
         yield base, f"{base}{manifest_path}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 

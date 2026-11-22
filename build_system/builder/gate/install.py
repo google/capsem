@@ -100,6 +100,7 @@ class InstallGate:
         platformproof.prove(self._runner, self._config, self.package)
         self._require_content()
         options = self._container.runtime_options()
+        self._container.require_release_fixture()
 
         # The rails this used to release -- `deferred-install-target` and both
         # `completed-package-*` -- are steps in the phase that composes this,
@@ -197,13 +198,18 @@ class InstallGate:
         # Recheck owned usage after package installation, before VM fixtures.
         self._cache.enforce("docker", "install")
 
-        self._proof.run_install_suite()
+        fixture_environment = self._container.release_fixture_environment()
+        self._proof.run_install_suite(fixture_environment=fixture_environment)
         if not self._container.boots_a_guest:
             self._proof.validate_macos_glowup(
                 self._macos_report,
                 cargo_toml=self._config.path(self._config.versions.cargo_manifest),
             )
-        self._proof.prove_glowup(package, boots_a_guest=self._container.boots_a_guest)
+        self._proof.prove_glowup(
+            package,
+            boots_a_guest=self._container.boots_a_guest,
+            fixture_environment=fixture_environment,
+        )
 
     def _stage(self) -> None:
         """Stage the paired cohort and prepare its checked local graph root."""

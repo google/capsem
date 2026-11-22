@@ -23,6 +23,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..policy.dockerpolicy import ContainerNetwork
+from ..release.tools.release_fixture_server import (
+    CERTIFICATE_FILE,
+    FIXTURE_TLS_DIR_ENV,
+    HOSTNAME_FILE,
+    PRIVATE_KEY_FILE,
+    ReleaseFixtureTLS,
+)
 from . import config as gate_config
 from . import host, installimage
 from .content import InstallContent, SelectedInstallContent
@@ -30,6 +37,10 @@ from .docker import Docker, Mount
 from .errors import GateError
 from .proc import Runner
 from .productschema import InstallConfig
+
+_FIXTURE_INPUT = Path("/opt/capsem-release-fixture-input")
+_FIXTURE_RUNTIME = Path("/opt/capsem-release-fixture")
+_FIXTURE_FILES = (HOSTNAME_FILE, CERTIFICATE_FILE, PRIVATE_KEY_FILE)
 
 
 @dataclass(frozen=True)
@@ -111,6 +122,25 @@ class InstallContainer:
         self._rosetta_required = False
         self._runtime_user_devices: tuple[str, ...] = ()
         self.boots_a_guest = False
+        self._release_fixture: ReleaseFixtureTLS | None = None
+
+    def require_release_fixture(self) -> None:
+        """Collect only the dedicated HTTPS fixture inputs for installed tests."""
+        try:
+            fixture = ReleaseFixtureTLS.from_environment()
+        except (OSError, ValueError) as error:
+            raise GateError(f"invalid release HTTPS fixture: {error}") from error
+        if fixture is None:
+            raise GateError(
+                f"installed release glow-up requires a trusted HTTPS fixture via {FIXTURE_TLS_DIR_ENV}"
+            )
+        root = self._config.root.resolve()
+        if any((fixture.directory / name).resolve().is_relative_to(root) for name in _FIXTURE_FILES):
+            raise GateError("release HTTPS fixture files must be outside the source checkout")
+        self._release_fixture = fixture
+
+    def release_fixture_environment(self) -> dict[str, str]:
+        return {FIXTURE_TLS_DIR_ENV: str(_FIXTURE_RUNTIME)} if self._release_fixture else {}
 
     # -- host capability ---------------------------------------------------
 
@@ -157,6 +187,9 @@ class InstallContainer:
     def start(self, *, options: list[str]) -> None:
         self._runner.note("Starting systemd container...")
         image = installimage.require_local_image(self._runner, self._config)
+        fixture = self._release_fixture
+        if fixture:
+            options = [*options, "--add-host", f"{fixture.hostname}:127.0.0.1"]
         # A stable name plus a preemptive removal is what recovers from a
         # predecessor that died before its own cleanup -- a cargo SIGTERM under
         # a Colima OOM, for instance.
@@ -186,10 +219,25 @@ class InstallContainer:
                 ),
                 *self._content_mounts(),
                 *(Mount.generated(str(path), str(path)) for path in self._inputs),
+                *(
+                    Mount.generated(str(fixture.directory / name), str(_FIXTURE_INPUT / name))
+                    for name in _FIXTURE_FILES
+                    if fixture
+                ),
             ],
             sleep=self._sleep,
         )
         claim_owned_paths(self._docker, self.name, self._settings)
+        if fixture:
+            user = self._settings.guest_user.name
+            self._docker.exec(
+                self.name, ["install", "-d", "-o", user, "-m", "0700", str(_FIXTURE_RUNTIME)]
+            )
+            for name in _FIXTURE_FILES:
+                self._docker.exec(
+                    self.name,
+                    ["install", "-o", user, "-m", "0400", str(_FIXTURE_INPUT / name), str(_FIXTURE_RUNTIME / name)],
+                )
 
     def verify_vm_device_access(self) -> None:
         if self.boots_a_guest:

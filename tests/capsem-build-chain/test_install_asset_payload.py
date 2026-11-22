@@ -2731,7 +2731,7 @@ def test_package_builders_stage_manifest_only_not_vm_asset_payload() -> None:
     assert 'MANIFEST_PATH="${2:?--manifest requires a URL}"' in build_pkg
     assert "materialize_manifest_input" not in build_pkg
     assert "materialize-package-manifest.py" not in build_pkg
-    assert 'parsed.scheme not in ("http", "https", "file")' in build_pkg
+    assert 'parsed.scheme not in ("https", "file")' in build_pkg
     assert "urllib.request.Request(" not in build_pkg
     assert "CapsemReleaseValidator/1.0" not in build_pkg
     assert "urllib.request.urlopen" not in build_pkg
@@ -2805,7 +2805,7 @@ def test_package_builders_stage_manifest_only_not_vm_asset_payload() -> None:
     assert "--manifest" in repack_deb
     assert "materialize_manifest_input" not in repack_deb
     assert "materialize-package-manifest.py" not in repack_deb
-    assert 'parsed.scheme not in ("http", "https", "file")' in repack_deb
+    assert 'parsed.scheme not in ("https", "file")' in repack_deb
     assert "urllib.request.Request(" not in repack_deb
     assert "CapsemReleaseValidator/1.0" not in repack_deb
     assert "urllib.request.urlopen" not in repack_deb

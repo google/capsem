@@ -1,4 +1,4 @@
-"""End-to-end test for `capsem update --assets` against a local HTTP fixture.
+"""End-to-end test for `capsem update --assets` against a local release fixture.
 
 Validates the asset download path wired through
 `capsem_core::asset_manager::download_missing_assets`:
@@ -20,12 +20,12 @@ import json
 import os
 import platform
 import subprocess
-import threading
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
 
 import pytest
+from helpers.update_release import _serve_installed_release
 
 from .conftest import INSTALL_DIR, fresh_capsem_binary
 
@@ -224,15 +224,8 @@ def http_fixture(tmp_path: Path):
         def log_message(self, format, *args):
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    host, port = server.server_address
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield (f"http://{host}:{port}", serve_dir, requested_paths)
-    finally:
-        server.shutdown()
-        server.server_close()
+    with _serve_installed_release(Handler) as base:
+        yield base, serve_dir, requested_paths
 
 
 def _run(env: dict, *args: str) -> subprocess.CompletedProcess:
@@ -334,14 +327,8 @@ def _serve_interrupted_asset_channel(
         def log_message(self, format, *args):
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with _serve_installed_release(Handler) as base:
+        yield base
 
 
 @contextmanager
@@ -377,14 +364,8 @@ def _serve_flaky_asset_channel(manifest: dict, blobs: dict[str, bytes], flaky_pa
         def log_message(self, format, *args):
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}", requested_paths
-    finally:
-        server.shutdown()
-        server.server_close()
+    with _serve_installed_release(Handler) as base:
+        yield base, requested_paths
 
 
 def test_update_assets_downloads_missing(tmp_path: Path, http_fixture, installed_layout):
