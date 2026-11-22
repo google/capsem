@@ -245,29 +245,24 @@ The aggregator splits on the first `__` when routing, so tool names containing `
 
 ## Server definition sources
 
-Every VM runs the same MCP servers: the `[mcp]` table of
-`~/.capsem/settings.toml` with the corp config's `[mcp]` laid over it, so a
-corp entry cannot be shadowed by a user entry. The service writes the merged
-result into each session's `vm/active_policy.toml`, and capsem-process builds
-the server list from that file only:
+The service publishes the applied server definitions for each sandbox in its
+active policy. Corporate MCP configuration takes precedence. `capsem-process`
+builds the server list from that policy:
 
 1. **Builtin `local` server** (`capsem-mcp-builtin`), unless turned off
-2. **Configured servers** from the merged `[mcp]` table
+2. **Remote and sandbox servers** from the applied configuration
 
 Names containing `__`, empty names, and the reserved names `local` and
 `builtin` are rejected.
 
-## Hot reload
+## Discovery refresh
 
-The `refresh` operation allows live reconfiguration without restarting the VM:
-
-1. Service receives `POST /mcp/servers/{server_id}/refresh`
-2. Service sends `McpRefreshTools` IPC to every running capsem-process
-3. capsem-process re-reads its session's `active_policy.toml`
-4. Client sends `refresh` with new definitions to the aggregator
-5. Aggregator disconnects all servers, replaces definitions, reconnects
-
-This supports adding, removing, or reconfiguring MCP servers while a VM is running.
+`POST /vms/{id}/mcps/{server_id}/refresh` sends `McpRefreshServer` to the exact
+running sandbox owner. Its aggregator refreshes tools, resources, and prompts
+through the selected server's connection. If the server is disconnected, the
+aggregator can reconnect it using the applied definition. A successful refresh
+publishes the new catalog together, and a failed refresh keeps the previous
+catalog. Refresh uses the sandbox's applied configuration.
 
 ## Service API integration
 
@@ -277,10 +272,11 @@ The service exposes MCP operations through its HTTP API, which capsem-process ha
 |---|---|
 | `McpListServers` | `aggregator.list_servers()` |
 | `McpListTools` | `aggregator.list_tools()` |
-| `McpRefreshTools` | Re-read `active_policy.toml`, `aggregator.refresh(new_servers)` |
+| `McpRefreshServer` | `aggregator.refresh_server(server_id)` |
 | `McpCallTool` | `aggregator.call_tool(name, args)` |
 
-These IPC messages let the CLI, gateway, and frontend query and control MCP servers through the standard service API path.
+These IPC messages let the SDKs and host MCP client use the selected sandbox
+through the authenticated gateway.
 
 ## Error handling
 

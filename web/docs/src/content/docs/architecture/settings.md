@@ -241,9 +241,8 @@ sigma = "rules/detection.yaml"
 ```
 
 Rule edits use the environment editor. Per-tool MCP permissions are part of
-a saved environment revision. The global `/plugins/{plugin_id}/edit` and
-`/mcp/default/edit` routes validate the whole next `settings.toml` and refuse
-settings controlled by corporate policy.
+a saved environment revision. The `/plugins/{plugin_id}/edit` route validates
+the whole next `settings.toml` and refuses settings controlled by corporate policy.
 
 ## Frontend Architecture
 

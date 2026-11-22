@@ -177,7 +177,6 @@ return 404 without contacting the UDS service.
 | `/plugins/list` | `GET` | Return every plugin's effective config and its source (built in, settings, corp) plus registry-owned version, name, description, info, stages, schemas, benchmark spec, and capabilities. |
 | `/plugins/{plugin_id}/info` | `GET` | Inspect one plugin's effective config, registry descriptor, and runtime activity across sessions. |
 | `/plugins/{plugin_id}/edit` | `PATCH` | Set one plugin's mode or detection level in `settings.toml`. Refused when corp decides it. |
-| `/mcp/default/edit` | `PATCH` | Set the default MCP tool permission in `settings.toml`. |
 | `/vms/{vm_id}/enforcement/latest` | `GET` | Return stored `security_rule_events` rows for one VM. |
 | `/vms/{vm_id}/enforcement/status` | `GET` | Return counters regenerated from stored security rule rows for one VM. |
 | `/vms/{vm_id}/detection/latest` | `GET` | Return stored detection-bearing security rule rows for one VM. |

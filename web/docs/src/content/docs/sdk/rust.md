@@ -376,16 +376,6 @@ pub async fn authorize_google_connection(
 ) -> Result<AuthorizeGoogleResponse>
 ```
 
-## capsem_sdk::operations::call_mcp_tool
-
-```rust
-pub async fn call_mcp_tool(
-    transport: &Transport,
-    input: &CallMcpToolParams,
-    options: CallOptions,
-) -> Result<Value>
-```
-
 ## capsem_sdk::operations::call_vm_mcp_tool
 
 ```rust
@@ -754,24 +744,6 @@ pub async fn get_image_inventory(
 ) -> Result<ImageInventoryResponse>
 ```
 
-## capsem_sdk::operations::get_mcp_default
-
-```rust
-pub async fn get_mcp_default(
-    transport: &Transport,
-    options: CallOptions,
-) -> Result<McpDefaultPermissionResponse>
-```
-
-## capsem_sdk::operations::get_mcp_info
-
-```rust
-pub async fn get_mcp_info(
-    transport: &Transport,
-    options: CallOptions,
-) -> Result<McpInfoResponse>
-```
-
 ## capsem_sdk::operations::get_network
 
 ```rust
@@ -1061,25 +1033,6 @@ pub async fn list_images(
 ) -> Result<ImageListResponse>
 ```
 
-## capsem_sdk::operations::list_mcp_servers
-
-```rust
-pub async fn list_mcp_servers(
-    transport: &Transport,
-    options: CallOptions,
-) -> Result<McpServersListResponse>
-```
-
-## capsem_sdk::operations::list_mcp_tools
-
-```rust
-pub async fn list_mcp_tools(
-    transport: &Transport,
-    input: &ListMcpToolsParams,
-    options: CallOptions,
-) -> Result<McpToolsListResponse>
-```
-
 ## capsem_sdk::operations::list_networks
 
 ```rust
@@ -1245,16 +1198,6 @@ pub async fn purge_vms(
     input: &PurgeVmsParams,
     options: CallOptions,
 ) -> Result<PurgeResponse>
-```
-
-## capsem_sdk::operations::refresh_mcp_server
-
-```rust
-pub async fn refresh_mcp_server(
-    transport: &Transport,
-    input: &RefreshMcpServerParams,
-    options: CallOptions,
-) -> Result<McpRefreshResponse>
 ```
 
 ## capsem_sdk::operations::refresh_vm_mcp_server
@@ -1438,16 +1381,6 @@ pub struct AttachNetworkMemberParams {
 ```rust
 pub struct AuthorizeGoogleConnectionParams {
     pub body: AuthorizeGoogleRequest,
-}
-```
-
-## capsem_sdk::operations::CallMcpToolParams
-
-```rust
-pub struct CallMcpToolParams {
-    pub server_id: String,
-    pub tool_id: String,
-    pub body: Value,
 }
 ```
 
@@ -2031,14 +1964,6 @@ pub struct ListImagesParams {
 }
 ```
 
-## capsem_sdk::operations::ListMcpToolsParams
-
-```rust
-pub struct ListMcpToolsParams {
-    pub server_id: String,
-}
-```
-
 ## capsem_sdk::operations::ListRequestsParams
 
 ```rust
@@ -2163,14 +2088,6 @@ pub struct PullImageParams {
 ```rust
 pub struct PurgeVmsParams {
     pub body: PurgeRequest,
-}
-```
-
-## capsem_sdk::operations::RefreshMcpServerParams
-
-```rust
-pub struct RefreshMcpServerParams {
-    pub server_id: String,
 }
 ```
 
@@ -3728,19 +3645,6 @@ pub enum ManagedSessionState {
 ```rust
 pub enum MaterialClass {
     Credential,
-}
-```
-
-## capsem_api::McpPermissionAction
-
-```rust
-pub enum McpPermissionAction {
-    Allow,
-    Ask,
-    Block,
-    Preprocess,
-    Rewrite,
-    Postprocess,
 }
 ```
 
@@ -7188,82 +7092,6 @@ pub struct ManagedSessionOwnership {
     pub lease_seconds: u32,
     pub renew_after_seconds: u32,
 }
-```
-
-## capsem_api::McpDefaultPermissionResponse
-
-```rust
-pub struct McpDefaultPermissionResponse {
-    pub action: McpPermissionAction,
-    pub source: String,
-    pub rule_id: Option<String>,
-}
-```
-
-## capsem_api::McpInfoResponse
-
-```rust
-pub struct McpInfoResponse {
-    pub server_count: usize,
-    pub manual_server_count: usize,
-    pub builtin_local_enabled: bool,
-}
-```
-
-## capsem_api::McpRefreshResponse
-
-```rust
-pub struct McpRefreshResponse {
-    pub success: bool,
-    pub server_id: String,
-    pub instances: usize,
-}
-```
-
-## capsem_api::McpServerInfoResponse
-
-```rust
-pub struct McpServerInfoResponse {
-    pub name: String,
-    pub url: String,
-    pub has_auth_credential: bool,
-    pub custom_header_count: usize,
-    pub source: String,
-    pub enabled: bool,
-    pub running: bool,
-    pub tool_count: usize,
-    pub is_stdio: bool,
-}
-```
-
-## capsem_api::McpServersListResponse
-
-```rust
-pub struct McpServersListResponse(pub Vec<McpServerInfoResponse>);
-```
-
-## capsem_api::McpToolInfoResponse
-
-```rust
-pub struct McpToolInfoResponse {
-    pub namespaced_name: String,
-    pub original_name: String,
-    pub description: Option<String>,
-    pub server_name: String,
-    pub annotations: Option<Value>,
-    pub pin_hash: Option<String>,
-    pub pin_changed: bool,
-    pub permission_action: McpPermissionAction,
-    pub permission_source: String,
-}
-
-// MCP annotations are protocol-extensible JSON.
-```
-
-## capsem_api::McpToolsListResponse
-
-```rust
-pub struct McpToolsListResponse(pub Vec<McpToolInfoResponse>);
 ```
 
 ## capsem_api::McpUsage

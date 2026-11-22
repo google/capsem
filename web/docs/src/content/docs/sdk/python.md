@@ -2959,36 +2959,6 @@ class McpCatalogSummary(Model):
     metadata: CatalogEntryMetadata
 ```
 
-## models.McpDefaultPermissionResponse
-
-```python
-class McpDefaultPermissionResponse(Model):
-    action: McpPermissionAction
-    rule_id: StrictStr | None = None
-    source: StrictStr
-```
-
-## models.McpInfoResponse
-
-```python
-class McpInfoResponse(Model):
-    builtin_local_enabled: StrictBool
-    manual_server_count: Annotated[StrictInt, Field(ge=0)]
-    server_count: Annotated[StrictInt, Field(ge=0)]
-```
-
-## models.McpPermissionAction
-
-```python
-class McpPermissionAction(StrEnum):
-    ALLOW = 'allow'
-    ASK = 'ask'
-    BLOCK = 'block'
-    PREPROCESS = 'preprocess'
-    REWRITE = 'rewrite'
-    POSTPROCESS = 'postprocess'
-```
-
 ## models.McpPublishedTool
 
 ```python
@@ -2996,45 +2966,6 @@ class McpPublishedTool(Model):
     nonnullable_optional = frozenset(['description'])
     description: StrictStr | None = None
     name: StrictStr
-```
-
-## models.McpRefreshResponse
-
-```python
-class McpRefreshResponse(Model):
-    instances: Annotated[StrictInt, Field(ge=0)]
-    server_id: StrictStr
-    success: StrictBool
-```
-
-## models.McpServerInfoResponse
-
-```python
-class McpServerInfoResponse(Model):
-    custom_header_count: Annotated[StrictInt, Field(ge=0)]
-    enabled: StrictBool
-    has_auth_credential: StrictBool
-    is_stdio: StrictBool
-    name: StrictStr
-    running: StrictBool
-    source: StrictStr
-    tool_count: Annotated[StrictInt, Field(ge=0)]
-    url: StrictStr
-```
-
-## models.McpToolInfoResponse
-
-```python
-class McpToolInfoResponse(Model):
-    annotations: JsonValue = None
-    description: StrictStr | None = None
-    namespaced_name: StrictStr
-    original_name: StrictStr
-    permission_action: McpPermissionAction
-    permission_source: StrictStr
-    pin_changed: StrictBool
-    pin_hash: StrictStr | None = None
-    server_name: StrictStr
 ```
 
 ## models.McpUsage

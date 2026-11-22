@@ -2046,58 +2046,10 @@ export declare const McpCatalogRequirementSchema: z.ZodType<McpCatalogRequiremen
 export declare const McpCatalogSummarySchema: z.ZodType<McpCatalogSummary>;
 ```
 
-## validation/McpDefaultPermissionResponse
-
-```ts
-export declare const McpDefaultPermissionResponseSchema: z.ZodType<McpDefaultPermissionResponse>;
-```
-
-## validation/McpInfoResponse
-
-```ts
-export declare const McpInfoResponseSchema: z.ZodType<McpInfoResponse>;
-```
-
-## validation/McpPermissionAction
-
-```ts
-export declare const McpPermissionActionSchema: z.ZodType<McpPermissionAction>;
-```
-
 ## validation/McpPublishedTool
 
 ```ts
 export declare const McpPublishedToolSchema: z.ZodType<McpPublishedTool>;
-```
-
-## validation/McpRefreshResponse
-
-```ts
-export declare const McpRefreshResponseSchema: z.ZodType<McpRefreshResponse>;
-```
-
-## validation/McpServerInfoResponse
-
-```ts
-export declare const McpServerInfoResponseSchema: z.ZodType<McpServerInfoResponse>;
-```
-
-## validation/McpServersListResponse
-
-```ts
-export declare const McpServersListResponseSchema: z.ZodType<McpServersListResponse>;
-```
-
-## validation/McpToolInfoResponse
-
-```ts
-export declare const McpToolInfoResponseSchema: z.ZodType<McpToolInfoResponse>;
-```
-
-## validation/McpToolsListResponse
-
-```ts
-export declare const McpToolsListResponseSchema: z.ZodType<McpToolsListResponse>;
 ```
 
 ## validation/McpUsage
@@ -5839,39 +5791,6 @@ export interface McpCatalogSummary {
 }
 ```
 
-## models/McpDefaultPermissionResponse
-
-```ts
-export interface McpDefaultPermissionResponse {
-    "action": McpPermissionAction;
-    "rule_id"?: string | null;
-    "source": string;
-}
-```
-
-## models/McpInfoResponse
-
-```ts
-export interface McpInfoResponse {
-    "builtin_local_enabled": boolean;
-    "manual_server_count": number;
-    "server_count": number;
-}
-```
-
-## models/McpPermissionAction
-
-```ts
-export declare enum McpPermissionAction {
-    ALLOW = "allow",
-    ASK = "ask",
-    BLOCK = "block",
-    PREPROCESS = "preprocess",
-    REWRITE = "rewrite",
-    POSTPROCESS = "postprocess"
-}
-```
-
 ## models/McpPublishedTool
 
 ```ts
@@ -5879,60 +5798,6 @@ export interface McpPublishedTool {
     "description"?: string;
     "name": string;
 }
-```
-
-## models/McpRefreshResponse
-
-```ts
-export interface McpRefreshResponse {
-    "instances": number;
-    "server_id": string;
-    "success": boolean;
-}
-```
-
-## models/McpServerInfoResponse
-
-```ts
-export interface McpServerInfoResponse {
-    "custom_header_count": number;
-    "enabled": boolean;
-    "has_auth_credential": boolean;
-    "is_stdio": boolean;
-    "name": string;
-    "running": boolean;
-    "source": string;
-    "tool_count": number;
-    "url": string;
-}
-```
-
-## models/McpServersListResponse
-
-```ts
-export type McpServersListResponse = Array<McpServerInfoResponse>;
-```
-
-## models/McpToolInfoResponse
-
-```ts
-export interface McpToolInfoResponse {
-    "annotations"?: JSONType;
-    "description"?: string | null;
-    "namespaced_name": string;
-    "original_name": string;
-    "permission_action": McpPermissionAction;
-    "permission_source": string;
-    "pin_changed": boolean;
-    "pin_hash"?: string | null;
-    "server_name": string;
-}
-```
-
-## models/McpToolsListResponse
-
-```ts
-export type McpToolsListResponse = Array<McpToolInfoResponse>;
 ```
 
 ## models/McpUsage
@@ -7879,16 +7744,6 @@ export declare function authorizeGoogleConnection(transport: Transport, paramete
 }, options?: CallOptions): Promise<AuthorizeGoogleResponse>;
 ```
 
-## operations/callMcpTool
-
-```ts
-export declare function callMcpTool(transport: Transport, parameters: {
-    "server_id": string;
-    "tool_id": string;
-    "body": Value;
-}, options?: CallOptions): Promise<Value>;
-```
-
 ## operations/callVmMcpTool
 
 ```ts
@@ -8211,18 +8066,6 @@ export declare function getImageInventory(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<ImageInventoryResponse>;
 ```
 
-## operations/getMcpDefault
-
-```ts
-export declare function getMcpDefault(transport: Transport, options?: CallOptions): Promise<McpDefaultPermissionResponse>;
-```
-
-## operations/getMcpInfo
-
-```ts
-export declare function getMcpInfo(transport: Transport, options?: CallOptions): Promise<McpInfoResponse>;
-```
-
 ## operations/getNetwork
 
 ```ts
@@ -8499,20 +8342,6 @@ export declare function listImages(transport: Transport, parameters?: {
 }, options?: CallOptions): Promise<ImageListResponse>;
 ```
 
-## operations/listMcpServers
-
-```ts
-export declare function listMcpServers(transport: Transport, options?: CallOptions): Promise<McpServersListResponse>;
-```
-
-## operations/listMcpTools
-
-```ts
-export declare function listMcpTools(transport: Transport, parameters: {
-    "server_id": string;
-}, options?: CallOptions): Promise<McpToolsListResponse>;
-```
-
 ## operations/listNetworks
 
 ```ts
@@ -8656,14 +8485,6 @@ export declare function pullImage(transport: Transport, parameters: {
 export declare function purgeVms(transport: Transport, parameters: {
     "body": PurgeRequest;
 }, options?: CallOptions): Promise<PurgeResponse>;
-```
-
-## operations/refreshMcpServer
-
-```ts
-export declare function refreshMcpServer(transport: Transport, parameters: {
-    "server_id": string;
-}, options?: CallOptions): Promise<McpRefreshResponse>;
 ```
 
 ## operations/refreshVmMcpServer
