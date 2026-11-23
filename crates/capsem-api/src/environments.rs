@@ -202,8 +202,9 @@ pub struct EnvironmentCreateRequest {
     #[schema(value_type = EnvironmentSpecification<EnvironmentImageSelection, EnvironmentRepositorySelection, EnvironmentCatalogSelection, EnvironmentMcpCatalogInput>)]
     pub specification: EnvironmentDraft,
     pub reason: String,
-    /// Requested target only. The service verifies live authenticated ownership
-    /// and derives the requester's base environment rather than trusting a label.
+    /// Required for delegated creation and omitted for direct operator creation.
+    /// The service verifies ownership of this running sandbox generation and
+    /// derives the base revision from its acknowledged environment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requesting_sandbox: Option<EnvironmentSandboxTarget>,
 }
