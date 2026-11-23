@@ -6,6 +6,7 @@ use tracing::{info, warn};
 use tracing_subscriber::prelude::*;
 use tracing_subscriber::{fmt::format::FmtSpan, EnvFilter};
 
+mod approval_notices;
 mod browser;
 mod gateway;
 
@@ -298,6 +299,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
     let initial_action = parse_action_arg(&cli_args);
 
     tauri::Builder::default()
+        .manage(approval_notices::SeenNotices::default())
         .manage(browser::Callbacks::default())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -329,6 +331,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            approval_notices::show_approval_notice,
             log_frontend,
             open_url,
             dump_frontend_logs,

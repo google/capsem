@@ -33,6 +33,10 @@ capsem-proto = { path = "../capsem-proto" }
 capsem-sdk = { path = "../../sdk/rust" }
 serde.workspace = true
 capsem-foundation = { path = "../capsem-foundation" }
+uuid = { version = "1", features = ["serde"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+notify-rust = { version = "=4.19.0", default-features = false, features = ["z-with-tokio", "preview-macos-un"] }
 
 [lints]
 workspace = true
