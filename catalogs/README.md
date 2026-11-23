@@ -24,5 +24,16 @@ media=application/vnd.capsem.skills.catalog.v1+json
 
 Catalog publication is independent of binary and runtime releases. The release
 manifest or the corporate override identifies the selected OCI source through
-`catalogs.skills.reference` and `catalogs.skills.schema_version`. See
-[the release contract](../RELEASE.md) for publication and source authority.
+`catalogs.skills.reference` and `catalogs.skills.schema_version`. After
+publishing the OCI artifact, use its registry reference with the existing
+channel manifest to prepare the candidate for review.
+
+```bash
+capsem-admin manifest catalog channel-manifest.json skills \
+  --reference "$published_reference" > candidate-manifest.json
+```
+
+The command also accepts `rules` and `mcp`. For MCP, supply a SHA-256 OCI
+manifest digest. Use `--remove` to deselect a catalog. Use the normal release
+path to assign the candidate's publication version and regenerate the channel
+index and digests. See [the release contract](../RELEASE.md).
