@@ -1,2 +1,2 @@
-sha256 = "505f1cbfda48a9ce2922d8e26301106bbccc3221a09226e31e6a1169d8dfa82a"
-reason = "Add notify-rust 4.19.0 and its native backends for desktop approval notifications while retaining the existing zbus 6 dependency. Enable serialization of the already locked uuid dependency for the desktop review identity."
+sha256 = "1f9c1a720e17f44967816c693e4e0594e4cfc9eb29696f0206eecd3804372416"
+reason = "Use cookie 0.18.3 for the Tauri desktop and retain the previously reviewed notify-rust 4.19.0 and zbus 6 native notification dependencies."
