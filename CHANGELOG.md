@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Use `capsem-admin manifest catalog` to stage OCI catalog source changes for a manifest-only release.
+- Fixed: `capsem-admin manifest check` rejects unsupported catalog descriptors in release graphs.
+
 - Added: Read the first-party Capsem sandbox skill inside official OCI images at `/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`.
 
 - Fixed: Sandbox creation reports the pending service restart before checking runtime assets or reserving a managed session.
