@@ -53,4 +53,4 @@ SCRIPT_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 python3 "$SCRIPT_ROOT/finalize-binary-staging-fixtures.py" \
     "$WORK_ROOT" "$DEB_ROOT" "$DEB" "$PKG_ROOT" "$PKG"
 
-python3 "$SCRIPT_ROOT/generate-host-binary-sbom.py" --output "$SBOM" "$DEB"
+python3 "$SCRIPT_ROOT/generate-host-binary-sbom.py" --output "$SBOM" "$DEB" "$PKG"

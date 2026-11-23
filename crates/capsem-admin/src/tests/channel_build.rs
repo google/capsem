@@ -492,6 +492,7 @@ fn host_spdx_requires_sha256_file_checksums() {
           "files": [
             {
               "SPDXID": "SPDXRef-File-capsem-gateway",
+              "fileName": "/usr/bin/capsem-gateway",
               "checksums": [
                 {
                   "algorithm": "SHA1",
@@ -502,8 +503,7 @@ fn host_spdx_requires_sha256_file_checksums() {
           ]
         }"#;
 
-    let error =
-        validate_host_spdx_sbom_bytes(sha1_only, &sbom_path).expect_err("SHA1-only SPDX file checksums rejected");
+    let error = host_spdx_file_refs(sha1_only, &sbom_path).expect_err("SHA1-only SPDX file checksums rejected");
 
     assert!(format!("{error:#}").contains("missing SHA256 checksum"), "{error:#}");
 }
@@ -517,6 +517,7 @@ fn host_spdx_accepts_sha256_file_checksums() {
           "files": [
             {
               "SPDXID": "SPDXRef-File-capsem-gateway",
+              "fileName": "/usr/bin/capsem-gateway",
               "checksums": [
                 {
                   "algorithm": "SHA256",
@@ -527,7 +528,70 @@ fn host_spdx_accepts_sha256_file_checksums() {
           ]
         }"#;
 
-    validate_host_spdx_sbom_bytes(with_sha256, &sbom_path).expect("SPDX file with SHA256 checksum validates");
+    host_spdx_file_refs(with_sha256, &sbom_path).expect("SPDX file with SHA256 checksum validates");
+}
+
+fn write_test_host_sbom(path: &Path, files: &[(&str, &str, &[u8])]) {
+    let entries: Vec<_> = files
+        .iter()
+        .map(|(id, installed_path, bytes)| {
+            serde_json::json!({
+                "SPDXID": id,
+                "fileName": installed_path,
+                "checksums": [{
+                    "algorithm": "SHA256",
+                    "checksumValue": format!("{:x}", Sha256::digest(bytes)),
+                }],
+            })
+        })
+        .collect();
+    let document = serde_json::json!({"spdxVersion": "SPDX-2.3", "files": entries});
+    fs::write(path, serde_json::to_vec(&document).expect("serialize SBOM")).expect("write SBOM");
+}
+
+#[test]
+fn assets_channel_record_binary_rejects_ambiguous_or_missing_host_sbom_matches() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let manifest = write_test_release_graph_manifest(temp.path());
+    let original = fs::read(&manifest).expect("original manifest");
+    let deb = temp.path().join("Capsem_1.4.1234567890_amd64.deb");
+    let sbom = temp.path().join("capsem-sbom.spdx.json");
+    let installed_path = "/usr/bin/capsem-app";
+    write_minimal_deb_with_file(
+        &deb,
+        "usr/bin/capsem-app",
+        b"actual executable",
+        release_graph::PackageArchitecture::Amd64,
+    );
+    let entry = (
+        "SPDXRef-File-capsem-app",
+        installed_path,
+        b"actual executable".as_slice(),
+    );
+    for (files, message) in [
+        (vec![entry, entry], "duplicate SPDX file identifier"),
+        (
+            vec![entry, ("SPDXRef-File-another", installed_path, entry.2)],
+            "multiple SPDX file identifiers",
+        ),
+        (
+            vec![(entry.0, installed_path, b"different executable")],
+            "has no host SBOM file",
+        ),
+    ] {
+        write_test_host_sbom(&sbom, &files);
+        let error = record_binary_release_metadata(
+            &manifest,
+            "1.4.1234567890",
+            &source_commit(),
+            None,
+            &[deb.clone(), sbom.clone()],
+            "2030-02-03",
+        )
+        .expect_err("reject invalid host SBOM");
+        assert!(format!("{error:#}").contains(message), "{error:#}");
+        assert_eq!(fs::read(&manifest).expect("manifest after rejection"), original);
+    }
 }
 
 #[test]
@@ -587,7 +651,17 @@ fn assets_channel_record_binary_updates_graph_manifest_without_changing_runtime(
         b"deb executable bytes",
         release_graph::PackageArchitecture::Amd64,
     );
-    fs::write(&sbom_path, br#"{"spdxVersion":"SPDX-2.3"}"#).expect("sbom");
+    write_test_host_sbom(
+        &sbom_path,
+        &[
+            (
+                "SPDXRef-File-macos-app",
+                "/Applications/Capsem.app/Contents/MacOS/capsem-app",
+                b"pkg executable bytes",
+            ),
+            ("SPDXRef-File-linux-app", "/usr/bin/capsem-app", b"deb executable bytes"),
+        ],
+    );
 
     let report = record_binary_release_metadata(
         &manifest_path,
@@ -638,6 +712,14 @@ fn assets_channel_record_binary_updates_graph_manifest_without_changing_runtime(
     );
     assert_eq!(updated["packages"][1]["name"], "Capsem_1.4.1234567890_amd64.deb");
     assert_eq!(updated["packages"][1]["architecture"], "amd64");
+    assert_eq!(
+        updated["packages"][0]["binaries"][0]["sbom_component_ref"],
+        "SPDXRef-File-macos-app"
+    );
+    assert_eq!(
+        updated["packages"][1]["binaries"][0]["sbom_component_ref"],
+        "SPDXRef-File-linux-app"
+    );
 }
 
 #[test]
@@ -726,7 +808,21 @@ fn staged_runtime_then_binary_activation_enforces_bounds_without_rebuilding_runt
         b"too new deb executable bytes",
         release_graph::PackageArchitecture::Amd64,
     );
-    fs::write(&too_new_sbom, br#"{"spdxVersion":"SPDX-2.3"}"#).expect("too-new SBOM");
+    write_test_host_sbom(
+        &too_new_sbom,
+        &[
+            (
+                "SPDXRef-File-macos-app",
+                "/Applications/Capsem.app/Contents/MacOS/capsem-app",
+                b"too new pkg executable bytes",
+            ),
+            (
+                "SPDXRef-File-linux-app",
+                "/usr/bin/capsem-app",
+                b"too new deb executable bytes",
+            ),
+        ],
+    );
     let error = record_binary_release_metadata(
         &manifest_path,
         "2.0.0",
@@ -762,7 +858,21 @@ fn staged_runtime_then_binary_activation_enforces_bounds_without_rebuilding_runt
         b"compatible deb executable bytes",
         release_graph::PackageArchitecture::Amd64,
     );
-    fs::write(&compatible_sbom, br#"{"spdxVersion":"SPDX-2.3"}"#).expect("compatible SBOM");
+    write_test_host_sbom(
+        &compatible_sbom,
+        &[
+            (
+                "SPDXRef-File-macos-app",
+                "/Applications/Capsem.app/Contents/MacOS/capsem-app",
+                b"compatible pkg executable bytes",
+            ),
+            (
+                "SPDXRef-File-linux-app",
+                "/usr/bin/capsem-app",
+                b"compatible deb executable bytes",
+            ),
+        ],
+    );
     record_binary_release_metadata(
         &manifest_path,
         "1.4.1234567890",

@@ -11,15 +11,17 @@ use capsem_assets::asset_manager::{BinaryExecutable, BinaryFile};
 use capsem_crypto::Sha256;
 
 use super::{
-    binary_description_for_name, is_host_sbom_file, is_package_sbom_file, release_graph, validate_host_spdx_sbom_bytes,
+    binary_description_for_name, host_spdx_file_refs, is_host_sbom_file, is_package_sbom_file, release_graph,
+    HostSbomFileRefs,
 };
 
 #[cfg(test)]
 mod tests;
 
-pub(super) fn binary_files_from_artifacts(artifacts: &[PathBuf]) -> Result<Vec<BinaryFile>> {
+pub(super) fn binary_files_from_artifacts(artifacts: &[PathBuf]) -> Result<(Vec<BinaryFile>, HostSbomFileRefs)> {
     let mut files = Vec::new();
     let mut names = BTreeSet::new();
+    let mut host_sbom_refs = HostSbomFileRefs::new();
     for path in artifacts {
         let metadata =
             fs::metadata(path).with_context(|| format!("stat binary release artifact {}", path.display()))?;
@@ -54,8 +56,11 @@ pub(super) fn binary_files_from_artifacts(artifacts: &[PathBuf]) -> Result<Vec<B
             release_graph::PackageArchitecture::from_package_name(&name)?;
         }
         if is_host_sbom_file(&name) || is_package_sbom_file(&name) {
-            validate_host_spdx_sbom_bytes(&bytes, path)
+            let refs = host_spdx_file_refs(&bytes, path)
                 .with_context(|| format!("validate host SBOM artifact {}", path.display()))?;
+            if is_host_sbom_file(&name) {
+                host_sbom_refs = refs;
+            }
         }
         let sha256 = format!("{:x}", Sha256::digest(&bytes));
         let blake3 = capsem_crypto::blake3::hash(&bytes).to_hex().to_string();
@@ -68,7 +73,7 @@ pub(super) fn binary_files_from_artifacts(artifacts: &[PathBuf]) -> Result<Vec<B
         });
     }
     files.sort_by(|left, right| left.name.cmp(&right.name));
-    Ok(files)
+    Ok((files, host_sbom_refs))
 }
 
 fn packaged_executable_inventory(path: &Path, bytes: &[u8]) -> Result<Vec<BinaryExecutable>> {
@@ -390,7 +395,7 @@ fn push_pkg_payload_executable(
         .read_to_end(&mut contents)
         .with_context(|| format!("read pkg executable {installed_path}"))?;
     binaries.push(BinaryExecutable {
-        sbom_component_ref: format!("SPDXRef-File-{}", spdx_ref_fragment(&name)),
+        sbom_component_ref: String::new(),
         description: binary_description_for_name(&name).to_string(),
         installed_path: format!("/{installed_path}"),
         name,
@@ -431,7 +436,7 @@ fn deb_executable_inventory(bytes: &[u8]) -> Result<Vec<BinaryExecutable>> {
             .read_to_end(&mut contents)
             .with_context(|| format!("read deb executable {normalized}"))?;
         binaries.push(BinaryExecutable {
-            sbom_component_ref: format!("SPDXRef-File-{}", spdx_ref_fragment(&name)),
+            sbom_component_ref: String::new(),
             description: binary_description_for_name(&name).to_string(),
             installed_path: format!("/{normalized}"),
             name,
@@ -513,17 +518,4 @@ fn deb_member<'a>(bytes: &'a [u8], member_name: &str) -> Result<&'a [u8]> {
         offset = end + (size % 2);
     }
     Err(anyhow!("deb archive missing {member_name}"))
-}
-
-fn spdx_ref_fragment(value: &str) -> String {
-    value
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-') {
-                ch
-            } else {
-                '-'
-            }
-        })
-        .collect()
 }

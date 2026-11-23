@@ -13,7 +13,8 @@ fn binary_files_from_deb_records_contained_executable_inventory() {
         release_graph::PackageArchitecture::Arm64,
     );
 
-    let files = binary_files_from_artifacts(&[deb_path]).expect("binary files");
+    let (files, refs) = binary_files_from_artifacts(&[deb_path]).expect("binary files");
+    assert!(refs.is_empty());
 
     assert_eq!(files.len(), 1);
     let package = &files[0];
@@ -28,7 +29,6 @@ fn binary_files_from_deb_records_contained_executable_inventory() {
         binary.blake3,
         capsem_crypto::blake3::hash(executable).to_hex().to_string()
     );
-    assert_eq!(binary.sbom_component_ref, "SPDXRef-File-capsem-app");
 }
 
 #[test]

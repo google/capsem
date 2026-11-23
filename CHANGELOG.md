@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The shared host SBOM identifies binaries by installed path and checksum so each package links to the correct executable records.
+
 - Fixed: Guest MCP tool, resource, and prompt responses retain the wire format advertised to older clients.
 
 - Added: Use `capsem-admin manifest catalog` to stage OCI catalog source changes for a manifest-only release.
