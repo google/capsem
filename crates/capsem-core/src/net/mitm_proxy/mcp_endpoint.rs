@@ -264,7 +264,19 @@ impl McpEndpointState {
 
         let timeout = self.timeout_for_request(&req.method, param_str(req, "name")).await;
         match tokio::time::timeout(timeout, self.dispatch(req, timeout)).await {
-            Ok(response) => Some(response),
+            Ok(mut response) => {
+                // This endpoint advertises MCP 2024-11-05. Newer upstreams can
+                // mark ordinary results as complete, a field legacy peers may reject.
+                if let Some(result) = response
+                    .result
+                    .as_mut()
+                    .and_then(serde_json::Value::as_object_mut)
+                    .filter(|result| result.get("resultType").and_then(serde_json::Value::as_str) == Some("complete"))
+                {
+                    result.remove("resultType");
+                }
+                Some(response)
+            }
             Err(_) => Some(JsonRpcResponse::err(
                 req.id.clone(),
                 -32000,

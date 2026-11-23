@@ -252,7 +252,10 @@ async fn endpoint_dispatches_every_supported_method_family() {
                 arguments,
                 timeout_ms,
             } => AggregatorResult::CallResult {
-                result: serde_json::json!({"name": name, "arguments": arguments, "timeout_ms": timeout_ms}),
+                result: serde_json::json!({
+                    "name": name, "arguments": arguments, "timeout_ms": timeout_ms,
+                    "resultType": "complete", "structuredContent": {"resultType": "complete"}
+                }),
             },
             AggregatorMethod::ListResources => AggregatorResult::Resources {
                 resources: vec![McpResourceDef {
@@ -265,7 +268,7 @@ async fn endpoint_dispatches_every_supported_method_family() {
                 }],
             },
             AggregatorMethod::ReadResource { uri, timeout_ms } => AggregatorResult::CallResult {
-                result: serde_json::json!({"uri": uri, "contents": [], "timeout_ms": timeout_ms}),
+                result: serde_json::json!({"uri": uri, "contents": [], "timeout_ms": timeout_ms, "resultType": "complete"}),
             },
             AggregatorMethod::ListPrompts => AggregatorResult::Prompts {
                 prompts: vec![McpPromptDef {
@@ -281,7 +284,7 @@ async fn endpoint_dispatches_every_supported_method_family() {
                 arguments,
                 timeout_ms,
             } => AggregatorResult::CallResult {
-                result: serde_json::json!({"name": name, "arguments": arguments, "timeout_ms": timeout_ms}),
+                result: serde_json::json!({"name": name, "arguments": arguments, "timeout_ms": timeout_ms, "resultType": "complete"}),
             },
             _ => AggregatorResult::Error {
                 error: "unexpected method".to_string(),
@@ -297,6 +300,7 @@ async fn endpoint_dispatches_every_supported_method_family() {
         init.result.as_ref().unwrap()["serverInfo"]["name"],
         "capsem-mcp-mitm-endpoint"
     );
+    assert_eq!(init.result.as_ref().unwrap()["protocolVersion"], "2024-11-05");
 
     let tools = endpoint
         .handle_request(&json_request("tools/list", serde_json::json!({})))
@@ -312,6 +316,11 @@ async fn endpoint_dispatches_every_supported_method_family() {
         .await
         .unwrap();
     assert_eq!(call.result.as_ref().unwrap()["name"], "local__echo");
+    assert!(call.result.as_ref().unwrap().get("resultType").is_none());
+    assert_eq!(
+        call.result.as_ref().unwrap()["structuredContent"]["resultType"],
+        "complete"
+    );
     // The catalog gave this tool a 30s budget; the aggregator must be told so
     // it cancels upstream when the endpoint stops waiting.
     assert_eq!(call.result.as_ref().unwrap()["timeout_ms"], 30_000);
@@ -333,6 +342,7 @@ async fn endpoint_dispatches_every_supported_method_family() {
         .await
         .unwrap();
     assert_eq!(resource.result.as_ref().unwrap()["uri"], "capsem://local/readme");
+    assert!(resource.result.as_ref().unwrap().get("resultType").is_none());
     assert!(
         resource.result.as_ref().unwrap()["timeout_ms"].is_number(),
         "every upstream request carries the endpoint's deadline"
@@ -352,6 +362,7 @@ async fn endpoint_dispatches_every_supported_method_family() {
         .await
         .unwrap();
     assert_eq!(prompt.result.as_ref().unwrap()["name"], "local__review");
+    assert!(prompt.result.as_ref().unwrap().get("resultType").is_none());
 
     assert_eq!(
         calls.lock().await.as_slice(),
