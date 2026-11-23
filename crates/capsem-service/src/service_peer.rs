@@ -148,7 +148,7 @@ pub(crate) async fn restrict_owner_routes(
                 && request
                     .extensions()
                     .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| path.as_str() == "/environments/{id}/changes")
+                    .is_some_and(|path| matches!(path.as_str(), "/environments/create" | "/environments/{id}/changes"))
                 && crate::environment_routes::proposals::permits_submit(&actor);
             let environment_listing = request.method() == axum::http::Method::GET
                 && request

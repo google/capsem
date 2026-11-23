@@ -93,6 +93,113 @@ async fn delegated_creation_cannot_borrow_operator_authority() {
 }
 
 #[tokio::test]
+async fn delegated_creation_queues_a_fork_for_the_exact_authenticated_owner() {
+    use crate::tests::{insert_fake_instance_with_session_dir, OperatorRequestExt};
+
+    let state = make_test_state();
+    seed(&state).await;
+    let session = id(3);
+    insert_fake_instance_with_session_dir(&state, &session, std::process::id(), state.run_dir.join("create"));
+    let mut binding = crate::environment_launch::EnvironmentBinding::starting(
+        capsem_logger::events::EnvironmentRevisionParent {
+            environment_id: id(1),
+            revision_id: id(2),
+        },
+        "acknowledged".into(),
+    );
+    binding.acknowledged = true;
+    let generation = {
+        let mut instances = state.instances.lock().unwrap();
+        let instance = instances.get_mut(&session).unwrap();
+        instance.environment = Some(binding);
+        let generation = instance.generation.to_string();
+        drop(instances);
+        generation
+    };
+    let (access, bearer) = delegate_sessions(
+        &state,
+        capsem_api::AgentOperation::Propose,
+        vec![],
+        vec![capsem_api::AgentSessionScope::new(session.clone(), generation.clone()).unwrap()],
+    );
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let send = |payload: serde_json::Value| {
+        let app = app.clone();
+        let request = axum::http::Request::post("/environments/create")
+            .header("authorization", &bearer)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(payload.to_string()))
+            .unwrap();
+        async move {
+            let response = app.operator_request(request).await.unwrap();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), 32 * 1024).await.unwrap();
+            (status, serde_json::from_slice::<serde_json::Value>(&bytes).unwrap())
+        }
+    };
+    let mut proposal = intent();
+    proposal["requesting_sandbox"] = serde_json::json!({"session_id":session,"generation":generation});
+    let mut wrong_generation = proposal.clone();
+    wrong_generation["requesting_sandbox"]["generation"] = id(4).into();
+    assert_eq!(send(intent()).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(wrong_generation).await.0, StatusCode::FORBIDDEN);
+
+    let (status, queued) = send(proposal.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{queued}");
+    let accepted: EnvironmentMutationResponse = serde_json::from_value(queued.clone()).unwrap();
+    assert_eq!(accepted.decision, RequestState::Pending);
+    assert_eq!(accepted.application, RequestApplicationState::Pending);
+    assert_eq!(accepted.result, None);
+    assert_eq!(send(proposal.clone()).await, (StatusCode::OK, queued.clone()));
+
+    let (_, review) = route_request(app.clone(), Method::GET, &format!("/requests/{}/info", id(100)), None).await;
+    assert_eq!(review["summary"]["actor"], format!("agent:{access}"));
+    assert_eq!(
+        review["summary"]["base"],
+        serde_json::json!({"environment_id":id(1),"revision_id":id(2)})
+    );
+    assert_eq!(review["summary"]["requester"], proposal["requesting_sandbox"]);
+    assert_eq!(review["proposed"]["specification"]["variables"]["EDITOR"], "vim");
+    assert_eq!(
+        state
+            .environments
+            .load_current(&id(1))
+            .await
+            .unwrap()
+            .document
+            .identity
+            .revision_id,
+        id(2)
+    );
+    let (status, changed) = route_request(
+        app.clone(),
+        Method::POST,
+        &format!("/environments/{}/changes", id(1)),
+        Some(serde_json::json!({
+            "request_id": id(101), "base_revision_id": id(2),
+            "specification": {"name": "development", "variables": {"EDITOR": "nano"}},
+            "reason": "change the current environment",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    state
+        .instances
+        .lock()
+        .unwrap()
+        .get_mut(&session)
+        .unwrap()
+        .environment
+        .as_mut()
+        .unwrap()
+        .desired
+        .revision_id = changed["result"]["revision_id"].as_str().unwrap().into();
+    assert_eq!(send(proposal.clone()).await, (StatusCode::OK, queued));
+    proposal["reason"] = "different reviewed intent".into();
+    assert_eq!(send(proposal).await.0, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn unresolved_sources_do_not_persist_an_approvable_request() {
     let state = make_test_state();
     let app = crate::router_runtime::build_service_router(state.clone());

@@ -38,15 +38,34 @@ impl EnvironmentMutationCoordinator {
         authorize: impl Fn(&EnvironmentRevisionReference) -> Result<(), EnvironmentMutationError> + Send + 'static,
     ) -> Result<EnvironmentMutationJob, EnvironmentMutationError> {
         let request = MutationIntent::change(environment_id, request)?;
+        let base = request.base.clone().ok_or(EnvironmentMutationError::InvalidIntent)?;
         let owner = self.clone();
         Ok(EnvironmentMutationJob::spawn(async move {
-            owner.prepare_proposal(request, origin, sources, authorize).await
+            owner.prepare_proposal(request, base, origin, sources, authorize).await
+        }))
+    }
+
+    /// Queue create intent against the base selected by the authenticated owner.
+    pub fn submit_creation_proposal(
+        self: &Arc<Self>,
+        request: EnvironmentCreateRequest,
+        base: EnvironmentRevisionReference,
+        origin: EnvironmentProposalOrigin,
+        sources: impl EnvironmentPinResolver + Send + 'static,
+        authorize: impl Fn(&EnvironmentRevisionReference) -> Result<(), EnvironmentMutationError> + Send + 'static,
+    ) -> Result<EnvironmentMutationJob, EnvironmentMutationError> {
+        let intent = MutationIntent::create(request)?;
+        base.validate().map_err(|_| EnvironmentMutationError::InvalidIntent)?;
+        let owner = self.clone();
+        Ok(EnvironmentMutationJob::spawn(async move {
+            owner.prepare_proposal(intent, base, origin, sources, authorize).await
         }))
     }
 
     async fn prepare_proposal(
         &self,
         request: MutationIntent,
+        base: EnvironmentRevisionReference,
         origin: EnvironmentProposalOrigin,
         sources: impl EnvironmentPinResolver,
         authorize: impl Fn(&EnvironmentRevisionReference) -> Result<(), EnvironmentMutationError>,
@@ -56,10 +75,9 @@ impl EnvironmentMutationCoordinator {
             .lock_for(&format!("request:{}", request.request_id))
             .map_err(EnvironmentMutationError::Publication)?;
         let _guard = lock.lock().await;
-        let base = request.base.as_ref().ok_or(EnvironmentMutationError::InvalidIntent)?;
-        authorize(base)?;
+        authorize(&base)?;
         let replay = self.reconcile(&request, Some(&origin)).await;
-        authorize(base)?;
+        authorize(&base)?;
         if let Some(saved) = replay? {
             return Ok(saved);
         }
@@ -68,7 +86,7 @@ impl EnvironmentMutationCoordinator {
             .load_revision(&base.environment_id, &base.revision_id)
             .await
             .map_err(EnvironmentMutationError::Publication)?;
-        authorize(base)?;
+        authorize(&base)?;
         let specification = resolve_environment(
             request.specification,
             Some(&original.specification),
@@ -76,7 +94,7 @@ impl EnvironmentMutationCoordinator {
             &sources,
         )
         .await;
-        authorize(base)?;
+        authorize(&base)?;
         let specification = specification.map_err(EnvironmentMutationError::Resolution)?;
         let at = now()?;
         self.write(WriteOp::PrepareEnvironmentRequest(PreparedEnvironmentRequest {

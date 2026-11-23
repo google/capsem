@@ -11,6 +11,31 @@ pub(crate) fn permits_submit(actor: &AuthenticatedActor) -> bool {
         .is_some_and(|grant| grant.authorizes_operation(AgentOperation::Propose, || LeaseClock::now().ok()))
 }
 
+pub(super) async fn submit_create(
+    mut actor: AuthenticatedActor,
+    state: Arc<ServiceState>,
+    mut request: EnvironmentCreateRequest,
+) -> Result<EnvironmentMutationResponse, AppError> {
+    let target = request.requesting_sandbox.take().ok_or_else(denied)?;
+    if !actor.bind_session(&state, &target.session_id, AgentOperation::Propose) {
+        return Err(denied());
+    }
+    let owner = actor.session_owner(&state, &target.session_id, AgentOperation::Propose)?;
+    if owner.generation().to_string() != target.generation {
+        return Err(denied());
+    }
+    let base = bound_base(&state, &owner).map_err(mutation_error)?;
+    let access = actor.agent_grant().ok_or_else(denied)?.id();
+    let origin = EnvironmentProposalOrigin::delegated(access, target.session_id, owner.generation());
+    let coordinator = Arc::new(coordinator(&state));
+    let job = coordinator
+        .submit_creation_proposal(request, base, origin, sources::Sources(state.clone()), move |base| {
+            authorize(&actor, &state, &owner, base)
+        })
+        .map_err(mutation_error)?;
+    job.wait().await.map_err(mutation_error)
+}
+
 pub(super) async fn submit(
     mut actor: AuthenticatedActor,
     state: Arc<ServiceState>,
@@ -72,6 +97,21 @@ fn authorize(
     actor
         .check_session(state, owner, AgentOperation::Propose)
         .map_err(|_| Refused)?;
+    let current = bound_base(state, owner)?;
+    if current.environment_id != base.environment_id {
+        return Err(Refused);
+    }
+    if current.revision_id != base.revision_id {
+        return Err(Conflict);
+    }
+    Ok(())
+}
+
+fn bound_base(
+    state: &ServiceState,
+    owner: &OwnerConnection,
+) -> Result<EnvironmentRevisionReference, EnvironmentMutationError> {
+    use EnvironmentMutationError::Refused;
     let instances = state.instances.lock().unwrap();
     let instance = instances
         .get(owner.id())
@@ -80,11 +120,12 @@ fn authorize(
     let binding = instance
         .environment
         .as_ref()
-        .filter(|binding| binding.acknowledged && binding.desired.environment_id == base.environment_id)
+        .filter(|binding| binding.acknowledged)
         .ok_or(Refused)?;
-    if binding.desired.revision_id != base.revision_id {
-        return Err(Conflict);
-    }
+    let base = EnvironmentRevisionReference {
+        environment_id: binding.desired.environment_id.clone(),
+        revision_id: binding.desired.revision_id.clone(),
+    };
     drop(instances);
-    Ok(())
+    Ok(base)
 }

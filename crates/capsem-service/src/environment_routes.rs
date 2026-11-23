@@ -172,12 +172,15 @@ pub(crate) async fn readiness(
     }))
 }
 
-/// Operator creation commits a new blueprint; it does not mutate running VMs.
+/// Operator creation commits a blueprint; delegated creation queues a reviewed fork.
 pub(crate) async fn create(
     actor: AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Json(request): Json<EnvironmentCreateRequest>,
 ) -> Result<Json<EnvironmentMutationResponse>, AppError> {
+    if actor.agent_grant().is_some() {
+        return proposals::submit_create(actor, state, request).await.map(Json);
+    }
     actor.require_operator()?;
     let owner = Arc::new(EnvironmentMutationCoordinator::new(state.environments.clone()));
     let job = owner.submit(request, sources::Sources(state)).map_err(mutation_error)?;

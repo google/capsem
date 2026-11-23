@@ -91,7 +91,8 @@ def test_environment_events_follow_durable_queue_changes_without_replaying(servi
 
 
 @pytest.mark.parametrize("deferred", [False, True], ids=["live", "live-and-next-start"])
-def test_approval_applies_live_policy_and_saves_deferred_configuration(service, deferred):
+@pytest.mark.parametrize("submission", ["change", "create"])
+def test_approval_applies_live_policy_and_saves_deferred_configuration(service, deferred, submission):
     specification = {"name": "reviewed", "variables": {"CAPSEM_REVIEW_MARKER": "original"}}
     base = save(service, specification)
     owner = create(service, base, vm_name("review-owner"))
@@ -106,7 +107,15 @@ def test_approval_applies_live_policy_and_saves_deferred_configuration(service, 
     agent = None
     try:
         agent = delegate(operator, gateway, owner, original["owner_generation"])
-        proposal_path = f"/environments/{base['environment_id']}/changes"
+        if submission == "create":
+            proposal_path = "/environments/create"
+            proposal_target = {"requesting_sandbox": {
+                "session_id": owner,
+                "generation": original["owner_generation"],
+            }}
+        else:
+            proposal_path = f"/environments/{base['environment_id']}/changes"
+            proposal_target = {"base_revision_id": base["revision_id"]}
         proposed = {
             **specification,
             "variables": {"CAPSEM_REVIEW_MARKER": "approved" if deferred else "original"},
@@ -121,7 +130,7 @@ def test_approval_applies_live_policy_and_saves_deferred_configuration(service, 
             request_id = str(uuid.uuid4())
             status, result = agent.call_json("POST", proposal_path, {
                 "request_id": request_id,
-                "base_revision_id": base["revision_id"],
+                **proposal_target,
                 "specification": proposed,
                 "reason": "update workspace configuration",
             })

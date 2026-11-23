@@ -85,6 +85,21 @@ struct MutationIntent {
 }
 
 impl MutationIntent {
+    fn create(request: EnvironmentCreateRequest) -> Result<Self, EnvironmentMutationError> {
+        request
+            .validate()
+            .map_err(|_| EnvironmentMutationError::InvalidIntent)?;
+        if request.requesting_sandbox.is_some() {
+            return Err(EnvironmentMutationError::InvalidIntent);
+        }
+        Ok(Self {
+            request_id: request.request_id,
+            specification: request.specification,
+            reason: request.reason,
+            base: None,
+        })
+    }
+
     fn change(environment_id: String, request: EnvironmentChangeRequest) -> Result<Self, EnvironmentMutationError> {
         request
             .validate()
@@ -144,21 +159,7 @@ impl EnvironmentMutationCoordinator {
     where
         R: EnvironmentPinResolver + Send + 'static,
     {
-        request
-            .validate()
-            .map_err(|_| EnvironmentMutationError::InvalidIntent)?;
-        if request.requesting_sandbox.is_some() {
-            return Err(EnvironmentMutationError::InvalidIntent);
-        }
-        self.enqueue(
-            MutationIntent {
-                request_id: request.request_id,
-                specification: request.specification,
-                reason: request.reason,
-                base: None,
-            },
-            sources,
-        )
+        self.enqueue(MutationIntent::create(request)?, sources)
     }
 
     pub fn submit_change<R>(
@@ -659,13 +660,19 @@ impl EnvironmentMutationCoordinator {
         let EnvironmentRequestPayload::Change { specification } = *value else {
             return Err(EnvironmentMutationError::Conflict);
         };
+        let matches_base = match (&request.base, origin) {
+            (Some(base), _) => {
+                record.environment_id == base.environment_id
+                    && record.base_revision_id.as_deref() == Some(base.revision_id.as_str())
+            }
+            // Delegated create derives its base from the authenticated owner.
+            // Reconciliation preserves the recorded base even after the owner moves.
+            (None, Some(_)) => record.base_revision_id.is_some(),
+            (None, None) => record.base_revision_id.is_none(),
+        };
         if record.actor != origin.map_or("operator", EnvironmentProposalOrigin::actor)
             || record.requester.as_ref() != origin.map(EnvironmentProposalOrigin::target)
-            || record.base_revision_id.as_deref() != request.base.as_ref().map(|base| base.revision_id.as_str())
-            || request
-                .base
-                .as_ref()
-                .is_some_and(|base| base.environment_id != record.environment_id)
+            || !matches_base
             || record.reason != request.reason
             || !specification.matches_draft(&request.specification)
         {
