@@ -123,6 +123,33 @@ open SQLite directly or maintain a second projection cache.
 immutable `vm_id`. `capsem_network_logs` reads cursor-based audit events and
 accepts VM, connection, event type, decision, and time filters.
 
+## Saved environments
+
+Lists and reads use delegated inspect access. A proposal returns its request
+receipt for operator review. Reuse the same `request_id` when retrying an
+identical proposal.
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `capsem_environment_list` | `search?`, `limit?`, `after?` | List visible environments with a cursor for the next page. |
+| `capsem_environment_get` | `environment_id` | Read the current saved environment and its revision. |
+| `capsem_environment_create` | `request_id`, `specification`, `reason`, `requesting_sandbox` | Propose an environment fork for the specified running sandbox. Supply its `session_id` and owner `generation`. |
+| `capsem_environment_update` | `environment_id`, `base_revision_id`, `request_id`, `specification`, `reason` | Propose changes against the exact saved revision used by the requesting sandbox. |
+
+## Published skill and rule catalogs
+
+Catalog reads require delegated discovery access. Pass the `catalog` snapshot
+returned by list or search when fetching an exact version.
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `capsem_skill_list` | `limit?`, `after?` | List skill versions and the current catalog snapshot. |
+| `capsem_skill_search` | `search`, `limit?`, `after?` | Search skill metadata and return the catalog snapshot. |
+| `capsem_skill_get` | `skill_id`, `version`, `catalog` | Read the complete verified skill files and metadata. |
+| `capsem_rule_list` | `limit?`, `after?` | List rule versions and the current catalog snapshot. |
+| `capsem_rule_search` | `search`, `limit?`, `after?` | Search rule metadata and return the catalog snapshot. |
+| `capsem_rule_get` | `rule_id`, `version`, `catalog` | Read the verified rule definition, parameters, and metadata. |
+
 ## Sandbox MCP servers
 
 Each sandbox uses the MCP servers and permissions applied from its saved

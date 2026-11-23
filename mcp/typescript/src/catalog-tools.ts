@@ -16,39 +16,52 @@ function pageOptions(after: string | undefined, limit: number | undefined): Cata
   };
 }
 
-function registerBrowse(
-  server: McpServer,
-  kind: 'skill' | 'rule' | 'mcp',
-  subject: string,
-  list: (options: CatalogListOptions) => Promise<object>,
-): void {
-  server.registerTool(`capsem_${kind}_list`, {
-    description: `List ${subject} and the current catalog snapshot.`,
-    inputSchema: page,
-  }, ({after, limit}, extra) => toolCall(() => list({...pageOptions(after, limit), signal: extra.signal})));
-  server.registerTool(`capsem_${kind}_search`, {
-    description: `Search ${subject} by entry metadata.`,
-    inputSchema: {...page, search: z.string().min(1)},
-  }, ({after, limit, search}, extra) => toolCall(() =>
-    list({...pageOptions(after, limit), search, signal: extra.signal})));
-}
+const searchPage = {...page, search: z.string().min(1)};
 
 /** Published catalogs use the gateway's delegated discovery scope. */
 export function registerCatalogTools(server: McpServer, hypervisor: Hypervisor): void {
-  registerBrowse(server, 'skill', 'published skills', options => hypervisor.skills.list(options));
-  registerBrowse(server, 'rule', 'published rules', options => hypervisor.rules.list(options));
-  registerBrowse(server, 'mcp', 'published MCP templates', options => hypervisor.mcps.list(options));
-
+  server.registerTool('capsem_skill_list', {
+    description: 'List published skills and the current catalog snapshot.',
+    inputSchema: page,
+  }, ({after, limit}, extra) => toolCall(() =>
+    hypervisor.skills.list({...pageOptions(after, limit), signal: extra.signal})));
+  server.registerTool('capsem_skill_search', {
+    description: 'Search published skills by entry metadata.',
+    inputSchema: searchPage,
+  }, ({after, limit, search}, extra) => toolCall(() =>
+    hypervisor.skills.list({...pageOptions(after, limit), search, signal: extra.signal})));
   server.registerTool('capsem_skill_get', {
     description: 'Read the files for one published skill version using the catalog snapshot from list or search.',
     inputSchema: {skill_id: z.string().min(1), ...entry},
   }, ({skill_id, version, catalog}, extra) => toolCall(() =>
     hypervisor.skills.get(skill_id, version, catalog, {signal: extra.signal})));
+
+  server.registerTool('capsem_rule_list', {
+    description: 'List published rules and the current catalog snapshot.',
+    inputSchema: page,
+  }, ({after, limit}, extra) => toolCall(() =>
+    hypervisor.rules.list({...pageOptions(after, limit), signal: extra.signal})));
+  server.registerTool('capsem_rule_search', {
+    description: 'Search published rules by entry metadata.',
+    inputSchema: searchPage,
+  }, ({after, limit, search}, extra) => toolCall(() =>
+    hypervisor.rules.list({...pageOptions(after, limit), search, signal: extra.signal})));
   server.registerTool('capsem_rule_get', {
     description: 'Read the definition and parameters for one published rule version using the catalog snapshot from list or search.',
     inputSchema: {rule_id: z.string().min(1), ...entry},
   }, ({rule_id, version, catalog}, extra) => toolCall(() =>
     hypervisor.rules.get(rule_id, version, catalog, {signal: extra.signal})));
+
+  server.registerTool('capsem_mcp_list', {
+    description: 'List published MCP templates and the current catalog snapshot.',
+    inputSchema: page,
+  }, ({after, limit}, extra) => toolCall(() =>
+    hypervisor.mcps.list({...pageOptions(after, limit), signal: extra.signal})));
+  server.registerTool('capsem_mcp_search', {
+    description: 'Search published MCP templates by entry metadata.',
+    inputSchema: searchPage,
+  }, ({after, limit, search}, extra) => toolCall(() =>
+    hypervisor.mcps.list({...pageOptions(after, limit), search, signal: extra.signal})));
   server.registerTool('capsem_mcp_get', {
     description: 'Read one version of a published MCP template using the catalog snapshot from list or search.',
     inputSchema: {mcp_id: z.string().min(1), ...entry},
