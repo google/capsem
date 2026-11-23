@@ -10,6 +10,8 @@ RUN npm install --global --no-fund --no-audit "@openai/codex@$CODEX_VERSION" \
     && npm cache clean --force
 USER capsem
 RUN codex --version | grep -F "$CODEX_VERSION"
+RUN mkdir -p /home/capsem/.agents/skills \
+    && ln -s /usr/local/share/capsem/skills/capsem-sandbox /home/capsem/.agents/skills/capsem-sandbox
 # Capsem's MCP tools, at the name the session's proxy answers on the host. A
 # container cannot reach the in-guest vsock relay; plain HTTP is enough
 # because the connection ends at the VM's own proxy, never on a network.

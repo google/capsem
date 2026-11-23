@@ -2,8 +2,10 @@
 
 `images/base/skills/capsem-sandbox` contains the first-party skill for working
 inside Capsem. The official base image ships a readable copy at
-`/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`. The same source supplies
-the skill catalog entry. Change the entry version when changing published content.
+`/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`. The Codex CLI image
+links it from the user's `~/.agents/skills` discovery directory. The same
+source supplies the skill catalog entry. Change the entry version when
+changing published content.
 
 From the repository root, build a validated skill layer and stage it as an
 OCI layout. This procedure uses Cargo and ORAS.
