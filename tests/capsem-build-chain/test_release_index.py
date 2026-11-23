@@ -12,6 +12,7 @@ import tarfile
 from pathlib import Path
 
 from blake3 import blake3
+from capsem_builder.release.tools.generate_host_binary_sbom import executable_entries
 from helpers.bounded import bounded
 from helpers.release_site import build_release_channel_site
 
@@ -1300,7 +1301,14 @@ def test_binary_release_index_records_source_on_packages_without_changing_runtim
     sbom = artifacts / "capsem-sbom.spdx.json"
     pkg_bytes = _write_minimal_pkg(pkg)
     deb_bytes = _write_minimal_deb(deb)
-    sbom.write_bytes(b'{"spdxVersion":"SPDX-2.3","name":"capsem"}')
+    sbom.write_text(
+        json.dumps({
+            "spdxVersion": "SPDX-2.3",
+            "name": "capsem",
+            "files": executable_entries(pkg) + executable_entries(deb),
+        }),
+        encoding="utf-8",
+    )
 
     result = _run_admin(
         "assets",

@@ -157,7 +157,10 @@ def _selected_content(tmp_path: Path) -> str:
     content.assets.mkdir(parents=True)
     (content.assets / config.install.manifest_name).write_bytes(payload)
     for arch in config.architectures:
-        (content.assets / arch).mkdir()
+        directory = content.assets / arch
+        directory.mkdir()
+        for artifact in (*config.artifacts.bootable, *config.assets.evidence_artifacts):
+            (directory / artifact).write_bytes(b"fixture asset")
     return str(content.root)
 
 
@@ -1266,12 +1269,12 @@ def test_deb_repacker_strips_each_elf_with_its_target_tool_and_fails_closed() ->
     assert "could not be stripped" not in repack
 
 
-def test_cross_compile_reuses_only_the_exact_host_builder_identity() -> None:
+def test_cross_compile_reuses_only_the_exact_host_builder_identity(tmp_path: Path) -> None:
     """A warm retry skips six minutes without accepting a stale Dockerfile."""
     host_builder = (
         PROJECT_ROOT / "build_system/docker/Dockerfile.host-builder"
     ).read_text()
-    issued = _planned("cross-compile", arch="arm64")
+    issued = _planned("cross-compile", arch="arm64", content_root=_selected_content(tmp_path))
 
     assert "docker image inspect --format" in issued
     assert "{{.Os}}/{{.Architecture}}" in issued
