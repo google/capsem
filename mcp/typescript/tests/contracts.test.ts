@@ -28,6 +28,11 @@ describe('contracts', () => {
     id: 'review', version: '1.0.0', name: 'Review', license: 'MIT', provenance: 'fixture', publisher: 'fixture',
     compatibility: {min_runtime_contract: 1}, status: 'active',
   };
+  const selection = {
+    id: metadata.id, version: metadata.version, catalog_reference: catalog.reference, resolved_digest: catalog.digest,
+  };
+  const skillFiles = {'SKILL.md': 'Review the proposed changes.'};
+  const ruleDefinition = {kind: 'access', rule: {name: 'Reviewed endpoint', action: 'allow', match: 'http.host == "review.example.test"'}};
   const toolCallPath = `/vms/${vmId}/mcps/local/tools/echo/call`;
   const toolResult = {content: [{type: 'text', text: 'ordinary tool result'}], structuredContent: {echoed: true}};
 
@@ -50,11 +55,15 @@ describe('contracts', () => {
         },
         '/environments/create': receipt,
         [`/environments/${environmentId}/changes`]: receipt,
+        '/skills/list': {catalog, skills: [metadata], next_cursor: 'fixture-cursor'},
+        '/skills/review/info': {metadata, selection, files: skillFiles},
+        '/rules/list': {catalog, rules: [{metadata, kind: 'access'}], next_cursor: 'fixture-cursor'},
+        '/rules/review/info': {metadata, selection, definition: ruleDefinition, parameters: {}},
         '/mcps/list': {catalog, mcps: [{metadata, kind: 'remote'}], next_cursor: 'fixture-cursor'},
         '/mcps/review/info': {
           metadata,
           definition: {kind: 'remote', url: 'https://review.example.test/mcp'},
-          selection: {id: metadata.id, version: metadata.version, catalog_reference: catalog.reference, resolved_digest: catalog.digest},
+          selection,
         },
         [vmMcps]: {...scope, servers: [{name: 'local', kind: 'builtin', enabled: true, connected: true, tool_count: 1}]},
         [`${vmMcps}/local/tools`]: {...scope, server_id: 'local', tools: []},
@@ -178,6 +187,33 @@ describe('contracts', () => {
       ['GET', `${vmMcps}/local/tools`, {}],
       ['GET', `${vmMcps}/local/tools`, {search: 'word + space'}],
       ['POST', `${vmMcps}/local/refresh`, {}],
+    ]);
+  });
+
+  it.each(['skill', 'rule'] as const)('browses a scoped %s catalog and reads the exact listed version', async kind => {
+    const listed = await client.callTool({name: `capsem_${kind}_list`, arguments: {limit: 4}});
+    expect(listed.structuredContent).toMatchObject({catalog, next_cursor: 'fixture-cursor'});
+    const searched = await client.callTool({
+      name: `capsem_${kind}_search`, arguments: {search: 'Review + changes', after: 'fixture-cursor'},
+    });
+    expect(searched.structuredContent).toEqual(listed.structuredContent);
+    const args = {[`${kind}_id`]: 'review', version: '1.0.0', catalog};
+    const found = await client.callTool({name: `capsem_${kind}_get`, arguments: args});
+    expect(found.structuredContent).toEqual(kind === 'skill'
+      ? {metadata, selection, files: skillFiles}
+      : {metadata, selection, definition: ruleDefinition, parameters: {}});
+    const changed = await client.callTool({name: `capsem_${kind}_get`, arguments: {
+      ...args, catalog: {...catalog, digest: `sha256:${'b'.repeat(64)}`},
+    }});
+    expect(changed.isError).toBe(true);
+    expect(requests.map(({method, url, bearer}) => {
+      const parsed = new URL(url, 'http://gateway.test');
+      return [method, parsed.pathname, Object.fromEntries(parsed.searchParams), bearer];
+    })).toEqual([
+      ['GET', `/${kind}s/list`, {limit: '4'}, authorization()],
+      ['GET', `/${kind}s/list`, {search: 'Review + changes', after: 'fixture-cursor'}, authorization()],
+      ['GET', `/${kind}s/review/info`, {version: '1.0.0', snapshot: catalog.snapshot}, authorization()],
+      ['GET', `/${kind}s/review/info`, {version: '1.0.0', snapshot: catalog.snapshot}, authorization()],
     ]);
   });
 

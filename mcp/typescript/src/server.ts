@@ -2,6 +2,7 @@ import {createRequire} from 'node:module';
 import {delegatedBearer, Hypervisor} from '@capsem/sdk';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import type {Config} from './config.js';
+import {registerCatalogTools} from './catalog-tools.js';
 import {registerContainerTools} from './container-tools.js';
 import {registerEnvironmentTools} from './environment-tools.js';
 import {registerHostTools} from './host-tools.js';
@@ -27,6 +28,7 @@ export function createServer(config: Config): McpServer {
   registerEnvironmentTools(server, hypervisor);
   registerImageTools(server, hypervisor);
   registerNetworkTools(server, hypervisor);
+  registerCatalogTools(server, hypervisor);
   registerMcpTools(server, hypervisor);
   return server;
 }

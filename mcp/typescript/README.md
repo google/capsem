@@ -62,6 +62,13 @@ fork for the supplied running sandbox and owner generation.
 Both return a request receipt for operator review. Keep the same request ID
 when retrying the same proposal.
 
+Use `capsem_skill_list`, `capsem_skill_search`, `capsem_rule_list` and
+`capsem_rule_search` to browse the configured catalogs with delegated
+discovery access. Pass the returned catalog snapshot and entry version to
+`capsem_skill_get` for the skill files or `capsem_rule_get` for the rule
+definition and parameters. MCP template discovery uses the same snapshot
+contract through `capsem_mcp_list`, `capsem_mcp_search` and `capsem_mcp_get`.
+
 Network tools create, list, inspect and retire private networks, attach or detach
 VMs by immutable ID, and read cursor-based audit events with VM, connection,
 event, decision, and time filters.
