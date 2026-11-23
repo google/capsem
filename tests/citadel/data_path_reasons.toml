@@ -110,6 +110,11 @@ json = { count = 4, reason = "release" }
 json = { count = 77, reason = "release" }
 hash = { count = 1, reason = "hash-asset" }
 
+# Edit only catalog metadata in the published JSON format while preserving
+# package and runtime records, including the presence of optional fields.
+[sources."crates/capsem-admin/src/manifest_command.rs"]
+json = { count = 6, reason = "release" }
+
 [sources."crates/capsem-admin/src/package_inspection.rs"]
 hash = { count = 7, reason = "hash-mixed-package" }
 
