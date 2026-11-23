@@ -55,6 +55,13 @@ registry-qualified reference and returns its resolved pin without creating a
 VM. These tools accept no registry credentials. Image admission and private
 access stay with the service's configured policy.
 
+`capsem_environment_list` and `capsem_environment_get` read saved blueprints
+within the caller's inspect scope. `capsem_environment_create` proposes a
+fork for the supplied running sandbox and owner generation.
+`capsem_environment_update` proposes an edit against an exact saved revision.
+Both return a request receipt for operator review. Keep the same request ID
+when retrying the same proposal.
+
 Network tools create, list, inspect and retire private networks, attach or detach
 VMs by immutable ID, and read cursor-based audit events with VM, connection,
 event, decision, and time filters.

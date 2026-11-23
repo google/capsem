@@ -6,13 +6,21 @@ import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {failure} from '../src/results.js';
 import {createServer} from '../src/server.js';
-import {delegated} from './delegated-fixture.js';
+import {authorization, delegated} from './delegated-fixture.js';
 
 describe('contracts', () => {
   let client: Client;
   let closeAll: () => Promise<void>;
-  const requests: {method: string; url: string; body: Buffer}[] = [];
+  const requests: {method: string; url: string; body: Buffer; bearer: string | undefined}[] = [];
   const vmId = '00000000-0000-4000-8000-000000000001';
+  const environmentId = '00000000-0000-4000-8000-000000000002';
+  const revisionId = '00000000-0000-4000-8000-000000000003';
+  const requestId = '00000000-0000-4000-8000-000000000004';
+  const specification = {name: 'review-workspace', variables: {EDITOR: 'vim'}};
+  const receipt = {
+    request_id: requestId, environment_id: environmentId, decision: 'pending',
+    application: 'pending', observed_revision: 'abc123451234', result: null,
+  };
   const vmMcps = `/vms/${vmId}/mcps`;
   const scope = {vm_id: vmId, owner_generation: vmId};
   const catalog = {reference: 'registry.example.test/mcps:stable', digest: `sha256:${'a'.repeat(64)}`, snapshot: 'fixture-snapshot'};
@@ -28,10 +36,20 @@ describe('contracts', () => {
     const gateway = createHttpServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
-      const record = {method: request.method ?? '', url: request.url ?? '', body: Buffer.concat(chunks)};
+      const record = {
+        method: request.method ?? '', url: request.url ?? '', body: Buffer.concat(chunks),
+        bearer: request.headers.authorization,
+      };
       requests.push(record);
       const path = new URL(record.url, 'http://gateway.test').pathname;
       const fixtures: Record<string, unknown> = {
+        '/environments/list': {environments: [], next_cursor: 'next-environment'},
+        [`/environments/${environmentId}/info`]: {
+          actor: 'operator', archived: false, reason: 'create a workspace', timestamp_unix_ms: 1,
+          document: {identity: {id: environmentId, revision_id: revisionId, schema_version: 1}, specification},
+        },
+        '/environments/create': receipt,
+        [`/environments/${environmentId}/changes`]: receipt,
         '/mcps/list': {catalog, mcps: [{metadata, kind: 'remote'}], next_cursor: 'fixture-cursor'},
         '/mcps/review/info': {
           metadata,
@@ -62,6 +80,44 @@ describe('contracts', () => {
   });
 
   afterEach(async () => closeAll());
+
+  it('submits scoped environment proposals and returns their pending receipts', async () => {
+    const proposal = {request_id: requestId, reason: 'review an editor', specification};
+    const target = {session_id: vmId, generation: vmId};
+    const listed = await client.callTool({name: 'capsem_environment_list', arguments: {search: 'review', limit: 4}});
+    expect(listed.structuredContent).toEqual({environments: [], next_cursor: 'next-environment'});
+    const inspected = await client.callTool({name: 'capsem_environment_get', arguments: {environment_id: environmentId}});
+    expect(inspected.structuredContent).toMatchObject({document: {identity: {id: environmentId}}});
+    const created = await client.callTool({
+      name: 'capsem_environment_create', arguments: {...proposal, requesting_sandbox: target},
+    });
+    const updated = await client.callTool({
+      name: 'capsem_environment_update',
+      arguments: {...proposal, environment_id: environmentId, base_revision_id: revisionId},
+    });
+    expect(created.structuredContent).toEqual(receipt);
+    expect(updated.structuredContent).toEqual(receipt);
+    expect(requests.map(({method, url, bearer}) => [method, new URL(url, 'http://gateway.test').pathname, bearer])).toEqual([
+      ['GET', '/environments/list', authorization()],
+      ['GET', `/environments/${environmentId}/info`, authorization()],
+      ['POST', '/environments/create', authorization()],
+      ['POST', `/environments/${environmentId}/changes`, authorization()],
+    ]);
+    expect(Object.fromEntries(new URL(requests[0]!.url, 'http://gateway.test').searchParams)).toEqual({search: 'review', limit: '4'});
+    expect(JSON.parse(requests[2]!.body.toString())).toEqual({...proposal, requesting_sandbox: target});
+    expect(JSON.parse(requests[3]!.body.toString())).toEqual({...proposal, base_revision_id: revisionId});
+  });
+
+  it('requires an exact create target and accepts only edit intent for update', async () => {
+    const proposal = {request_id: requestId, reason: 'review an editor', specification};
+    for (const call of [
+      {name: 'capsem_environment_create', arguments: proposal},
+      {name: 'capsem_environment_update', arguments: {
+        ...proposal, environment_id: environmentId, base_revision_id: revisionId, operation: 'archive',
+      }},
+    ]) expect((await client.callTool(call)).isError).toBe(true);
+    expect(requests).toEqual([]);
+  });
 
   it('refuses the retired unscoped tool without issuing a gateway request', async () => {
     expect((await client.listTools()).tools.some(tool => tool.name === 'capsem_mcp_call')).toBe(false);

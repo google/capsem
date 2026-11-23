@@ -3,6 +3,7 @@ import {delegatedBearer, Hypervisor} from '@capsem/sdk';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import type {Config} from './config.js';
 import {registerContainerTools} from './container-tools.js';
+import {registerEnvironmentTools} from './environment-tools.js';
 import {registerHostTools} from './host-tools.js';
 import {registerImageTools} from './image-tools.js';
 import {registerMcpTools} from './mcp-tools.js';
@@ -23,6 +24,7 @@ export function createServer(config: Config): McpServer {
   }, extra => toolCall(() => hypervisor.info({signal: extra.signal})));
   registerHostTools(server, hypervisor);
   registerContainerTools(server, hypervisor);
+  registerEnvironmentTools(server, hypervisor);
   registerImageTools(server, hypervisor);
   registerNetworkTools(server, hypervisor);
   registerMcpTools(server, hypervisor);
