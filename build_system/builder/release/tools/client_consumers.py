@@ -22,7 +22,8 @@ def clean_environment(environment: dict[str, str]) -> dict[str, str]:
     forbidden = {
         "PYPI_TOKEN", "NPM_TOKEN", "CARGO_REGISTRY_TOKEN", "NODE_AUTH_TOKEN", "UV_PUBLISH_TOKEN",
         "PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "NODE_PATH", "NODE_OPTIONS", "GH_TOKEN", "GITHUB_TOKEN",
-        "CAPSEM_GATEWAY_URL", "CAPSEM_GATEWAY_TOKEN", "NPM_CONFIG_USERCONFIG", "npm_config_userconfig",
+        "CAPSEM_GATEWAY_URL", "CAPSEM_GATEWAY_TOKEN", "CAPSEM_GATEWAY_TOKEN_FILE", "CAPSEM_AGENT_CAPABILITY",
+        "NPM_CONFIG_USERCONFIG", "npm_config_userconfig",
         "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     }
     return {key: value for key, value in environment.items()

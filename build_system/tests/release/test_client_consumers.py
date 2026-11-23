@@ -19,7 +19,7 @@ def test_consumers_discard_authentication_and_local_dependency_overrides() -> No
         "UV_INDEX", "UV_INDEX_URL", "UV_OFFLINE", "PIP_INDEX_URL", "GITHUB_TOKEN", "GH_TOKEN",
         "NPM_CONFIG_REGISTRY", "npm_config_userconfig", "CARGO_REGISTRIES_CRATES_IO_INDEX",
         "PYTHONPATH", "PYTHONHOME", "NODE_PATH", "NODE_OPTIONS", "VIRTUAL_ENV",
-        "CAPSEM_GATEWAY_URL", "CAPSEM_GATEWAY_TOKEN",
+        "CAPSEM_GATEWAY_URL", "CAPSEM_GATEWAY_TOKEN", "CAPSEM_GATEWAY_TOKEN_FILE", "CAPSEM_AGENT_CAPABILITY",
         "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     }
     source = dict.fromkeys(denied, "must-not-reach-consumer")
@@ -49,6 +49,13 @@ def test_public_consumers_install_only_the_enabled_registries(monkeypatch: pytes
                 "version": version, "resolved": f"https://registry.npmjs.org/@capsem/{name}/fixture.tgz",
             } for name in ("sdk", "mcp")}
             (cwd / "package-lock.json").write_text(json.dumps({"packages": packages}))
+        if argv == ["node", "probe.mjs"]:
+            probe = (cwd / "probe.mjs").read_text()
+            assert "--token-file" not in probe
+            assert "'--access-id', access.id" in probe
+            assert "CAPSEM_AGENT_CAPABILITY: capability" in probe
+            assert "[AgentOperation.INSPECT], environment_ids: [visible.environment_id], sessions: []" in probe
+            assert "revokeAgentAccess(operator, {id: access.id})" in probe
 
     monkeypatch.setattr(client_consumers.subprocess, "run", run)
     client_consumers.verify(config, {"PATH": "/bin", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "publisher-only"})
