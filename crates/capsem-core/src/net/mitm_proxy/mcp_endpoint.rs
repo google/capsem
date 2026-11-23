@@ -265,13 +265,13 @@ impl McpEndpointState {
         let timeout = self.timeout_for_request(&req.method, param_str(req, "name")).await;
         match tokio::time::timeout(timeout, self.dispatch(req, timeout)).await {
             Ok(mut response) => {
-                // This endpoint advertises MCP 2024-11-05. Newer upstreams can
-                // mark ordinary results as complete, a field legacy peers may reject.
+                // Adapt the decoded response in place to the advertised MCP
+                // 2024-11-05 shape. Legacy peers may reject the newer marker.
                 if let Some(result) = response
                     .result
                     .as_mut()
-                    .and_then(serde_json::Value::as_object_mut)
-                    .filter(|result| result.get("resultType").and_then(serde_json::Value::as_str) == Some("complete"))
+                    .and_then(|result| result.as_object_mut())
+                    .filter(|result| result.get("resultType").is_some_and(|kind| kind == "complete"))
                 {
                     result.remove("resultType");
                 }
