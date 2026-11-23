@@ -28,7 +28,7 @@ def stream_names(text: str) -> set[str]:
 def registered_commands(source: str) -> set[str]:
     handlers = re.findall(r"tauri::generate_handler!\[([^]]+)\]", source)
     assert len(handlers) == 1, GUIDANCE_RATIONALE
-    return set(re.findall(r"\b[a-z_]+\b", handlers[0]))
+    return {entry.strip().rsplit("::", 1)[-1] for entry in handlers[0].split(",") if entry.strip()}
 
 
 def documented_commands(text: str) -> set[str]:
@@ -64,8 +64,8 @@ def test_stream_guard_rejects_stale_missing_and_mixed_names(stale: str) -> None:
 
 
 def test_shell_guard_reads_the_registered_handler_not_function_names() -> None:
-    source = "fn removed() {} tauri::generate_handler![log_frontend, open_url,]"
-    assert registered_commands(source) == {"log_frontend", "open_url"}
+    source = "fn removed() {} tauri::generate_handler![log_frontend, open_url, approval_notices::show_approval_notice,]"
+    assert registered_commands(source) == {"log_frontend", "open_url", "show_approval_notice"}
     stale = "only IPC commands are `open_url`, `check_for_app_update`."
     assert documented_commands(stale) != registered_commands(source)
     for missing in ("", "only IPC commands are `open_url`. " * 2):

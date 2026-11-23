@@ -1,2 +1,2 @@
-sha256 = "68e35b2b18e0c39e3c5b35156dae49a08c166c03dbb2db25defe53cdcfad6161"
-reason = "Set workspace packages to 0.7.3 for the release candidate. Update URL to 2.5.9 and form_urlencoded to 1.2.3. Add the already locked semver dependency to capsem-proto for published image version validation."
+sha256 = "505f1cbfda48a9ce2922d8e26301106bbccc3221a09226e31e6a1169d8dfa82a"
+reason = "Add notify-rust 4.19.0 and its native backends for desktop approval notifications while retaining the existing zbus 6 dependency. Enable serialization of the already locked uuid dependency for the desktop review identity."
