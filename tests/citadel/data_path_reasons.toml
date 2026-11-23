@@ -90,7 +90,7 @@ json = { count = 25, reason = "release" }
 hash = { count = 6, reason = "hash-asset" }
 
 [sources."crates/capsem-admin/src/assets_channel_render.rs"]
-json = { count = 66, reason = "release" }
+json = { count = 64, reason = "release" }
 hash = { count = 4, reason = "hash-asset" }
 
 [sources."crates/capsem-admin/src/assets_channel_validation.rs"]
@@ -116,6 +116,8 @@ hash = { count = 1, reason = "hash-asset" }
 json = { count = 9, reason = "release" }
 
 [sources."crates/capsem-admin/src/package_inspection.rs"]
+# Decode the published host SPDX document to bind packaged paths to checksums.
+json = { count = 2, reason = "release" }
 hash = { count = 7, reason = "hash-mixed-package" }
 
 [sources."crates/capsem-admin/src/release_graph.rs"]

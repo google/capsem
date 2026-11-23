@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{ErrorKind, Read},
     path::{Path, PathBuf},
@@ -10,10 +10,7 @@ use anyhow::{anyhow, Context, Result};
 use capsem_assets::asset_manager::{BinaryExecutable, BinaryFile};
 use capsem_crypto::Sha256;
 
-use super::{
-    binary_description_for_name, host_spdx_file_refs, is_host_sbom_file, is_package_sbom_file, release_graph,
-    HostSbomFileRefs,
-};
+use super::{binary_description_for_name, is_host_sbom_file, is_package_sbom_file, release_graph};
 
 #[cfg(test)]
 mod tests;
@@ -74,6 +71,77 @@ pub(super) fn binary_files_from_artifacts(artifacts: &[PathBuf]) -> Result<(Vec<
     }
     files.sort_by(|left, right| left.name.cmp(&right.name));
     Ok((files, host_sbom_refs))
+}
+
+pub(super) type HostSbomFileRefs = BTreeMap<String, BTreeMap<String, String>>;
+
+fn host_spdx_file_refs(bytes: &[u8], path: &Path) -> Result<HostSbomFileRefs> {
+    let document: serde_json::Value =
+        serde_json::from_slice(bytes).with_context(|| format!("parse host SPDX SBOM {}", path.display()))?;
+    let spdx_version = document
+        .get("spdxVersion")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| anyhow!("{} spdxVersion missing", path.display()))?;
+    if spdx_version != "SPDX-2.3" {
+        return Err(anyhow!(
+            "{} spdxVersion mismatch: expected SPDX-2.3, got {spdx_version}",
+            path.display()
+        ));
+    }
+    let mut refs = HostSbomFileRefs::new();
+    let mut ids = BTreeSet::new();
+    if let Some(files) = document.get("files") {
+        let files = files
+            .as_array()
+            .ok_or_else(|| anyhow!("{} SPDX files must be an array", path.display()))?;
+        for file in files {
+            let spdx_id = file
+                .get("SPDXID")
+                .and_then(|value| value.as_str())
+                .filter(|id| id.starts_with("SPDXRef-") && Some(*id) != document["SPDXID"].as_str())
+                .ok_or_else(|| anyhow!("{} SPDX file has an invalid SPDXID", path.display()))?;
+            if !ids.insert(spdx_id) {
+                return Err(anyhow!("{} duplicate SPDX file identifier {spdx_id}", path.display()));
+            }
+            let installed_path = file
+                .get("fileName")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| anyhow!("{} SPDX file {spdx_id} missing fileName", path.display()))?;
+            let checksums = file
+                .get("checksums")
+                .and_then(|value| value.as_array())
+                .ok_or_else(|| anyhow!("{} SPDX file {spdx_id} missing checksums with SHA256", path.display()))?;
+            let mut sha256 = checksums.iter().filter(|checksum| {
+                checksum
+                    .get("algorithm")
+                    .and_then(|value| value.as_str())
+                    .is_some_and(|algorithm| algorithm.eq_ignore_ascii_case("SHA256"))
+            });
+            let digest = sha256
+                .next()
+                .and_then(|checksum| checksum["checksumValue"].as_str())
+                .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .ok_or_else(|| anyhow!("{} SPDX file {spdx_id} missing SHA256 checksum", path.display()))?;
+            if sha256.next().is_some() {
+                return Err(anyhow!(
+                    "{} SPDX file {spdx_id} has multiple SHA256 checksums",
+                    path.display()
+                ));
+            }
+            if refs
+                .entry(installed_path.to_owned())
+                .or_default()
+                .insert(digest.to_ascii_lowercase(), spdx_id.to_owned())
+                .is_some()
+            {
+                return Err(anyhow!(
+                    "{} multiple SPDX file identifiers for {installed_path} with SHA256 {digest}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(refs)
 }
 
 fn packaged_executable_inventory(path: &Path, bytes: &[u8]) -> Result<Vec<BinaryExecutable>> {

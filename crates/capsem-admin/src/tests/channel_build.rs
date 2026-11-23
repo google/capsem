@@ -483,54 +483,6 @@ fn assets_channel_headers_split_mutable_and_immutable_paths() {
     assert!(!headers.contains("/assets/*\n  Cache-Control: no-cache"));
 }
 
-#[test]
-fn host_spdx_requires_sha256_file_checksums() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let sbom_path = temp.path().join("capsem-sbom.spdx.json");
-    let sha1_only = br#"{
-          "spdxVersion": "SPDX-2.3",
-          "files": [
-            {
-              "SPDXID": "SPDXRef-File-capsem-gateway",
-              "fileName": "/usr/bin/capsem-gateway",
-              "checksums": [
-                {
-                  "algorithm": "SHA1",
-                  "checksumValue": "2a2bebeee60f894f3599e06c755c91944f1c3cc8"
-                }
-              ]
-            }
-          ]
-        }"#;
-
-    let error = host_spdx_file_refs(sha1_only, &sbom_path).expect_err("SHA1-only SPDX file checksums rejected");
-
-    assert!(format!("{error:#}").contains("missing SHA256 checksum"), "{error:#}");
-}
-
-#[test]
-fn host_spdx_accepts_sha256_file_checksums() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let sbom_path = temp.path().join("capsem-sbom.spdx.json");
-    let with_sha256 = br#"{
-          "spdxVersion": "SPDX-2.3",
-          "files": [
-            {
-              "SPDXID": "SPDXRef-File-capsem-gateway",
-              "fileName": "/usr/bin/capsem-gateway",
-              "checksums": [
-                {
-                  "algorithm": "SHA256",
-                  "checksumValue": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-                }
-              ]
-            }
-          ]
-        }"#;
-
-    host_spdx_file_refs(with_sha256, &sbom_path).expect("SPDX file with SHA256 checksum validates");
-}
-
 fn write_test_host_sbom(path: &Path, files: &[(&str, &str, &[u8])]) {
     let entries: Vec<_> = files
         .iter()

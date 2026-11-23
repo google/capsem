@@ -1212,7 +1212,7 @@ max_lines = 1000
 must_stay_below_lines = 3000
 
 [boundary.rust.oversized_line_counts]
-"crates/capsem-admin/src/assets_channel_render.rs" = 1308
+"crates/capsem-admin/src/assets_channel_render.rs" = 1261
 "crates/capsem-admin/src/main.rs" = 1686
 "crates/capsem-agent/src/tests.rs" = 1053
 "crates/capsem-core/src/hypervisor/kvm/mod.rs" = 1038
