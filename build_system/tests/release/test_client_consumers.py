@@ -1,9 +1,13 @@
 """Public consumer configuration cannot borrow publisher or workspace settings."""
 
-import ast
 import json
+import sys
 import tomllib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from importlib import metadata
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from capsem_builder.gate.config import load
@@ -28,8 +32,26 @@ def test_consumers_discard_authentication_and_local_dependency_overrides() -> No
     assert denied <= source.keys(), "cleaning must not mutate publisher environment"
 
 
-def test_isolated_python_probe_is_valid_python() -> None:
-    ast.parse(PYTHON)
+def test_python_probe_loads_the_named_inspect_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    versions = {"capsem": "0.7.3", "inspect-capsem-sandbox": "0.1.1"}
+    entry_points = metadata.EntryPoints((metadata.EntryPoint("capsem", "capsem:Hypervisor", "inspect_ai"),))
+
+    async def info() -> SimpleNamespace:
+        return SimpleNamespace(gateway_version=versions["capsem"])
+
+    @asynccontextmanager
+    async def hypervisor() -> AsyncIterator[SimpleNamespace]:
+        yield SimpleNamespace(info=info)
+
+    sdk = ModuleType("capsem")
+    sdk.__file__ = str(Path(sys.prefix) / "capsem.py")
+    sdk.__dict__["Hypervisor"] = hypervisor
+    monkeypatch.setitem(sys.modules, "capsem", sdk)
+    monkeypatch.setattr(metadata, "entry_points", entry_points.select)
+    monkeypatch.setattr(metadata, "version", versions.__getitem__)
+    monkeypatch.setenv("CLIENT_VERSION", versions["capsem"])
+    monkeypatch.setenv("INSPECT_VERSION", versions["inspect-capsem-sandbox"])
+    exec(compile(PYTHON, "<registry-probe>", "exec"), {})
 
 
 def test_public_consumers_install_only_the_enabled_registries(monkeypatch: pytest.MonkeyPatch) -> None:
