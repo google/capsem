@@ -3,6 +3,7 @@
   import { SecurityAskStatus, type RequestSummary, type SecurityAskDecision } from '@capsem/sdk';
   import { listEnvironmentRequests, listSecurityAsks, onApprovalQueueChanged, onEnvironmentRequestsChanged, resolveSecurityAsk } from '../../api';
   import { ApiError } from '../../gateway-sdk';
+  import { onDesktopApprovalReview, showDesktopApprovalNotice, type ApprovalTarget } from '../../desktop-approval-notices';
   import { vmStore } from '../../stores/vms.svelte';
   import { watchVisibleRefresh } from '../../models/visible-refresh';
   import { ApprovalQueue, ApprovalNotices, ApprovalRefresh, type ApprovalState } from '../../models/security-asks';
@@ -18,6 +19,7 @@
   let environmentOpen = $state(false);
   let environmentChange = $state<{ id: string } | null>(null);
   let environmentEpoch = 0;
+  let desktopReviewEpoch = 0;
   const notices = new ApprovalNotices();
   const queue = new ApprovalQueue(listSecurityAsks, resolveSecurityAsk, value => view = value);
   let names = $derived(new Map(vmStore.vms.map(vm => [vm.id, vm.name])));
@@ -40,6 +42,20 @@
   function openEnvironment() {
     close();
     environmentOpen = true;
+  }
+
+  async function reviewFromDesktop(target: ApprovalTarget) {
+    const epoch = ++desktopReviewEpoch;
+    try {
+      const list = await listSecurityAsks(target.vmId);
+      if (epoch !== desktopReviewEpoch || list.generation !== target.generation) return;
+      if (list.requests.some(request => request.ask_id === target.askId
+        && request.status === SecurityAskStatus.PENDING && request.expires_at_unix_ms > Date.now())) {
+        open(target.vmId, target.askId);
+      }
+    } catch {
+      // The request owner may have retired before the system notification was opened.
+    }
   }
 
   async function refreshEnvironment() {
@@ -88,8 +104,15 @@
         return;
       }
       if (activeVm === id) queue.synchronize(list);
-      const first = notices.observe(list)[0];
-      if (first && activeVm !== id) notice = { vmId: id, askId: first, generation: list.generation };
+      const fresh = notices.observe(list);
+      const first = fresh[0];
+      const targetFor = (askId: string) => ({ vmId: id, askId, generation: list.generation });
+      if (first && activeVm !== id) notice = targetFor(first);
+      for (const request of list.requests) {
+        if (fresh.includes(request.ask_id)) {
+          showDesktopApprovalNotice(targetFor(request.ask_id), request.expires_at_unix_ms);
+        }
+      }
     },
     id => activeVm === id && Boolean(view.resolving),
   );
@@ -114,6 +137,7 @@
   }
 
   onMount(() => {
+    const stopDesktopReview = onDesktopApprovalReview(target => { void reviewFromDesktop(target); });
     const unsubscribe = onApprovalQueueChanged(
       id => { void refresh.enqueue([id], true); },
       () => { void vmStore.refresh().then(() => reconcile(true)); },
@@ -126,12 +150,14 @@
     void refreshEnvironment();
     const stop = watchVisibleRefresh(reconcile, 2000);
     return () => {
+      stopDesktopReview();
       unsubscribe();
       unsubscribeEnvironment();
       stop();
       refresh.dispose();
       queue.dispose();
       environmentEpoch++;
+      desktopReviewEpoch++;
     };
   });
 </script>

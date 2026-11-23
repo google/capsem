@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Open a waiting approval request from a Linux or macOS system notification.
+
 - Fixed: The shared host SBOM identifies binaries by installed path and checksum so each package links to the correct executable records.
 
 - Fixed: Guest MCP tool, resource, and prompt responses retain the wire format advertised to older clients.
