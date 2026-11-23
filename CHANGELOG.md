@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Read the first-party Capsem sandbox skill inside official OCI images at `/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`.
+
 - Fixed: Sandbox creation reports the pending service restart before checking runtime assets or reserving a managed session.
 
 - Removed: The global `/mcp/*` HTTP routes and their generated SDK operations. Live MCP requests address a running sandbox, and MCP defaults are configured in saved environments.

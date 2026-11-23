@@ -1,8 +1,9 @@
 # Environment catalog content
 
-`skills/capsem-sandbox` is the first-party skill for working inside Capsem.
-Its metadata and instructions are the source of the skill catalog entry.
-Change the entry version when changing published content.
+`images/base/skills/capsem-sandbox` contains the first-party skill for working
+inside Capsem. The official base image ships a readable copy at
+`/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`. The same source supplies
+the skill catalog entry. Change the entry version when changing published content.
 
 From the repository root, build a validated skill layer and stage it as an
 OCI layout. This procedure uses Cargo and ORAS.
@@ -11,7 +12,7 @@ OCI layout. This procedure uses Cargo and ORAS.
 stage=$(mktemp -d)
 python3 build_system/scripts/ci/run-bounded-command.py --timeout-seconds 600 -- \
   cargo run --locked --quiet -p capsem-core --example stage_skill_catalog -- \
-  catalogs/skills/capsem-sandbox > "$stage/catalog.json"
+  images/base/skills/capsem-sandbox > "$stage/catalog.json"
 version=$(jq -er '.entries[0].metadata.version' "$stage/catalog.json")
 media=application/vnd.capsem.skills.catalog.v1+json
 (
