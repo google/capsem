@@ -131,6 +131,40 @@ def test_release_lanes_preserve_catalog_source_metadata(tmp_path: Path, lane: st
     assert "manifests.stable.1.0.2.catalogs.skills.reference" in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [(None, "stable"), ("stable", "next"), ("stable", None)],
+)
+def test_manifest_only_lane_accepts_explicit_catalog_source_edits(
+    tmp_path: Path, before: str | None, after: str | None
+) -> None:
+    old = _graph()
+    new = deepcopy(old)
+    for graph, tag in ((old, before), (new, after)):
+        if tag is not None:
+            graph["manifests"]["stable"]["1.0.2"]["catalogs"] = {
+                "skills": {"reference": f"ghcr.io/google/capsem/skills:{tag}", "schema_version": 1}
+            }
+    new["channels"]["stable"]["manifests"][0]["digest"]["sha256"] = "c" * 64
+
+    result = _run_policy(tmp_path, old, new, "--lane", "channel", "--channel", "stable")
+    assert result.returncode == 0, result.stderr
+
+    manifest = new["manifests"]["stable"]["1.0.2"]
+    manifest["packages"][0]["digest"]["sha256"] = "d" * 64
+    manifest["runtime"]["architectures"][0]["images"][0]["digest"]["blake3"] = "e" * 64
+    new["manifests"]["nightly"]["1.0.2"]["catalogs"] = {
+        "skills": {"reference": "ghcr.io/google/capsem/skills:nightly", "schema_version": 1}
+    }
+
+    result = _run_policy(tmp_path, old, new, "--lane", "channel", "--channel", "stable")
+    assert result.returncode == 1
+    assert "manifests.stable.1.0.2.packages.0.digest.sha256" in result.stderr
+    assert "manifests.stable.1.0.2.runtime.architectures.0.images.0.digest.blake3" in result.stderr
+    assert "manifests.nightly.1.0.2.catalogs" in result.stderr
+    assert "manifests.stable.1.0.2.catalogs" not in result.stderr
+
+
 def _run_policy(
     tmp_path: Path, old: dict, new: dict, *args: str
 ) -> subprocess.CompletedProcess[str]:

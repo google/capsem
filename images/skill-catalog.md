@@ -37,6 +37,6 @@ capsem-admin manifest catalog channel-manifest.json skills \
 ```
 
 The command also accepts `rules` and `mcp`. For MCP, supply a SHA-256 OCI
-manifest digest. Use `--remove` to deselect a catalog. Use the normal release
-path to assign the candidate's publication version and regenerate the channel
-index and digests. See [the release contract](../RELEASE.md).
+manifest digest. Use `--remove` to deselect a catalog. Use the manifest-only
+release flow to assign the candidate's publication version and regenerate the
+channel index and digests. See [the release contract](../RELEASE.md).

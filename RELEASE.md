@@ -838,6 +838,8 @@ The manifest validation lane:
 
 - MAY produce validated channel definitions, compatibility bounds, membership,
   and references through `capsem-admin`.
+- MAY select or remove catalog source descriptors through
+  `capsem-admin manifest catalog`.
 - MAY select staged or existing immutable artifacts by identity.
 - MUST NOT create, edit, normalize, or republish artifact bytes.
 - MUST reject references whose digests, bounds, ownership, or membership do
@@ -1168,8 +1170,8 @@ required pair.
 
 ### 12.4 Manifest-only release
 
-Use this flow for changes limited to channel definitions, bounds, or membership
-that reference existing immutable artifacts.
+Use this flow for changes limited to channel definitions, bounds, membership,
+or catalog source descriptors.
 
 A manifest-only release MAY:
 
@@ -1177,6 +1179,7 @@ A manifest-only release MAY:
 - Change selected immutable versions.
 - Tighten or widen compatibility bounds when evidence supports the claim.
 - Select or deselect an already-built runtime revision of the same channel.
+- Select or remove the channel's sources for independently published catalogs.
 
 It MUST NOT:
 
