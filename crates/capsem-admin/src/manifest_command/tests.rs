@@ -2,6 +2,28 @@ use super::*;
 use crate::{tests::test_runtime_graph, Cli};
 
 #[test]
+fn manifest_check_validates_the_catalog_sources_in_the_release_graph() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("manifest.json");
+    let mut graph = test_runtime_graph("stable", "2030.0101.1");
+    graph["catalogs"]["skills"] = serde_json::json!({
+        "reference": "registry.example.test/skills:stable",
+        "schema_version": ENVIRONMENT_CATALOG_SCHEMA_VERSION,
+    });
+    let check = |graph: &serde_json::Value| {
+        fs::write(&path, serde_json::to_vec(graph).unwrap()).unwrap();
+        ManifestCommand::try_parse_from(["capsem-admin manifest", "check", path.to_str().unwrap(), "--json"])
+            .unwrap()
+            .run()
+    };
+    check(&graph).unwrap();
+
+    graph["catalogs"]["skills"]["schema_version"] = (ENVIRONMENT_CATALOG_SCHEMA_VERSION + 1).into();
+    let error = check(&graph).expect_err("manifest check must reject an unsupported catalog schema");
+    assert!(format!("{error:#}").contains("unsupported environment catalog schema version"));
+}
+
+#[test]
 fn manifest_catalog_requires_an_explicit_set_or_remove() {
     let base = ["capsem-admin", "manifest", "catalog", "manifest.json", "skills"];
     let reference = ["--reference", "registry.example.test/catalog:stable"];

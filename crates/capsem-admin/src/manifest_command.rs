@@ -2,12 +2,13 @@
 use std::{fs, path::PathBuf};
 
 use anyhow::{Context, Result};
+use capsem_assets::asset_manager::ManifestV2;
 use capsem_proto::catalogs::{CatalogKind, CatalogSourceDescriptor, ENVIRONMENT_CATALOG_SCHEMA_VERSION};
 use clap::{Args, Parser, Subcommand};
 
 use super::{
-    corporate_manifest_command, manifest_check_command, manifest_generate_command, require_json_string,
-    validate_assets_channel_graph_manifest, validate_channel_name, ManifestCheckArgs, ManifestCorporateArgs,
+    corporate_manifest_command, is_release_graph_manifest_value, manifest_generate_command, manifest_report,
+    require_json_string, validate_assets_channel_graph_manifest, validate_channel_name, ManifestCorporateArgs,
     ManifestGenerateArgs,
 };
 
@@ -39,6 +40,36 @@ impl ManifestCommand {
 }
 
 #[derive(Debug, Args)]
+struct ManifestCheckArgs {
+    /// Manifest JSON file to validate.
+    path: PathBuf,
+    /// Emit a machine-readable manifest report.
+    #[arg(long)]
+    json: bool,
+}
+
+fn manifest_check_command(args: ManifestCheckArgs) -> Result<()> {
+    let content = fs::read_to_string(&args.path).with_context(|| format!("read manifest {}", args.path.display()))?;
+    let value = serde_json::from_str(&content).with_context(|| format!("parse manifest {}", args.path.display()))?;
+    if is_release_graph_manifest_value(&value) || value.get("format").is_none() {
+        validate_release_graph(&value).with_context(|| format!("validate release graph {}", args.path.display()))?;
+    }
+    let manifest =
+        ManifestV2::from_json(&content).with_context(|| format!("parse manifest {}", args.path.display()))?;
+    let report = manifest_report(&args.path, &manifest, None, None)?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "valid: manifest {} ({} asset releases)",
+            args.path.display(),
+            report.releases
+        );
+    }
+    Ok(())
+}
+
+#[derive(Debug, Args)]
 struct ManifestCatalogArgs {
     /// Existing channel manifest to read.
     path: PathBuf,
@@ -61,10 +92,15 @@ fn manifest_catalog_command(args: ManifestCatalogArgs) -> Result<()> {
     Ok(())
 }
 
-fn edit_manifest_catalog(mut manifest: serde_json::Value, args: &ManifestCatalogArgs) -> Result<serde_json::Value> {
-    let channel = require_json_string(&manifest, &["channel"])?;
+fn validate_release_graph(manifest: &serde_json::Value) -> Result<String> {
+    let channel = require_json_string(manifest, &["channel"])?;
     validate_channel_name(&channel)?;
-    validate_assets_channel_graph_manifest(&manifest, &channel)?;
+    validate_assets_channel_graph_manifest(manifest, &channel)?;
+    Ok(channel)
+}
+
+fn edit_manifest_catalog(mut manifest: serde_json::Value, args: &ManifestCatalogArgs) -> Result<serde_json::Value> {
+    let channel = validate_release_graph(&manifest)?;
     if let Some(reference) = &args.reference {
         let source = CatalogSourceDescriptor {
             reference: reference.clone(),

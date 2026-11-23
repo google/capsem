@@ -209,15 +209,6 @@ struct RuleFileArgs {
 }
 
 #[derive(Debug, Parser)]
-struct ManifestCheckArgs {
-    /// Manifest JSON file to validate.
-    path: PathBuf,
-    /// Emit a machine-readable manifest report.
-    #[arg(long)]
-    json: bool,
-}
-
-#[derive(Debug, Parser)]
 struct ManifestCorporateArgs {
     /// Corporation namespace that owns the generated manifest.
     #[arg(long)]
@@ -1428,21 +1419,6 @@ fn validate_rule_file_command(kind: &'static str, args: RuleFileArgs) -> Result<
             "valid: {kind} {} ({} compiled rules)",
             args.path.display(),
             report.compiled_rules
-        );
-    }
-    Ok(())
-}
-
-fn manifest_check_command(args: ManifestCheckArgs) -> Result<()> {
-    let manifest = load_manifest(&args.path)?;
-    let report = manifest_report(&args.path, &manifest, None, None)?;
-    if args.json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-    } else {
-        println!(
-            "valid: manifest {} ({} asset releases)",
-            args.path.display(),
-            report.releases
         );
     }
     Ok(())

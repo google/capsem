@@ -107,13 +107,13 @@ hash = { count = 1, reason = "hash-policy" }
 json = { count = 4, reason = "release" }
 
 [sources."crates/capsem-admin/src/main.rs"]
-json = { count = 77, reason = "release" }
+json = { count = 76, reason = "release" }
 hash = { count = 1, reason = "hash-asset" }
 
-# Edit only catalog metadata in the published JSON format while preserving
-# package and runtime records, including the presence of optional fields.
+# Validate the complete release graph and preserve untouched package and runtime
+# records, including optional fields, during catalog edits.
 [sources."crates/capsem-admin/src/manifest_command.rs"]
-json = { count = 6, reason = "release" }
+json = { count = 9, reason = "release" }
 
 [sources."crates/capsem-admin/src/package_inspection.rs"]
 hash = { count = 7, reason = "hash-mixed-package" }
