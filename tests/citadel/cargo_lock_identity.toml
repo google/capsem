@@ -1,2 +1,2 @@
-sha256 = "1f9c1a720e17f44967816c693e4e0594e4cfc9eb29696f0206eecd3804372416"
-reason = "Use cookie 0.18.3 for the Tauri desktop and retain the previously reviewed notify-rust 4.19.0 and zbus 6 native notification dependencies."
+sha256 = "5ebe43eeaa38ec43801c8cd8711df284b9e4e15d14d1e5a1f97ef1309ffd91f5"
+reason = "Bump the workspace packages to 0.8.0 with the same dependency resolutions, including cookie 0.18.3, notify-rust 4.19.0 and zbus 6."

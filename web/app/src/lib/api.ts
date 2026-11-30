@@ -1,7 +1,7 @@
 // Gateway API client. Token is module-scoped -- never in localStorage, DOM, logs, or URLs.
 
 import * as gateway from '@capsem/sdk/operations';
-import { Connections, CredentialGrants, EnvironmentImageUpdatePolicy, Environments, HostLogSource, Images, Mcps, NetworkError, Rules, ServiceAvailability, Skills, creationDeadlineMs } from '@capsem/sdk';
+import { Connections, CredentialGrants, Environments, HostLogSource, Images, Mcps, NetworkError, Rules, ServiceAvailability, Skills, creationDeadlineMs } from '@capsem/sdk';
 import type { CatalogListOptions, CatalogSnapshot, EnvironmentListOptions, EnvironmentRevisionListOptions, EnvironmentRevisionReference, McpCatalogListResponse, RuleCatalogListResponse, SkillCatalogListResponse } from '@capsem/sdk';
 import type { AuthorizeGoogleRequest, CreateSessionGrantRequest } from '@capsem/sdk';
 import type { StopResponse, VmActionResponse, LogsResponse, VmStatsDetailResponse, EventBodiesResponse } from '@capsem/sdk';
@@ -150,7 +150,7 @@ export function checkSavedEnvironmentImageUpdate(reference: EnvironmentRevisionR
     }
     const current = saved.document.specification.image ?? null;
     const pin = /@(sha256:[0-9a-f]{64})$/;
-    if (!current || current.update_policy === EnvironmentImageUpdatePolicy.PINNED || pin.test(current.reference)) {
+    if (!current || current.update_policy === 'pinned' || pin.test(current.reference)) {
       return { current, available: null };
     }
     const pulled = await new Images(transport).pull(current.reference, { refresh: true, signal });
