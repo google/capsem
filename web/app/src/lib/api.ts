@@ -1,7 +1,7 @@
 // Gateway API client. Token is module-scoped -- never in localStorage, DOM, logs, or URLs.
 
 import * as gateway from '@capsem/sdk/operations';
-import { Connections, CredentialGrants, Environments, HostLogSource, Mcps, NetworkError, Rules, ServiceAvailability, Skills, creationDeadlineMs } from '@capsem/sdk';
+import { Connections, CredentialGrants, EnvironmentImageUpdatePolicy, Environments, HostLogSource, Images, Mcps, NetworkError, Rules, ServiceAvailability, Skills, creationDeadlineMs } from '@capsem/sdk';
 import type { CatalogListOptions, CatalogSnapshot, EnvironmentListOptions, EnvironmentRevisionListOptions, EnvironmentRevisionReference, McpCatalogListResponse, RuleCatalogListResponse, SkillCatalogListResponse } from '@capsem/sdk';
 import type { AuthorizeGoogleRequest, CreateSessionGrantRequest } from '@capsem/sdk';
 import type { StopResponse, VmActionResponse, LogsResponse, VmStatsDetailResponse, EventBodiesResponse } from '@capsem/sdk';
@@ -143,7 +143,26 @@ export function archiveEnvironment(id: string, request: import('@capsem/sdk').En
 }
 
 export function checkSavedEnvironmentImageUpdate(reference: EnvironmentRevisionReference, signal: AbortSignal) {
-  return _sdk.call(transport => new Environments(transport).checkImageUpdate(reference, { signal }));
+  return _sdk.call(async transport => {
+    const saved = await new Environments(transport).info(reference.environment_id, { signal });
+    if (saved.archived || saved.document.identity.revision_id !== reference.revision_id) {
+      throw new ApiError(409, 'The image update check requires the current active environment revision.');
+    }
+    const current = saved.document.specification.image ?? null;
+    const pin = /@(sha256:[0-9a-f]{64})$/;
+    if (!current || current.update_policy === EnvironmentImageUpdatePolicy.PINNED || pin.test(current.reference)) {
+      return { current, available: null };
+    }
+    const pulled = await new Images(transport).pull(current.reference, { refresh: true, signal });
+    const digest = pin.exec(pulled.resolved)?.[1];
+    if (!digest || pulled.image !== current.reference) {
+      throw new ApiError(502, 'The image service returned a different image or an invalid digest.');
+    }
+    const available = digest === current.resolved_digest ? null : {
+      ...current, resolved_digest: digest, resolved_version: pulled.resolved_version ?? null,
+    };
+    return { current, available };
+  });
 }
 
 export function approveEnvironmentImageUpdate(id: string, request: import('@capsem/sdk').EnvironmentImageUpdateRequest) {

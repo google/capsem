@@ -106,24 +106,6 @@ pub fn openapi() -> OpenApi {
         "/environments/{id}/revisions/{revision_id}/readiness",
         "getEnvironmentReadiness",
     );
-    let image_update = doc
-        .operation::<environments::EnvironmentImageUpdateResponse>(
-            "/environments/{id}/revisions/{revision_id}/image-update",
-            "checkEnvironmentImageUpdate",
-        )
-        .description(Some(
-            "Check for a verified image update against the current active saved revision.",
-        ))
-        .extensions(Some(
-            [("x-capsem-request-timeout-ms", IMAGE_PULL_REQUEST_TIMEOUT_MS)]
-                .into_iter()
-                .collect(),
-        ));
-    doc.add(
-        "/environments/{id}/revisions/{revision_id}/image-update",
-        HttpMethod::Get,
-        image_update,
-    );
     let request = doc.schema::<EnvironmentCreateRequest>();
     let create = doc.operation::<EnvironmentMutationResponse>("/environments/create", "createEnvironment")
         .description(Some("An operator creates a blueprint directly. A delegated caller proposes a reviewed fork for the running sandbox named by requesting_sandbox. The service verifies the caller's scope and generation and selects the acknowledged base revision. Reconcile with the same request ID after interruption. Skills and rules resolve from configured catalogs. MCP catalog selections record exact verified definitions and configured inputs, and their launch requires scoped runtime preparation. Anonymous public HTTPS Git references resolve under current corporate policy. The launch path prepares the sandbox checkout."))
@@ -470,6 +452,7 @@ impl Document {
         let request = self.schema::<ImagePullRequest>();
         let pull = self
             .operation::<ImagePullResponse>("/images/pull", "pullImage")
+            .parameters(Some(ImagePullQuery::into_params(|| Some(ParameterIn::Query))))
             .request_body(Some(
                 RequestBodyBuilder::new()
                     .required(Some(Required::True))

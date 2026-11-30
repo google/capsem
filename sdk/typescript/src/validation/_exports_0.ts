@@ -95,7 +95,6 @@ export {EnvironmentImageUpdateActionSchema} from "./EnvironmentImageUpdateAction
 export {EnvironmentImageUpdateConstraintSchema} from "./EnvironmentImageUpdateConstraint.js";
 export {EnvironmentImageUpdatePolicySchema} from "./EnvironmentImageUpdatePolicy.js";
 export {EnvironmentImageUpdateRequestSchema} from "./EnvironmentImageUpdateRequest.js";
-export {EnvironmentImageUpdateResponseSchema} from "./EnvironmentImageUpdateResponse.js";
 export {EnvironmentListItemSchema} from "./EnvironmentListItem.js";
 export {EnvironmentListResponseSchema} from "./EnvironmentListResponse.js";
 export {EnvironmentListSummarySchema} from "./EnvironmentListSummary.js";
@@ -200,3 +199,4 @@ export {ImageInventoryResponseSchema} from "./ImageInventoryResponse.js";
 export {ImageListResponseSchema} from "./ImageListResponse.js";
 export {ImagePackageSchema} from "./ImagePackage.js";
 export {ImagePackageInventorySchema} from "./ImagePackageInventory.js";
+export {ImagePullRequestSchema} from "./ImagePullRequest.js";

@@ -123,6 +123,25 @@ fn delegate_sessions(
 }
 
 #[tokio::test]
+async fn delegated_environment_inspection_does_not_authorize_image_refresh() {
+    use crate::tests::OperatorRequestExt;
+    use axum::{body::Body, http::Request};
+
+    let state = make_test_state();
+    let (_, bearer) = delegate(&state, capsem_api::AgentOperation::Inspect, vec![id(1)]);
+    let app = crate::router_runtime::build_service_router(state);
+    let request = Request::post("/images/pull?refresh=true")
+        .header("authorization", bearer)
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"image":"codex-cli"}"#))
+        .unwrap();
+    assert_eq!(
+        app.operator_request(request).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
 async fn current_environment_route_requires_exact_live_inspect_scope() {
     use crate::tests::OperatorRequestExt;
     use axum::{body::Body, http::Request};

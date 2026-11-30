@@ -20,7 +20,8 @@
 
 use super::*;
 use capsem_api::{
-    CatalogInfo, ImageCacheState, ImageInfo, ImageListQuery, ImageListResponse, ImagePullRequest, ImagePullResponse,
+    CatalogInfo, ImageCacheState, ImageInfo, ImageListQuery, ImageListResponse, ImagePullQuery, ImagePullRequest,
+    ImagePullResponse,
 };
 use capsem_assets::oci::{is_catalog_name, Catalog, Digest, ImageReference, ResolvedImage, RUNTIME_CONTRACT};
 use capsem_cache::{CacheMetrics, LoadStatus};
@@ -659,16 +660,24 @@ pub(crate) async fn handle_list_images(
 /// image cache, admit. A refused source answers 403 before any registry is
 /// contacted.
 pub(crate) async fn handle_pull_image(
-    _actor: crate::caller_auth::AuthenticatedActor,
+    actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
+    Query(query): Query<ImagePullQuery>,
     Json(request): Json<ImagePullRequest>,
 ) -> Result<Json<ImagePullResponse>, AppError> {
     let image = request.image.clone();
-    let admitted = pull_image(&state, request).await?;
+    let refresh = query.refresh.unwrap_or_default();
+    let admitted = if refresh {
+        actor.require_operator()?;
+        pull_image_with_catalog(&state, request, CatalogRead::RequireFresh).await?
+    } else {
+        pull_image(&state, request).await?
+    };
     Ok(Json(ImagePullResponse {
         image,
         resolved: admitted.resolved.to_string(),
         digest: admitted.platform_digest,
+        resolved_version: if refresh { admitted.resolved_version } else { None },
     }))
 }
 

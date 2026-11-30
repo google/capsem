@@ -616,7 +616,6 @@ async fn qualified_vm_and_environment_routes_require_authentication_and_forward_
         .with_state(state);
     for path in [
         "/environments/00000000-0000-4000-8000-000000000001/revisions/00000000-0000-4000-8000-000000000002/readiness",
-        "/environments/00000000-0000-4000-8000-000000000001/revisions/00000000-0000-4000-8000-000000000002/image-update",
         "/vms/00000000-0000-4000-8000-000000000003/readiness?intent=fork",
         "/vms/00000000-0000-4000-8000-000000000003/mcps",
         "/vms/00000000-0000-4000-8000-000000000003/mcps/fixture/tools",

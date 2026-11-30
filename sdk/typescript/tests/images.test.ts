@@ -47,6 +47,18 @@ it('rejects empty images before sending HTTP', async () => {
   });
 });
 
+it('requests a fresh catalog and returns the software version for the resolved pin', async () => {
+  await gateway((_request, response) => response.end(JSON.stringify({...pull, resolved_version: '1.5.0'})), async (url, received) => {
+    const hv = new Hypervisor(url, 'gateway-token');
+    try {
+      const updated = await hv.images.pull('code', {refresh: true});
+      expect(updated.resolved).toBe(pin);
+      expect(updated.resolved_version).toBe('1.5.0');
+      expect(received.map(request => [request.method, request.url])).toEqual([['POST', '/images/pull?refresh=true']]);
+    } finally { hv.close(); }
+  });
+});
+
 it('rejects incomplete catalogs and unknown cache states', async () => {
   for (const response of [{images: [{name: 'code'}]}, {images: [{...catalog.images[0], cached: 'available'}]}]) {
     await gateway((_request, reply) => reply.end(JSON.stringify(response)), async (url, received) => {

@@ -10,15 +10,18 @@ import {ImagePullResponseSchema} from "../validation/ImagePullResponse.js";
 export async function pullImage(
   transport: Transport,
   parameters: {
+    "refresh"?: boolean;
     "body": ImagePullRequest;
   },
   options: CallOptions = {},
 ): Promise<ImagePullResponse> {
   const input = z.object({
+  "refresh": z.boolean().exactOptional(),
   "body": z.lazy(() => ImagePullRequestSchema),
 }).parse(parameters);
   const payload = await transport.request(Method.POST, "/images/pull", {
     signal: options.signal, timeoutMs: options.timeoutMs ?? Math.max(transport.timeoutMs, 1020000), accept: MediaType.JSON,
+    query: {"refresh": input["refresh"]},
     body: JSON.stringify(input.body), contentType: MediaType.JSON,
   });
   return z.lazy(() => ImagePullResponseSchema).parse(JSON.parse(new TextDecoder().decode(payload)));

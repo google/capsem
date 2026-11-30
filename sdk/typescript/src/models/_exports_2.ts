@@ -1,6 +1,5 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
-export type { VmMcpServer } from "./VmMcpServer.js";
 export { VmMcpServerKind } from "./VmMcpServerKind.js";
 export type { VmMcpServersResponse } from "./VmMcpServersResponse.js";
 export type { VmMcpTool } from "./VmMcpTool.js";

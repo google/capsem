@@ -62,7 +62,6 @@ def test_policy_validation_and_request_paths_use_their_reviewed_identities():
     for template, expected in {
         route_requests.ENV_REVISION_INFO: "/environments/environment/revisions/original/info",
         route_requests.ENV_VALIDATE: "/environments/environment/revisions/changed/validate",
-        route_requests.ENV_IMAGE_UPDATE: "/environments/environment/revisions/changed/image-update",
         "/environments/{id}/rules/list": "/environments/environment/rules/list?revision_id=changed",
         route_requests.REQUEST_RESOLVE: "/requests/reviewed-request/resolve",
     }.items():

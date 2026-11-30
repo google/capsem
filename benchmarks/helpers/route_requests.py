@@ -37,7 +37,6 @@ ENV_REVISION = "/environments/{id}/revisions/{revision_id}"
 ENV_READINESS = f"{ENV_REVISION}/readiness"
 ENV_REVISION_INFO = f"{ENV_REVISION}/info"
 ENV_VALIDATE = f"{ENV_REVISION}/validate"
-ENV_IMAGE_UPDATE = f"{ENV_REVISION}/image-update"
 REQUEST_INFO = "/requests/{id}/info"
 REQUEST_RESOLVE = "/requests/{id}/resolve"
 REQUEST_ROUTES = {REQUEST_INFO, REQUEST_RESOLVE}
@@ -47,7 +46,7 @@ ENV_POLICY_ROUTES = {
     "/environments/{id}/skills/list",
     "/environments/{id}/plugins/list", "/environments/{id}/rules/list",
 }
-ENV_CURRENT_ROUTES = {ENV_INFO, ENV_IMAGE_UPDATE, ENV_VALIDATE, *ENV_POLICY_ROUTES}
+ENV_CURRENT_ROUTES = {ENV_INFO, ENV_VALIDATE, *ENV_POLICY_ROUTES}
 ENV_ROUTES = {
     ENV_CREATE, ENV_LIST, ENV_APPLY, ENV_APPLY_PREVIEW, ENV_CHANGE, ENV_PROMOTE, ENV_READINESS, ENV_REVISION_INFO, REQUEST_LIST,
     "/environments/{id}/revisions/list", *REQUEST_ROUTES, *ENV_CURRENT_ROUTES,
@@ -303,9 +302,6 @@ def check_environment_response(path: str, payload: dict, fixture: EnvironmentFix
     elif path == request_path(ENV_REVISION_INFO, environment=fixture):
         if payload["summary"]["environment"] != fixture.original or not payload["canonical_toml"]:
             raise RuntimeError("benchmark history did not reconstruct the requested revision")
-    elif path == request_path(ENV_IMAGE_UPDATE, environment=fixture):
-        if payload["environment"] != current:
-            raise RuntimeError("benchmark image update check used a different revision")
     elif path == REQUEST_LIST_URL:
         if not any(item["request_id"] == fixture.request_id for item in payload["requests"]):
             raise RuntimeError("benchmark request list omitted the seeded request")

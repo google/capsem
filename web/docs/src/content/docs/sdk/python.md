@@ -293,8 +293,6 @@ class Environments():
     async def promote(self, id: str, request: models.EnvironmentPromotionRequest, *, request_timeout: float | None=None) -> models.EnvironmentMutationResponse:
         'Promote an exact fork into its parent for future sandboxes.'
         ...
-    async def check_image_update(self, reference: models.EnvironmentRevisionReference, *, request_timeout: float | None=None) -> models.EnvironmentImageUpdateResponse:
-        ...
     async def list_revisions(self, id: str, *, before: int | None=None, limit: int | None=None, request_timeout: float | None=None) -> models.EnvironmentRevisionListResponse:
         ...
     async def revision(self, reference: models.EnvironmentRevisionReference, *, request_timeout: float | None=None) -> models.EnvironmentRevisionDetailResponse:
@@ -324,7 +322,7 @@ class Images():
     async def list(self, *, refresh: bool=False, request_timeout: float | None=None) -> models.ImageListResponse:
         "Return catalog identity, compatible pins and the service's cache state."
         ...
-    async def pull(self, image: str, *, registry: Registry | None=None, request_timeout: float | None=None) -> models.ImagePullResponse:
+    async def pull(self, image: str, *, registry: Registry | None=None, refresh: bool | None=None, request_timeout: float | None=None) -> models.ImagePullResponse:
         'Prefetch an admitted image; registry access belongs to this call only.'
         ...
 ```
@@ -1492,15 +1490,6 @@ class EnvironmentImageUpdateRequest(Model):
     request_id: UuidString
 ```
 
-## models.EnvironmentImageUpdateResponse
-
-```python
-class EnvironmentImageUpdateResponse(Model):
-    available: EnvironmentImage | None = None
-    current: EnvironmentImage | None = None
-    environment: EnvironmentRevisionReference
-```
-
 ## models.EnvironmentListItem
 
 ```python
@@ -2589,6 +2578,7 @@ class ImagePullResponse(Model):
     digest: StrictStr
     image: StrictStr
     resolved: StrictStr
+    resolved_version: StrictStr | None = None
 ```
 
 ## models.ImageSurface

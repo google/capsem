@@ -33,10 +33,10 @@ from ._part029 import EnvironmentCurrentResponse, EnvironmentDetectionRule, Envi
 from ._part030 import EnvironmentEffectiveAccessRule, EnvironmentEffectiveDetectionRule
 from ._part031 import EnvironmentIdentity, EnvironmentImage, EnvironmentImageUpdateAction
 from ._part032 import EnvironmentImageUpdateConstraint, EnvironmentImageUpdatePolicy
-from ._part033 import EnvironmentImageUpdateRequest, EnvironmentImageUpdateResponse
-from ._part034 import EnvironmentListItem, EnvironmentListResponse, EnvironmentListSummary
-from ._part035 import EnvironmentMcpDefinition, EnvironmentMcpDefinitionRemote
-from ._part036 import EnvironmentMcpDefinitionSandbox, EnvironmentMcpPermissions
+from ._part033 import EnvironmentImageUpdateRequest, EnvironmentListItem, EnvironmentListResponse
+from ._part034 import EnvironmentListSummary, EnvironmentMcpDefinition
+from ._part035 import EnvironmentMcpDefinitionRemote, EnvironmentMcpDefinitionSandbox
+from ._part036 import EnvironmentMcpPermissions
 from ._part037 import EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition
 from ._part038 import (
     EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0,
@@ -196,9 +196,9 @@ __all__ = [
     'EnvironmentChangeRequest', 'EnvironmentCreateRequest', 'EnvironmentCurrentResponse', 'EnvironmentDetectionRule',
     'EnvironmentDocument', 'EnvironmentEffectiveAccessRule', 'EnvironmentEffectiveDetectionRule', 'EnvironmentIdentity',
     'EnvironmentImage', 'EnvironmentImageUpdateAction', 'EnvironmentImageUpdateConstraint',
-    'EnvironmentImageUpdatePolicy', 'EnvironmentImageUpdateRequest', 'EnvironmentImageUpdateResponse',
-    'EnvironmentListItem', 'EnvironmentListResponse', 'EnvironmentListSummary', 'EnvironmentMcpDefinition',
-    'EnvironmentMcpDefinitionRemote', 'EnvironmentMcpDefinitionSandbox', 'EnvironmentMcpPermissions',
+    'EnvironmentImageUpdatePolicy', 'EnvironmentImageUpdateRequest', 'EnvironmentListItem', 'EnvironmentListResponse',
+    'EnvironmentListSummary', 'EnvironmentMcpDefinition', 'EnvironmentMcpDefinitionRemote',
+    'EnvironmentMcpDefinitionSandbox', 'EnvironmentMcpPermissions',
     'EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition',
     'EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0',
     'EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1',

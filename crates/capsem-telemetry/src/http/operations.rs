@@ -29,7 +29,6 @@ pub const ROUTES: &[&str] = &[
     "/environments/{id}/plugins/list",
     "/environments/{id}/promote",
     "/environments/{id}/revisions/list",
-    "/environments/{id}/revisions/{revision_id}/image-update",
     "/environments/{id}/revisions/{revision_id}/info",
     "/environments/{id}/revisions/{revision_id}/readiness",
     "/environments/{id}/revisions/{revision_id}/validate",

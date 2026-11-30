@@ -82,6 +82,8 @@ fn request(image: &str) -> ImagePullRequest {
 
 #[tokio::test]
 async fn environment_image_check_reports_a_verified_candidate_without_advancing_the_revision() {
+    use axum::http::Method;
+
     let fx = Fixture::default_policy();
     let initial_catalog = {
         let mut catalog = fx.catalog.lock().unwrap();
@@ -106,26 +108,25 @@ async fn environment_image_check_reports_a_verified_candidate_without_advancing_
     assert_eq!(status, StatusCode::OK, "{body}");
     let result: capsem_api::EnvironmentMutationResponse = serde_json::from_value(body).unwrap();
     let before = result.result.unwrap();
-    let path = format!(
-        "/environments/{}/revisions/{}/image-update",
-        before.environment_id, before.revision_id
+    let pull = || Some(json!({"image": "codex-cli"}));
+    let (status, original) = fx.call(Method::POST, "/images/pull?refresh=true", pull()).await;
+    assert_eq!(status, StatusCode::OK, "{original}");
+    assert_eq!(
+        original["resolved"],
+        format!("ghcr.io/google/capsem/codex-cli@{}", digest('a'))
     );
 
-    let (status, unchanged) = fx.call(axum::http::Method::GET, &path, None).await;
-    assert_eq!(status, StatusCode::OK, "{unchanged}");
-    assert_eq!(unchanged["available"], Value::Null);
-
     *fx.catalog.lock().unwrap() = Some(initial_catalog);
-    let (status, offer) = fx.call(axum::http::Method::GET, &path, None).await;
+    let (status, offer) = fx.call(Method::POST, "/images/pull?refresh=true", pull()).await;
     assert_eq!(status, StatusCode::OK, "{offer}");
-    assert_eq!(offer["environment"], serde_json::to_value(&before).unwrap());
-    assert_eq!(offer["current"]["resolved_digest"], digest('a'));
-    assert_eq!(offer["available"]["reference"], "codex-cli");
-    assert_eq!(offer["available"]["resolved_digest"], digest('b'));
-    assert_eq!(offer["available"]["update_policy"], "manual");
+    assert_eq!(offer["image"], "codex-cli");
+    assert_eq!(
+        offer["resolved"],
+        format!("ghcr.io/google/capsem/codex-cli@{}", digest('b'))
+    );
     *fx.catalog.lock().unwrap() = None;
     let pull_count = fx.pulls().len();
-    let (status, unavailable) = fx.call(axum::http::Method::GET, &path, None).await;
+    let (status, unavailable) = fx.call(Method::POST, "/images/pull?refresh=true", pull()).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY, "{unavailable}");
     assert_eq!(fx.pulls().len(), pull_count);
 
@@ -219,6 +220,15 @@ async fn operator_image_update_commits_only_the_reviewed_image_identity_and_repl
     assert_eq!(status, StatusCode::OK, "{body}");
     let result: capsem_api::EnvironmentMutationResponse = serde_json::from_value(body).unwrap();
     let original = result.result.unwrap();
+    let (status, ordinary) = fx
+        .call(Method::POST, "/images/pull", Some(json!({"image": "codex-cli"})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{ordinary}");
+    assert_eq!(
+        ordinary["resolved"],
+        format!("ghcr.io/google/capsem/codex-cli@{}", digest('b'))
+    );
+    assert!(ordinary.get("resolved_version").is_none());
     {
         let mut catalog = fx.catalog.lock().unwrap();
         let versions = catalog.as_mut().unwrap()["entries"]["codex-cli"]["versions"]
@@ -231,14 +241,19 @@ async fn operator_image_update_commits_only_the_reviewed_image_identity_and_repl
         drop(catalog);
     }
     let changes = format!("/environments/{}/changes", original.environment_id);
-    let check = format!(
-        "/environments/{}/revisions/{}/image-update",
-        original.environment_id, original.revision_id
-    );
-    let (status, review) = fx.call(Method::GET, &check, None).await;
+    let (status, review) = fx
+        .call(
+            Method::POST,
+            "/images/pull?refresh=true",
+            Some(json!({"image": "codex-cli"})),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{review}");
-    assert_eq!(review["current"]["resolved_version"], "1.4.2");
-    assert_eq!(review["available"]["resolved_version"], "1.5.0");
+    assert_eq!(
+        review["resolved"],
+        format!("ghcr.io/google/capsem/codex-cli@{}", digest('8'))
+    );
+    assert_eq!(review["resolved_version"], "1.5.0");
     let update_request = |suffix, selected, version| {
         json!({
             "action": "update_image",

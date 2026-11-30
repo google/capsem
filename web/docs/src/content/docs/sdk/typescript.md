@@ -130,6 +130,7 @@ export interface ImageListOptions extends CallOptions {
 
 export interface ImagePullOptions extends CallOptions {
     registry?: Registry;
+    refresh?: boolean;
 }
 
 export interface CreateOptions extends CallOptions {
@@ -408,7 +409,6 @@ export declare class Environments {
     promote(id: string, request: models.EnvironmentPromotionRequest, options?: CallOptions): Promise<models.EnvironmentMutationResponse>;
     listRevisions(id: string, { signal, timeoutMs, ...query }?: EnvironmentRevisionListOptions): Promise<models.EnvironmentRevisionListResponse>;
     revision(reference: models.EnvironmentRevisionReference, options?: CallOptions): Promise<models.EnvironmentRevisionDetailResponse>;
-    checkImageUpdate(reference: models.EnvironmentRevisionReference, options?: CallOptions): Promise<models.EnvironmentImageUpdateResponse>;
     /** Read plugins for an exact current revision, or defaults for creation. */
     plugins(reference?: models.EnvironmentRevisionReference | null, options?: CallOptions): Promise<models.EnvironmentPluginListResponse>;
     validateToml(base: models.EnvironmentRevisionReference, toml: string, options?: CallOptions): Promise<models.EnvironmentTomlValidationResponse>;
@@ -1150,12 +1150,6 @@ export declare const EnvironmentImageUpdatePolicySchema: z.ZodType<EnvironmentIm
 
 ```ts
 export declare const EnvironmentImageUpdateRequestSchema: z.ZodType<EnvironmentImageUpdateRequest>;
-```
-
-## validation/EnvironmentImageUpdateResponse
-
-```ts
-export declare const EnvironmentImageUpdateResponseSchema: z.ZodType<EnvironmentImageUpdateResponse>;
 ```
 
 ## validation/EnvironmentListItem
@@ -4174,16 +4168,6 @@ export interface EnvironmentImageUpdateRequest {
 }
 ```
 
-## models/EnvironmentImageUpdateResponse
-
-```ts
-export interface EnvironmentImageUpdateResponse {
-    "available"?: null | EnvironmentImage;
-    "current"?: null | EnvironmentImage;
-    "environment": EnvironmentRevisionReference;
-}
-```
-
 ## models/EnvironmentListItem
 
 ```ts
@@ -5373,6 +5357,7 @@ export interface ImagePullResponse {
     "digest": string;
     "image": string;
     "resolved": string;
+    "resolved_version"?: string | null;
 }
 ```
 
@@ -7772,15 +7757,6 @@ export declare function changeEnvironment(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<EnvironmentMutationResponse>;
 ```
 
-## operations/checkEnvironmentImageUpdate
-
-```ts
-export declare function checkEnvironmentImageUpdate(transport: Transport, parameters: {
-    "id": string;
-    "revision_id": string;
-}, options?: CallOptions): Promise<EnvironmentImageUpdateResponse>;
-```
-
 ## operations/checkHypervisorUpdate
 
 ```ts
@@ -8475,6 +8451,7 @@ export declare function promoteEnvironment(transport: Transport, parameters: {
 
 ```ts
 export declare function pullImage(transport: Transport, parameters: {
+    "refresh"?: boolean;
     "body": ImagePullRequest;
 }, options?: CallOptions): Promise<ImagePullResponse>;
 ```

@@ -63,6 +63,7 @@ pub async fn invoke(hypervisor: &Hypervisor, transport: &Transport, action: &Con
             api::pull_image(
                 transport,
                 &api::PullImageParams {
+                    refresh: None,
                     body: capsem_sdk::models::ImagePullRequest {
                         image: image.clone(),
                         registry: None,

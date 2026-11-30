@@ -88,17 +88,6 @@ class Environments:
             raise ValueError("environment promotion identity changed")
         return result
 
-    async def check_image_update(
-        self, reference: models.EnvironmentRevisionReference, *, request_timeout: float | None = None,
-    ) -> models.EnvironmentImageUpdateResponse:
-        result = await api.check_environment_image_update(
-            self._transport, id=reference.environment_id, revision_id=reference.revision_id,
-            request_timeout=request_timeout,
-        )
-        if result.environment != reference:
-            raise ValueError("environment revision identity changed")
-        return result
-
     async def list_revisions(
         self, id: str, *, before: int | None = None, limit: int | None = None,
         request_timeout: float | None = None,

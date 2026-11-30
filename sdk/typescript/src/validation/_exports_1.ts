@@ -1,6 +1,5 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
-export {ImagePullRequestSchema} from "./ImagePullRequest.js";
 export {ImagePullResponseSchema} from "./ImagePullResponse.js";
 export {ImageSurfaceSchema} from "./ImageSurface.js";
 export {ImageToolSchema} from "./ImageTool.js";
@@ -200,3 +199,4 @@ export {VmLifecycleIntentSchema} from "./VmLifecycleIntent.js";
 export {VmLifecycleSelectionSchema} from "./VmLifecycleSelection.js";
 export {VmLifecycleStateSchema} from "./VmLifecycleState.js";
 export {VmMcpRefreshResponseSchema} from "./VmMcpRefreshResponse.js";
+export {VmMcpServerSchema} from "./VmMcpServer.js";

@@ -10,10 +10,9 @@ pub use environments::{
 };
 pub use environments::{
     EnvironmentChangeIntent, EnvironmentChangeRequest, EnvironmentCreateRequest, EnvironmentCurrentResponse,
-    EnvironmentImageUpdateResponse, EnvironmentListResponse, EnvironmentMutationResponse,
-    EnvironmentPluginListResponse, EnvironmentPromotionRequest, EnvironmentReadinessResponse,
-    EnvironmentRevisionDetailResponse, EnvironmentRevisionListResponse, EnvironmentRuleListResponse,
-    EnvironmentTomlValidationRequest, EnvironmentTomlValidationResponse,
+    EnvironmentListResponse, EnvironmentMutationResponse, EnvironmentPluginListResponse, EnvironmentPromotionRequest,
+    EnvironmentReadinessResponse, EnvironmentRevisionDetailResponse, EnvironmentRevisionListResponse,
+    EnvironmentRuleListResponse, EnvironmentTomlValidationRequest, EnvironmentTomlValidationResponse,
 };
 pub use environments::{
     EnvironmentSkillDetailResponse, EnvironmentSkillListResponse, VmSkillDetailResponse, VmSkillListResponse,

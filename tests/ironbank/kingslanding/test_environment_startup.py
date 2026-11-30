@@ -133,13 +133,16 @@ def test_image_update_keeps_existing_workloads_pinned_and_updates_future_creatio
         catalog["redis"]["versions"].append(candidate_version)
         publish_catalog(artifacts, "library/catalog", "stable", catalog)
 
-        path = f"/environments/{selected['environment_id']}/revisions/{selected['revision_id']}/image-update"
-        update = request(service, "GET", path)
-        assert update["environment"] == selected
-        assert update["current"]["resolved_digest"] == original_digest
-        assert update["current"]["resolved_version"] == "1.4.2"
-        assert update["available"]["resolved_digest"] == candidate_digest
-        assert update["available"]["resolved_version"] == "1.5.0"
+        original = request(
+            service, "GET",
+            f"/environments/{selected['environment_id']}/revisions/{selected['revision_id']}/info",
+        )
+        before = tomllib.loads(original["canonical_toml"])["image"]
+        assert before["resolved_digest"] == original_digest
+        assert before["resolved_version"] == "1.4.2"
+        update = request(service, "POST", "/images/pull?refresh=true", {"image": before["reference"]})
+        assert update["resolved"] == f"{location}@{candidate_digest}"
+        assert update["resolved_version"] == "1.5.0"
         assert observe(service, vm, selected, 1) == generation
         workload = request(service, "GET", f"/vms/{vm}/container")
         assert workload["resolved"] == image

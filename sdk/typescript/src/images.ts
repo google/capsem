@@ -15,7 +15,8 @@ export class Images {
   async pull(image: string, options: ImagePullOptions = {}): Promise<models.ImagePullResponse> {
     if (typeof image !== 'string' || !image.trim()) throw new TypeError('Image must be a nonempty string');
     const registry = registryAccess(options.registry);
-    return api.pullImage(this.transport, {body: {
+    const refresh = options.refresh;
+    return api.pullImage(this.transport, {...(refresh === undefined ? {} : {refresh}), body: {
       image, ...(registry === undefined ? {} : {registry}),
     }}, options);
   }

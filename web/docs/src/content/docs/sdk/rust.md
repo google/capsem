@@ -406,16 +406,6 @@ pub async fn change_environment(
 ) -> Result<EnvironmentMutationResponse>
 ```
 
-## capsem_sdk::operations::check_environment_image_update
-
-```rust
-pub async fn check_environment_image_update(
-    transport: &Transport,
-    input: &CheckEnvironmentImageUpdateParams,
-    options: CallOptions,
-) -> Result<EnvironmentImageUpdateResponse>
-```
-
 ## capsem_sdk::operations::check_hypervisor_update
 
 ```rust
@@ -1412,15 +1402,6 @@ pub struct ChangeEnvironmentParams {
 }
 ```
 
-## capsem_sdk::operations::CheckEnvironmentImageUpdateParams
-
-```rust
-pub struct CheckEnvironmentImageUpdateParams {
-    pub id: String,
-    pub revision_id: String,
-}
-```
-
 ## capsem_sdk::operations::CheckHypervisorUpdateParams
 
 ```rust
@@ -2079,6 +2060,7 @@ pub struct PromoteEnvironmentParams {
 
 ```rust
 pub struct PullImageParams {
+    pub refresh: Option<bool>,
     pub body: ImagePullRequest,
 }
 ```
@@ -2572,13 +2554,6 @@ pub async fn update_image(
 ) -> Result<EnvironmentMutationResponse>
 
 // Approve a verified digest against the observed blueprint revision.
-
-pub async fn check_image_update(
-    &self,
-    reference: &EnvironmentRevisionReference,
-) -> Result<EnvironmentImageUpdateResponse>
-
-// Check the current saved revision for a compatible image update.
 
 pub async fn info(&self, id: &str) -> Result<EnvironmentCurrentResponse>
 
@@ -4428,7 +4403,7 @@ pub struct EnvironmentCreateRequest {
 
 // Client-chosen UUIDv4 for explicit reconciliation, never an authority token.
 
-// Requested target only. The service verifies live authenticated ownership and derives the requester’s base environment rather than trusting a label.
+// Required for delegated creation and omitted for direct operator creation. The service verifies ownership of this running sandbox generation and derives the base revision from its acknowledged environment.
 
 pub fn validate(&self) -> Result<(), String>
 ```
@@ -4584,20 +4559,6 @@ pub struct EnvironmentImageUpdateRequest {
 // Published software version reviewed with that digest, when available.
 
 pub fn validate(&self) -> Result<(), String>
-```
-
-## capsem_api::environments::EnvironmentImageUpdateResponse
-
-```rust
-pub struct EnvironmentImageUpdateResponse {
-    pub environment: EnvironmentRevisionReference,
-    pub current: Option<EnvironmentImage>,
-    pub available: Option<EnvironmentImage>,
-}
-
-// A verified image candidate for an immutable saved revision.
-
-// Empty for an environment with no image, a pinned image, or the latest compatible digest.
 ```
 
 ## capsem_api::environments::EnvironmentLimits
@@ -6807,6 +6768,16 @@ pub struct ImagePackageInventory {
 // Exact native-platform image manifest, which may differ from the catalog index.
 ```
 
+## capsem_api::ImagePullQuery
+
+```rust
+pub struct ImagePullQuery {
+    pub refresh: Option<bool>,
+}
+
+// Catalog freshness for a prefetch. Operator update discovery requires a current catalog rather than the last successful observation.
+```
+
 ## capsem_api::ImagePullRequest
 
 ```rust
@@ -6829,6 +6800,7 @@ pub struct ImagePullResponse {
     pub image: String,
     pub resolved: String,
     pub digest: String,
+    pub resolved_version: Option<String>,
 }
 
 // A pulled and admitted image.
@@ -6838,6 +6810,8 @@ pub struct ImagePullResponse {
 // What the request resolved to, as repository@digest: the pin a session records, never a tag.
 
 // The platform manifest pulled for this host.
+
+// Software version from the catalog entry for the resolved pin, if declared.
 ```
 
 ## capsem_api::ImageTool

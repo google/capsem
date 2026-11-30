@@ -1,6 +1,5 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
-export type { ImagePullRequest } from "./ImagePullRequest.js";
 export type { ImagePullResponse } from "./ImagePullResponse.js";
 export { ImageSurface } from "./ImageSurface.js";
 export type { ImageTool } from "./ImageTool.js";
@@ -200,3 +199,4 @@ export { VmLifecycleIntent } from "./VmLifecycleIntent.js";
 export type { VmLifecycleSelection } from "./VmLifecycleSelection.js";
 export { VmLifecycleState } from "./VmLifecycleState.js";
 export type { VmMcpRefreshResponse } from "./VmMcpRefreshResponse.js";
+export type { VmMcpServer } from "./VmMcpServer.js";

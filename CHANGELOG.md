@@ -59,8 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed: The new guest runtime requires Capsem 0.8.0, so older installations keep their compatible runtime until the package and guest can update together.
 - Fixed: Upgrading from 0.7.2 retains the existing host and session ledger history, including archived payloads.
 - Added: Operators and delegated inspectors can list the MCP servers and tool definitions reported by a specific running sandbox generation.
-- Added: Operators can review and approve an exact image update for future sandbox creations. Existing sandboxes retain their saved revisions.
-- Added: Operators can check for image updates against an exact active environment revision. Pinned environments keep their selected digest.
+- Added: Operators can check for verified image updates through the Images API, then approve an exact digest for future sandbox creations. Existing sandboxes retain their saved revisions.
 - Added: Saved environments can select built-in package registry read rules under current corporate policy.
 - Fixed: Linux VirtioFS can move a workspace entry atomically while preserving an existing destination.
 - Added: Prepare public HTTPS repositories at their saved commits before an OCI workload starts, while preserving existing checkouts and local edits.
