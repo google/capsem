@@ -1619,6 +1619,7 @@ class EnvironmentMutationResponse(Model):
     observed_revision: StrictStr | None = None
     request_id: UuidString
     result: EnvironmentRevisionReference | None = None
+    saved_diff: EnvironmentSavedDiff | None = None
 ```
 
 ## models.EnvironmentPackages
@@ -1903,6 +1904,31 @@ class EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCusto
 class EnvironmentSandboxTarget(Model):
     generation: UuidString
     session_id: UuidString
+```
+
+## models.EnvironmentSavedChangeTiming
+
+```python
+class EnvironmentSavedChangeTiming(StrEnum):
+    METADATA = 'metadata'
+    LIVE = 'live'
+    NEXT_START = 'next_start'
+```
+
+## models.EnvironmentSavedDiff
+
+```python
+class EnvironmentSavedDiff(Model):
+    base: EnvironmentRevisionReference
+    changes: list[EnvironmentSavedSettingChange]
+```
+
+## models.EnvironmentSavedSettingChange
+
+```python
+class EnvironmentSavedSettingChange(Model):
+    setting: StrictStr
+    timing: EnvironmentSavedChangeTiming
 ```
 
 ## models.EnvironmentSecretBinding

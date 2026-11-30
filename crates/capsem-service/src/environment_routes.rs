@@ -10,11 +10,11 @@ use capsem_api::{
     environments::{
         EnvironmentChangeIntent, EnvironmentCreateRequest, EnvironmentCurrentResponse, EnvironmentMutationResponse,
         EnvironmentPolicyListQuery, EnvironmentPromotionRequest, EnvironmentRevisionReference,
-        EnvironmentSpecification,
+        EnvironmentSavedChangeTiming, EnvironmentSavedDiff, EnvironmentSavedSettingChange, EnvironmentSpecification,
     },
     AgentOperation,
 };
-use capsem_core::environment::EnvironmentResolutionError;
+use capsem_core::environment::{EnvironmentChangeImpact, EnvironmentChangeTiming, EnvironmentResolutionError};
 use capsem_service::environment_revisions::{EnvironmentMutationCoordinator, EnvironmentMutationError};
 mod application;
 mod apply;
@@ -30,7 +30,7 @@ pub(crate) mod reviews;
 pub(crate) mod rules;
 pub(crate) mod skills;
 mod sources;
-pub(crate) use apply::{apply, preview as preview_apply};
+pub(crate) use apply::apply;
 use capsem_core::managed_sessions::LeaseClock;
 use capsem_logger::db::EnvironmentReferenceQuery;
 use capsem_service::environment_files::EnvironmentFileError;
@@ -203,15 +203,59 @@ pub(crate) async fn change(
     };
     actor.require_operator()?;
     let owner = Arc::new(coordinator(&state));
+    let base_revision_id = match &request {
+        EnvironmentChangeIntent::Edit(edit) => Some(edit.base_revision_id.clone()),
+        EnvironmentChangeIntent::ImageUpdate(intent) => Some(intent.base_revision_id.clone()),
+        EnvironmentChangeIntent::Archive(_) => None,
+    };
     let job = match request {
-        EnvironmentChangeIntent::Edit(edit) => owner.submit_change(id, *edit, sources::Sources(state)),
+        EnvironmentChangeIntent::Edit(edit) => owner.submit_change(id, *edit, sources::Sources(state.clone())),
         EnvironmentChangeIntent::Archive(intent) => owner.submit_archive(id, intent),
         EnvironmentChangeIntent::ImageUpdate(intent) => {
-            owner.submit_image_update(id, intent, move |image| sources::Sources(state).image_update(image))
+            let sources = sources::Sources(state.clone());
+            owner.submit_image_update(id, intent, move |image| sources.image_update(image))
         }
     }
     .map_err(mutation_error)?;
-    job.wait().await.map(Json).map_err(mutation_error)
+    let mut receipt = job.wait().await.map_err(mutation_error)?;
+    if let (Some(base_revision_id), Some(result)) = (base_revision_id, &receipt.result) {
+        receipt.saved_diff = saved_diff(&state, base_revision_id, result).await;
+    }
+    Ok(Json(receipt))
+}
+
+async fn saved_diff(
+    state: &ServiceState,
+    base_revision_id: String,
+    result: &EnvironmentRevisionReference,
+) -> Option<EnvironmentSavedDiff> {
+    let base = EnvironmentRevisionReference {
+        environment_id: result.environment_id.clone(),
+        revision_id: base_revision_id,
+    };
+    // A historical payload may have been purged. Its durable receipt remains available.
+    let (before, after) = tokio::try_join!(
+        state
+            .environments
+            .load_revision(&base.environment_id, &base.revision_id),
+        state
+            .environments
+            .load_revision(&result.environment_id, &result.revision_id),
+    )
+    .ok()?;
+    let changes = EnvironmentChangeImpact::classify(&before.specification, &after.specification)
+        .changes()
+        .iter()
+        .map(|change| EnvironmentSavedSettingChange {
+            setting: change.kind.setting().to_owned(),
+            timing: match change.timing {
+                EnvironmentChangeTiming::Metadata => EnvironmentSavedChangeTiming::Metadata,
+                EnvironmentChangeTiming::Live => EnvironmentSavedChangeTiming::Live,
+                EnvironmentChangeTiming::NextStart => EnvironmentSavedChangeTiming::NextStart,
+            },
+        })
+        .collect();
+    Some(EnvironmentSavedDiff { base, changes })
 }
 
 pub(crate) fn mutation_error(error: EnvironmentMutationError) -> AppError {

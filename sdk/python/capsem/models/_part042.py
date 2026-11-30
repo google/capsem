@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_mutation_response import EnvironmentMutationResponse
-from .environment_packages import EnvironmentPackages
-from .environment_plugin_descriptor import EnvironmentPluginDescriptor
+from .environment_mcps__environment_catalog_selection__environment_mcp_catalog_input_value import (
+    EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue,
+)
 
 __all__ = [
-    'EnvironmentMutationResponse', 'EnvironmentPackages', 'EnvironmentPluginDescriptor',
+    'EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue',
 ]

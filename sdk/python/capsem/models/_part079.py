@@ -1,10 +1,11 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .image_interface import ImageInterface
-from .image_inventory_response import ImageInventoryResponse
-from .image_list_response import ImageListResponse
-from .image_package import ImagePackage
+from .http_event import HttpEvent
+from .hypervisor_info import HypervisorInfo
+from .image_app import ImageApp
+from .image_cache_state import ImageCacheState
+from .image_download_phase import ImageDownloadPhase
 
 __all__ = [
-    'ImageInterface', 'ImageInventoryResponse', 'ImageListResponse', 'ImagePackage',
+    'HttpEvent', 'HypervisorInfo', 'ImageApp', 'ImageCacheState', 'ImageDownloadPhase',
 ]

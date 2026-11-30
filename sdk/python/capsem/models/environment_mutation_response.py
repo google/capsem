@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import ConfigDict, StrictStr
 
 from .environment_revision_reference import EnvironmentRevisionReference
+from .environment_saved_diff import EnvironmentSavedDiff
 from .model_base import Model, UuidString
 from .request_application_state import RequestApplicationState
 from .request_state import RequestState
@@ -19,3 +20,4 @@ class EnvironmentMutationResponse(Model):
     observed_revision: StrictStr | None = None
     request_id: UuidString
     result: EnvironmentRevisionReference | None = None
+    saved_diff: EnvironmentSavedDiff | None = None

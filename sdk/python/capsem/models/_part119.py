@@ -1,10 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .raw_content import RawContent
-from .raw_content_kind import RawContentKind
-from .raw_content_reason import RawContentReason
-from .registry_access import RegistryAccess
+from .process_event import ProcessEvent
+from .provider_revocation_state import ProviderRevocationState
+from .provision_request import ProvisionRequest
+from .provision_response import ProvisionResponse
 
 __all__ = [
-    'RawContent', 'RawContentKind', 'RawContentReason', 'RegistryAccess',
+    'ProcessEvent', 'ProviderRevocationState', 'ProvisionRequest', 'ProvisionResponse',
 ]

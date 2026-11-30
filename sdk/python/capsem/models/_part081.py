@@ -1,10 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .image_tool import ImageTool
-from .interaction import Interaction
-from .interaction_block import InteractionBlock
-from .interaction_block_kind import InteractionBlockKind
+from .image_interface import ImageInterface
+from .image_inventory_response import ImageInventoryResponse
+from .image_list_response import ImageListResponse
+from .image_package import ImagePackage
 
 __all__ = [
-    'ImageTool', 'Interaction', 'InteractionBlock', 'InteractionBlockKind',
+    'ImageInterface', 'ImageInventoryResponse', 'ImageListResponse', 'ImagePackage',
 ]

@@ -1,10 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .vm_network_info import VmNetworkInfo
-from .vm_readiness_response import VmReadinessResponse
-from .vm_skill_detail_response import VmSkillDetailResponse
-from .vm_skill_list_response import VmSkillListResponse
+from .vm_lifecycle_selection import VmLifecycleSelection
+from .vm_lifecycle_state import VmLifecycleState
+from .vm_mcp_refresh_response import VmMcpRefreshResponse
+from .vm_mcp_server import VmMcpServer
 
 __all__ = [
-    'VmNetworkInfo', 'VmReadinessResponse', 'VmSkillDetailResponse', 'VmSkillListResponse',
+    'VmLifecycleSelection', 'VmLifecycleState', 'VmMcpRefreshResponse', 'VmMcpServer',
 ]

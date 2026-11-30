@@ -2,8 +2,8 @@
 
 from .enrollment_kind import EnrollmentKind
 from .environment_access_rule import EnvironmentAccessRule
-from .environment_apply_preview_request import EnvironmentApplyPreviewRequest
+from .environment_apply_intent import EnvironmentApplyIntent
 
 __all__ = [
-    'EnrollmentKind', 'EnvironmentAccessRule', 'EnvironmentApplyPreviewRequest',
+    'EnrollmentKind', 'EnvironmentAccessRule', 'EnvironmentApplyIntent',
 ]

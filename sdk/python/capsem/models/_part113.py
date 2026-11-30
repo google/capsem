@@ -1,12 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_configuration__utf8_guard_options import (
-    PluginConfiguration_Utf8GuardOptions,
-)
-from .plugin_configuration__utf8_guard_options_mode import (
-    PluginConfiguration_Utf8GuardOptionsMode,
+from .plugin_configuration__secret_exfiltration_options_mode import (
+    PluginConfiguration_SecretExfiltrationOptionsMode,
 )
 
 __all__ = [
-    'PluginConfiguration_Utf8GuardOptions', 'PluginConfiguration_Utf8GuardOptionsMode',
+    'PluginConfiguration_SecretExfiltrationOptionsMode',
 ]

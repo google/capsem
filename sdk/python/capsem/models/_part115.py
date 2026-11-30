@@ -1,10 +1,12 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_detail_capability import PluginDetailCapability
-from .plugin_direction import PluginDirection
-from .plugin_event_family import PluginEventFamily
-from .plugin_id import PluginId
+from .plugin_configuration__utf8_guard_options import (
+    PluginConfiguration_Utf8GuardOptions,
+)
+from .plugin_configuration__utf8_guard_options_mode import (
+    PluginConfiguration_Utf8GuardOptionsMode,
+)
 
 __all__ = [
-    'PluginDetailCapability', 'PluginDirection', 'PluginEventFamily', 'PluginId',
+    'PluginConfiguration_Utf8GuardOptions', 'PluginConfiguration_Utf8GuardOptionsMode',
 ]

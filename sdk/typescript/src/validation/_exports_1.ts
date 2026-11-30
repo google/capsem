@@ -1,5 +1,10 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
+export {ImageInventoryResponseSchema} from "./ImageInventoryResponse.js";
+export {ImageListResponseSchema} from "./ImageListResponse.js";
+export {ImagePackageSchema} from "./ImagePackage.js";
+export {ImagePackageInventorySchema} from "./ImagePackageInventory.js";
+export {ImagePullRequestSchema} from "./ImagePullRequest.js";
 export {ImagePullResponseSchema} from "./ImagePullResponse.js";
 export {ImageSurfaceSchema} from "./ImageSurface.js";
 export {ImageToolSchema} from "./ImageTool.js";
@@ -195,8 +200,3 @@ export {VmActionSchema} from "./VmAction.js";
 export {VmActionResponseSchema} from "./VmActionResponse.js";
 export {VmAiInfoSchema} from "./VmAiInfo.js";
 export {VmFilesInfoSchema} from "./VmFilesInfo.js";
-export {VmLifecycleIntentSchema} from "./VmLifecycleIntent.js";
-export {VmLifecycleSelectionSchema} from "./VmLifecycleSelection.js";
-export {VmLifecycleStateSchema} from "./VmLifecycleState.js";
-export {VmMcpRefreshResponseSchema} from "./VmMcpRefreshResponse.js";
-export {VmMcpServerSchema} from "./VmMcpServer.js";

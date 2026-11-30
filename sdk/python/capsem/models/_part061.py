@@ -1,8 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_skill_list_response import EnvironmentSkillListResponse
-from .environment_skill_summary import EnvironmentSkillSummary
+from .environment_saved_setting_change import EnvironmentSavedSettingChange
+from .environment_secret_binding import EnvironmentSecretBinding
 
 __all__ = [
-    'EnvironmentSkillListResponse', 'EnvironmentSkillSummary',
+    'EnvironmentSavedSettingChange', 'EnvironmentSecretBinding',
 ]

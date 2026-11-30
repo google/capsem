@@ -566,7 +566,7 @@
     },
     "/environments/{id}/apply": {
       "post": {
-        "description": "An operator applies an exact saved revision to selected sandbox generations and their reviewed bases. An unchanged request ID retrieves its receipt. Inspect the request for each target's acknowledgement and restart status.",
+        "description": "An operator applies an exact saved revision to selected sandbox generations and their reviewed bases. An unchanged request ID retrieves its receipt. With preview=true, send the selection without a request ID or reason to review live and next-start changes without recording an application. Live changes compare with the acknowledged policy; next-start changes compare with the booted workload.",
         "operationId": "applyEnvironment",
         "parameters": [
           {
@@ -576,13 +576,22 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Return a read-only preview for the submitted selection.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnvironmentApplyRequest"
+                "$ref": "#/components/schemas/EnvironmentApplyIntent"
               }
             }
           },
@@ -594,7 +603,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentMutationResponse"
+                  "$ref": "#/components/schemas/EnvironmentApplyResponse"
                 }
               }
             }
@@ -618,62 +627,9 @@
         "x-capsem-request-timeout-ms": 1020000
       }
     },
-    "/environments/{id}/apply/preview": {
-      "post": {
-        "description": "Review an exact saved revision against each selected sandbox generation. Live changes are compared with the acknowledged policy, and next-start changes are compared with the booted workload. This operator review records no request and changes no sandbox.",
-        "operationId": "previewEnvironmentApplication",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EnvironmentApplyPreviewRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnvironmentApplyPreviewResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "HTTP error; inspect status and error body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/environments/{id}/changes": {
       "post": {
-        "description": "An operator publishes a blueprint revision, approves an exact verified image update, or archives the exact current revision. Archival prevents new sandbox creation while preserving pinned work. A scoped agent queues an edit proposal at the exact base revision of its running sandbox. Reconcile the same request ID after interruption.",
+        "description": "An operator publishes a blueprint revision, approves an exact verified image update, or archives the exact current revision. A published edit or image update returns its changed settings and timing alongside the receipt when both committed revisions are available. Archival prevents new sandbox creation while preserving pinned work. A scoped agent queues an edit proposal at the exact base revision of its running sandbox. Reconcile the same request ID after interruption.",
         "operationId": "changeEnvironment",
         "parameters": [
           {
@@ -7149,6 +7105,16 @@
         },
         "additionalProperties": false
       },
+      "EnvironmentApplyIntent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EnvironmentApplyRequest"
+          },
+          {
+            "$ref": "#/components/schemas/EnvironmentApplyPreviewRequest"
+          }
+        ]
+      },
       "EnvironmentApplyPreviewRequest": {
         "type": "object",
         "required": [
@@ -7188,7 +7154,8 @@
               "$ref": "#/components/schemas/EnvironmentApplyTargetPreview"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EnvironmentApplyRequest": {
         "type": "object",
@@ -7225,6 +7192,16 @@
           }
         },
         "additionalProperties": false
+      },
+      "EnvironmentApplyResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EnvironmentMutationResponse"
+          },
+          {
+            "$ref": "#/components/schemas/EnvironmentApplyPreviewResponse"
+          }
+        ]
       },
       "EnvironmentApplyTarget": {
         "type": "object",
@@ -8267,6 +8244,17 @@
                 "$ref": "#/components/schemas/EnvironmentRevisionReference"
               }
             ]
+          },
+          "saved_diff": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSavedDiff",
+                "description": "Changed settings for a saved edit or image update, when both revisions are available."
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -9157,6 +9145,51 @@
           "session_id": {
             "type": "string",
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSavedChangeTiming": {
+        "type": "string",
+        "description": "When a saved setting takes effect if applied to a running sandbox.",
+        "enum": [
+          "metadata",
+          "live",
+          "next_start"
+        ]
+      },
+      "EnvironmentSavedDiff": {
+        "type": "object",
+        "description": "A comparison against the exact base of the revision in the receipt.",
+        "required": [
+          "base",
+          "changes"
+        ],
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentSavedSettingChange"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSavedSettingChange": {
+        "type": "object",
+        "required": [
+          "setting",
+          "timing"
+        ],
+        "properties": {
+          "setting": {
+            "type": "string"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/EnvironmentSavedChangeTiming"
           }
         },
         "additionalProperties": false

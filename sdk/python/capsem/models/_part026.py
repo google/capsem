@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_catalog_selections__environment_catalog_selection import (
-    EnvironmentCatalogSelections_EnvironmentCatalogSelection,
+from .environment_catalog_selections__environment_catalog_pin_selected_item import (
+    EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem,
 )
 
 __all__ = [
-    'EnvironmentCatalogSelections_EnvironmentCatalogSelection',
+    'EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem',
 ]

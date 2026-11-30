@@ -1,10 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .run_request import RunRequest
-from .sandbox_environment import SandboxEnvironment
-from .sandbox_info import SandboxInfo
-from .scope_profile_summary import ScopeProfileSummary
+from .rule_catalog_definition_access import RuleCatalogDefinitionAccess
+from .rule_catalog_definition_detection import RuleCatalogDefinitionDetection
 
 __all__ = [
-    'RunRequest', 'SandboxEnvironment', 'SandboxInfo', 'ScopeProfileSummary',
+    'RuleCatalogDefinitionAccess', 'RuleCatalogDefinitionDetection',
 ]

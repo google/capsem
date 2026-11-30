@@ -1,8 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
+from .environment_archive_request import EnvironmentArchiveRequest
 from .environment_capability_decision import EnvironmentCapabilityDecision
-from .environment_catalog_expectation import EnvironmentCatalogExpectation
 
 __all__ = [
-    'EnvironmentCapabilityDecision', 'EnvironmentCatalogExpectation',
+    'EnvironmentArchiveRequest', 'EnvironmentCapabilityDecision',
 ]

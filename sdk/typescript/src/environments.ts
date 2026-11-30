@@ -22,8 +22,8 @@ export class Environments {
     const selection = request.targets.map(target => [
       target.session_id, target.generation, target.base.environment_id, target.base.revision_id,
     ]);
-    const result = await api.previewEnvironmentApplication(this.transport, {id, body: request}, options);
-    if (result.targets.length !== selection.length || result.targets.some(({target}, index) => {
+    const result = await api.applyEnvironment(this.transport, {id, preview: true, body: request}, options);
+    if (!('targets' in result) || result.targets.length !== selection.length || result.targets.some(({target}, index) => {
       const [session, generation, environment, revision] = selection[index] ?? [];
       return target.session_id !== session || target.generation !== generation
         || target.base.environment_id !== environment || target.base.revision_id !== revision;
@@ -35,7 +35,9 @@ export class Environments {
   async apply(id: string, request: models.EnvironmentApplyRequest, options: CallOptions = {}): Promise<models.EnvironmentMutationResponse> {
     const requestId = request.request_id;
     const result = await api.applyEnvironment(this.transport, {id, body: request}, options);
-    if (result.request_id !== requestId || result.environment_id !== id) throw new Error('Environment application identity changed');
+    if (!('request_id' in result) || result.request_id !== requestId || result.environment_id !== id) {
+      throw new Error('Environment application identity changed');
+    }
     return result;
   }
 

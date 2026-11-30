@@ -19,157 +19,159 @@ from ._part015 import CreateProxyResponse, CreateSessionGrantRequest, Credential
 from ._part016 import CredentialEvent, CredentialEventType, CredentialInjectProvider
 from ._part017 import CredentialInjectRequest, CredentialInjectResponse, CredentialOutcome
 from ._part018 import CredentialStorage, DetectionLevel, DisconnectResponse, DnsEvent
-from ._part019 import EnrollmentKind, EnvironmentAccessRule, EnvironmentApplyPreviewRequest
-from ._part020 import EnvironmentApplyPreviewResponse, EnvironmentApplyRequest
-from ._part021 import EnvironmentApplyTarget, EnvironmentApplyTargetPreview
-from ._part022 import EnvironmentArchiveAction, EnvironmentArchiveRequest
-from ._part023 import EnvironmentCapabilityDecision, EnvironmentCatalogExpectation
-from ._part024 import EnvironmentCatalogPin, EnvironmentCatalogSelections_EnvironmentCatalogPin
-from ._part025 import EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem
-from ._part026 import EnvironmentCatalogSelections_EnvironmentCatalogSelection
-from ._part027 import EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem
-from ._part028 import EnvironmentChangeIntent, EnvironmentChangeRequest, EnvironmentCreateRequest
-from ._part029 import EnvironmentCurrentResponse, EnvironmentDetectionRule, EnvironmentDocument
-from ._part030 import EnvironmentEffectiveAccessRule, EnvironmentEffectiveDetectionRule
-from ._part031 import EnvironmentIdentity, EnvironmentImage, EnvironmentImageUpdateAction
-from ._part032 import EnvironmentImageUpdateConstraint, EnvironmentImageUpdatePolicy
-from ._part033 import EnvironmentImageUpdateRequest, EnvironmentListItem, EnvironmentListResponse
-from ._part034 import EnvironmentListSummary, EnvironmentMcpDefinition
-from ._part035 import EnvironmentMcpDefinitionRemote, EnvironmentMcpDefinitionSandbox
-from ._part036 import EnvironmentMcpPermissions
-from ._part037 import EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition
-from ._part038 import (
+from ._part019 import EnrollmentKind, EnvironmentAccessRule, EnvironmentApplyIntent
+from ._part020 import EnvironmentApplyPreviewRequest, EnvironmentApplyPreviewResponse
+from ._part021 import EnvironmentApplyRequest, EnvironmentApplyResponse, EnvironmentApplyTarget
+from ._part022 import EnvironmentApplyTargetPreview, EnvironmentArchiveAction
+from ._part023 import EnvironmentArchiveRequest, EnvironmentCapabilityDecision
+from ._part024 import EnvironmentCatalogExpectation, EnvironmentCatalogPin
+from ._part025 import EnvironmentCatalogSelections_EnvironmentCatalogPin
+from ._part026 import EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem
+from ._part027 import EnvironmentCatalogSelections_EnvironmentCatalogSelection
+from ._part028 import EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem
+from ._part029 import EnvironmentChangeIntent, EnvironmentChangeRequest, EnvironmentCreateRequest
+from ._part030 import EnvironmentCurrentResponse, EnvironmentDetectionRule, EnvironmentDocument
+from ._part031 import EnvironmentEffectiveAccessRule, EnvironmentEffectiveDetectionRule
+from ._part032 import EnvironmentIdentity, EnvironmentImage, EnvironmentImageUpdateAction
+from ._part033 import EnvironmentImageUpdateConstraint, EnvironmentImageUpdatePolicy
+from ._part034 import EnvironmentImageUpdateRequest, EnvironmentListItem, EnvironmentListResponse
+from ._part035 import EnvironmentListSummary, EnvironmentMcpDefinition
+from ._part036 import EnvironmentMcpDefinitionRemote, EnvironmentMcpDefinitionSandbox
+from ._part037 import EnvironmentMcpPermissions
+from ._part038 import EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition
+from ._part039 import (
     EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0,
 )
-from ._part039 import (
+from ._part040 import (
     EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1,
 )
-from ._part040 import EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
-from ._part041 import EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue
-from ._part042 import EnvironmentMutationResponse, EnvironmentPackages, EnvironmentPluginDescriptor
-from ._part043 import EnvironmentPluginDirectionState, EnvironmentPluginEntry
-from ._part044 import EnvironmentPluginField, EnvironmentPluginFieldDependency
-from ._part045 import EnvironmentPluginFieldValue, EnvironmentPluginListResponse
-from ._part046 import EnvironmentPlugins, EnvironmentPluginSource, EnvironmentPromotionRequest
-from ._part047 import EnvironmentReadinessResponse, EnvironmentReviewContent
-from ._part048 import EnvironmentRevisionDetailResponse, EnvironmentRevisionListResponse
-from ._part049 import EnvironmentRevisionReference, EnvironmentRevisionSummary
-from ._part050 import EnvironmentRuleListResponse, EnvironmentRuleParameter, EnvironmentRuleSource
-from ._part051 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule
-from ._part052 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue
-from ._part053 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule
-from ._part054 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue
-from ._part055 import EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule
-from ._part056 import EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue
-from ._part057 import EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule
-from ._part058 import (
+from ._part041 import EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+from ._part042 import EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue
+from ._part043 import EnvironmentMutationResponse, EnvironmentPackages, EnvironmentPluginDescriptor
+from ._part044 import EnvironmentPluginDirectionState, EnvironmentPluginEntry
+from ._part045 import EnvironmentPluginField, EnvironmentPluginFieldDependency
+from ._part046 import EnvironmentPluginFieldValue, EnvironmentPluginListResponse
+from ._part047 import EnvironmentPlugins, EnvironmentPluginSource, EnvironmentPromotionRequest
+from ._part048 import EnvironmentReadinessResponse, EnvironmentReviewContent
+from ._part049 import EnvironmentRevisionDetailResponse, EnvironmentRevisionListResponse
+from ._part050 import EnvironmentRevisionReference, EnvironmentRevisionSummary
+from ._part051 import EnvironmentRuleListResponse, EnvironmentRuleParameter, EnvironmentRuleSource
+from ._part052 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule
+from ._part053 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue
+from ._part054 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule
+from ._part055 import EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue
+from ._part056 import EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule
+from ._part057 import EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue
+from ._part058 import EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule
+from ._part059 import (
     EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue,
 )
-from ._part059 import EnvironmentSandboxTarget, EnvironmentSecretBinding
-from ._part060 import EnvironmentSkillAvailability, EnvironmentSkillDetailResponse
-from ._part061 import EnvironmentSkillListResponse, EnvironmentSkillSummary
-from ._part062 import (
+from ._part060 import EnvironmentSandboxTarget, EnvironmentSavedChangeTiming, EnvironmentSavedDiff
+from ._part061 import EnvironmentSavedSettingChange, EnvironmentSecretBinding
+from ._part062 import EnvironmentSkillAvailability, EnvironmentSkillDetailResponse
+from ._part063 import EnvironmentSkillListResponse, EnvironmentSkillSummary
+from ._part064 import (
     EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput,
 )
-from ._part063 import (
+from ._part065 import (
     EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage,
 )
-from ._part064 import (
+from ._part066 import (
     EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem,
 )
-from ._part065 import (
+from ._part067 import (
     EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition,
 )
-from ._part066 import (
+from ._part068 import (
     EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage,
 )
-from ._part067 import (
+from ._part069 import (
     EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem,
 )
-from ._part068 import EnvironmentStartup, EnvironmentTomlValidationRequest
-from ._part069 import EnvironmentTomlValidationResponse, ErrorCode, ErrorEvent, ErrorResponse
-from ._part070 import EventBodiesResponse, EventBody, ExecHistoryDetails, ExecOutput
-from ._part071 import ExecOutputEncoding, ExecRequest, ExecResponse, ExecSource, ExecTarget
-from ._part072 import ExposureAccess, ExposureInfo, ExposureListResponse, ExposureRequest
-from ._part073 import ExposureTarget, FileActionCount, FileEntryType, FileEvent, FileEventAction
-from ._part074 import FileListEntry, FileListResponse, ForkRequest, ForkResponse, GrantState
-from ._part075 import HistoryDetails, HistoryEntry, HistoryLayer, HistoryLayerFilter
-from ._part076 import HistoryResponse, HostLogSource, HostLogsResponse, HostTriageResponse
-from ._part077 import HttpEvent, HypervisorInfo, ImageApp, ImageCacheState, ImageDownloadPhase
-from ._part078 import ImageDownloadProgress, ImageEvidence, ImageEvidenceKind, ImageInfo
-from ._part079 import ImageInterface, ImageInventoryResponse, ImageListResponse, ImagePackage
-from ._part080 import ImagePackageInventory, ImagePullRequest, ImagePullResponse, ImageSurface
-from ._part081 import ImageTool, Interaction, InteractionBlock, InteractionBlockKind
-from ._part082 import InteractionBody, InteractionContent, InteractionMessage
-from ._part083 import InteractionMessageKind, InteractionReport, InteractionRequest
-from ._part084 import InteractionRequestKind, InteractionRole, InteractionToolCall
-from ._part085 import InteractionToolCallKind, InteractionToolResult, InteractionToolResultKind
-from ._part086 import JsonContent, JsonContentKind, ListResponse, LocalCredentialAuthority
-from ._part087 import LogsResponse, ManagedSessionClaimRequest, ManagedSessionClaimResponse
-from ._part088 import ManagedSessionCloseRequest, ManagedSessionCloseResponse
-from ._part089 import ManagedSessionClosedState, ManagedSessionCreate, ManagedSessionErrorCode
-from ._part090 import ManagedSessionFailure, ManagedSessionOutcome, ManagedSessionOwnership
-from ._part091 import ManagedSessionState, MaterialClass, McpCatalogDefinition
-from ._part092 import McpCatalogDefinitionRemote, McpCatalogDefinitionSandbox
-from ._part093 import McpCatalogDetailResponse, McpCatalogKind, McpCatalogListResponse
-from ._part094 import McpCatalogRequirement, McpCatalogSummary, McpPublishedTool, McpUsage
-from ._part095 import ModelEvent, ModelUsage, NetworkDecision, NetworkInfo, NetworkListResponse
-from ._part096 import NetworkLogEvent, NetworkLogsResponse, NetworkMemberInfo, NetworkMemberState
-from ._part097 import NetworkProtocol, PanicEvent, PanicsResponse, PersistRequest, PersistResponse
-from ._part098 import PiiFilterConfiguration, PluginConfiguration_CredentialBrokerOptions
-from ._part099 import PluginConfiguration_CredentialBrokerOptionsOptions
-from ._part100 import PluginConfiguration_DummyPostAllowOptions
-from ._part101 import PluginConfiguration_DummyPostAllowOptionsMode
-from ._part102 import PluginConfiguration_DummyPostAllowOptionsOptions
-from ._part103 import PluginConfiguration_DummyPreEicarOptions
-from ._part104 import PluginConfiguration_DummyPreEicarOptionsMode
-from ._part105 import PluginConfiguration_DummyPreEicarOptionsOptions
-from ._part106 import PluginConfiguration_LogSanitizerOptions
-from ._part107 import PluginConfiguration_LogSanitizerOptionsOptions
-from ._part108 import PluginConfiguration_PiiFilterOptions, PluginConfiguration_PiiFilterOptionsMode
-from ._part109 import PluginConfiguration_PiiFilterOptionsOptions
-from ._part110 import PluginConfiguration_SecretExfiltrationOptions
-from ._part111 import PluginConfiguration_SecretExfiltrationOptionsMode
-from ._part112 import PluginConfiguration_SecretExfiltrationOptionsOptions
-from ._part113 import PluginConfiguration_Utf8GuardOptions, PluginConfiguration_Utf8GuardOptionsMode
-from ._part114 import PluginConfiguration_Utf8GuardOptionsOptions, PluginControlGroup
-from ._part115 import PluginDetailCapability, PluginDirection, PluginEventFamily, PluginId
-from ._part116 import PluginStage, PreviewSessionResponse, PreviewSessionsRevokedResponse
-from ._part117 import ProcessEvent, ProviderRevocationState, ProvisionRequest, ProvisionResponse
-from ._part118 import ProxyHeartbeatResponse, ProxyLeaseRequest, PurgeRequest, PurgeResponse
-from ._part119 import RawContent, RawContentKind, RawContentReason, RegistryAccess
-from ._part120 import RequestApplicationComposition, RequestApplicationState, RequestDecision
-from ._part121 import RequestDecisionDetails, RequestDetailResponse, RequestKind
-from ._part122 import RequestListResponse, RequestResolveRequest, RequestReviewAvailability
-from ._part123 import RequestState, RequestSummary, RequestTargetApplication, ResourceSummary
-from ._part124 import RestartAuthentication, RestartResponse, RestartStatus
-from ._part125 import RevokedCredentialAuthority, RevokeSessionGrantResponse, RuleCatalogDefinition
-from ._part126 import RuleCatalogDefinitionAccess, RuleCatalogDefinitionDetection
-from ._part127 import RuleCatalogDetailResponse, RuleCatalogListResponse, RuleCatalogSummary
-from ._part128 import RunRequest, SandboxEnvironment, SandboxInfo, ScopeProfileSummary
-from ._part129 import SecurityAskDecision, SecurityAskListResponse, SecurityAskRequest
-from ._part130 import SecurityAskResolveRequest, SecurityAskStatus, SecurityPluginMode
-from ._part131 import SecurityRuleAction, ServiceAvailability, ServiceManager, SessionDbStatus
-from ._part132 import SessionGrantListResponse, SessionGrantSummary, SkillCatalogDetailResponse
-from ._part133 import SkillCatalogListResponse, SlowOpEvent, StopProxyResponse, StopResponse
-from ._part134 import StorageDiagnostics, StreamControl, StreamControlCloseStdin, StreamControlFocus
-from ._part135 import StreamControlResize, StreamControlStart, StreamKind, StreamStatus
-from ._part136 import StreamStatusError, StreamStatusExit, StreamStatusStarted, StreamStatusTerminal
-from ._part137 import SupplyChainChannelEvidence, SupplyChainEvidence, SupplyChainManifestEvidence
-from ._part138 import SupplyChainReference, TerminalCursor, TerminalEvent, TerminalEventKind
-from ._part139 import TerminalModes, TerminalNotification, TerminalState, TerminalSummary
-from ._part140 import TextContent, TextContentKind, TimelineEvent, TimelineLayer, TimelineReference
-from ._part141 import TimelineResponse, TimelineStatus, ToolDecision, ToolEvent, ToolOrigin
-from ._part142 import TransactionState, TriageResponse, UpdateActionResponse, UpdateActionStatus
-from ._part143 import UpdateApplyRequest, UpdateCheckRequest, UpdateCommandPlan
-from ._part144 import UpdateCompatibilityState, UpdateStatusResponse, UpdateTrackState
-from ._part145 import UpdateTrackStatus, UploadResponse, ValidationStatus, Value, VmAction
-from ._part146 import VmActionResponse, VmAiInfo, VmFilesInfo, VmLifecycleIntent
-from ._part147 import VmLifecycleSelection, VmLifecycleState, VmMcpRefreshResponse, VmMcpServer
-from ._part148 import VmMcpServerKind, VmMcpServersResponse, VmMcpTool, VmMcpToolsResponse
-from ._part149 import VmNetworkInfo, VmReadinessResponse, VmSkillDetailResponse, VmSkillListResponse
-from ._part150 import VmStartRequest, VmStatsDetailResponse, VmStatsSummaryResponse
-from ._part151 import VmStatusResponse, VmSummary, Widget
+from ._part070 import EnvironmentStartup, EnvironmentTomlValidationRequest
+from ._part071 import EnvironmentTomlValidationResponse, ErrorCode, ErrorEvent, ErrorResponse
+from ._part072 import EventBodiesResponse, EventBody, ExecHistoryDetails, ExecOutput
+from ._part073 import ExecOutputEncoding, ExecRequest, ExecResponse, ExecSource, ExecTarget
+from ._part074 import ExposureAccess, ExposureInfo, ExposureListResponse, ExposureRequest
+from ._part075 import ExposureTarget, FileActionCount, FileEntryType, FileEvent, FileEventAction
+from ._part076 import FileListEntry, FileListResponse, ForkRequest, ForkResponse, GrantState
+from ._part077 import HistoryDetails, HistoryEntry, HistoryLayer, HistoryLayerFilter
+from ._part078 import HistoryResponse, HostLogSource, HostLogsResponse, HostTriageResponse
+from ._part079 import HttpEvent, HypervisorInfo, ImageApp, ImageCacheState, ImageDownloadPhase
+from ._part080 import ImageDownloadProgress, ImageEvidence, ImageEvidenceKind, ImageInfo
+from ._part081 import ImageInterface, ImageInventoryResponse, ImageListResponse, ImagePackage
+from ._part082 import ImagePackageInventory, ImagePullRequest, ImagePullResponse, ImageSurface
+from ._part083 import ImageTool, Interaction, InteractionBlock, InteractionBlockKind
+from ._part084 import InteractionBody, InteractionContent, InteractionMessage
+from ._part085 import InteractionMessageKind, InteractionReport, InteractionRequest
+from ._part086 import InteractionRequestKind, InteractionRole, InteractionToolCall
+from ._part087 import InteractionToolCallKind, InteractionToolResult, InteractionToolResultKind
+from ._part088 import JsonContent, JsonContentKind, ListResponse, LocalCredentialAuthority
+from ._part089 import LogsResponse, ManagedSessionClaimRequest, ManagedSessionClaimResponse
+from ._part090 import ManagedSessionCloseRequest, ManagedSessionCloseResponse
+from ._part091 import ManagedSessionClosedState, ManagedSessionCreate, ManagedSessionErrorCode
+from ._part092 import ManagedSessionFailure, ManagedSessionOutcome, ManagedSessionOwnership
+from ._part093 import ManagedSessionState, MaterialClass, McpCatalogDefinition
+from ._part094 import McpCatalogDefinitionRemote, McpCatalogDefinitionSandbox
+from ._part095 import McpCatalogDetailResponse, McpCatalogKind, McpCatalogListResponse
+from ._part096 import McpCatalogRequirement, McpCatalogSummary, McpPublishedTool, McpUsage
+from ._part097 import ModelEvent, ModelUsage, NetworkDecision, NetworkInfo, NetworkListResponse
+from ._part098 import NetworkLogEvent, NetworkLogsResponse, NetworkMemberInfo, NetworkMemberState
+from ._part099 import NetworkProtocol, PanicEvent, PanicsResponse, PersistRequest, PersistResponse
+from ._part100 import PiiFilterConfiguration, PluginConfiguration_CredentialBrokerOptions
+from ._part101 import PluginConfiguration_CredentialBrokerOptionsOptions
+from ._part102 import PluginConfiguration_DummyPostAllowOptions
+from ._part103 import PluginConfiguration_DummyPostAllowOptionsMode
+from ._part104 import PluginConfiguration_DummyPostAllowOptionsOptions
+from ._part105 import PluginConfiguration_DummyPreEicarOptions
+from ._part106 import PluginConfiguration_DummyPreEicarOptionsMode
+from ._part107 import PluginConfiguration_DummyPreEicarOptionsOptions
+from ._part108 import PluginConfiguration_LogSanitizerOptions
+from ._part109 import PluginConfiguration_LogSanitizerOptionsOptions
+from ._part110 import PluginConfiguration_PiiFilterOptions, PluginConfiguration_PiiFilterOptionsMode
+from ._part111 import PluginConfiguration_PiiFilterOptionsOptions
+from ._part112 import PluginConfiguration_SecretExfiltrationOptions
+from ._part113 import PluginConfiguration_SecretExfiltrationOptionsMode
+from ._part114 import PluginConfiguration_SecretExfiltrationOptionsOptions
+from ._part115 import PluginConfiguration_Utf8GuardOptions, PluginConfiguration_Utf8GuardOptionsMode
+from ._part116 import PluginConfiguration_Utf8GuardOptionsOptions, PluginControlGroup
+from ._part117 import PluginDetailCapability, PluginDirection, PluginEventFamily, PluginId
+from ._part118 import PluginStage, PreviewSessionResponse, PreviewSessionsRevokedResponse
+from ._part119 import ProcessEvent, ProviderRevocationState, ProvisionRequest, ProvisionResponse
+from ._part120 import ProxyHeartbeatResponse, ProxyLeaseRequest, PurgeRequest, PurgeResponse
+from ._part121 import RawContent, RawContentKind, RawContentReason, RegistryAccess
+from ._part122 import RequestApplicationComposition, RequestApplicationState, RequestDecision
+from ._part123 import RequestDecisionDetails, RequestDetailResponse, RequestKind
+from ._part124 import RequestListResponse, RequestResolveRequest, RequestReviewAvailability
+from ._part125 import RequestState, RequestSummary, RequestTargetApplication, ResourceSummary
+from ._part126 import RestartAuthentication, RestartResponse, RestartStatus
+from ._part127 import RevokedCredentialAuthority, RevokeSessionGrantResponse, RuleCatalogDefinition
+from ._part128 import RuleCatalogDefinitionAccess, RuleCatalogDefinitionDetection
+from ._part129 import RuleCatalogDetailResponse, RuleCatalogListResponse, RuleCatalogSummary
+from ._part130 import RunRequest, SandboxEnvironment, SandboxInfo, ScopeProfileSummary
+from ._part131 import SecurityAskDecision, SecurityAskListResponse, SecurityAskRequest
+from ._part132 import SecurityAskResolveRequest, SecurityAskStatus, SecurityPluginMode
+from ._part133 import SecurityRuleAction, ServiceAvailability, ServiceManager, SessionDbStatus
+from ._part134 import SessionGrantListResponse, SessionGrantSummary, SkillCatalogDetailResponse
+from ._part135 import SkillCatalogListResponse, SlowOpEvent, StopProxyResponse, StopResponse
+from ._part136 import StorageDiagnostics, StreamControl, StreamControlCloseStdin, StreamControlFocus
+from ._part137 import StreamControlResize, StreamControlStart, StreamKind, StreamStatus
+from ._part138 import StreamStatusError, StreamStatusExit, StreamStatusStarted, StreamStatusTerminal
+from ._part139 import SupplyChainChannelEvidence, SupplyChainEvidence, SupplyChainManifestEvidence
+from ._part140 import SupplyChainReference, TerminalCursor, TerminalEvent, TerminalEventKind
+from ._part141 import TerminalModes, TerminalNotification, TerminalState, TerminalSummary
+from ._part142 import TextContent, TextContentKind, TimelineEvent, TimelineLayer, TimelineReference
+from ._part143 import TimelineResponse, TimelineStatus, ToolDecision, ToolEvent, ToolOrigin
+from ._part144 import TransactionState, TriageResponse, UpdateActionResponse, UpdateActionStatus
+from ._part145 import UpdateApplyRequest, UpdateCheckRequest, UpdateCommandPlan
+from ._part146 import UpdateCompatibilityState, UpdateStatusResponse, UpdateTrackState
+from ._part147 import UpdateTrackStatus, UploadResponse, ValidationStatus, Value, VmAction
+from ._part148 import VmActionResponse, VmAiInfo, VmFilesInfo, VmLifecycleIntent
+from ._part149 import VmLifecycleSelection, VmLifecycleState, VmMcpRefreshResponse, VmMcpServer
+from ._part150 import VmMcpServerKind, VmMcpServersResponse, VmMcpTool, VmMcpToolsResponse
+from ._part151 import VmNetworkInfo, VmReadinessResponse, VmSkillDetailResponse, VmSkillListResponse
+from ._part152 import VmStartRequest, VmStatsDetailResponse, VmStatsSummaryResponse
+from ._part153 import VmStatusResponse, VmSummary, Widget
 
 __all__ = [
     'AgentAccessScope', 'AgentAccessSummary', 'AgentOperation', 'AgentSessionScope', 'ArchivedEventBody',
@@ -186,10 +188,10 @@ __all__ = [
     'CreateSessionGrantRequest', 'CredentialErrorCode', 'CredentialEvent', 'CredentialEventType',
     'CredentialInjectProvider', 'CredentialInjectRequest', 'CredentialInjectResponse', 'CredentialOutcome',
     'CredentialStorage', 'DetectionLevel', 'DisconnectResponse', 'DnsEvent', 'EnrollmentKind', 'EnvironmentAccessRule',
-    'EnvironmentApplyPreviewRequest', 'EnvironmentApplyPreviewResponse', 'EnvironmentApplyRequest',
-    'EnvironmentApplyTarget', 'EnvironmentApplyTargetPreview', 'EnvironmentArchiveAction', 'EnvironmentArchiveRequest',
-    'EnvironmentCapabilityDecision', 'EnvironmentCatalogExpectation', 'EnvironmentCatalogPin',
-    'EnvironmentCatalogSelections_EnvironmentCatalogPin',
+    'EnvironmentApplyIntent', 'EnvironmentApplyPreviewRequest', 'EnvironmentApplyPreviewResponse',
+    'EnvironmentApplyRequest', 'EnvironmentApplyResponse', 'EnvironmentApplyTarget', 'EnvironmentApplyTargetPreview',
+    'EnvironmentArchiveAction', 'EnvironmentArchiveRequest', 'EnvironmentCapabilityDecision',
+    'EnvironmentCatalogExpectation', 'EnvironmentCatalogPin', 'EnvironmentCatalogSelections_EnvironmentCatalogPin',
     'EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem',
     'EnvironmentCatalogSelections_EnvironmentCatalogSelection',
     'EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem', 'EnvironmentChangeIntent',
@@ -218,8 +220,9 @@ __all__ = [
     'EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue',
     'EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule',
     'EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue', 'EnvironmentSandboxTarget',
-    'EnvironmentSecretBinding', 'EnvironmentSkillAvailability', 'EnvironmentSkillDetailResponse',
-    'EnvironmentSkillListResponse', 'EnvironmentSkillSummary',
+    'EnvironmentSavedChangeTiming', 'EnvironmentSavedDiff', 'EnvironmentSavedSettingChange', 'EnvironmentSecretBinding',
+    'EnvironmentSkillAvailability', 'EnvironmentSkillDetailResponse', 'EnvironmentSkillListResponse',
+    'EnvironmentSkillSummary',
     'EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput',
     'EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage',
     'EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem',

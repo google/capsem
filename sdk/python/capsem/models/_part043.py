@@ -1,8 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_plugin_direction_state import EnvironmentPluginDirectionState
-from .environment_plugin_entry import EnvironmentPluginEntry
+from .environment_mutation_response import EnvironmentMutationResponse
+from .environment_packages import EnvironmentPackages
+from .environment_plugin_descriptor import EnvironmentPluginDescriptor
 
 __all__ = [
-    'EnvironmentPluginDirectionState', 'EnvironmentPluginEntry',
+    'EnvironmentMutationResponse', 'EnvironmentPackages', 'EnvironmentPluginDescriptor',
 ]

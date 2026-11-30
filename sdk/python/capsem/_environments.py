@@ -15,10 +15,10 @@ class Environments:
     ) -> models.EnvironmentApplyPreviewResponse:
         """Review live and next-start changes for the exact selected generations."""
         selection = list(request.targets)
-        result = await api.preview_environment_application(
-            self._transport, id=id, body=request, request_timeout=request_timeout,
+        result = await api.apply_environment(
+            self._transport, id=id, preview=True, body=request, request_timeout=request_timeout,
         )
-        if [target.target for target in result.targets] != selection:
+        if not isinstance(result, models.EnvironmentApplyPreviewResponse) or [target.target for target in result.targets] != selection:
             raise ValueError("environment application review selection changed")
         return result
 
@@ -28,7 +28,7 @@ class Environments:
         """Apply the exact reviewed revision to the selected sandbox generations."""
         request_id = request.request_id
         result = await api.apply_environment(self._transport, id=id, body=request, request_timeout=request_timeout)
-        if result.request_id != request_id or result.environment_id != id:
+        if not isinstance(result, models.EnvironmentMutationResponse) or result.request_id != request_id or result.environment_id != id:
             raise ValueError("environment application identity changed")
         return result
 

@@ -46,7 +46,10 @@ async fn application_preview_binds_each_requested_target() {
         .unwrap();
     assert_eq!(preview.targets[0].next_start_changes, ["variables"]);
     let (request, payload) = server.received.recv().await.unwrap();
-    assert_eq!(request.uri.path(), format!("/environments/{ENVIRONMENT}/apply/preview"));
+    assert_eq!(
+        request.uri.to_string(),
+        format!("/environments/{ENVIRONMENT}/apply?preview=true")
+    );
     assert_eq!(
         serde_json::from_slice::<models::EnvironmentApplyPreviewRequest>(&payload).unwrap(),
         body

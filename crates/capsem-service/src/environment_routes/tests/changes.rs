@@ -203,6 +203,14 @@ async fn operator_changes_publish_linear_history_and_reconcile_without_reapplyin
     let changed: EnvironmentMutationResponse = serde_json::from_value(body.clone()).unwrap();
     assert_eq!(changed.environment_id, id(1));
     assert_eq!(changed.application, RequestApplicationState::Applied);
+    assert_eq!(
+        body["saved_diff"],
+        json!({
+            "base": {"environment_id": id(1), "revision_id": id(2)},
+            "changes": [{"setting": "variables", "timing": "next_start"}],
+        })
+    );
+    assert!(!body.to_string().contains("emacs"));
     let current = state.environments.load_current(&id(1)).await.unwrap();
     assert_eq!(current.revision.previous_revision_id, Some(id(2)));
     assert_eq!(current.document.specification.variables["EDITOR"], "emacs");
@@ -233,6 +241,42 @@ async fn operator_changes_publish_linear_history_and_reconcile_without_reapplyin
     let (status, view) = route_request(app, Method::GET, &format!("/environments/{}/info", id(1)), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(view["document"]["specification"]["variables"]["EDITOR"], "emacs");
+}
+
+#[tokio::test]
+async fn application_preview_requires_explicit_mode_and_never_creates_a_request() {
+    let state = make_test_state();
+    seed(&state).await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let path = format!("/environments/{}/apply", id(1));
+    let preview_path = format!("{path}?preview=true");
+    let selection = json!({
+        "base_revision_id": id(2),
+        "revision_id": id(2),
+        "targets": [{"session_id": id(3), "generation": id(4), "base": {
+            "environment_id": id(1), "revision_id": id(2),
+        }}],
+    });
+    let mut apply = selection.clone();
+    apply["request_id"] = id(100).into();
+    apply["reason"] = "apply the reviewed sandbox selection".into();
+    for (uri, body, expected) in [
+        (&path, selection.clone(), StatusCode::BAD_REQUEST),
+        (&preview_path, apply, StatusCode::BAD_REQUEST),
+        (&preview_path, selection, StatusCode::CONFLICT),
+    ] {
+        assert_eq!(
+            route_request(app.clone(), Method::POST, uri, Some(body)).await.0,
+            expected,
+            "{uri}"
+        );
+    }
+    assert!(state
+        .host_ledger
+        .environment_request_snapshot(&id(100))
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]

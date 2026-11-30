@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_configuration__secret_exfiltration_options_mode import (
-    PluginConfiguration_SecretExfiltrationOptionsMode,
+from .plugin_configuration__pii_filter_options_options import (
+    PluginConfiguration_PiiFilterOptionsOptions,
 )
 
 __all__ = [
-    'PluginConfiguration_SecretExfiltrationOptionsMode',
+    'PluginConfiguration_PiiFilterOptionsOptions',
 ]

@@ -1,10 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .vm_action_response import VmActionResponse
-from .vm_ai_info import VmAiInfo
-from .vm_files_info import VmFilesInfo
-from .vm_lifecycle_intent import VmLifecycleIntent
+from .update_compatibility_state import UpdateCompatibilityState
+from .update_status_response import UpdateStatusResponse
+from .update_track_state import UpdateTrackState
 
 __all__ = [
-    'VmActionResponse', 'VmAiInfo', 'VmFilesInfo', 'VmLifecycleIntent',
+    'UpdateCompatibilityState', 'UpdateStatusResponse', 'UpdateTrackState',
 ]

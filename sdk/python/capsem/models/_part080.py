@@ -1,10 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .image_package_inventory import ImagePackageInventory
-from .image_pull_request import ImagePullRequest
-from .image_pull_response import ImagePullResponse
-from .image_surface import ImageSurface
+from .image_download_progress import ImageDownloadProgress
+from .image_evidence import ImageEvidence
+from .image_evidence_kind import ImageEvidenceKind
+from .image_info import ImageInfo
 
 __all__ = [
-    'ImagePackageInventory', 'ImagePullRequest', 'ImagePullResponse', 'ImageSurface',
+    'ImageDownloadProgress', 'ImageEvidence', 'ImageEvidenceKind', 'ImageInfo',
 ]

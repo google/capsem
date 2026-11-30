@@ -31,6 +31,9 @@ pub struct EnvironmentMutationResponse {
     /// Exact observation available to the scoped requester for cancellation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub observed_revision: Option<String>,
+    /// Changed settings for a saved edit or image update, when both revisions are available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_diff: Option<EnvironmentSavedDiff>,
 }
 impl std::fmt::Debug for EnvironmentMutationResponse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -41,6 +44,30 @@ impl std::fmt::Debug for EnvironmentMutationResponse {
             .field("application", &self.application)
             .finish_non_exhaustive()
     }
+}
+
+/// A comparison against the exact base of the revision in the receipt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EnvironmentSavedDiff {
+    pub base: EnvironmentRevisionReference,
+    pub changes: Vec<EnvironmentSavedSettingChange>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EnvironmentSavedSettingChange {
+    pub setting: String,
+    pub timing: EnvironmentSavedChangeTiming,
+}
+
+/// When a saved setting takes effect if applied to a running sandbox.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EnvironmentSavedChangeTiming {
+    Metadata,
+    Live,
+    NextStart,
 }
 
 /// Canonical current content verified against the committed host-ledger revision.
@@ -291,6 +318,28 @@ impl EnvironmentApplyRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum EnvironmentApplyIntent {
+    Apply(EnvironmentApplyRequest),
+    Preview(EnvironmentApplyPreviewRequest),
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct EnvironmentApplyQuery {
+    /// Return a read-only preview for the submitted selection.
+    pub preview: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum EnvironmentApplyResponse {
+    Applied(EnvironmentMutationResponse),
+    Preview(EnvironmentApplyPreviewResponse),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EnvironmentApplyPreviewRequest {
     /// The current revision of the environment being applied.
@@ -320,6 +369,7 @@ pub struct EnvironmentApplyTargetPreview {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EnvironmentApplyPreviewResponse {
     pub targets: Vec<EnvironmentApplyTargetPreview>,
 }

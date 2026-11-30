@@ -1061,15 +1061,11 @@ json = { count = 1, reason = "mcp" }
 json = { count = 2, reason = "mcp" }
 
 [sources."sdk/rust/src/operations/generated/apply_environment.rs"]
-# Send the typed apply request and decode its application response.
+# Send the typed apply or preview request and decode its matching response.
 json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/call_vm_mcp_tool.rs"]
 # Encode the tool arguments and decode the sandbox-owned MCP envelope.
-json = { count = 2, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/preview_environment_application.rs"]
-# Send the preview request and decode the returned target information.
 json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/promote_environment.rs"]

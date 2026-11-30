@@ -1,9 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .request_decision_details import RequestDecisionDetails
-from .request_detail_response import RequestDetailResponse
-from .request_kind import RequestKind
+from .raw_content import RawContent
+from .raw_content_kind import RawContentKind
+from .raw_content_reason import RawContentReason
+from .registry_access import RegistryAccess
 
 __all__ = [
-    'RequestDecisionDetails', 'RequestDetailResponse', 'RequestKind',
+    'RawContent', 'RawContentKind', 'RawContentReason', 'RegistryAccess',
 ]

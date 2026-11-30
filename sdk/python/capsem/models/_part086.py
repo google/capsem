@@ -1,10 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .json_content import JsonContent
-from .json_content_kind import JsonContentKind
-from .list_response import ListResponse
-from .local_credential_authority import LocalCredentialAuthority
+from .interaction_request_kind import InteractionRequestKind
+from .interaction_role import InteractionRole
+from .interaction_tool_call import InteractionToolCall
 
 __all__ = [
-    'JsonContent', 'JsonContentKind', 'ListResponse', 'LocalCredentialAuthority',
+    'InteractionRequestKind', 'InteractionRole', 'InteractionToolCall',
 ]

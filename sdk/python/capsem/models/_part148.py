@@ -1,10 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .vm_mcp_server_kind import VmMcpServerKind
-from .vm_mcp_servers_response import VmMcpServersResponse
-from .vm_mcp_tool import VmMcpTool
-from .vm_mcp_tools_response import VmMcpToolsResponse
+from .vm_action_response import VmActionResponse
+from .vm_ai_info import VmAiInfo
+from .vm_files_info import VmFilesInfo
+from .vm_lifecycle_intent import VmLifecycleIntent
 
 __all__ = [
-    'VmMcpServerKind', 'VmMcpServersResponse', 'VmMcpTool', 'VmMcpToolsResponse',
+    'VmActionResponse', 'VmAiInfo', 'VmFilesInfo', 'VmLifecycleIntent',
 ]

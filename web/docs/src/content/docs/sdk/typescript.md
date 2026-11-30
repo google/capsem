@@ -984,6 +984,12 @@ export declare const EnrollmentKindSchema: z.ZodType<EnrollmentKind>;
 export declare const EnvironmentAccessRuleSchema: z.ZodType<EnvironmentAccessRule>;
 ```
 
+## validation/EnvironmentApplyIntent
+
+```ts
+export declare const EnvironmentApplyIntentSchema: z.ZodType<EnvironmentApplyIntent>;
+```
+
 ## validation/EnvironmentApplyPreviewRequest
 
 ```ts
@@ -1000,6 +1006,12 @@ export declare const EnvironmentApplyPreviewResponseSchema: z.ZodType<Environmen
 
 ```ts
 export declare const EnvironmentApplyRequestSchema: z.ZodType<EnvironmentApplyRequest>;
+```
+
+## validation/EnvironmentApplyResponse
+
+```ts
+export declare const EnvironmentApplyResponseSchema: z.ZodType<EnvironmentApplyResponse>;
 ```
 
 ## validation/EnvironmentApplyTarget
@@ -1402,6 +1414,24 @@ export declare const EnvironmentRuleSourceSchema: z.ZodType<EnvironmentRuleSourc
 
 ```ts
 export declare const EnvironmentSandboxTargetSchema: z.ZodType<EnvironmentSandboxTarget>;
+```
+
+## validation/EnvironmentSavedChangeTiming
+
+```ts
+export declare const EnvironmentSavedChangeTimingSchema: z.ZodType<EnvironmentSavedChangeTiming>;
+```
+
+## validation/EnvironmentSavedDiff
+
+```ts
+export declare const EnvironmentSavedDiffSchema: z.ZodType<EnvironmentSavedDiff>;
+```
+
+## validation/EnvironmentSavedSettingChange
+
+```ts
+export declare const EnvironmentSavedSettingChangeSchema: z.ZodType<EnvironmentSavedSettingChange>;
 ```
 
 ## validation/EnvironmentSecretBinding
@@ -3872,6 +3902,12 @@ export interface EnvironmentAccessRule {
 }
 ```
 
+## models/EnvironmentApplyIntent
+
+```ts
+export type EnvironmentApplyIntent = EnvironmentApplyRequest | EnvironmentApplyPreviewRequest;
+```
+
 ## models/EnvironmentApplyPreviewRequest
 
 ```ts
@@ -3900,6 +3936,12 @@ export interface EnvironmentApplyRequest {
     "revision_id": string;
     "targets": Array<EnvironmentApplyTarget>;
 }
+```
+
+## models/EnvironmentApplyResponse
+
+```ts
+export type EnvironmentApplyResponse = EnvironmentMutationResponse | EnvironmentApplyPreviewResponse;
 ```
 
 ## models/EnvironmentApplyTarget
@@ -4306,6 +4348,7 @@ export interface EnvironmentMutationResponse {
     "observed_revision"?: string | null;
     "request_id": string;
     "result"?: null | EnvironmentRevisionReference;
+    "saved_diff"?: null | EnvironmentSavedDiff;
 }
 ```
 
@@ -4620,6 +4663,34 @@ export declare enum EnvironmentRuleSource {
 export interface EnvironmentSandboxTarget {
     "generation": string;
     "session_id": string;
+}
+```
+
+## models/EnvironmentSavedChangeTiming
+
+```ts
+export declare enum EnvironmentSavedChangeTiming {
+    METADATA = "metadata",
+    LIVE = "live",
+    NEXT_START = "next_start"
+}
+```
+
+## models/EnvironmentSavedDiff
+
+```ts
+export interface EnvironmentSavedDiff {
+    "base": EnvironmentRevisionReference;
+    "changes": Array<EnvironmentSavedSettingChange>;
+}
+```
+
+## models/EnvironmentSavedSettingChange
+
+```ts
+export interface EnvironmentSavedSettingChange {
+    "setting": string;
+    "timing": EnvironmentSavedChangeTiming;
 }
 ```
 
@@ -7708,8 +7779,9 @@ export declare function acknowledgeBrowserRequest(transport: Transport, paramete
 ```ts
 export declare function applyEnvironment(transport: Transport, parameters: {
     "id": string;
-    "body": EnvironmentApplyRequest;
-}, options?: CallOptions): Promise<EnvironmentMutationResponse>;
+    "preview"?: boolean;
+    "body": EnvironmentApplyIntent;
+}, options?: CallOptions): Promise<EnvironmentApplyResponse>;
 ```
 
 ## operations/attachNetworkMember
@@ -8427,15 +8499,6 @@ export declare function persistVm(transport: Transport, parameters: {
     "id": string;
     "body": PersistRequest;
 }, options?: CallOptions): Promise<PersistResponse>;
-```
-
-## operations/previewEnvironmentApplication
-
-```ts
-export declare function previewEnvironmentApplication(transport: Transport, parameters: {
-    "id": string;
-    "body": EnvironmentApplyPreviewRequest;
-}, options?: CallOptions): Promise<EnvironmentApplyPreviewResponse>;
 ```
 
 ## operations/promoteEnvironment

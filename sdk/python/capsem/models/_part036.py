@@ -1,7 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_mcp_permissions import EnvironmentMcpPermissions
+from .environment_mcp_definition_remote import EnvironmentMcpDefinitionRemote
+from .environment_mcp_definition_sandbox import EnvironmentMcpDefinitionSandbox
 
 __all__ = [
-    'EnvironmentMcpPermissions',
+    'EnvironmentMcpDefinitionRemote', 'EnvironmentMcpDefinitionSandbox',
 ]

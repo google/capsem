@@ -1,8 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .mcp_catalog_definition_remote import McpCatalogDefinitionRemote
-from .mcp_catalog_definition_sandbox import McpCatalogDefinitionSandbox
+from .managed_session_failure import ManagedSessionFailure
+from .managed_session_outcome import ManagedSessionOutcome
+from .managed_session_ownership import ManagedSessionOwnership
 
 __all__ = [
-    'McpCatalogDefinitionRemote', 'McpCatalogDefinitionSandbox',
+    'ManagedSessionFailure', 'ManagedSessionOutcome', 'ManagedSessionOwnership',
 ]

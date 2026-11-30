@@ -1,9 +1,7 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_mcps__environment_catalog_pin__environment_mcp_definition import (
-    EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition,
-)
+from .environment_mcp_permissions import EnvironmentMcpPermissions
 
 __all__ = [
-    'EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition',
+    'EnvironmentMcpPermissions',
 ]

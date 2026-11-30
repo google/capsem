@@ -14,17 +14,20 @@ impl Environments<'_> {
         request
             .validate()
             .map_err(|_| Error::InvalidInput("invalid environment application selection"))?;
-        let input = api::PreviewEnvironmentApplicationParams {
+        let input = api::ApplyEnvironmentParams {
             id: id.into(),
-            body: request,
+            preview: Some(true),
+            body: models::EnvironmentApplyIntent::Preview(request),
         };
-        let result = api::preview_environment_application(&self.0.transport, &input, self.0.options).await?;
-        if !result
-            .targets
-            .iter()
-            .map(|target| &target.target)
-            .eq(&input.body.targets)
-        {
+        let result = api::apply_environment(&self.0.transport, &input, self.0.options).await?;
+        let (models::EnvironmentApplyResponse::Preview(result), models::EnvironmentApplyIntent::Preview(request)) =
+            (result, input.body)
+        else {
+            return Err(Error::InvalidResponse(
+                "environment application review selection changed",
+            ));
+        };
+        if !result.targets.iter().map(|target| &target.target).eq(&request.targets) {
             return Err(Error::InvalidResponse(
                 "environment application review selection changed",
             ));
@@ -41,12 +44,17 @@ impl Environments<'_> {
         request
             .validate()
             .map_err(|_| Error::InvalidInput("invalid environment application"))?;
+        let request_id = request.request_id.clone();
         let input = api::ApplyEnvironmentParams {
             id: id.into(),
-            body: request,
+            preview: None,
+            body: models::EnvironmentApplyIntent::Apply(request),
         };
         let result = api::apply_environment(&self.0.transport, &input, self.0.options).await?;
-        if result.request_id != input.body.request_id || result.environment_id != id {
+        let models::EnvironmentApplyResponse::Applied(result) = result else {
+            return Err(Error::InvalidResponse("environment application identity changed"));
+        };
+        if result.request_id != request_id || result.environment_id != id {
             return Err(Error::InvalidResponse("environment application identity changed"));
         }
         Ok(result)

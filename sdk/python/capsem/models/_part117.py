@@ -1,10 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .process_event import ProcessEvent
-from .provider_revocation_state import ProviderRevocationState
-from .provision_request import ProvisionRequest
-from .provision_response import ProvisionResponse
+from .plugin_detail_capability import PluginDetailCapability
+from .plugin_direction import PluginDirection
+from .plugin_event_family import PluginEventFamily
+from .plugin_id import PluginId
 
 __all__ = [
-    'ProcessEvent', 'ProviderRevocationState', 'ProvisionRequest', 'ProvisionResponse',
+    'PluginDetailCapability', 'PluginDirection', 'PluginEventFamily', 'PluginId',
 ]

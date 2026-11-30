@@ -353,7 +353,7 @@ pub async fn apply_environment(
     transport: &Transport,
     input: &ApplyEnvironmentParams,
     options: CallOptions,
-) -> Result<EnvironmentMutationResponse>
+) -> Result<EnvironmentApplyResponse>
 ```
 
 ## capsem_sdk::operations::attach_network_member
@@ -1150,16 +1150,6 @@ pub async fn persist_vm(
 ) -> Result<PersistResponse>
 ```
 
-## capsem_sdk::operations::preview_environment_application
-
-```rust
-pub async fn preview_environment_application(
-    transport: &Transport,
-    input: &PreviewEnvironmentApplicationParams,
-    options: CallOptions,
-) -> Result<EnvironmentApplyPreviewResponse>
-```
-
 ## capsem_sdk::operations::promote_environment
 
 ```rust
@@ -1353,7 +1343,8 @@ pub struct AcknowledgeBrowserRequestParams {
 ```rust
 pub struct ApplyEnvironmentParams {
     pub id: String,
-    pub body: EnvironmentApplyRequest,
+    pub preview: Option<bool>,
+    pub body: EnvironmentApplyIntent,
 }
 ```
 
@@ -2035,15 +2026,6 @@ pub struct PauseVmParams {
 pub struct PersistVmParams {
     pub id: String,
     pub body: PersistRequest,
-}
-```
-
-## capsem_sdk::operations::PreviewEnvironmentApplicationParams
-
-```rust
-pub struct PreviewEnvironmentApplicationParams {
-    pub id: String,
-    pub body: EnvironmentApplyPreviewRequest,
 }
 ```
 
@@ -3990,6 +3972,24 @@ pub enum CatalogSourceOrigin {
 }
 ```
 
+## capsem_api::environments::EnvironmentApplyIntent
+
+```rust
+pub enum EnvironmentApplyIntent {
+    Apply(EnvironmentApplyRequest),
+    Preview(EnvironmentApplyPreviewRequest),
+}
+```
+
+## capsem_api::environments::EnvironmentApplyResponse
+
+```rust
+pub enum EnvironmentApplyResponse {
+    Applied(EnvironmentMutationResponse),
+    Preview(EnvironmentApplyPreviewResponse),
+}
+```
+
 ## capsem_api::environments::EnvironmentArchiveAction
 
 ```rust
@@ -4100,6 +4100,18 @@ pub enum EnvironmentRuleSource {
     Catalog,
     EnvironmentMcp,
 }
+```
+
+## capsem_api::environments::EnvironmentSavedChangeTiming
+
+```rust
+pub enum EnvironmentSavedChangeTiming {
+    Metadata,
+    Live,
+    NextStart,
+}
+
+// When a saved setting takes effect if applied to a running sandbox.
 ```
 
 ## capsem_api::environments::EnvironmentSkillAvailability
@@ -4279,6 +4291,16 @@ pub fn validate(&self) -> Result<(), String>
 pub struct EnvironmentApplyPreviewResponse {
     pub targets: Vec<EnvironmentApplyTargetPreview>,
 }
+```
+
+## capsem_api::environments::EnvironmentApplyQuery
+
+```rust
+pub struct EnvironmentApplyQuery {
+    pub preview: Option<bool>,
+}
+
+// Return a read-only preview for the submitted selection.
 ```
 
 ## capsem_api::environments::EnvironmentApplyRequest
@@ -4699,11 +4721,14 @@ pub struct EnvironmentMutationResponse {
     pub result: Option<EnvironmentRevisionReference>,
     pub application_error: Option<String>,
     pub observed_revision: Option<String>,
+    pub saved_diff: Option<EnvironmentSavedDiff>,
 }
 
 // Reconciliation result for a submitted mutation, including an accepted decision whose effect remains pending or failed. Request IDs are stable; clients must not infer a completed revision from HTTP success alone.
 
 // Exact observation available to the scoped requester for cancellation.
+
+// Changed settings for a saved edit or image update, when both revisions are available.
 ```
 
 ## capsem_api::environments::EnvironmentPackages
@@ -4970,6 +4995,26 @@ pub struct EnvironmentSandboxTarget {
 }
 
 pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::environments::EnvironmentSavedDiff
+
+```rust
+pub struct EnvironmentSavedDiff {
+    pub base: EnvironmentRevisionReference,
+    pub changes: Vec<EnvironmentSavedSettingChange>,
+}
+
+// A comparison against the exact base of the revision in the receipt.
+```
+
+## capsem_api::environments::EnvironmentSavedSettingChange
+
+```rust
+pub struct EnvironmentSavedSettingChange {
+    pub setting: String,
+    pub timing: EnvironmentSavedChangeTiming,
+}
 ```
 
 ## capsem_api::environments::EnvironmentSecretBinding

@@ -793,6 +793,7 @@ pub(super) fn view(record: EnvironmentRequestRecord) -> EnvironmentMutationRespo
         result,
         application_error: record.application.and_then(|status| status.failure_reason),
         observed_revision: record.requester.is_some().then_some(record.payload_event_id),
+        saved_diff: None,
     }
 }
 #[cfg(test)]

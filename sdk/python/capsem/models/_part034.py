@@ -1,8 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_list_summary import EnvironmentListSummary
-from .environment_mcp_definition import EnvironmentMcpDefinition
+from .environment_image_update_request import EnvironmentImageUpdateRequest
+from .environment_list_item import EnvironmentListItem
+from .environment_list_response import EnvironmentListResponse
 
 __all__ = [
-    'EnvironmentListSummary', 'EnvironmentMcpDefinition',
+    'EnvironmentImageUpdateRequest', 'EnvironmentListItem', 'EnvironmentListResponse',
 ]

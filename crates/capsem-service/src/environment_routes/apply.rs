@@ -1,29 +1,16 @@
 //! Explicit operator activation for selected, currently registered generations.
 use super::*;
+use axum::extract::Query;
 use capsem_api::environments::{
-    EnvironmentApplyPreviewRequest, EnvironmentApplyPreviewResponse, EnvironmentApplyRequest, EnvironmentApplyTarget,
-    EnvironmentApplyTargetPreview, EnvironmentRevisionReference,
+    EnvironmentApplyIntent, EnvironmentApplyPreviewRequest, EnvironmentApplyPreviewResponse, EnvironmentApplyQuery,
+    EnvironmentApplyRequest, EnvironmentApplyResponse, EnvironmentApplyTarget, EnvironmentApplyTargetPreview,
 };
-use capsem_core::environment::{EnvironmentChangeImpact, EnvironmentChangeTiming};
 use capsem_logger::events::{environment::request::EnvironmentRequestTarget, EnvironmentRevisionParent};
 use capsem_service::environment_revisions::{
     ApprovedEnvironmentReview, OperatorEnvironmentApplication, ReviewedEnvironmentChange,
 };
 
 type Error = EnvironmentMutationError;
-
-pub(crate) async fn preview(
-    actor: AuthenticatedActor,
-    State(state): State<Arc<ServiceState>>,
-    Path(id): Path<String>,
-    Json(request): Json<EnvironmentApplyPreviewRequest>,
-) -> Result<Json<EnvironmentApplyPreviewResponse>, AppError> {
-    actor.require_operator()?;
-    preview_owned(&state, id, request)
-        .await
-        .map(Json)
-        .map_err(mutation_error)
-}
 
 async fn preview_owned(
     state: &ServiceState,
@@ -109,14 +96,22 @@ pub(crate) async fn apply(
     actor: AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
-    Json(request): Json<EnvironmentApplyRequest>,
-) -> Result<Json<EnvironmentMutationResponse>, AppError> {
+    Query(query): Query<EnvironmentApplyQuery>,
+    Json(request): Json<EnvironmentApplyIntent>,
+) -> Result<Json<EnvironmentApplyResponse>, AppError> {
     actor.require_operator()?;
-    let job = tokio::spawn(apply_owned(state, id, request));
-    job.await
-        .map_err(|_| mutation_error(Error::WorkerFailed))?
-        .map(Json)
-        .map_err(mutation_error)
+    match (query.preview.unwrap_or_default(), request) {
+        (true, EnvironmentApplyIntent::Preview(selection)) => preview_owned(&state, id, selection)
+            .await
+            .map(EnvironmentApplyResponse::Preview),
+        (false, EnvironmentApplyIntent::Apply(intent)) => tokio::spawn(apply_owned(state, id, intent))
+            .await
+            .map_err(|_| mutation_error(Error::WorkerFailed))?
+            .map(EnvironmentApplyResponse::Applied),
+        _ => Err(Error::InvalidIntent),
+    }
+    .map(Json)
+    .map_err(mutation_error)
 }
 
 async fn apply_owned(

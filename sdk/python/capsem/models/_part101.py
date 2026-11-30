@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_configuration__dummy_post_allow_options_mode import (
-    PluginConfiguration_DummyPostAllowOptionsMode,
+from .plugin_configuration__credential_broker_options_options import (
+    PluginConfiguration_CredentialBrokerOptionsOptions,
 )
 
 __all__ = [
-    'PluginConfiguration_DummyPostAllowOptionsMode',
+    'PluginConfiguration_CredentialBrokerOptionsOptions',
 ]

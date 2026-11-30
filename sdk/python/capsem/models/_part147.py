@@ -1,10 +1,11 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .vm_lifecycle_selection import VmLifecycleSelection
-from .vm_lifecycle_state import VmLifecycleState
-from .vm_mcp_refresh_response import VmMcpRefreshResponse
-from .vm_mcp_server import VmMcpServer
+from .update_track_status import UpdateTrackStatus
+from .upload_response import UploadResponse
+from .validation_status import ValidationStatus
+from .value import Value
+from .vm_action import VmAction
 
 __all__ = [
-    'VmLifecycleSelection', 'VmLifecycleState', 'VmMcpRefreshResponse', 'VmMcpServer',
+    'UpdateTrackStatus', 'UploadResponse', 'ValidationStatus', 'Value', 'VmAction',
 ]

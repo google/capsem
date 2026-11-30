@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .mcp_catalog_detail_response import McpCatalogDetailResponse
-from .mcp_catalog_kind import McpCatalogKind
-from .mcp_catalog_list_response import McpCatalogListResponse
+from .managed_session_state import ManagedSessionState
+from .material_class import MaterialClass
+from .mcp_catalog_definition import McpCatalogDefinition
 
 __all__ = [
-    'McpCatalogDetailResponse', 'McpCatalogKind', 'McpCatalogListResponse',
+    'ManagedSessionState', 'MaterialClass', 'McpCatalogDefinition',
 ]

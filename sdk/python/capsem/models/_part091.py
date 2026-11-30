@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .managed_session_state import ManagedSessionState
-from .material_class import MaterialClass
-from .mcp_catalog_definition import McpCatalogDefinition
+from .managed_session_closed_state import ManagedSessionClosedState
+from .managed_session_create import ManagedSessionCreate
+from .managed_session_error_code import ManagedSessionErrorCode
 
 __all__ = [
-    'ManagedSessionState', 'MaterialClass', 'McpCatalogDefinition',
+    'ManagedSessionClosedState', 'ManagedSessionCreate', 'ManagedSessionErrorCode',
 ]

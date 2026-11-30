@@ -330,6 +330,9 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                 "specification": specification(action), "reason": f"Review MCP tool permission {action}",
             })
             assert changed["application"] == "applied", changed
+            assert changed["saved_diff"] == {
+                "base": current_revision, "changes": [{"setting": "mcp_permissions", "timing": "live"}],
+            }, changed
             revised = changed["result"]
             owner = client.get(vm_path + "/info")["environment"]
             assert owner["live_policy"] == owner["desired"] == current_revision, owner
@@ -337,7 +340,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
             selection = {
                 "base_revision_id": revised["revision_id"], "revision_id": revised["revision_id"], "targets": [target],
             }
-            preview = environment_request(service, "POST", environment_path + "/apply/preview", selection)
+            preview = environment_request(service, "POST", environment_path + "/apply?preview=true", selection)
             assert preview["targets"] == [{
                 "target": target, "boot": boot_revision, "live_policy": current_revision,
                 "live_changes": ["mcp_permissions"], "next_start_changes": [],

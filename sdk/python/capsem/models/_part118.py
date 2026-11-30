@@ -1,10 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .proxy_heartbeat_response import ProxyHeartbeatResponse
-from .proxy_lease_request import ProxyLeaseRequest
-from .purge_request import PurgeRequest
-from .purge_response import PurgeResponse
+from .plugin_stage import PluginStage
+from .preview_session_response import PreviewSessionResponse
+from .preview_sessions_revoked_response import PreviewSessionsRevokedResponse
 
 __all__ = [
-    'ProxyHeartbeatResponse', 'ProxyLeaseRequest', 'PurgeRequest', 'PurgeResponse',
+    'PluginStage', 'PreviewSessionResponse', 'PreviewSessionsRevokedResponse',
 ]

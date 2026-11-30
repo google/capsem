@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_specification__environment_image_selection__environment_repository_selection__environment_catalog_selection__environment_mcp_catalog_input import (
-    EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput,
-)
+from .environment_skill_availability import EnvironmentSkillAvailability
+from .environment_skill_detail_response import EnvironmentSkillDetailResponse
 
 __all__ = [
-    'EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput',
+    'EnvironmentSkillAvailability', 'EnvironmentSkillDetailResponse',
 ]

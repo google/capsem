@@ -19,7 +19,7 @@ it('binds the application preview to the selected sandbox generation', async () 
     const hv = new Hypervisor(url, 'token');
     try {
       expect(await hv.environments.previewApplication(environmentId, body)).toEqual(response);
-      expect(received[0]?.url).toBe(`/environments/${environmentId}/apply/preview`);
+      expect(received[0]?.url).toBe(`/environments/${environmentId}/apply?preview=true`);
       expect(received[0]?.method).toBe('POST');
       for (const wrongTarget of [
         {...target, session_id: requestId},

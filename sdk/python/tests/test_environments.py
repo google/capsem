@@ -54,7 +54,7 @@ def test_application_preview_preserves_the_reviewed_generation():
             assert (await hv.environments.preview_application(ENVIRONMENT, body)).targets[0].next_start_changes == [
                 "variables",
             ]
-            assert received[-1] == ("POST", f"/environments/{ENVIRONMENT}/apply/preview", request)
+            assert received[-1] == ("POST", f"/environments/{ENVIRONMENT}/apply?preview=true", request)
             preview["target"] = {**target, "generation": ENVIRONMENT}
             with pytest.raises(ValueError, match="review selection changed"):
                 await hv.environments.preview_application(ENVIRONMENT, body)

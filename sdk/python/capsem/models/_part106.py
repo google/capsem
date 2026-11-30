@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_configuration__log_sanitizer_options import (
-    PluginConfiguration_LogSanitizerOptions,
+from .plugin_configuration__dummy_pre_eicar_options_mode import (
+    PluginConfiguration_DummyPreEicarOptionsMode,
 )
 
 __all__ = [
-    'PluginConfiguration_LogSanitizerOptions',
+    'PluginConfiguration_DummyPreEicarOptionsMode',
 ]

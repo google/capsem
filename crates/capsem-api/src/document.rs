@@ -115,7 +115,7 @@ pub fn openapi() -> OpenApi {
     doc.add("/environments/create", HttpMethod::Post, create);
     let request = doc.schema::<environments::EnvironmentChangeIntent>();
     let change = doc.operation::<EnvironmentMutationResponse>("/environments/{id}/changes", "changeEnvironment")
-        .description(Some("An operator publishes a blueprint revision, approves an exact verified image update, or archives the exact current revision. Archival prevents new sandbox creation while preserving pinned work. A scoped agent queues an edit proposal at the exact base revision of its running sandbox. Reconcile the same request ID after interruption."))
+        .description(Some("An operator publishes a blueprint revision, approves an exact verified image update, or archives the exact current revision. A published edit or image update returns its changed settings and timing alongside the receipt when both committed revisions are available. Archival prevents new sandbox creation while preserving pinned work. A scoped agent queues an edit proposal at the exact base revision of its running sandbox. Reconcile the same request ID after interruption."))
         .request_body(Some(RequestBodyBuilder::new().required(Some(Required::True))
             .content("application/json", Content::new(Some(request))).build()))
         .extensions(Some([("x-capsem-request-timeout-ms", IMAGE_PULL_REQUEST_TIMEOUT_MS)].into_iter().collect()));
@@ -127,23 +127,14 @@ pub fn openapi() -> OpenApi {
             .content("application/json", Content::new(Some(request))).build()))
         .extensions(Some([("x-capsem-request-timeout-ms", IMAGE_PULL_REQUEST_TIMEOUT_MS)].into_iter().collect()));
     doc.add("/environments/{id}/promote", HttpMethod::Post, promote);
-    let request = doc.schema::<EnvironmentApplyRequest>();
-    let apply = doc.operation::<EnvironmentMutationResponse>("/environments/{id}/apply", "applyEnvironment")
-        .description(Some("An operator applies an exact saved revision to selected sandbox generations and their reviewed bases. An unchanged request ID retrieves its receipt. Inspect the request for each target's acknowledgement and restart status."))
+    let request = doc.schema::<EnvironmentApplyIntent>();
+    let apply = doc.operation::<EnvironmentApplyResponse>("/environments/{id}/apply", "applyEnvironment")
+        .description(Some("An operator applies an exact saved revision to selected sandbox generations and their reviewed bases. An unchanged request ID retrieves its receipt. With preview=true, send the selection without a request ID or reason to review live and next-start changes without recording an application. Live changes compare with the acknowledged policy; next-start changes compare with the booted workload."))
+        .parameters(Some(environments::EnvironmentApplyQuery::into_params(|| Some(ParameterIn::Query))))
         .request_body(Some(RequestBodyBuilder::new().required(Some(Required::True))
             .content("application/json", Content::new(Some(request))).build()))
         .extensions(Some([("x-capsem-request-timeout-ms", IMAGE_PULL_REQUEST_TIMEOUT_MS)].into_iter().collect()));
     doc.add("/environments/{id}/apply", HttpMethod::Post, apply);
-    let request = doc.schema::<environments::EnvironmentApplyPreviewRequest>();
-    let preview = doc
-        .operation::<environments::EnvironmentApplyPreviewResponse>(
-            "/environments/{id}/apply/preview",
-            "previewEnvironmentApplication",
-        )
-        .description(Some("Review an exact saved revision against each selected sandbox generation. Live changes are compared with the acknowledged policy, and next-start changes are compared with the booted workload. This operator review records no request and changes no sandbox."))
-        .request_body(Some(RequestBodyBuilder::new().required(Some(Required::True))
-            .content("application/json", Content::new(Some(request))).build()));
-    doc.add("/environments/{id}/apply/preview", HttpMethod::Post, preview);
     let requests = doc
         .operation::<requests::RequestListResponse>("/requests/list", "listRequests")
         .description(Some("List durable environment requests visible to the operator."))

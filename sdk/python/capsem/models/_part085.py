@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .interaction_tool_call_kind import InteractionToolCallKind
-from .interaction_tool_result import InteractionToolResult
-from .interaction_tool_result_kind import InteractionToolResultKind
+from .interaction_message_kind import InteractionMessageKind
+from .interaction_report import InteractionReport
+from .interaction_request import InteractionRequest
 
 __all__ = [
-    'InteractionToolCallKind', 'InteractionToolResult', 'InteractionToolResultKind',
+    'InteractionMessageKind', 'InteractionReport', 'InteractionRequest',
 ]

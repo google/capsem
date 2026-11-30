@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_identity import EnvironmentIdentity
-from .environment_image import EnvironmentImage
-from .environment_image_update_action import EnvironmentImageUpdateAction
+from .environment_effective_access_rule import EnvironmentEffectiveAccessRule
+from .environment_effective_detection_rule import EnvironmentEffectiveDetectionRule
 
 __all__ = [
-    'EnvironmentIdentity', 'EnvironmentImage', 'EnvironmentImageUpdateAction',
+    'EnvironmentEffectiveAccessRule', 'EnvironmentEffectiveDetectionRule',
 ]

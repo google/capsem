@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .managed_session_closed_state import ManagedSessionClosedState
-from .managed_session_create import ManagedSessionCreate
-from .managed_session_error_code import ManagedSessionErrorCode
+from .logs_response import LogsResponse
+from .managed_session_claim_request import ManagedSessionClaimRequest
+from .managed_session_claim_response import ManagedSessionClaimResponse
 
 __all__ = [
-    'ManagedSessionClosedState', 'ManagedSessionCreate', 'ManagedSessionErrorCode',
+    'LogsResponse', 'ManagedSessionClaimRequest', 'ManagedSessionClaimResponse',
 ]

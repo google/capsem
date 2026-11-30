@@ -5,8 +5,9 @@ mod agent_access;
 mod approvals;
 pub mod environments;
 pub use environments::{
-    CatalogSnapshot, EnvironmentApplyPreviewRequest, EnvironmentApplyPreviewResponse, EnvironmentApplyRequest,
-    RuleCatalogDetailResponse, RuleCatalogListResponse, SkillCatalogDetailResponse, SkillCatalogListResponse,
+    CatalogSnapshot, EnvironmentApplyIntent, EnvironmentApplyPreviewRequest, EnvironmentApplyPreviewResponse,
+    EnvironmentApplyRequest, EnvironmentApplyResponse, RuleCatalogDetailResponse, RuleCatalogListResponse,
+    SkillCatalogDetailResponse, SkillCatalogListResponse,
 };
 pub use environments::{
     EnvironmentChangeIntent, EnvironmentChangeRequest, EnvironmentCreateRequest, EnvironmentCurrentResponse,

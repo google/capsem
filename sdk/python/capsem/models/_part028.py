@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_change_intent import EnvironmentChangeIntent
-from .environment_change_request import EnvironmentChangeRequest
-from .environment_create_request import EnvironmentCreateRequest
+from .environment_catalog_selections__environment_catalog_selection_selected_item import (
+    EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem,
+)
 
 __all__ = [
-    'EnvironmentChangeIntent', 'EnvironmentChangeRequest', 'EnvironmentCreateRequest',
+    'EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem',
 ]

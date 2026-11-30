@@ -1,9 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .vm_start_request import VmStartRequest
-from .vm_stats_detail_response import VmStatsDetailResponse
-from .vm_stats_summary_response import VmStatsSummaryResponse
+from .vm_mcp_server_kind import VmMcpServerKind
+from .vm_mcp_servers_response import VmMcpServersResponse
+from .vm_mcp_tool import VmMcpTool
+from .vm_mcp_tools_response import VmMcpToolsResponse
 
 __all__ = [
-    'VmStartRequest', 'VmStatsDetailResponse', 'VmStatsSummaryResponse',
+    'VmMcpServerKind', 'VmMcpServersResponse', 'VmMcpTool', 'VmMcpToolsResponse',
 ]
