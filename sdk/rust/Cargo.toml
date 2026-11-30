@@ -10,9 +10,9 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
-capsem-api = { path = "../../crates/capsem-api", version = "0.7.3" }
-capsem-crypto = { path = "../../crates/capsem-crypto", version = "0.7.3", default-features = false, features = ["random", "secrets"] }
-capsem-foundation = { path = "../../crates/capsem-foundation", version = "0.7.3" }
+capsem-api = { path = "../../crates/capsem-api", version = "0.8.0" }
+capsem-crypto = { path = "../../crates/capsem-crypto", version = "0.8.0", default-features = false, features = ["random", "secrets"] }
+capsem-foundation = { path = "../../crates/capsem-foundation", version = "0.8.0" }
 http.workspace = true
 bytes.workspace = true
 http-body-util.workspace = true

@@ -51,7 +51,7 @@ the images available in the catalog.
 
 ## Start from a saved environment
 
-In Capsem 0.7.3, open **Saved environments** in the desktop's new-session
+In Capsem 0.8.0, open **Saved environments** in the desktop's new-session
 view. Search by name, description, or image, then choose **Use** beside the
 environment you want. Enter a session name, choose resources, and select
 **Create**.

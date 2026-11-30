@@ -5,11 +5,11 @@ your application.
 
 ## Installation
 
-Requires Python 3.11 or later. This example targets Capsem 0.7.3 and the
+Requires Python 3.11 or later. This example targets Capsem 0.8.0 and the
 matching Python SDK.
 
 ```sh
-python -m pip install capsem==0.7.3
+python -m pip install capsem==0.8.0
 ```
 
 [Install Capsem](https://docs.capsem.org/getting-started/installation/) and

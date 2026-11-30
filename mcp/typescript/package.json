@@ -1,6 +1,6 @@
 {
   "name": "@capsem/mcp",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "Capsem MCP server over the authenticated gateway SDK",
   "license": "Apache-2.0",
   "repository": {"type": "git", "url": "git+https://github.com/google/capsem.git", "directory": "mcp/typescript"},
@@ -18,7 +18,7 @@
     "prepack": "pnpm run build"
   },
   "dependencies": {
-    "@capsem/sdk": "workspace:0.7.3",
+    "@capsem/sdk": "workspace:0.8.0",
     "@modelcontextprotocol/sdk": "1.32.0",
     "zod": "4.6.7"
   },

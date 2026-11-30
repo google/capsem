@@ -73,7 +73,7 @@ its workspace; exact guest path handling is specified by the file API.
 
 ## Review environment requests
 
-These commands are available in Capsem 0.7.3 and return JSON.
+These commands are available in Capsem 0.8.0 and return JSON.
 
 | Command | Effect |
 | --- | --- |
