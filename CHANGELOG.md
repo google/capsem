@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Create new host ledger directories with owner-only permissions under a shared systemd umask.
+
 - Added: Open a waiting approval request from a Linux or macOS system notification.
 
 - Fixed: The shared host SBOM identifies binaries by installed path and checksum so each package links to the correct executable records.
