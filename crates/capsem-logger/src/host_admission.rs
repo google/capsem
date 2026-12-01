@@ -47,8 +47,9 @@ fn admit(home: &Path, timeout: Duration, physical_archive: bool) -> anyhow::Resu
         .checked_add(timeout)
         .context("host admission deadline overflow")?;
     let uid = process::current_uid();
-    let home = ContainedDir::open_root_no_follow(home)?;
-    home.validate_owner_no_external_write(uid)?;
+    let home = ContainedDir::open_root_no_follow(home).with_context(|| format!("open ledger account home {home:?}"))?;
+    home.validate_owner_no_external_write(uid)
+        .with_context(|| format!("validate ledger directory {:?}", home.path()))?;
     let Some(capsem) = descend(&home, ".capsem", uid)? else {
         remaining(deadline)?;
         return Ok(HostSchemaAdmission::Absent);
@@ -152,25 +153,27 @@ fn remaining(deadline: Instant) -> anyhow::Result<Duration> {
     }
 }
 
-fn descend(parent: &ContainedDir, name: &str, uid: u32) -> io::Result<Option<ContainedDir>> {
+fn descend(parent: &ContainedDir, name: &str, uid: u32) -> anyhow::Result<Option<ContainedDir>> {
     match parent.descend(OsStr::new(name)) {
         Ok(dir) => {
-            dir.validate_owner_no_external_write(uid)?;
+            dir.validate_owner_no_external_write(uid)
+                .with_context(|| format!("validate ledger directory {:?}", dir.path()))?;
             Ok(Some(dir))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+        Err(error) => Err(error).with_context(|| format!("open ledger directory {:?}", parent.path().join(name))),
     }
 }
 
-fn file(parent: &ContainedDir, name: &str, uid: u32) -> io::Result<Option<File>> {
+fn file(parent: &ContainedDir, name: &str, uid: u32) -> anyhow::Result<Option<File>> {
     match parent.open_single_link_file(OsStr::new(name), ContainedOpenOptions::read_only()) {
         Ok(file) => {
-            fs::validate_owner_no_external_write(&file, uid)?;
+            fs::validate_owner_no_external_write(&file, uid)
+                .with_context(|| format!("validate ledger file {:?}", parent.path().join(name)))?;
             Ok(Some(file))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+        Err(error) => Err(error).with_context(|| format!("open ledger file {:?}", parent.path().join(name))),
     }
 }
 

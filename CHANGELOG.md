@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Identify the ledger path when native installation refuses its ownership or permissions.
+
 - Fixed: Create new host ledger directories with owner-only permissions under a shared systemd umask.
 
 - Added: Open a waiting approval request from a Linux or macOS system notification.
