@@ -1981,6 +1981,52 @@ class TestKernelConfig:
         assert "count_lines" in watchdog
         assert "virtio_irq_count" in watchdog
 
+    @staticmethod
+    def _watchdog_event_counter() -> str:
+        content = (PROJECT_ROOT / "guest" / "artifacts" / "capsem-init").read_text()
+        watchdog = content.split("# The guest's side of a link failure.", 1)[1]
+        watchdog = watchdog.split('init_log "starting PTY agent', 1)[0]
+        start = watchdog.index("watch_event_count=0")
+        end = watchdog.index("\n}\n", watchdog.index("count_watch_events() {")) + 3
+        return watchdog[start:end]
+
+    def test_init_watchdog_counts_agent_events_incrementally(self):
+        """A full rescan per heartbeat is O(log size) in dash's byte-at-a-time
+        read: a reconnect storm grew the agent log to ~95 MB and turned the
+        watchdog into a pinned vCPU (#411). Keep one descriptor and read only
+        what arrived since the previous heartbeat."""
+        counter = self._watchdog_event_counter()
+        body = counter.split("count_watch_events() {", 1)[1]
+
+        assert 'exec 3< "$AGENT_STDIO_LOG"' in body
+        assert "read -r watch_line <&3" in body
+        assert 'done < "$AGENT_STDIO_LOG"' not in body
+        assert "watch_event_count=0" not in body, "the count accumulates across heartbeats"
+
+    @pytest.mark.skipif(shutil.which("dash") is None, reason="dash is the guest /bin/sh")
+    def test_init_watchdog_incremental_count_matches_a_full_rescan(self, tmp_path):
+        log = tmp_path / "agent.log"
+        script = tmp_path / "count.sh"
+        script.write_text(
+            f'AGENT_STDIO_LOG="{log}"\n'
+            + self._watchdog_event_counter()
+            + "\n"
+            + 'printf "%s\\n" "[capsem-agent] bridge exited" "[capsem-agent] clock set"'
+            + ' >> "$AGENT_STDIO_LOG"\n'
+            + "count_watch_events; echo $watch_event_count\n"
+            + "printf '[capsem-agent] terminal br' >> \"$AGENT_STDIO_LOG\"\n"
+            + "count_watch_events; echo $watch_event_count\n"
+            + "printf 'idge: vsock read ended\\n[reconnect] ok\\n' >> \"$AGENT_STDIO_LOG\"\n"
+            + "count_watch_events; echo $watch_event_count\n"
+            + "count_watch_events; echo $watch_event_count\n"
+        )
+        result = subprocess.run(
+            ["dash", str(script)], capture_output=True, text=True, check=True, timeout=30
+        )
+
+        # A partial trailing line is held until the agent finishes writing it.
+        assert result.stdout.split() == ["1", "1", "3", "3"]
+
     def test_init_keeps_progress_off_the_blocking_serial_console(self):
         """Console bytes before the agent starts cost ~95us each on nested KVM.
 
