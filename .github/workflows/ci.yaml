@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Qualify the exact candidate branch without requiring a push to main.
+  workflow_dispatch:
 
 # A new PR push supersedes the older run for that PR. Main runs are never
 # cancelled: each merged commit keeps its own post-merge signal.
