@@ -1,2 +1,2 @@
-sha256 = "5ebe43eeaa38ec43801c8cd8711df284b9e4e15d14d1e5a1f97ef1309ffd91f5"
-reason = "Bump the workspace packages to 0.8.0 with the same dependency resolutions, including cookie 0.18.3, notify-rust 4.19.0 and zbus 6."
+sha256 = "46a15ade24a65644fecc9aa0c44daca9010242fd8fca0ce3497df3559d80be76"
+reason = "Select pin-project-lite 0.2.19 because the previously locked 0.2.17 was yanked."
