@@ -83,7 +83,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
                 "request_id": capsem_crypto::uuid_v4(),
                 "reason": "native guest file approval fixture",
                 "specification": {
-                    "name": "native guest file approval",
+                    "name": "native-guest-file-approval",
                     "access": {"custom": {"native_guest_file_content": {
                         "name": "Native guest file approval",
                         "action": "ask",
