@@ -29,9 +29,16 @@ from .errors import GateError
 from .execution import Kind, Needs, Speed, step
 from .fileactions import make_dir, remove
 from .installcontainer import InstallContainer
+from .installfixture import (
+    INSTALL_PREVIEW_SOCKET_ENV,
+    INSTALL_PREVIEW_URL_ENV,
+    PreviewInstallFixture,
+    transition_preview,
+)
 from .installpairing import NativePairing
 from .installproof import InstallProof, macos_report
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
+from .pairedpreview import preview_pairing_inputs
 from .plan import Plan
 from .proc import Runner
 from .releasegraph import ReleaseGraph
@@ -50,6 +57,7 @@ class InstallGate:
         macos_glowup_report: str | None = None,
         source_commit: SourceCommit,
         glowup_pairing: NativePairing | None = None,
+        preview: PreviewInstallFixture | None = None,
     ) -> None:
         self._runner = runner
         self._config = gate_config.for_root(runner.root)
@@ -57,6 +65,8 @@ class InstallGate:
         self._layout = self._settings.layout
         self._cache = CacheControl(runner)
         self._content = content
+        self._preview = preview
+        paths, self._preview_pairing = preview_pairing_inputs(self._config) if preview else ((), {})
         # The installed proof boots the reference image from its verified
         # layout, mounted read-only at its own path.
         self._container = InstallContainer(
@@ -65,6 +75,7 @@ class InstallGate:
             inputs=(
                 *referenceimage.inputs(self._config),
                 *(glowup_pairing.mounts if glowup_pairing else ()),
+                *paths,
             ),
         )
         self._proof = InstallProof(
@@ -100,7 +111,7 @@ class InstallGate:
         platformproof.prove(self._runner, self._config, self.package)
         self._require_content()
         options = self._container.runtime_options()
-        self._container.require_release_fixture()
+        self._container.require_release_fixture(preview=self._preview)
 
         # The rails this used to release -- `deferred-install-target` and both
         # `completed-package-*` -- are steps in the phase that composes this,
@@ -199,7 +210,8 @@ class InstallGate:
         self._cache.enforce("docker", "install")
 
         fixture_environment = self._container.release_fixture_environment()
-        self._proof.run_install_suite(fixture_environment=fixture_environment)
+        suite_environment = self._preview.install_suite_environment() if self._preview else fixture_environment
+        self._proof.run_install_suite(fixture_environment=suite_environment)
         if not self._container.boots_a_guest:
             self._proof.validate_macos_glowup(
                 self._macos_report,
@@ -208,7 +220,8 @@ class InstallGate:
         self._proof.prove_glowup(
             package,
             boots_a_guest=self._container.boots_a_guest,
-            fixture_environment=fixture_environment,
+            fixture_environment={**self._preview_pairing, **fixture_environment},
+            preview_arguments=self._preview.arguments() if self._preview and self._container.boots_a_guest else (),
         )
 
     def _stage(self) -> None:
@@ -287,9 +300,15 @@ class InstallCommand(
 
 def _install(context, *, content: InstallContent) -> None:
     config = context.config
-    InstallGate(
-        context.runner,
-        content=content,
-        macos_glowup_report=macos_report(config),
-        source_commit=source_commit_for_checkout(config.root),
-    ).run()
+    with transition_preview(
+        config.install, config.root,
+        url_variable=INSTALL_PREVIEW_URL_ENV,
+        socket_variable=INSTALL_PREVIEW_SOCKET_ENV,
+    ) as preview:
+        InstallGate(
+            context.runner,
+            content=content,
+            macos_glowup_report=macos_report(config),
+            source_commit=source_commit_for_checkout(config.root),
+            preview=preview,
+        ).run()

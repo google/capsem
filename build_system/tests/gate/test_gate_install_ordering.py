@@ -28,6 +28,8 @@ from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.install import InstallGate
 from capsem_builder.gate.installcontainer import InstallContainer
 from capsem_builder.gate.installfixture import (
+    INSTALL_UPDATE_PREVIEW_ENV,
+    INSTALL_UPDATE_PREVIEW_PATH,
     PREVIEW_SOCKET_ENV,
     PREVIEW_URL_ENV,
     PreviewInstallFixture,
@@ -370,6 +372,9 @@ def test_exact_transition_can_mount_the_private_preview_relay(
             assert (mount.source, mount.options) == (str(path), "ro")
             assert fixture.arguments() == ("--replay-preview", "--preview-url", url)
             assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
+            assert fixture.install_suite_environment()[INSTALL_UPDATE_PREVIEW_ENV] == (
+                f"https://{PREVIEW_HOST}{INSTALL_UPDATE_PREVIEW_PATH}"
+            )
             fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
             assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
         assert path.is_socket()
@@ -768,6 +773,22 @@ def test_a_host_that_boots_a_guest_runs_the_complete_glowup(tmp_path: Path) -> N
     assert runner.ran(r"local-release-glowup\.py")
     assert runner.ran(rf"--source-commit {SOURCE_COMMIT}")
     assert runner.ran(rf"{FIXTURE_TLS_DIR_ENV}=/opt/capsem-release-fixture")
+    assert not runner.ran(r"--skip-install")
+
+
+def test_native_install_glowup_forwards_exact_preview_inputs(tmp_path: Path) -> None:
+    runner = RecordingRunner(tmp_path)
+    url = "https://12345678.release-eq7.pages.dev/qualification/exact-package"
+    InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
+        "/src/exact.deb",
+        boots_a_guest=True,
+        fixture_environment={"CAPSEM_RELEASE_AFTER_MANIFEST": "/staged/manifest.json"},
+        preview_arguments=("--replay-preview", "--preview-url", url),
+    )
+
+    assert runner.ran(r"CAPSEM_RELEASE_AFTER_MANIFEST=/staged/manifest\.json")
+    assert runner.ran(rf"--replay-preview --preview-url {re.escape(url)}")
+    assert not runner.ran(FIXTURE_TLS_DIR_ENV)
     assert not runner.ran(r"--skip-install")
 
 

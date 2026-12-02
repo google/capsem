@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from pathlib import Path
 
 from . import referenceimage
@@ -19,7 +20,7 @@ from .proc import Runner
 from .sourcecommit import source_commit_for_checkout
 
 
-def _pairing_inputs(config: GateConfig) -> tuple[tuple[Path, ...], dict[str, str]]:
+def preview_pairing_inputs(config: GateConfig) -> tuple[tuple[Path, ...], dict[str, str]]:
     pairing = config.modules.release_pairing
     sources = (
         pairing.before_manifest,
@@ -46,7 +47,15 @@ def _pairing_inputs(config: GateConfig) -> tuple[tuple[Path, ...], dict[str, str
     publication_base = os.environ.get("CAPSEM_RELEASE_PUBLICATION_BASE", "").strip()
     if publication_base:
         environment["CAPSEM_RELEASE_PUBLICATION_BASE"] = publication_base
-    return tuple(paths), environment
+    return _mount_roots(paths), environment
+
+
+def _mount_roots(paths: Iterable[Path]) -> tuple[Path, ...]:
+    mounts: list[Path] = []
+    for path in sorted(set(paths), key=lambda path: (len(path.parts), path)):
+        if not any(path.is_relative_to(mounted) for mounted in mounts):
+            mounts.append(path)
+    return tuple(mounts)
 
 
 def _run_preview(config: GateConfig, runner: Runner, package: str) -> None:
@@ -54,18 +63,14 @@ def _run_preview(config: GateConfig, runner: Runner, package: str) -> None:
     with transition_preview(settings, config.root) as preview:
         if preview is None:
             raise GateError(f"missing {PREVIEW_URL_ENV} for the planned release preview")
-        inputs, pairing = _pairing_inputs(config)
+        inputs, pairing = preview_pairing_inputs(config)
         archive = config.path(package).resolve(strict=True)
         references = {
             name: str(Path(path).resolve())
             for name, path in referenceimage.environment(config).items()
         }
-        paths = {*inputs, archive, *(Path(path) for path in references.values())}
-        mounts: list[Path] = []
-        for path in sorted(paths, key=lambda path: (len(path.parts), path)):
-            if not any(path.is_relative_to(mounted) for mounted in mounts):
-                mounts.append(path)
-        container = InstallContainer(runner, inputs=tuple(mounts))
+        mounts = _mount_roots((*inputs, archive, *(Path(path) for path in references.values())))
+        container = InstallContainer(runner, inputs=mounts)
         options = container.runtime_options()
         if not container.boots_a_guest:
             raise GateError("installed release preview requires a native Linux guest")

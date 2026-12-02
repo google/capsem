@@ -198,7 +198,10 @@ class InstallProof:
             },
         )
 
-    def prove_glowup(self, package: str, *, boots_a_guest: bool, fixture_environment: Mapping[str, str]) -> None:
+    def prove_glowup(
+        self, package: str, *, boots_a_guest: bool, fixture_environment: Mapping[str, str],
+        preview_arguments: tuple[str, ...] = (),
+    ) -> None:
         """Install, channel switch, and upgrade against the installed package.
 
         Without a bootable guest this still proves Linux package and channel
@@ -226,6 +229,8 @@ class InstallProof:
         )
         if self._pairing is not None:
             glowup += " " + shlex.join(self._pairing.arguments())
+        if preview_arguments:
+            glowup += " " + shlex.join(preview_arguments)
         self._docker.shell(
             self._container,
             glowup if boots_a_guest else f"{glowup} --skip-install",

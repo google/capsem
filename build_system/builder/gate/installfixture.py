@@ -28,6 +28,10 @@ from .productschema import InstallConfig
 _FIXTURE_FILES = (HOSTNAME_FILE, CERTIFICATE_FILE, PRIVATE_KEY_FILE)
 PREVIEW_URL_ENV = "CAPSEM_RELEASE_PREVIEW_URL"
 PREVIEW_SOCKET_ENV = "CAPSEM_RELEASE_PREVIEW_SOCKET"
+INSTALL_PREVIEW_URL_ENV = "CAPSEM_INSTALL_PREVIEW_URL"
+INSTALL_PREVIEW_SOCKET_ENV = "CAPSEM_INSTALL_PREVIEW_SOCKET"
+INSTALL_UPDATE_PREVIEW_ENV = "CAPSEM_INSTALL_UPDATE_PREVIEW_URL"
+INSTALL_UPDATE_PREVIEW_PATH = "/qualification/install-update-080"
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,10 @@ class PreviewInstallFixture:
             "NO_PROXY": "127.0.0.1,localhost",
             "no_proxy": "127.0.0.1,localhost",
         }
+
+    def install_suite_environment(self) -> dict[str, str]:
+        base = preview_base(self.url)._replace(path=INSTALL_UPDATE_PREVIEW_PATH).geturl()
+        return {**self.environment(), INSTALL_UPDATE_PREVIEW_ENV: base}
 
     def options(self) -> tuple[str, ...]:
         return ()
@@ -132,12 +140,18 @@ class InstallFixture:
 
 
 @contextmanager
-def transition_preview(settings: InstallConfig, checkout: Path) -> Iterator[PreviewInstallFixture | None]:
-    url = os.environ.get(PREVIEW_URL_ENV)
-    supplied = os.environ.get(PREVIEW_SOCKET_ENV)
+def transition_preview(
+    settings: InstallConfig,
+    checkout: Path,
+    *,
+    url_variable: str = PREVIEW_URL_ENV,
+    socket_variable: str = PREVIEW_SOCKET_ENV,
+) -> Iterator[PreviewInstallFixture | None]:
+    url = os.environ.get(url_variable)
+    supplied = os.environ.get(socket_variable)
     if not url:
         if supplied:
-            raise GateError(f"install preview socket requires {PREVIEW_URL_ENV}")
+            raise GateError(f"install preview socket requires {url_variable}")
         yield None
         return
     if supplied:

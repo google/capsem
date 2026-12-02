@@ -1435,6 +1435,16 @@ For the native transition gate, pass the immutable Pages deployment URL as
 verifies the snapshot, and runs the installed updater in its network-isolated
 Debian container. To use an existing relay, also set
 `CAPSEM_RELEASE_PREVIEW_SOCKET` to its private socket path.
+For the install suite, pass the prepared package pairing as
+`CAPSEM_INSTALL_PREVIEW_URL` with the exact pairing inputs from
+`local-release-glowup.py --help`. The deployment must also include the
+synthetic updater cases under `/qualification/install-update-080` on the same
+origin. Prepare those files with `PYTHONPATH=tests uv run --project build_system
+--frozen python -m helpers.install_update_publisher --preview-url <fixture-url>
+--output <directory>`. The install container uses one private relay for both
+sets of documents and checks their bytes before running the corresponding CLI
+tests. The synthetic installer payloads exercise digest checks and the package
+manager invocation without changing the host's installed package.
 The same preview URL selects the sealed install proof for a manifest-selected
 package under `qualify-binaries` or activation-ready `qualify-assets`. Those
 commands use the release lane's exact before and candidate inputs and mount
