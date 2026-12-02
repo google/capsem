@@ -1441,7 +1441,10 @@ commands use the release lane's exact before and candidate inputs and mount
 them read-only.
 When the channels share the same package bytes, the replay switches back to
 the starting channel and then reapplies the candidate. Doctor and Winterfell
-verify both states. The installed CLI also refreshes a corporate manifest in
+verify both states. Before each switch, the installed CLI checks the alternate
+channel over HTTPS, verifies the reported package and runtime, and refuses
+an HTTP channel catalog. Both checks preserve the installed manifest. The
+installed CLI also refreshes a corporate manifest in
 an isolated home and must refuse a public channel switch and a different
 manifest source while retaining the exact corporate manifest.
 

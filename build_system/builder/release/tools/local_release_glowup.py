@@ -542,7 +542,7 @@ def exact_glowup_report(
         transitions=transitions,
         expected_transitions=expected_transitions,
     )
-    report["adapter_evidence"] = {
+    adapter_evidence: dict[str, object] = {
         "base_url": base_url,
         "release_pairing": {
             "kind": exact_pairing.transition.value,
@@ -565,15 +565,16 @@ def exact_glowup_report(
         },
     }
     if exact_evidence.channel_roundtrip:
-        report["adapter_evidence"]["channel_roundtrip"] = list(exact_evidence.channel_roundtrip)
+        adapter_evidence["channel_roundtrip"] = list(exact_evidence.channel_roundtrip)
     if exact_evidence.corporate_channel_lock is not None:
-        report["adapter_evidence"]["corporate_channel_lock"] = json.loads(
+        adapter_evidence["corporate_channel_lock"] = json.loads(
             exact_evidence.corporate_channel_lock.read_bytes()
         )
     if exact_evidence.candidate_apply is not None:
-        report["adapter_evidence"]["explicit_apply"] = json.loads(
+        adapter_evidence["explicit_apply"] = json.loads(
             exact_evidence.candidate_apply.read_text(encoding="utf-8")
         )
+    report["adapter_evidence"] = adapter_evidence
     return report
 
 
@@ -1942,6 +1943,14 @@ def _run_exact_channel_roundtrip(
     probes = installed_probe.exact_installed_probe_shell(evidence_dir)
     rows = []
     for label, previous, selected, source, manifest in switches:
+        checked = installed_probe.prove_installed_channel_check(
+            channel=selected.channel,
+            source=source,
+            catalog_url=transport.channel_catalog_url,
+            loopback_catalog_url=f"{PREVIEW_ARTIFACT_BASE}/channels.json",
+            manifest=manifest,
+            package_version=selected.package_version,
+        )
         marker = evidence_dir / f"{label}-audit-line"
         verdict = evidence_dir / f"{label}-transition.json"
         digest = file_sha256(manifest)
@@ -1981,7 +1990,7 @@ probe_installed_transition {label} \
                 evidence_dir / f"{label}-winterfell.json", "capsem.installed_winterfell.v1"
             ),
         )
-        row.update(manifest_url=source, manifest_sha256=digest)
+        row.update(manifest_url=source, manifest_sha256=digest, update_check=checked)
         rows.append(row)
     return tuple(rows)
 

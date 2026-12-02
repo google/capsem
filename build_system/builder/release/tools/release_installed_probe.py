@@ -153,6 +153,79 @@ def prove_corporate_channel_lock(
     }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def prove_installed_channel_check(
+    *,
+    channel: str,
+    source: str,
+    catalog_url: str,
+    loopback_catalog_url: str,
+    manifest: Path,
+    package_version: str,
+) -> dict[str, object]:
+    """Check the selected HTTPS manifest without activating it."""
+    installed = Path.home() / ".capsem"
+    candidate_bytes = manifest.read_bytes()
+    candidate_digest = sha256(candidate_bytes).hexdigest()
+    candidate_runtime = json.loads(candidate_bytes)["runtime"]["revision"]
+    authority_fields = (
+        "origin", "manifest_url", "channel", "channel_kind", "channel_locked", "package_version"
+    )
+    with tempfile.TemporaryDirectory(prefix=".capsem-check-", dir=installed.parent) as root:
+        home = Path(root)
+        assets = home / "assets"
+        assets.mkdir()
+        local_manifest = assets / "manifest.json"
+        metadata_path = assets / "manifest-metadata.json"
+        for path in (local_manifest, metadata_path):
+            shutil.copy2(installed / "assets" / path.name, path)
+        installed_bytes = local_manifest.read_bytes()
+        original = json.loads(metadata_path.read_bytes())
+        environment = {
+            **os.environ,
+            "CAPSEM_HOME": root,
+            "CAPSEM_RUN_DIR": str(home / "run"),
+        }
+        command = [str(installed / "bin" / "capsem"), "update", "--check", "--channel", channel]
+        result = subprocess.run(
+            command, env={**environment, "CAPSEM_RELEASE_CHANNELS_URL": catalog_url},
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+        if result.returncode != 0:
+            raise SystemExit(f"installed check for {channel} failed: {result.stderr}")
+        checked_bytes = metadata_path.read_bytes()
+        checked = json.loads(checked_bytes)
+        if (
+            checked.get("checked_url") != source
+            or checked.get("validation_status") != "valid"
+            or checked.get("channel_hash") != candidate_digest
+            or checked.get("latest_version") != package_version
+            or checked.get("latest_assets") != candidate_runtime
+            or any(checked.get(key) != original.get(key) for key in authority_fields)
+            or local_manifest.read_bytes() != installed_bytes
+        ):
+            raise SystemExit(f"installed check did not report the exact {channel} manifest without applying it")
+        rejected = subprocess.run(
+            command, env={**environment, "CAPSEM_RELEASE_CHANNELS_URL": loopback_catalog_url},
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if (
+            rejected.returncode == 0
+            or "release authority requires HTTPS" not in rejected.stderr
+            or metadata_path.read_bytes() != checked_bytes
+            or local_manifest.read_bytes() != installed_bytes
+        ):
+            raise SystemExit("installed check did not reject the HTTP catalog with state intact")
+
+    return {
+        "manifest_url": source,
+        "manifest_sha256": candidate_digest,
+        "latest_version": package_version,
+        "latest_assets": candidate_runtime,
+        "installed_manifest_sha256": sha256(installed_bytes).hexdigest(),
+        "http_catalog": "rejected",
+    }
+
+
 def exact_installed_probe_shell(evidence_dir: Path) -> str:
     return f"""CAPSEM_BIN="$HOME/.capsem/bin/capsem"
 CAPSEM_HOME_DIR="$HOME/.capsem"
