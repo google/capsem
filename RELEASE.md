@@ -1435,6 +1435,10 @@ For the native transition gate, pass the immutable Pages deployment URL as
 verifies the snapshot, and runs the installed updater in its network-isolated
 Debian container. To use an existing relay, also set
 `CAPSEM_RELEASE_PREVIEW_SOCKET` to its private socket path.
+The same preview URL selects the sealed install proof for a manifest-selected
+package under `qualify-binaries` or activation-ready `qualify-assets`. Those
+commands use the release lane's exact before and candidate inputs and mount
+them read-only.
 When the channels share the same package bytes, the replay switches back to
 the starting channel and then reapplies the candidate. Doctor and Winterfell
 verify both states. The installed CLI also refreshes a corporate manifest in

@@ -143,6 +143,20 @@ BINARY = qualification_for(CONFIG, environment(INPUT_DIR, PACKAGE))
 RUNTIME_LANE = qualification_for(CONFIG, environment(INPUT_DIR, PACKAGE, RUNTIME))
 
 
+@pytest.mark.parametrize("qualification", [BINARY, RUNTIME_LANE])
+def test_a_pulled_release_preview_uses_the_sealed_install_image(monkeypatch, qualification) -> None:
+    from capsem_builder.gate.installfixture import PREVIEW_URL_ENV
+
+    monkeypatch.setenv(
+        PREVIEW_URL_ENV, "https://1234abcd.release-eq7.pages.dev/qualification/test-fixture"
+    )
+    preview = planned("test-glowup", qualification)
+
+    assert "prove the selected release package with the exact HTTPS preview" in preview
+    assert "build the network-denied install qualification image" in preview
+    assert "--package-ready" not in preview
+
+
 def test_a_local_run_builds_both_families() -> None:
     artifacts = planned("test-artifacts", LOCAL)
     glowup = planned("test-glowup", LOCAL)

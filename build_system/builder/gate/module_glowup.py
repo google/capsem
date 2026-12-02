@@ -6,6 +6,8 @@ the local lane builds one per architecture and proves that.
 
 from __future__ import annotations
 
+import os
+
 from . import (
     crosscompile,
     host,
@@ -24,7 +26,9 @@ from .command import GateCommand
 from .config import GateConfig
 from .content import LocalInstallContent, RuntimeContent
 from .execution import Kind, Needs, Speed, Step, step
+from .installfixture import PREVIEW_URL_ENV
 from .opacity import CallJustification, OpaqueKind, machine_effects
+from .pairedpreview import install_preview_step
 from .plan import Plan
 from .qualification import Qualification
 from .testmodules import InWorkspace
@@ -36,16 +40,7 @@ class GlowupModule(
     name="test-glowup",
     help="build the release packages and prove an install upgrades cleanly",
 ):
-    """The end of the gate, and the only part that installs anything.
-
-    Two shapes again. A release lane arrives with the publishable package
-    already built and proves its exact public-before to candidate transition.
-
-    A local run builds both architectures first, and on macOS also builds,
-    signs and installs the real `.pkg` inside a disposable Tart VM -- the one
-    proof a hosted macOS runner cannot make, because it cannot nest Apple
-    Virtualization.framework.
-    """
+    """Prove a selected package or build and prove the local native packages."""
 
     uses_qualification = True
     outside_egress = True
@@ -85,7 +80,10 @@ def glowup(
     if qualification.pulled:
         content = staged or RuntimeContent.standalone(config)
         native = managedrestart.fragment(plan, config, after=after, content=content)
-        return pulled_package(phase, config, qualification, (*after, native), content)
+        preview_image = installplan.fragment(plan, config) if os.environ.get(PREVIEW_URL_ENV) else None
+        return pulled_package(
+            phase, config, qualification, (*after, native), content, preview_image=preview_image
+        )
     content = local_content or RuntimeContent.standalone(config)
     return _build_and_prove(
         plan,
@@ -130,16 +128,9 @@ def pulled_package(
     work_dir: str | None = None,
     skip_install: bool = False,
     pairing: dict[str, str] | None = None,
+    preview_image: Step | None = None,
 ) -> Step:
-    """Prove the publishable package's one exact release transition.
-
-    Public because `module_rehearsal` runs exactly this against a cohort the
-    local lane fabricated from its own build. Not copied there: a rehearsal of
-    a different sequence rehearses nothing, and the whole reason it exists is
-    that these four steps had never run outside a release dispatch. Only the
-    two work directories differ, so that a rehearsal and a real lane on the
-    same machine cannot land in one another's scratch.
-    """
+    """Share input verification and platform checks between installed proofs and rehearsals."""
     glowup_dir = work_dir or config.modules.glowup_work_dir
     verified = phase.add(
         _content_step(config, content, arches=(config.host_arch(),)),
@@ -153,6 +144,12 @@ def pulled_package(
         platformproof.platform_step(config, qualification.package),
         after=(verified,),
     )
+    if preview_image is not None:
+        assert qualification.package is not None
+        return phase.add(
+            install_preview_step(config, qualification.package),
+            after=(supported, preview_image),
+        )
     return phase.add(
         _glowup_step(
             config,
