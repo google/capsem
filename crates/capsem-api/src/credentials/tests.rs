@@ -37,3 +37,16 @@ fn injection_contract_defaults_to_file_and_never_debugs_material() {
     assert_eq!(encoded["storage"], "memory");
     assert_eq!(encoded.as_object().unwrap().len(), 2);
 }
+
+#[test]
+fn injection_routes_and_serialization_use_the_same_provider_names() {
+    for provider in [
+        CredentialInjectProvider::Anthropic,
+        CredentialInjectProvider::Google,
+        CredentialInjectProvider::Openai,
+        CredentialInjectProvider::Github,
+        CredentialInjectProvider::Mcp,
+    ] {
+        assert_eq!(serde_json::to_value(provider).unwrap(), provider.as_str());
+    }
+}

@@ -1,6 +1,78 @@
 use super::*;
 
 #[test]
+fn credential_failures_keep_their_stable_gateway_error_codes() {
+    use connections::CredentialErrorCode;
+    use files::ErrorCode;
+
+    let errors = [
+        CredentialErrorCode::ConfigurationRequired,
+        CredentialErrorCode::UnsupportedCapability,
+        CredentialErrorCode::UnknownScopeProfile,
+        CredentialErrorCode::PolicyDenied,
+        CredentialErrorCode::ScopeDenied,
+        CredentialErrorCode::ConnectionUnavailable,
+        CredentialErrorCode::ReauthRequired,
+        CredentialErrorCode::StorageUnavailable,
+        CredentialErrorCode::StorageCommitFailed,
+        CredentialErrorCode::TransactionExpired,
+        CredentialErrorCode::TransactionCancelled,
+        CredentialErrorCode::InvalidCallback,
+        CredentialErrorCode::ProviderRejected,
+        CredentialErrorCode::ProviderTimeout,
+        CredentialErrorCode::OwnerChanged,
+        CredentialErrorCode::SessionUnavailable,
+        CredentialErrorCode::GrantUnavailable,
+        CredentialErrorCode::RequestConflict,
+        CredentialErrorCode::RevocationPending,
+    ];
+    for error in errors {
+        let expected = serde_json::to_value(error).unwrap();
+        let gateway = ErrorCode::from(error);
+        assert_eq!(serde_json::to_value(gateway).unwrap(), expected);
+    }
+}
+
+#[test]
+fn omitted_history_options_include_both_layers_and_use_a_bounded_default() {
+    use history::{HistoryLayer, HistoryLayerFilter, HistoryQuery};
+
+    let default: HistoryQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(default.limit, 500);
+    assert_eq!(default.offset, 0);
+    assert!(default.layer.includes(HistoryLayer::Exec));
+    assert!(default.layer.includes(HistoryLayer::Audit));
+    assert!(HistoryLayerFilter::Exec.includes(HistoryLayer::Exec));
+    assert!(!HistoryLayerFilter::Exec.includes(HistoryLayer::Audit));
+    assert!(!HistoryLayerFilter::Audit.includes(HistoryLayer::Exec));
+    assert!(HistoryLayerFilter::Audit.includes(HistoryLayer::Audit));
+}
+
+#[test]
+fn exec_response_accepts_legacy_untruncated_output_and_reports_a_retained_prefix() {
+    let mut response = execution::ExecResponse {
+        stdout: execution::ExecOutput::from("retained stdout"),
+        stderr: execution::ExecOutput::from(String::from("retained stderr")),
+        exit_code: 0,
+        truncated: true,
+    };
+    assert!(response.truncation_notice().unwrap().contains("retained prefix"));
+    response.truncated = false;
+    assert!(response.truncation_notice().is_none());
+    let mut wire = serde_json::to_value(response).unwrap();
+    assert_eq!(
+        wire["stdout"],
+        serde_json::json!({"encoding":"utf8", "data":"retained stdout"})
+    );
+    wire.as_object_mut().unwrap().remove("truncated");
+    assert!(
+        !serde_json::from_value::<execution::ExecResponse>(wire)
+            .unwrap()
+            .truncated
+    );
+}
+
+#[test]
 fn existing_update_check_contract_uses_original_typed_request_and_response() {
     let doc = serde_json::to_value(openapi()).unwrap();
     let operation = &doc["paths"]["/update/check"]["post"];
