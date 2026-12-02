@@ -89,6 +89,65 @@ async fn dispatch(mgr: &Arc<RwLock<McpServerManager>>, id: u64, method: Aggregat
 }
 
 #[tokio::test]
+async fn sandbox_catalogs_attempt_only_selected_slots_and_require_a_spawn_capability() {
+    let server = crate::test_support::spawn_recording_mcp_server().await.unwrap();
+    let mut preferred = http_def("selected");
+    preferred.url.clear();
+    preferred.sandbox_slot = Some(0);
+    let mut sibling = preferred.clone();
+    sibling.name = "sibling".into();
+    sibling.sandbox_slot = Some(1);
+    let mut static_server = preferred.clone();
+    static_server.name = "builtin".into();
+    static_server.sandbox_slot = None;
+    static_server.url = server.url.clone();
+    let mut manager = McpServerManager::new(vec![preferred, sibling, static_server], reqwest::Client::new());
+    manager.initialize_static().await.unwrap();
+    assert!(manager.is_running("builtin"));
+    assert!(!manager.is_running("selected"));
+    assert!(!manager.is_running("sibling"));
+
+    let manager = RwLock::new(manager);
+    let gate = tokio::sync::Mutex::new(());
+    let selected = AggregatorMethod::CallTool {
+        name: "selected__echo".into(),
+        arguments: serde_json::json!({"message":"selected only"}),
+        timeout_ms: Some(5_000),
+    };
+    start_sandbox_servers(&manager, &gate, &selected).await;
+    {
+        let current = manager.read().unwrap();
+        assert!(!current.is_running("selected"));
+        assert!(!current.is_running("sibling"));
+        assert!(current.pending_sandbox(Some("selected")).is_none());
+        assert!(current.pending_sandbox(Some("sibling")).is_some());
+    }
+
+    start_sandbox_servers(&manager, &gate, &AggregatorMethod::ListTools).await;
+    {
+        let mut current = manager.write().unwrap();
+        assert!(!current.is_running("sibling"));
+        assert!(current.pending_sandbox(Some("sibling")).is_none());
+        assert!(current.update_sandbox_enabled(&[false]).is_err());
+        assert!(current.definitions()[0].enabled);
+        current.update_sandbox_enabled(&[false, true]).unwrap();
+        assert!(!current.is_running("selected"));
+        assert!(current.pending_sandbox(Some("selected")).is_none());
+        let names: Vec<_> = current
+            .tool_catalog()
+            .iter()
+            .map(|tool| tool.namespaced_name.as_str())
+            .collect();
+        assert_eq!(names, ["builtin__echo"]);
+        current.update_sandbox_enabled(&[true, true]).unwrap();
+        assert!(!current.is_running("selected"));
+        assert!(current.pending_sandbox(Some("selected")).is_some());
+    }
+    start_sandbox_servers(&manager, &gate, &selected).await;
+    assert!(!manager.read().unwrap().is_running("selected"));
+}
+
+#[tokio::test]
 async fn tool_dispatch_returns_the_upstream_result_with_its_request_id() {
     let server = crate::test_support::spawn_recording_mcp_server().await.unwrap();
     let mut def = http_def("recording");
