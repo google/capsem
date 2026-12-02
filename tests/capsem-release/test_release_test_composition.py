@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yaml
 from capsem_builder.gate import config as _gate_config
+from capsem_builder.gate.pairedpreview import preview_pairing_inputs
 from capsem_builder.gate.tools.ci import justfile_graph as GRAPH
 from capsem_builder.release.tools import local_release_glowup
 from helpers.workflow_contract import (
@@ -481,7 +482,7 @@ def test_modules_retain_complete_named_quality_gates() -> None:
         "build_system/scripts/test/injection_test.py",
         "build_system/scripts/test/integration_test.py",
         "test_capsem_bench_baseline.py",
-        "build_system/scripts/release/local-release-glowup.py",
+        "prove the selected release package with the exact HTTPS preview",
         "install the exact package and prove the installed product",
         "tests/capsem-build-chain/",
         "tests/capsem-release/",
@@ -710,32 +711,51 @@ def test_standalone_functional_scripts_use_the_project_python() -> None:
             assert f"python3 {script}" not in planned
 
 
-def test_release_glowup_consumes_the_exact_pairing_environment() -> None:
-    runner = _all_modules()
+def test_release_glowup_consumes_the_exact_pairing_environment(tmp_path, monkeypatch) -> None:
     owner = Path(local_release_glowup.__file__).read_text(encoding="utf-8")
+    tmp_path = tmp_path.resolve()
+    before_inputs = tmp_path / "before"
+    after_inputs = tmp_path / "after"
+    before_inputs.mkdir()
+    after_inputs.mkdir()
+    before_manifest = before_inputs / "manifest.json"
+    after_manifest = after_inputs / "manifest.json"
+    before_package = tmp_path / "baseline.deb"
+    for artifact in (before_manifest, after_manifest, before_package):
+        artifact.touch()
 
-    assert "build_system/scripts/release/local-release-glowup.py" in runner
-    for variable in (
-        "CAPSEM_RELEASE_CHANNEL",
-        "CAPSEM_RELEASE_TRANSITION",
-        "CAPSEM_RELEASE_BEFORE_MANIFEST",
-        "CAPSEM_RELEASE_AFTER_MANIFEST",
-        "CAPSEM_RELEASE_BEFORE_PACKAGE",
-        "CAPSEM_RELEASE_BEFORE_INPUTS",
-        "CAPSEM_RELEASE_AFTER_INPUTS",
-    ):
-        assert variable in owner
+    environment = CONFIG.modules.release_pairing.runtime(
+        channel="stable",
+        baseline_channel="stable",
+        transition="auto",
+        before_manifest=before_manifest,
+        after_manifest=after_manifest,
+        before_release_inputs=before_inputs,
+        after_release_inputs=after_inputs,
+    )
+    environment["CAPSEM_RELEASE_BEFORE_PACKAGE"] = str(before_package)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("CAPSEM_RELEASE_CANDIDATE_RUNTIME_PUBLICATION", raising=False)
+    monkeypatch.delenv("CAPSEM_RELEASE_PUBLICATION_BASE", raising=False)
+
+    mounts, forwarded = preview_pairing_inputs(CONFIG)
+    assert forwarded == environment
+    assert set(mounts) == {before_inputs, after_inputs, before_package}
+    assert all(name in owner for name in environment)
     assert "validate_exact_release_pairing(args)" in owner
 
 
 def test_release_glowup_runs_one_exact_candidate_transition() -> None:
     """The exact pairing is the release transition; do not prove a second,
     synthetic candidate-to-itself channel switch in the hosted lane."""
-    glowup = _planned("test-glowup", BINARY_LANE)
+    plan = _plan("test-glowup", BINARY_LANE)
+    glowup = plan.describe()
 
-    assert glowup.count("build_system/scripts/release/local-release-glowup.py") == 1
-    assert "--work-dir cache/target/release/staging/module-glowup" in glowup
-    assert "glowup.channel-switch" not in glowup
+    assert plan.labels.count("glowup.package") == 1
+    assert "install.image-smoke" in _prerequisites(plan, "glowup.package")
+    assert glowup.count("prove the selected release package with the exact HTTPS preview") == 1
+    assert "glowup.channel-switch" not in plan.labels
     assert "cache/target/release/staging/module-channel-switch" not in glowup
 
 
