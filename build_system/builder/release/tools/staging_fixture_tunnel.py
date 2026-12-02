@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import re
 import select
 import signal
 import socket
@@ -17,13 +18,30 @@ import stat
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import ParseResult, urlparse
 
 PREVIEW_HOST = "staging.release-eq7.pages.dev"
 PREVIEW_PORT = 443
+RELAY_PORT = 48762
+PREVIEW_PROXY = f"http://127.0.0.1:{RELAY_PORT}"
 CONNECT_LINE = f"CONNECT {PREVIEW_HOST}:{PREVIEW_PORT} HTTP/1.1".encode("ascii")
 HEADER_LIMIT = 8192
 CONNECT_TIMEOUT = 8
 IDLE_TIMEOUT = 30
+
+
+def preview_base(value: str) -> ParseResult:
+    parsed = urlparse(value.rstrip("/"))
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != PREVIEW_HOST
+        or parsed.query
+        or parsed.fragment
+        or parsed.params
+        or not re.fullmatch(r"/qualification/[a-z0-9][a-z0-9_-]{0,63}", parsed.path)
+    ):
+        raise ValueError(f"release fixture preview must use https://{PREVIEW_HOST}/qualification/<id>")
+    return parsed
 
 
 def _forward(left: socket.socket, right: socket.socket) -> None:

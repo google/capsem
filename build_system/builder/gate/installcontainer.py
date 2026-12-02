@@ -18,7 +18,7 @@ from . import host, installimage
 from .content import InstallContent, SelectedInstallContent
 from .docker import Docker, Mount
 from .errors import GateError
-from .installfixture import InstallFixture
+from .installfixture import InstallFixture, PreviewInstallFixture
 from .proc import Runner
 from .productschema import InstallConfig
 
@@ -102,11 +102,20 @@ class InstallContainer:
         self._rosetta_required = False
         self._runtime_user_devices: tuple[str, ...] = ()
         self.boots_a_guest = False
-        self._release_fixture: InstallFixture | None = None
+        self._release_fixture: InstallFixture | PreviewInstallFixture | None = None
 
-    def require_release_fixture(self) -> None:
-        """Collect only the dedicated HTTPS fixture inputs for installed tests."""
-        self._release_fixture = InstallFixture.require(self._settings, self._config.root)
+    def require_release_fixture(self, *, allow_preview: bool = False) -> None:
+        """Select the HTTPS fixture for the installed proof being run."""
+        preview = (
+            PreviewInstallFixture.configured(self._settings, self._config.root)
+            if allow_preview else None
+        )
+        self._release_fixture = preview or InstallFixture.require(self._settings, self._config.root)
+
+    def release_fixture_arguments(self) -> tuple[str, ...]:
+        if isinstance(self._release_fixture, PreviewInstallFixture):
+            return ("--replay-preview", "--preview-url", self._release_fixture.url)
+        return ()
 
     def release_fixture_environment(self) -> dict[str, str]:
         return self._release_fixture.environment() if self._release_fixture else {}

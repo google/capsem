@@ -1430,6 +1430,12 @@ port 48761. The manifests bind those artifacts by digest. Pass `--verify-preview
 when preparing the same pairing to verify that the deployed HTTPS preview
 serves the exact catalogs and manifests.
 
+For the native transition gate, start `staging_fixture_tunnel.py host` with a
+socket in a private runner directory. Pass that socket path as
+`CAPSEM_RELEASE_PREVIEW_SOCKET` and the deployed snapshot URL as
+`CAPSEM_RELEASE_PREVIEW_URL`. The gate verifies the snapshot through the relay
+and runs the installed updater in its network-isolated Debian container.
+
 An empty first-party bootstrap source is not a successful installed state and
 MUST NOT be inserted into this transition list merely to manufacture an upgrade.
 The first activated runtime of a channel is proved as a fresh candidate

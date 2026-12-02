@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import socket
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,12 @@ from capsem_builder.gate.content import LocalInstallContent, RuntimeContent, Sel
 from capsem_builder.gate.docker import Docker
 from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.install import InstallGate
+from capsem_builder.gate.installcontainer import InstallContainer
+from capsem_builder.gate.installfixture import (
+    PREVIEW_SOCKET_ENV,
+    PREVIEW_URL_ENV,
+    PreviewInstallFixture,
+)
 from capsem_builder.gate.installproof import InstallProof
 from capsem_builder.gate.releaseauthoring import author_binary_graph, author_native_candidate
 from capsem_builder.gate.releasegraph import ReleaseGraph
@@ -34,6 +41,11 @@ from capsem_builder.release.tools.release_fixture_server import (
     FIXTURE_TLS_DIR_ENV,
     HOSTNAME_FILE,
     PRIVATE_KEY_FILE,
+)
+from capsem_builder.release.tools.staging_fixture_tunnel import (
+    PREVIEW_HOST,
+    PREVIEW_PROXY,
+    RELAY_PORT,
 )
 from helpers.gate import RecordingRunner
 from runtime_content import materialize_required_artifacts
@@ -331,6 +343,35 @@ def test_missing_https_fixture_fails_before_starting_the_container(
         built.run()
 
     assert not runner.ran(r"docker run")
+
+
+def test_exact_transition_can_mount_the_private_preview_relay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
+    tmp_path.chmod(0o700)
+    path = tmp_path / "staging.sock"
+    url = f"https://{PREVIEW_HOST}/qualification/test-fixture"
+    monkeypatch.setenv(PREVIEW_URL_ENV, url)
+    runner = RecordingRunner(PROJECT_ROOT)
+    container = InstallContainer(runner)
+    with pytest.raises(GateError, match=PREVIEW_SOCKET_ENV):
+        container.require_release_fixture(allow_preview=True)
+    monkeypatch.setenv(PREVIEW_SOCKET_ENV, str(path))
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(path))
+        path.chmod(0o600)
+        container.require_release_fixture(allow_preview=True)
+        fixture = PreviewInstallFixture.configured(INSTALL, PROJECT_ROOT)
+        assert fixture is not None
+        mount, = fixture.mounts()
+        assert (mount.source, mount.options) == (str(path), "ro")
+        assert container.release_fixture_arguments() == ("--replay-preview", "--preview-url", url)
+        assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
+        fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
+        assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
+        with pytest.raises(GateError, match=FIXTURE_TLS_DIR_ENV):
+            container.require_release_fixture()
 
 
 def test_the_graph_exists_before_anything_points_at_it(

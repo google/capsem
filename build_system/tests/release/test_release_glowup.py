@@ -8,6 +8,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from capsem_builder.release.tools import (
     release_first_release,
     release_glowup,
     release_transition,
+    staging_fixture_tunnel,
     verify_installed_release,
 )
 
@@ -1376,7 +1378,7 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
     assert candidates.incompatible_manifest.read_bytes() != transport.after_manifest.read_bytes()
 
     preview = tmp_path / "preview"
-    url = f"https://{module.PREVIEW_HOST}/qualification/test-fixture"
+    url = f"https://{staging_fixture_tunnel.PREVIEW_HOST}/qualification/test-fixture"
     module.stage_exact_release_preview(
         pairing, output=preview, architecture="arm64", preview_url=url
     )
@@ -1391,7 +1393,7 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
     for name, original in expected.items():
         snapshot = publisher / name
         catalog_path = snapshot / "channels.json"
-        manifest_path = snapshot / "assets/nightly/manifest.json"
+        manifest_path = snapshot / "assets" / "nightly" / "manifest.json"
         contents = manifest_path.read_bytes()
         assert contents == original.read_bytes().replace(
             b"http://127.0.0.1:8765", module.PREVIEW_ARTIFACT_BASE.encode()
@@ -1441,10 +1443,12 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
         pytest.param(2, id="failure"),
     ),
 )
+@pytest.mark.parametrize("preview", [False, True])
 def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fail_call: int | None,
+    preview: bool,
 ) -> None:
     module = _load_local_glowup()
     before_package = tmp_path / "Capsem_1.5.99_amd64.deb"
@@ -1554,6 +1558,15 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
         before_package=before_package,
         after_package=after_package,
     )
+    origin = f"https://{staging_fixture_tunnel.PREVIEW_HOST}/qualification/test-fixture"
+    if preview:
+        transport = replace(
+            transport,
+            preview=origin,
+            before_manifest_url=f"{origin}/baseline/assets/nightly/manifest.json",
+            current_manifest_url=f"{origin}/candidate/assets/nightly/manifest.json",
+            channel_catalog_url=f"{origin}/candidate/channels.json",
+        )
     calls: list[list[str]] = []
 
     def capture(command: list[str], **_kwargs) -> None:
@@ -1578,6 +1591,24 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
         return
 
     evidence = module.run_exact_installed_glowup(**arguments)
+
+    if preview:
+        scripts = [call[-1] for call in calls[:-1]]
+        for script in scripts:
+            subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+        assert f"{origin}/baseline/channels.json" in scripts[0]
+        assert transport.before_manifest_url in scripts[0]
+        assert transport.current_manifest_url in scripts[1]
+        assert f"{origin}/integrity-rejection/assets/nightly/manifest.json" in scripts[3]
+        assert "observe_update_transition tampered_artifact rejected" in scripts[4]
+        assert transport.current_manifest_url in scripts[5]
+        assert f"{origin}/compatibility-rejection/assets/nightly/manifest.json" in scripts[6]
+        assert "observe_update_transition incompatible_runtime rejected" in scripts[7]
+        assert transport.current_manifest_url in scripts[8]
+        assert "probe_installed_transition rejection-preserved" in scripts[9]
+        assert current_manifest.read_bytes() == before_manifest.read_bytes()
+        assert calls[-1] == AUTOMATIC_UPDATE_POLL_CLEANUP
+        return
 
     assert len(calls) == 7
     assert calls[-1] == AUTOMATIC_UPDATE_POLL_CLEANUP
@@ -1872,6 +1903,7 @@ def test_exact_installed_transition_rows_require_real_probe_reports(tmp_path: Pa
         after_manifest=after_manifest,
         current_manifest_url=source,
         before_manifest_url=before_source,
+        rejection_source=lambda _scenario: source,
     )
     evidence = module.ExactInstalledGlowupEvidence(
         fresh_transition=tmp_path / "fresh-transition.json",

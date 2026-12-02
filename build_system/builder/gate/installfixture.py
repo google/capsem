@@ -1,5 +1,7 @@
-"""Mount the dedicated HTTPS fixture and hand private copies to the proof user."""
+"""Provide authenticated publisher metadata to the sealed install proof."""
 
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,11 +12,74 @@ from ..release.tools.release_fixture_server import (
     PRIVATE_KEY_FILE,
     ReleaseFixtureTLS,
 )
+from ..release.tools.staging_fixture_tunnel import PREVIEW_PROXY, RELAY_PORT, preview_base
 from .docker import Docker, Mount
 from .errors import GateError
 from .productschema import InstallConfig
 
 _FIXTURE_FILES = (HOSTNAME_FILE, CERTIFICATE_FILE, PRIVATE_KEY_FILE)
+PREVIEW_URL_ENV = "CAPSEM_RELEASE_PREVIEW_URL"
+PREVIEW_SOCKET_ENV = "CAPSEM_RELEASE_PREVIEW_SOCKET"
+
+
+@dataclass(frozen=True)
+class PreviewInstallFixture:
+    url: str
+    socket: Mount
+    relay: Path
+
+    @classmethod
+    def configured(cls, settings: InstallConfig, checkout: Path) -> "PreviewInstallFixture | None":
+        url = os.environ.get(PREVIEW_URL_ENV)
+        supplied = os.environ.get(PREVIEW_SOCKET_ENV)
+        if not url and not supplied:
+            return None
+        if not url or not supplied:
+            raise GateError(f"install preview requires {PREVIEW_URL_ENV} and {PREVIEW_SOCKET_ENV}")
+        path = Path(supplied)
+        try:
+            url = preview_base(url).geturl()
+            if path.is_symlink():
+                raise ValueError("the preview socket must be a direct path")
+            path = path.resolve(strict=True)
+            owner = path.stat()
+            parent = path.parent.stat()
+            if (
+                not stat.S_ISSOCK(owner.st_mode)
+                or owner.st_uid != os.getuid()
+                or stat.S_IMODE(owner.st_mode) != 0o600
+                or parent.st_uid != os.getuid()
+                or stat.S_IMODE(parent.st_mode) != 0o700
+                or path.is_relative_to(checkout.resolve())
+            ):
+                raise ValueError("the staging relay requires a private socket outside the source checkout")
+        except (OSError, ValueError) as error:
+            raise GateError(f"invalid release fixture preview: {error}") from error
+        target = Path(settings.release_fixture_input_mount) / "staging.sock"
+        relay = Path(settings.mount) / "build_system/builder/release/tools/staging_fixture_tunnel.py"
+        return cls(url, Mount.generated(str(path), str(target)), relay)
+
+    def environment(self) -> dict[str, str]:
+        return {
+            "CAPSEM_DEB_INSTALLED": "1",
+            "HTTPS_PROXY": PREVIEW_PROXY,
+            "https_proxy": PREVIEW_PROXY,
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+        }
+
+    def options(self) -> tuple[str, ...]:
+        return ()
+
+    def mounts(self) -> tuple[Mount, ...]:
+        return (self.socket,)
+
+    def install(self, docker: Docker, container: str, user: str) -> None:
+        docker.exec(
+            container,
+            ["python3", str(self.relay), "relay", self.socket.target, "--port", str(RELAY_PORT)],
+            detach=True,
+        )
 
 
 @dataclass(frozen=True)

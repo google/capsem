@@ -18,6 +18,7 @@ it, as it does in the release lane.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 
 from . import config as gate_config
@@ -154,7 +155,7 @@ class TransitionGate:
                 "The public channel publishes no package yet; nothing to update from."
             )
             return
-        self._container.require_release_fixture()
+        self._container.require_release_fixture(allow_preview=True)
         # Under the install proof's evidence root, which the container mounts
         # at its own address; the work directory is the proof's own, owned
         # path. This container runs after that proof's container is gone.
@@ -197,6 +198,8 @@ class TransitionGate:
             f'--evidence-dir "{evidence}" '
             f"--source-commit {self._source_commit}"
         )
+        if fixture := self._container.release_fixture_arguments():
+            command += " " + shlex.join(fixture)
         Docker(self._runner).shell(
             self._container.name,
             command,

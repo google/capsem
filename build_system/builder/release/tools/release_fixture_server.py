@@ -104,23 +104,25 @@ def handler_for_root(root: Path) -> type[ExactReleaseHandler]:
 
 
 @contextlib.contextmanager
-def serve_release_root(root: Path, *, tls: ReleaseFixtureTLS | None = None) -> Iterator[str]:
-    """Serve one existing root on an ephemeral loopback port."""
+def serve_release_root(
+    root: Path, *, tls: ReleaseFixtureTLS | None = None, port: int = 0
+) -> Iterator[str]:
+    """Serve one existing root on loopback."""
 
     resolved = root.resolve()
     if not resolved.is_dir():
         raise ValueError(f"release fixture root must be a directory: {resolved}")
-    with serve_release_handler(handler_for_root(resolved), tls=tls) as base:
+    with serve_release_handler(handler_for_root(resolved), tls=tls, port=port) as base:
         yield base
 
 
 @contextlib.contextmanager
 def serve_release_handler(
-    handler: type[http.server.BaseHTTPRequestHandler], *, tls: ReleaseFixtureTLS | None = None
+    handler: type[http.server.BaseHTTPRequestHandler], *, tls: ReleaseFixtureTLS | None = None, port: int = 0
 ) -> Iterator[str]:
-    """Serve a release test handler on a single ephemeral loopback origin."""
+    """Serve a release test handler on a single loopback origin."""
     context = tls.context() if tls else None
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         if context is not None:
             server.socket = context.wrap_socket(server.socket, server_side=True)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
