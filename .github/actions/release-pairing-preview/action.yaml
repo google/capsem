@@ -34,7 +34,7 @@ runs:
           --input-deb "$CAPSEM_RELEASE_PACKAGE" \
           --prepare-preview "$work/replay" \
           --preview-url "https://staging.release-eq7.pages.dev$route"
-        mkdir -p "$work/site/qualification"
+        mkdir -p "$work/site${route%/*}"
         mv "$work/replay/publisher" "$work/site$route"
         printf 'branch=%s\nroute=%s\nsite=%s\n' "$branch" "$route" "$work/site" >> "$GITHUB_OUTPUT"
 

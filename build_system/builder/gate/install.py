@@ -17,12 +17,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import cachelayout, installplan, platforminputs, platformproof, referenceimage
+from . import cachelayout, platformproof, referenceimage
 from . import config as gate_config
 from .actions import Call
 from .cachecontrol import CacheControl
-from .command import GateCommand
-from .content import InstallContent, LocalInstallContent, RuntimeContent, SelectedInstallContent
+from .content import InstallContent, SelectedInstallContent
 from .docker import Docker
 from .dockermount import container_path
 from .errors import GateError
@@ -39,7 +38,6 @@ from .installpairing import NativePairing
 from .installproof import InstallProof, macos_report
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
 from .pairedpreview import preview_pairing_inputs
-from .plan import Plan
 from .proc import Runner
 from .releasegraph import ReleaseGraph
 from .sourcecommit import SourceCommit, source_commit_for_checkout
@@ -263,39 +261,6 @@ def install_step(config, *, content: InstallContent):
         needs=frozenset({Needs.DOCKER, Needs.DISK}),
         speed=Speed.SLOW,
     )
-
-
-class InstallCommand(
-    GateCommand,
-    name="install",
-    help="install the exact release package and prove it works",
-):
-    exclusive = True
-
-    @classmethod
-    def add_arguments(cls, parser) -> None:
-        parser.add_argument(
-            "--selected-content-root",
-            help="content root already selected from a release manifest",
-        )
-
-    def plan(self) -> Plan:
-        plan = Plan(self.name)
-        # Own the sealed image prerequisite. In the complete plan this shares
-        # the static preflight step; standalone install builds it once here.
-        image = installplan.fragment(plan, self._config)
-        platforms = plan.shared(platforminputs.prepare_step(self._config))
-        selected = getattr(self._args, "selected_content_root", None)
-        if selected:
-            root = Path(selected)
-            root = root if root.is_absolute() else self._config.path(str(root))
-            content: InstallContent = SelectedInstallContent(
-                RuntimeContent.isolated(self._config, root)
-            )
-        else:
-            content = LocalInstallContent(RuntimeContent.standalone(self._config))
-        plan.add(install_step(self._config, content=content), after=(image, platforms))
-        return plan
 
 
 def _install(context, *, content: InstallContent) -> None:
