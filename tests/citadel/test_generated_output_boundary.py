@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from capsem_builder.cache.config import load_paths
 from helpers import failures
+from helpers.source_modes import path_is_gitignored
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = Path(__file__).with_name("generated_output_debt.toml")
@@ -214,7 +215,7 @@ def _observe(probes: list[str]) -> Observed:
     tracked = tuple(_git("ls-files"))
     sources = _text_sources(list(tracked))
     subject = tuple(_git("ls-files", "-co", "--exclude-standard"))
-    ignored = frozenset(probe for probe in probes if _probe_is_ignored(ROOT, probe))
+    ignored = frozenset(probe for probe in probes if path_is_gitignored(ROOT, probe))
     return Observed(
         producers=_producer_records(sources),
         ambient_assets=_ambient_asset_records(sources),
@@ -224,25 +225,6 @@ def _observe(probes: list[str]) -> Observed:
         ignored_probes=ignored,
         prefix_exports=_prefix_exports(),
         output_roots=_output_roots(),
-    )
-
-
-def _probe_is_ignored(root: Path, probe: str) -> bool:
-    """Check the owning path when an exported cache symlink blocks traversal."""
-    candidate = root
-    checked = probe
-    for part in Path(probe).parts:
-        candidate /= part
-        if candidate.is_symlink():
-            checked = candidate.relative_to(root).as_posix()
-            break
-    return (
-        subprocess.run(
-            ("git", "check-ignore", "--quiet", "--", checked),
-            cwd=root,
-            check=False,
-        ).returncode
-        == 0
     )
 
 
@@ -392,8 +374,11 @@ def test_ignored_probe_uses_the_exported_symlink_owner(tmp_path: Path) -> None:
     target.mkdir(parents=True)
     (target / "assets").symlink_to(exported, target_is_directory=True)
 
-    assert _probe_is_ignored(repository, "cache/target/assets/.boundary-probe")
-    assert not _probe_is_ignored(repository, "outside/.boundary-probe")
+    assert path_is_gitignored(repository, "cache/target/assets/.boundary-probe")
+    assert not path_is_gitignored(repository, "outside/.boundary-probe")
+
+    subprocess.run(("git", "add", "-f", "cache/target/assets"), cwd=repository, check=True)
+    assert not path_is_gitignored(repository, "cache/target/assets/.boundary-probe")
 
 
 def test_empty_output_surface_fails_closed() -> None:
