@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def _run(
-    tmp_path: Path, mode: str, *, fresh_cache: bool = False, archive_name: str = ""
+    tmp_path: Path, mode: str, *, fresh_cache: bool = False, archive_name: str = "",
+    arguments: tuple[str, ...] = (),
 ) -> subprocess.CompletedProcess[str]:
     """Remap only absolute filesystem/tool locations, keeping the shell intact."""
     root = tmp_path / "root"
@@ -78,7 +79,7 @@ def _run(
     script = tmp_path / "materializer.sh"
     script.write_text(source)
     return subprocess.run(
-        ["bash", str(script)],
+        ["bash", str(script), *arguments],
         env={
             **os.environ,
             "PATH": str(commands) + os.pathsep + os.environ["PATH"],
@@ -108,6 +109,19 @@ def test_archives_download_concurrently_then_install_without_network(tmp_path: P
     counts = [int(value) for value in (tmp_path / "root/concurrency").read_text().split()]
     assert 1 < max(counts) <= 4
     assert (tmp_path / "root/installed").exists()
+
+
+def test_cross_package_archives_use_existing_indexes_and_pass_through_options(tmp_path: Path) -> None:
+    options = ("--reinstall", "--allow-downgrades", "-o", "Dpkg::Options::=--force-overwrite", "libssl-dev:arm64")
+    result = _run(tmp_path, "valid", arguments=("--archives-only", *options))
+
+    assert result.returncode == 0, result.stderr
+    log = (tmp_path / "root/commands").read_text().splitlines()
+    assert len(log) == 2
+    assert "--print-uris" in log[0]
+    assert "--no-download" in log[1]
+    for option in options:
+        assert all(repr(option) in command for command in log)
 
 
 def test_fresh_builder_cache_creates_download_destinations_before_workers(tmp_path: Path) -> None:

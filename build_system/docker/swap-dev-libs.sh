@@ -1,6 +1,6 @@
 #!/bin/bash
 # Swap Tauri -dev libraries to the target architecture.
-# Called at container runtime before cross-compilation.
+# Called when materializing the package builder before cross-compilation.
 #
 # The image ships with native-arch -dev packages. If the Rust target
 # is a different arch, we remove native -dev and install foreign -dev.
@@ -15,6 +15,7 @@ APT_SNAPSHOT_BASE="${2:?Ubuntu snapshot base is required}"
 APT_SNAPSHOT_ID="${3:?Ubuntu snapshot ID is required}"
 DEV_PACKAGES_RAW="${4:?cross-architecture dev packages are required}"
 HOST_PACKAGES_RAW="${5:?host-architecture packages are required}"
+export APT_SNAPSHOT_BASE APT_SNAPSHOT_ID
 if [[ ! "$APT_SNAPSHOT_BASE" =~ ^https://[^[:space:]]+$ ]]; then
     echo "ERROR: Ubuntu snapshot base must be an HTTPS URL" >&2
     exit 1
@@ -80,7 +81,7 @@ if [ "$TARGET_ARCH" = "$NATIVE_ARCH" ]; then
         NATIVE_PKGS+=("${pkg}:${NATIVE_ARCH}")
     done
     echo "Reinstalling $NATIVE_ARCH dev libraries via $SNAPSHOT_URL"
-    apt-get install -y --reinstall --allow-downgrades --no-install-recommends \
+    materialize-host-apt --archives-only --reinstall --allow-downgrades \
         -o Dpkg::Options::="--force-overwrite" "${NATIVE_PKGS[@]}"
     echo "Reinstalled $NATIVE_ARCH dev libraries from the selected snapshot."
     exit 0
@@ -105,7 +106,7 @@ for pkg in "${HOST_PACKAGES[@]}"; do
     HOST_PKGS+=("${pkg}:${NATIVE_ARCH}")
 done
 
-apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-overwrite" \
+materialize-host-apt --archives-only -o Dpkg::Options::="--force-overwrite" \
     "${HOST_PKGS[@]}" "${FOREIGN_PKGS[@]}"
 
 echo "Installed ${TARGET_ARCH} -dev libraries."

@@ -590,6 +590,14 @@ def _stubbed_swap(tmp_path: Path, *, native: str, remove_status: int = 0):
         encoding="utf-8",
     )
     apt_get.chmod(0o755)
+    materializer = binary / "materialize-host-apt"
+    materializer.write_text(
+        "#!/bin/sh\n"
+        'test "$1" = --archives-only || exit 2\n'
+        'printf \'materialize-host-apt %s\\n\' "$*" >> "$CAPSEM_STUB_LOG"\n',
+        encoding="utf-8",
+    )
+    materializer.chmod(0o755)
     environment = {
         **os.environ,
         "PATH": f"{binary}:/usr/bin:/bin",
@@ -668,7 +676,7 @@ def test_native_package_swap_reinstalls_dev_libraries_from_the_snapshot(tmp_path
 
     assert result.returncode == 0, result.stderr
     recorded = log.read_text(encoding="utf-8")
-    assert recorded.index("apt-get update -qq") < recorded.index("apt-get install")
+    assert recorded.index("apt-get update -qq") < recorded.index("materialize-host-apt --archives-only")
     assert "apt-get remove" not in recorded
     assert "--reinstall" in recorded
     assert "--allow-downgrades" in recorded
@@ -690,7 +698,7 @@ def test_foreign_package_swap_updates_then_removes_then_installs(tmp_path: Path)
     assert result.returncode == 0, result.stderr
     recorded = log.read_text(encoding="utf-8")
     assert recorded.index("apt-get update -qq") < recorded.index("apt-get remove")
-    assert recorded.index("apt-get remove") < recorded.index("apt-get install")
+    assert recorded.index("apt-get remove") < recorded.index("materialize-host-apt --archives-only")
     assert "libssl-dev:arm64" in recorded
     assert "python3:amd64" in recorded
 
@@ -709,7 +717,7 @@ def test_foreign_package_swap_stops_when_native_removal_fails(tmp_path: Path) ->
     assert result.returncode == 19
     recorded = log.read_text(encoding="utf-8")
     assert "apt-get remove" in recorded
-    assert "apt-get install" not in recorded
+    assert "materialize-host-apt" not in recorded
 
 
 @pytest.mark.parametrize(
@@ -762,6 +770,7 @@ def test_package_helper_is_host_native_and_target_specific(
     assert f"DPKG_ARCH={target.dpkg}" in build
     assert f"APT_SNAPSHOT_BASE={config.apt_snapshot.base}" in build
     assert f"APT_SNAPSHOT_ID={config.apt_snapshot.id}" in build
+    assert f"APT_DOWNLOAD_CONCURRENCY={config.apt_snapshot.download_concurrency}" in build
     assert "HOST_PACKAGES=" + " ".join(config.toolchain.linux.cross_host_packages) in build
     assert f"CARGO_STORE={config.package.builder.cargo_store}" in build
     assert f"PNPM_STORE={config.package.builder.pnpm_store}" in build

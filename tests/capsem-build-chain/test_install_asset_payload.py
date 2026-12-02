@@ -1530,7 +1530,7 @@ def test_cross_arch_tauri_swap_refreshes_indexes_before_removing_native_libs() -
 
     update = swap_script.index("apt-get update -qq")
     remove = swap_script.index('apt-get remove -y "${DEV_PACKAGES[@]}"')
-    install = swap_script.index("apt-get install -y --no-install-recommends")
+    install = swap_script.index('materialize-host-apt --archives-only -o Dpkg::Options::="--force-overwrite"')
     assert update < remove < install
     assert swap_script.count("apt-get update -qq") == 1
 
