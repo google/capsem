@@ -12,10 +12,10 @@ import os
 import platform
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
 from blake3 import blake3
 from helpers.install_update_publisher import (
     CANDIDATE_BINARY,

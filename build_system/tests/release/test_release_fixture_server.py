@@ -4,8 +4,10 @@ import json
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import HTTPError
@@ -92,8 +94,15 @@ def _serving(server):
         thread.join(timeout=5)
 
 
+@pytest.fixture
+def tunnel_socket() -> Iterator[Path]:
+    # Pytest's worker and node directories can exceed sockaddr_un's limit.
+    with tempfile.TemporaryDirectory(prefix="capsem-tunnel-", dir="/tmp") as private:
+        yield Path(private) / "staging.sock"
+
+
 @pytest.mark.parametrize("preview_url", [None, f"https://1234abcd.{tunnel.PREVIEW_PROJECT}/qualification/fixture"])
-def test_staging_tunnel_relays_only_the_preview_destination(tmp_path, monkeypatch, preview_url):
+def test_staging_tunnel_relays_only_the_preview_destination(tunnel_socket, monkeypatch, preview_url):
     upstream, peer = socket.socketpair()
     peer.settimeout(2)
     destinations = []
@@ -103,9 +112,7 @@ def test_staging_tunnel_relays_only_the_preview_destination(tmp_path, monkeypatc
         return upstream
 
     monkeypatch.setattr(tunnel.socket, "create_connection", connect)
-    private = tmp_path / "private"
-    private.mkdir(mode=0o700)
-    path = private / "staging.sock"
+    path = tunnel_socket
     destination = tunnel.PREVIEW_HOST if preview_url is None else f"1234abcd.{tunnel.PREVIEW_PROJECT}"
     other_preview = f"abcd1234.{tunnel.PREVIEW_PROJECT}"
     with (
