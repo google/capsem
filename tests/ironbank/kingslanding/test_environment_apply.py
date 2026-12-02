@@ -70,7 +70,7 @@ def test_apply_keeps_unselected_sandboxes_pinned_and_reports_each_acknowledgemen
             assert status == 409, response
             assert binding(first) == first_binding
             preview_body = {key: body[key] for key in ("base_revision_id", "revision_id", "targets")}
-            preview_path = path + "/preview"
+            preview_path = path + "?preview=true"
             status, response = operator.call_json("POST", preview_path, {**preview_body, "targets": [stale]})
             assert status == 409, response
             with closing(delegate(operator, gateway, first, targets[0]["generation"])) as agent:
