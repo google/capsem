@@ -1,0 +1,20 @@
+{
+  "channels": {
+    "stable": {
+      "label": "Stable",
+      "manifests": [
+        {
+          "digest": {
+            "blake3": "877bbaa570e1d21855cbf66eec2cdf776cc1b2dc01c9371d69cc17c0191dd1f6",
+            "sha256": "3f1afbfb29bbad47abe5fe32ba2fbbafc8bd92d8f5272603f8396ad6e4abca3f"
+          },
+          "status": "current",
+          "url": "assets/stable/manifest.json",
+          "version": "1.0.2"
+        }
+      ]
+    }
+  },
+  "generated_at": "2030-01-01T00:00:00Z",
+  "version": 1
+}
