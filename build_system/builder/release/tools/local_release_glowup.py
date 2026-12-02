@@ -13,6 +13,8 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,8 +56,9 @@ from .release_inputs import (
     safe_relative,
     verify_payload,
 )
-from .release_pairing_baseline import exact_channel_catalog
+from .release_pairing_baseline import channel_catalog, exact_channel_catalog
 from .release_transition import validate_transition_verdict
+from .staging_fixture_tunnel import PREVIEW_HOST
 
 PROJECT_ROOT = repository_root()
 
@@ -136,15 +139,24 @@ def main() -> int:
         type=SourceCommit,
         default=os.environ.get(qualified_source_commit) or None,
     )
-    parser.add_argument("--bin-dir", required=True, type=Path)
-    parser.add_argument("--assets-dir", required=True, type=Path)
+    parser.add_argument("--bin-dir", type=Path)
+    parser.add_argument("--assets-dir", type=Path)
     parser.add_argument(
         "--install-script", default=PROJECT_ROOT / "web/marketing/public/install.sh", type=Path
     )
     parser.add_argument(
         "--work-dir", default=PROJECT_ROOT / "cache/target/release/staging/local-glowup", type=Path
     )
-    parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--evidence-dir", type=Path)
+    parser.add_argument(
+        "--prepare-preview",
+        type=Path,
+        help="Stage an exact pairing for an HTTPS preview and a sealed loopback artifact server.",
+    )
+    parser.add_argument(
+        "--preview-url",
+        help="When preparing a pairing, verify the bytes at its deployed HTTPS preview path.",
+    )
     parser.add_argument("--skip-install", action="store_true")
     parser.add_argument(
         "--package-ready",
@@ -207,6 +219,22 @@ def main() -> int:
         default=_environment_value("CAPSEM_RELEASE_PUBLICATION_BASE"),
     )
     args = parser.parse_args()
+    if args.preview_url is not None and args.prepare_preview is None:
+        parser.error("--preview-url requires --prepare-preview")
+    if args.prepare_preview is not None:
+        pairing = validate_exact_release_pairing(args)
+        if pairing is None:
+            parser.error("--prepare-preview requires an exact release pairing")
+        stage_exact_release_preview(
+            pairing, output=args.prepare_preview, architecture=deb_arch(args.input_deb)
+        )
+        if args.preview_url is not None:
+            verify_exact_release_preview(args.prepare_preview / "publisher", args.preview_url)
+        return 0
+
+    for required in ("bin_dir", "assets_dir", "evidence_dir"):
+        if getattr(args, required) is None:
+            parser.error(f"--{required.replace('_', '-')} is required for glow-up")
     validate_checked_in_marketing_install_surface(PROJECT_ROOT)
     if args.source_commit is None:
         raise SystemExit(
@@ -933,6 +961,94 @@ def stage_adversarial_exact_candidates(
         tampered_manifest=tampered_manifest,
         incompatible_manifest=incompatible_manifest,
     )
+
+
+PREVIEW_ARTIFACT_BASE = "http://127.0.0.1:48761"
+
+
+def stage_exact_release_preview(
+    pairing: ExactReleasePairing, *, output: Path, architecture: str
+) -> None:
+    """Produce immutable publisher metadata and the separate digest-bound local bytes."""
+    if output.exists() or output.is_symlink():
+        raise SystemExit(f"release preview output already exists: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".release-preview-", dir=output.parent) as temp:
+        work = Path(temp) / "replay"
+        transport = stage_exact_release_transport(
+            pairing, dist=work / "artifacts", base_url=PREVIEW_ARTIFACT_BASE
+        )
+        rejections = stage_adversarial_exact_candidates(
+            pairing, transport, output_dir=Path(temp) / "candidates", architecture=architecture
+        )
+        snapshots = {
+            "candidate": transport.after_manifest,
+            "integrity-rejection": rejections.tampered_manifest,
+            "compatibility-rejection": rejections.incompatible_manifest,
+        }
+        has_baseline = pairing.before is not None and not activates_first_runtime(
+            transition=pairing.transition,
+            before_manifest_bytes=pairing.before_manifest.read_bytes(),
+        )
+        if has_baseline:
+            _write_preview_snapshot(
+                work / "publisher" / "baseline",
+                {pairing.baseline_channel: transport.before_manifest},
+            )
+        for name, manifest in snapshots.items():
+            channels = {pairing.channel: manifest}
+            if has_baseline and pairing.baseline_channel != pairing.channel:
+                channels[pairing.baseline_channel] = transport.before_manifest
+            _write_preview_snapshot(work / "publisher" / name, channels)
+        work.rename(output)
+
+
+def _write_preview_snapshot(root: Path, manifests: dict[str, Path]) -> None:
+    records = {}
+    for channel, manifest in manifests.items():
+        route = f"assets/{channel}/manifest.json"
+        copy_artifact_tree(manifest, root / route)
+        records[channel] = (route, root / route, file_blake3(manifest))
+    (root / "channels.json").write_text(
+        json.dumps(channel_catalog(records), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+class _PreviewRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError("release fixture preview must serve its exact URLs directly")
+
+
+def verify_exact_release_preview(publisher: Path, base_url: str) -> None:
+    """Require every externally served catalog and manifest to match the exact fixture."""
+    parsed = urlparse(base_url.rstrip("/"))
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != PREVIEW_HOST
+        or parsed.query
+        or parsed.fragment
+        or parsed.params
+        or not re.fullmatch(r"/qualification/[a-z0-9][a-z0-9_-]{0,63}", parsed.path)
+    ):
+        raise SystemExit(
+            f"release fixture preview must use https://{PREVIEW_HOST}/qualification/<id>"
+        )
+    inputs = sorted(publisher.rglob("*.json"))
+    if not inputs:
+        raise SystemExit(f"release fixture preview contains no publisher metadata: {publisher}")
+    opener = urllib.request.build_opener(_PreviewRedirect())
+    for path in inputs:
+        route = path.relative_to(publisher).as_posix()
+        expected = path.read_bytes()
+        request = urllib.request.Request(
+            f"{parsed.geturl()}/{route}", headers={"User-Agent": "capsem"}
+        )
+        try:
+            with opener.open(request, timeout=15) as response:
+                if response.read(len(expected) + 1) != expected:
+                    raise SystemExit(f"release fixture preview differs from exact {route}")
+        except OSError as error:
+            raise SystemExit(f"cannot verify release fixture preview {route}: {error}") from error
 
 
 def run(command: list[str], *, cwd: Path = PROJECT_ROOT, env: dict[str, str] | None = None) -> None:
@@ -1686,7 +1802,11 @@ def exact_installed_transition_rows(
         evidence.fresh_transition,
         kind="fresh_install",
         result="activated",
-        source=transport.current_manifest_url,
+        source=(
+            transport.current_manifest_url
+            if evidence.fresh_uses_after
+            else transport.before_manifest_url
+        ),
         candidate_manifest_sha256=file_sha256(fresh_transport),
     )
     if not evidence.fresh_uses_after:

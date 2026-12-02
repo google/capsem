@@ -1421,6 +1421,15 @@ to container loopback and makes the fixture files available to the proof user wi
 permissions. The installed updater uses its ordinary release-manifest trust
 and HTTPS validation.
 
+For an HTTPS preview, `local-release-glowup.py --prepare-preview <output>`
+accepts the exact pairing inputs documented by its `--help`. Deploy the
+generated `publisher/` directory under an isolated preview path. It contains
+the immutable channel catalogs and manifests for each scenario. The
+`artifacts/` directory stays on the proof runner and is served on loopback
+port 48761. The manifests bind those artifacts by digest. Pass `--preview-url`
+when preparing the same pairing to verify that the deployed HTTPS preview
+serves the exact catalogs and manifests.
+
 An empty first-party bootstrap source is not a successful installed state and
 MUST NOT be inserted into this transition list merely to manufacture an upgrade.
 The first activated runtime of a channel is proved as a fresh candidate

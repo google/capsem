@@ -8,6 +8,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -1374,6 +1375,58 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
     assert candidates.tampered_manifest.read_bytes() != transport.after_manifest.read_bytes()
     assert candidates.incompatible_manifest.read_bytes() != transport.after_manifest.read_bytes()
 
+    preview = tmp_path / "preview"
+    module.stage_exact_release_preview(pairing, output=preview, architecture="arm64")
+    publisher = preview / "publisher"
+    expected = {
+        "baseline": transport.before_manifest,
+        "candidate": transport.after_manifest,
+        "integrity-rejection": candidates.tampered_manifest,
+        "compatibility-rejection": candidates.incompatible_manifest,
+    }
+    published = set()
+    for name, original in expected.items():
+        snapshot = publisher / name
+        catalog_path = snapshot / "channels.json"
+        manifest_path = snapshot / "assets/nightly/manifest.json"
+        contents = manifest_path.read_bytes()
+        assert contents == original.read_bytes().replace(
+            b"http://127.0.0.1:8765", module.PREVIEW_ARTIFACT_BASE.encode()
+        )
+        channel = json.loads(catalog_path.read_bytes())["channels"]["nightly"]
+        channel_record = channel["manifests"][0]
+        assert channel_record["url"] == "assets/nightly/manifest.json"
+        assert channel_record["digest"] == {
+            "sha256": hashlib.sha256(contents).hexdigest(),
+            "blake3": module.file_blake3(manifest_path),
+        }
+        published.update((catalog_path, manifest_path))
+    assert {path for path in publisher.rglob("*") if path.is_file()} == published
+    assert (
+        preview / "artifacts/transitions/after/package" / after_package.name
+    ).read_bytes() == after_package.read_bytes()
+    assert after_manifest.read_bytes() == after_authority_bytes
+    with pytest.raises(SystemExit, match="preview output already exists"):
+        module.stage_exact_release_preview(pairing, output=preview, architecture="arm64")
+
+    url = f"https://{module.PREVIEW_HOST}/qualification/test-fixture"
+    served = {f"{url}/{path.relative_to(publisher)}": path.read_bytes() for path in published}
+
+    def open_fixture(request: urllib.request.Request, *, timeout: int) -> BytesIO:
+        assert request.get_header("User-agent") == "capsem"
+        assert timeout > 0
+        return BytesIO(served[request.full_url])
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda _handler: SimpleNamespace(open=open_fixture)
+    )
+    module.verify_exact_release_preview(publisher, url)
+    served[f"{url}/candidate/channels.json"] += b"unexpected bytes"
+    with pytest.raises(SystemExit, match=r"differs from exact candidate/channels\.json"):
+        module.verify_exact_release_preview(publisher, url)
+    with pytest.raises(SystemExit, match="must use https://"):
+        module.verify_exact_release_preview(publisher, f"{url}?query=1")
+
 
 @pytest.mark.parametrize(
     "fail_call",
@@ -1807,10 +1860,12 @@ def test_exact_installed_transition_rows_require_real_probe_reports(tmp_path: Pa
     before_manifest.write_text('{"state":"before"}')
     after_manifest.write_text('{"state":"after"}')
     source = "https://release.test/assets/nightly/manifest.json"
+    before_source = "https://release.test/baseline/assets/nightly/manifest.json"
     transport = SimpleNamespace(
         before_manifest=before_manifest,
         after_manifest=after_manifest,
         current_manifest_url=source,
+        before_manifest_url=before_source,
     )
     evidence = module.ExactInstalledGlowupEvidence(
         fresh_transition=tmp_path / "fresh-transition.json",
@@ -1864,7 +1919,7 @@ def test_exact_installed_transition_rows_require_real_probe_reports(tmp_path: Pa
             _transition_verdict(
                 kind="fresh_install",
                 result="activated",
-                source=source,
+                source=before_source,
                 candidate_sha256=before_sha256,
                 installed_sha256=before_sha256,
             )

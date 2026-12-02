@@ -26,6 +26,18 @@ def _record(channel: str, route: str, manifest: Path, blake3: str) -> dict[str, 
     }
 
 
+def channel_catalog(manifests: dict[str, tuple[str, Path, str]]) -> dict[str, object]:
+    """Build a digest-bound catalog from the supplied channel manifest routes."""
+    return {
+        "version": 1,
+        "generated_at": "2030-01-01T00:00:00Z",
+        "channels": {
+            channel: _record(channel, route, manifest, blake3)
+            for channel, (route, manifest, blake3) in manifests.items()
+        },
+    }
+
+
 def exact_channel_catalog(
     *,
     baseline_channel: str,
@@ -38,12 +50,9 @@ def exact_channel_catalog(
     target_blake3: str,
 ) -> dict[str, object]:
     """Describe the verified baseline and exact target without a mutable pointer."""
-    channels = {
-        baseline_channel: _record(baseline_channel, before_route, before_manifest, before_blake3)
-    }
-    channels[target_channel] = _record(target_channel, target_route, target_manifest, target_blake3)
-    return {
-        "version": 1,
-        "generated_at": "2030-01-01T00:00:00Z",
-        "channels": channels,
-    }
+    return channel_catalog(
+        {
+            baseline_channel: (before_route, before_manifest, before_blake3),
+            target_channel: (target_route, target_manifest, target_blake3),
+        }
+    )
