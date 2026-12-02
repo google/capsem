@@ -121,6 +121,7 @@ async fn sandbox_catalogs_attempt_only_selected_slots_and_require_a_spawn_capabi
         assert!(!current.is_running("sibling"));
         assert!(current.pending_sandbox(Some("selected")).is_none());
         assert!(current.pending_sandbox(Some("sibling")).is_some());
+        drop(current);
     }
 
     start_sandbox_servers(&manager, &gate, &AggregatorMethod::ListTools).await;
@@ -142,6 +143,7 @@ async fn sandbox_catalogs_attempt_only_selected_slots_and_require_a_spawn_capabi
         current.update_sandbox_enabled(&[true, true]).unwrap();
         assert!(!current.is_running("selected"));
         assert!(current.pending_sandbox(Some("selected")).is_some());
+        drop(current);
     }
     start_sandbox_servers(&manager, &gate, &selected).await;
     assert!(!manager.read().unwrap().is_running("selected"));
