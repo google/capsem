@@ -155,7 +155,7 @@ class TransitionGate:
                 "The public channel publishes no package yet; nothing to update from."
             )
             return
-        self._container.require_release_fixture(allow_preview=True)
+        fixture = self._container.require_release_fixture(allow_preview=True)
         # Under the install proof's evidence root, which the container mounts
         # at its own address; the work directory is the proof's own, owned
         # path. This container runs after that proof's container is gone.
@@ -165,12 +165,12 @@ class TransitionGate:
         make_dir(self._config.path(evidence))
         try:
             self._container.start(options=options)
-            self._glowup(before_package, f"{self._settings.mount}/{evidence}")
+            self._glowup(before_package, f"{self._settings.mount}/{evidence}", fixture.arguments())
         finally:
             self._container.return_paths()
             self._container.stop()
 
-    def _glowup(self, before_package: Path, evidence: str) -> None:
+    def _glowup(self, before_package: Path, evidence: str, fixture_arguments: tuple[str, ...]) -> None:
         settings = self._settings
         pairing = self._config.modules.release_pairing
         channel = self._config.modules.rehearsal_channel
@@ -198,8 +198,8 @@ class TransitionGate:
             f'--evidence-dir "{evidence}" '
             f"--source-commit {self._source_commit}"
         )
-        if fixture := self._container.release_fixture_arguments():
-            command += " " + shlex.join(fixture)
+        if fixture_arguments:
+            command += " " + shlex.join(fixture_arguments)
         Docker(self._runner).shell(
             self._container.name,
             command,

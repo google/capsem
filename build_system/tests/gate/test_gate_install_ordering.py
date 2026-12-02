@@ -361,12 +361,11 @@ def test_exact_transition_can_mount_the_private_preview_relay(
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind(str(path))
         path.chmod(0o600)
-        container.require_release_fixture(allow_preview=True)
-        fixture = PreviewInstallFixture.configured(INSTALL, PROJECT_ROOT)
-        assert fixture is not None
+        fixture = container.require_release_fixture(allow_preview=True)
+        assert isinstance(fixture, PreviewInstallFixture)
         mount, = fixture.mounts()
         assert (mount.source, mount.options) == (str(path), "ro")
-        assert container.release_fixture_arguments() == ("--replay-preview", "--preview-url", url)
+        assert fixture.arguments() == ("--replay-preview", "--preview-url", url)
         assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
         fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
         assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")

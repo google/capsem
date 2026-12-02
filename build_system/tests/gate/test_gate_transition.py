@@ -106,7 +106,8 @@ def _gate(monkeypatch) -> tuple[transition.TransitionGate, list[tuple[str, dict]
 def test_the_glowup_gets_the_release_lanes_pairing(monkeypatch) -> None:
     gate, shells = _gate(monkeypatch)
     before = Path("/before/Capsem_0.6.3_amd64.deb")
-    gate._glowup(before, "/src/evidence")
+    preview = "https://staging.release-eq7.pages.dev/qualification/test-fixture"
+    gate._glowup(before, "/src/evidence", ("--replay-preview", "--preview-url", preview))
 
     ((command, env),) = shells
     pairing = CONFIG.modules.release_pairing
@@ -127,6 +128,7 @@ def test_the_glowup_gets_the_release_lanes_pairing(monkeypatch) -> None:
     assert f"--source-commit {COMMIT}" in command
     assert '--evidence-dir "/src/evidence"' in command
     assert CONFIG.install.suite.glowup_script in command
+    assert shlex.split(command)[-3:] == ["--replay-preview", "--preview-url", preview]
 
 
 def test_a_first_release_has_nothing_to_update_from(monkeypatch, tmp_path) -> None:
@@ -157,7 +159,7 @@ def test_glowup_uses_the_paths_mounted_from_a_shared_worktree_cache(monkeypatch,
 
     before_package = gate._before_package()
     assert before_package is not None
-    gate._glowup(before_package, "/src/evidence")
+    gate._glowup(before_package, "/src/evidence", ())
 
     ((command, env),) = shells
     arguments = shlex.split(command)

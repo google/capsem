@@ -71,6 +71,9 @@ class PreviewInstallFixture:
     def options(self) -> tuple[str, ...]:
         return ()
 
+    def arguments(self) -> tuple[str, ...]:
+        return ("--replay-preview", "--preview-url", self.url)
+
     def mounts(self) -> tuple[Mount, ...]:
         return (self.socket,)
 
@@ -109,6 +112,9 @@ class InstallFixture:
     def options(self) -> tuple[str, ...]:
         return ("--add-host", f"{self.tls.hostname}:127.0.0.1")
 
+    def arguments(self) -> tuple[str, ...]:
+        return ()
+
     def mounts(self) -> tuple[Mount, ...]:
         return tuple(
             Mount.generated(str(self.tls.directory / name), str(self.input_mount / name))
@@ -122,3 +128,10 @@ class InstallFixture:
                 container,
                 ["install", "-o", user, "-m", "0400", str(self.input_mount / name), str(self.guest_dir / name)],
             )
+
+
+def require_install_fixture(
+    settings: InstallConfig, checkout: Path, *, allow_preview: bool
+) -> InstallFixture | PreviewInstallFixture:
+    preview = PreviewInstallFixture.configured(settings, checkout) if allow_preview else None
+    return preview or InstallFixture.require(settings, checkout)
