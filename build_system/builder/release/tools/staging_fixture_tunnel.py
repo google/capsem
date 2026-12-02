@@ -15,6 +15,7 @@ import signal
 import socket
 import socketserver
 import stat
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -153,6 +154,19 @@ def _host_listener(path: Path, preview_url: str | None = None) -> Iterator[_Tunn
             yield server
         finally:
             path.unlink()
+
+
+@contextlib.contextmanager
+def serve_preview_tunnel(path: Path, preview_url: str) -> Iterator[None]:
+    """Hold one host relay for the lifetime of a disposable native replay."""
+    with _host_listener(path, preview_url) as server:
+        worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1})
+        worker.start()
+        try:
+            yield
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 def main() -> None:

@@ -2,6 +2,9 @@
 
 import os
 import stat
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +15,12 @@ from ..release.tools.release_fixture_server import (
     PRIVATE_KEY_FILE,
     ReleaseFixtureTLS,
 )
-from ..release.tools.staging_fixture_tunnel import PREVIEW_PROXY, RELAY_PORT, preview_base
+from ..release.tools.staging_fixture_tunnel import (
+    PREVIEW_PROXY,
+    RELAY_PORT,
+    preview_base,
+    serve_preview_tunnel,
+)
 from .docker import Docker, Mount
 from .errors import GateError
 from .productschema import InstallConfig
@@ -29,14 +37,7 @@ class PreviewInstallFixture:
     relay: Path
 
     @classmethod
-    def configured(cls, settings: InstallConfig, checkout: Path) -> "PreviewInstallFixture | None":
-        url = os.environ.get(PREVIEW_URL_ENV)
-        supplied = os.environ.get(PREVIEW_SOCKET_ENV)
-        if not url and not supplied:
-            return None
-        if not url or not supplied:
-            raise GateError(f"install preview requires {PREVIEW_URL_ENV} and {PREVIEW_SOCKET_ENV}")
-        path = Path(supplied)
+    def from_socket(cls, settings: InstallConfig, checkout: Path, url: str, path: Path) -> "PreviewInstallFixture":
         try:
             url = preview_base(url).geturl()
             if path.is_symlink():
@@ -130,8 +131,23 @@ class InstallFixture:
             )
 
 
-def require_install_fixture(
-    settings: InstallConfig, checkout: Path, *, allow_preview: bool
-) -> InstallFixture | PreviewInstallFixture:
-    preview = PreviewInstallFixture.configured(settings, checkout) if allow_preview else None
-    return preview or InstallFixture.require(settings, checkout)
+@contextmanager
+def transition_preview(settings: InstallConfig, checkout: Path) -> Iterator[PreviewInstallFixture | None]:
+    url = os.environ.get(PREVIEW_URL_ENV)
+    supplied = os.environ.get(PREVIEW_SOCKET_ENV)
+    if not url:
+        if supplied:
+            raise GateError(f"install preview socket requires {PREVIEW_URL_ENV}")
+        yield None
+        return
+    if supplied:
+        yield PreviewInstallFixture.from_socket(settings, checkout, url, Path(supplied))
+        return
+    try:
+        origin = preview_base(url).geturl()
+    except ValueError as error:
+        raise GateError(f"invalid release fixture preview: {error}") from error
+    with tempfile.TemporaryDirectory(prefix="csm-preview-") as root:
+        socket = Path(root) / "relay.sock"
+        with serve_preview_tunnel(socket, origin):
+            yield PreviewInstallFixture.from_socket(settings, checkout, origin, socket)

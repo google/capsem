@@ -1420,18 +1420,27 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
         )
     served = {f"{url}/{path.relative_to(publisher)}": path.read_bytes() for path in published}
 
+    transient = {f"{url}/candidate/channels.json"}
+    backoff: list[int] = []
+
     def open_fixture(request: urllib.request.Request, *, timeout: int) -> BytesIO:
         assert request.get_header("User-agent") == "capsem"
         assert timeout > 0
+        if request.full_url in transient:
+            transient.remove(request.full_url)
+            raise urllib.error.HTTPError(request.full_url, 500, "fixture unavailable", {}, None)
         return BytesIO(served[request.full_url])
 
     monkeypatch.setattr(
         urllib.request, "build_opener", lambda _handler: SimpleNamespace(open=open_fixture)
     )
+    monkeypatch.setattr(module.time, "sleep", backoff.append)
     module.verify_exact_release_preview(publisher, url)
+    assert backoff == [1]
     served[f"{url}/candidate/channels.json"] += b"unexpected bytes"
     with pytest.raises(SystemExit, match=r"differs from exact candidate/channels\.json"):
         module.verify_exact_release_preview(publisher, url)
+    assert backoff == [1]
     with pytest.raises(SystemExit, match="must use https://"):
         module.verify_exact_release_preview(publisher, f"{url}?query=1")
 

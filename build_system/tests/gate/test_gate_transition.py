@@ -18,6 +18,11 @@ from capsem_builder.gate import transition
 from capsem_builder.gate.actions import Script
 from capsem_builder.gate.config import for_root
 from capsem_builder.gate.execution import Needs
+from capsem_builder.gate.installfixture import (
+    PREVIEW_SOCKET_ENV,
+    PREVIEW_URL_ENV,
+    PreviewInstallFixture,
+)
 from capsem_builder.release.tools.fetch_release_artifacts import fetch_release_inputs
 from capsem_builder.release.tools.verify_release_inputs import verify_release_inputs
 from helpers.gate import RecordingRunner, built_command
@@ -138,6 +143,43 @@ def test_a_first_release_has_nothing_to_update_from(monkeypatch, tmp_path) -> No
     gate._container.boots_a_guest = True
     gate.run()
     assert shells == []
+
+
+def test_transition_keeps_the_owned_preview_relay_alive_through_container_cleanup(monkeypatch, tmp_path) -> None:
+    gate, _ = _gate(monkeypatch)
+    package = tmp_path / "before.deb"
+    preview_url = "https://1234abcd.release-eq7.pages.dev/qualification/test-fixture"
+    monkeypatch.setenv(PREVIEW_URL_ENV, preview_url)
+    monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
+    monkeypatch.setattr(gate, "_before_package", lambda: package)
+    monkeypatch.setattr(gate._container, "runtime_options", list)
+    monkeypatch.setattr(transition, "make_dir", lambda _path: None)
+    monkeypatch.setattr(transition, "remove", lambda _path: None)
+    gate._container.boots_a_guest = True
+    observed: list[tuple[str, Path]] = []
+
+    def record(phase: str) -> None:
+        fixture = gate._container._release_fixture
+        assert isinstance(fixture, PreviewInstallFixture)
+        path = Path(fixture.socket.source)
+        assert path.is_socket()
+        observed.append((phase, path))
+
+    def replay(before_package: Path, _evidence: str, arguments: tuple[str, ...]) -> None:
+        assert before_package == package
+        assert arguments == ("--replay-preview", "--preview-url", preview_url)
+        record("replay")
+        raise RuntimeError("stop after replay")
+
+    monkeypatch.setattr(gate._container, "start", lambda *, options: record("start"))
+    monkeypatch.setattr(gate._container, "return_paths", lambda: record("hand back"))
+    monkeypatch.setattr(gate._container, "stop", lambda: record("stop"))
+    monkeypatch.setattr(gate, "_glowup", replay)
+    with pytest.raises(RuntimeError, match="stop after replay"):
+        gate.run()
+    assert [phase for phase, _ in observed] == ["start", "replay", "hand back", "stop"]
+    assert len({path for _, path in observed}) == 1
+    assert not observed[0][1].exists()
 
 
 def test_glowup_uses_the_paths_mounted_from_a_shared_worktree_cache(monkeypatch, tmp_path) -> None:

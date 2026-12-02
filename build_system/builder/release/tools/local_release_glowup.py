@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, replace
@@ -1174,11 +1175,26 @@ def verify_exact_release_preview(publisher: Path, base_url: str) -> None:
             f"{parsed.geturl()}/{route}", headers={"User-Agent": "capsem"}
         )
         try:
-            with opener.open(request, timeout=15) as response:
-                if response.read(len(expected) + 1) != expected:
-                    raise SystemExit(f"release fixture preview differs from exact {route}")
+            served = _fetch_preview_document(opener, request, len(expected) + 1)
         except OSError as error:
             raise SystemExit(f"cannot verify release fixture preview {route}: {error}") from error
+        if served != expected:
+            raise SystemExit(f"release fixture preview differs from exact {route}")
+
+
+def _fetch_preview_document(
+    opener: urllib.request.OpenerDirector, request: urllib.request.Request, limit: int
+) -> bytes:
+    for attempt in range(3):
+        try:
+            with opener.open(request, timeout=15) as response:
+                return response.read(limit)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if attempt == 2 or not (error.code in {408, 429} or 500 <= error.code < 600):
+                raise
+            time.sleep(1 << attempt)
+    raise AssertionError("unreachable preview request retry")
 
 
 def run(command: list[str], *, cwd: Path = PROJECT_ROOT, env: dict[str, str] | None = None) -> None:

@@ -31,6 +31,7 @@ from capsem_builder.gate.installfixture import (
     PREVIEW_SOCKET_ENV,
     PREVIEW_URL_ENV,
     PreviewInstallFixture,
+    transition_preview,
 )
 from capsem_builder.gate.installproof import InstallProof
 from capsem_builder.gate.releaseauthoring import author_binary_graph, author_native_candidate
@@ -352,25 +353,41 @@ def test_exact_transition_can_mount_the_private_preview_relay(
     tmp_path.chmod(0o700)
     path = tmp_path / "staging.sock"
     url = f"https://{PREVIEW_HOST}/qualification/test-fixture"
-    monkeypatch.setenv(PREVIEW_URL_ENV, url)
     runner = RecordingRunner(PROJECT_ROOT)
     container = InstallContainer(runner)
-    with pytest.raises(GateError, match=PREVIEW_SOCKET_ENV):
-        container.require_release_fixture(allow_preview=True)
+    monkeypatch.delenv(PREVIEW_URL_ENV, raising=False)
     monkeypatch.setenv(PREVIEW_SOCKET_ENV, str(path))
+    with pytest.raises(GateError, match=PREVIEW_URL_ENV), transition_preview(INSTALL, PROJECT_ROOT):
+        pytest.fail("a supplied socket still needs a selected publisher")
+    monkeypatch.setenv(PREVIEW_URL_ENV, url)
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind(str(path))
         path.chmod(0o600)
-        fixture = container.require_release_fixture(allow_preview=True)
-        assert isinstance(fixture, PreviewInstallFixture)
-        mount, = fixture.mounts()
-        assert (mount.source, mount.options) == (str(path), "ro")
-        assert fixture.arguments() == ("--replay-preview", "--preview-url", url)
-        assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
-        fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
-        assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
+        with transition_preview(INSTALL, PROJECT_ROOT) as preview:
+            fixture = container.require_release_fixture(preview=preview)
+            assert isinstance(fixture, PreviewInstallFixture)
+            mount, = fixture.mounts()
+            assert (mount.source, mount.options) == (str(path), "ro")
+            assert fixture.arguments() == ("--replay-preview", "--preview-url", url)
+            assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
+            fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
+            assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
+        assert path.is_socket()
         with pytest.raises(GateError, match=FIXTURE_TLS_DIR_ENV):
             container.require_release_fixture()
+
+
+def test_exact_transition_can_own_and_reap_the_preview_relay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
+    monkeypatch.setenv(PREVIEW_URL_ENV, f"https://{PREVIEW_HOST}/qualification/test-fixture")
+    with pytest.raises(RuntimeError, match="fixture consumer failed"), transition_preview(INSTALL, PROJECT_ROOT) as fixture:
+        assert fixture is not None
+        path = Path(fixture.socket.source)
+        assert path.is_socket()
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert path.parent.stat().st_mode & 0o777 == 0o700
+        raise RuntimeError("fixture consumer failed")
+    assert not path.parent.exists()
 
 
 def test_the_graph_exists_before_anything_points_at_it(

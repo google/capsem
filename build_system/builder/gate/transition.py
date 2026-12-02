@@ -30,6 +30,7 @@ from .docker import Docker
 from .execution import Kind, Needs, Speed, Step, step
 from .fileactions import make_dir, remove
 from .installcontainer import InstallContainer
+from .installfixture import transition_preview
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
 from .plan import Plan
 from .qualification import Qualification
@@ -155,7 +156,11 @@ class TransitionGate:
                 "The public channel publishes no package yet; nothing to update from."
             )
             return
-        fixture = self._container.require_release_fixture(allow_preview=True)
+        with transition_preview(self._settings, self._config.root) as preview:
+            fixture = self._container.require_release_fixture(preview=preview)
+            self._run_installed(before_package, options, fixture.arguments())
+
+    def _run_installed(self, before_package: Path, options: list[str], fixture_arguments: tuple[str, ...]) -> None:
         # Under the install proof's evidence root, which the container mounts
         # at its own address; the work directory is the proof's own, owned
         # path. This container runs after that proof's container is gone.
@@ -165,7 +170,7 @@ class TransitionGate:
         make_dir(self._config.path(evidence))
         try:
             self._container.start(options=options)
-            self._glowup(before_package, f"{self._settings.mount}/{evidence}", fixture.arguments())
+            self._glowup(before_package, f"{self._settings.mount}/{evidence}", fixture_arguments)
         finally:
             self._container.return_paths()
             self._container.stop()
