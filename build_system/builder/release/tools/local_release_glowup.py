@@ -1084,7 +1084,7 @@ def replay_exact_release_preview(args: argparse.Namespace, pairing: ExactRelease
 def _preview_polling_source(source: str) -> str:
     """Point the disposable installation's ordinary poller at one immutable snapshot."""
     return f"""systemctl --user stop capsem.service
-python3 - "$HOME/.capsem/assets/manifest-metadata.json" {shlex.quote(source)} <<'PY'
+{shlex.quote(sys.executable)} - "$HOME/.capsem/assets/manifest-metadata.json" {shlex.quote(source)} <<'PY'
 import json
 import os
 import sys
