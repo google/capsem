@@ -114,6 +114,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             .await
         });
         let listing = api.pending(id, &mut original).await;
+        let generation = listing["generation"].as_str().unwrap();
         assert!(
             !listing.to_string().contains(std::str::from_utf8(BYTES).unwrap()),
             "review leaked held bytes"
@@ -128,7 +129,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             "/vms/{id}/security/asks/{}/resolve",
             request["ask_id"].as_str().unwrap()
         );
-        let body = json!({"generation": listing["generation"], "decision": "approve"});
+        let body = json!({"generation": generation, "decision": "approve"});
         api.rejected(&route, &body, 401, false).await;
         api.rejected(&route, &json!({"decision": "approve"}), 422, true).await;
         api.rejected(
@@ -153,7 +154,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             let receipt = api
                 .post(
                     &route,
-                    json!({"generation": listing["generation"], "decision": decision}),
+                    json!({"generation": generation, "decision": decision}),
                 )
                 .await;
             assert_eq!(
@@ -175,11 +176,11 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             }
         }
         api.rejected(&route, &body, 409, true).await;
-        receipts.push((request.clone(), decision));
+        receipts.push((request.clone(), generation.to_owned(), decision));
     }
     api.post(&format!("/vms/{id}/stop"), json!({})).await;
     let db = capsem_logger::DbHandle::open_external_reader(&session.join("session.db")).unwrap();
-    for (receipt, decision) in receipts {
+    for (receipt, generation, decision) in receipts {
         let params = [receipt["ask_id"].clone()];
         let rows: Value = serde_json::from_str(
             &db.query(
@@ -198,7 +199,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
                 [
                     terminal,
                     if decision == "cancel" {
-                        format!("vm:{id}/{}", listing["generation"].as_str().unwrap())
+                        format!("vm:{id}/{generation}")
                     } else {
                         "operator".to_owned()
                     },
