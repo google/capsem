@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import secrets
-import sqlite3
 import time
 import uuid
+from contextlib import closing
 from datetime import UTC, datetime
 
 import msgpack
@@ -14,6 +14,7 @@ import pytest
 from helpers.gateway import TcpHttpClient
 from helpers.service import ServiceInstance
 from helpers.service_gateway import ServiceGateway
+from helpers.session_ledger import open_session_ledger
 from helpers.uds_client import UdsHttpClient
 
 pytestmark = pytest.mark.integration
@@ -66,7 +67,7 @@ def test_operator_agent_access_issuance_retry_revocation_and_history():
         assert capability not in service_log
         assert capability not in gateway_log
         path = service.home_dir / "sessions" / "host.db"
-        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as ledger:
+        with closing(open_session_ledger(path)) as ledger:
             columns = tuple(row[1] for row in ledger.execute("PRAGMA table_info(host_events)"))
             assert columns == ("id", "timestamp_unix_ms", "kind", "session_id", "actor", "detail", "trace_id")
             rows = ledger.execute(
@@ -178,7 +179,7 @@ def test_delegated_credentials_cannot_mutate_operator_state_on_either_transport(
         assert capability not in service_log
         assert capability not in gateway_log
         path = service.home_dir / "sessions" / "host.db"
-        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as ledger:
+        with closing(open_session_ledger(path)) as ledger:
             rows = ledger.execute("SELECT actor,detail FROM host_events WHERE kind='access_denied' ORDER BY id").fetchall()
             assert ledger.execute("SELECT COUNT(*) FROM policy_mutation_events").fetchone()[0] == 0
             assert ledger.execute("SELECT COUNT(*) FROM host_events WHERE kind='grant_minted'").fetchone()[0] == 1
@@ -230,7 +231,7 @@ def test_delegated_expiry_is_enforced_by_the_live_gateway_broker():
         service.stop_and_read_log()
         gateway.stop_and_read_log()
         path = service.home_dir / "sessions" / "host.db"
-        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as ledger:
+        with closing(open_session_ledger(path)) as ledger:
             rows = ledger.execute("SELECT actor,detail FROM host_events WHERE kind='access_denied' ORDER BY id").fetchall()
         assert len(rows) == 2
         assert all(row[0] == f"agent:{access_id}" for row in rows)
