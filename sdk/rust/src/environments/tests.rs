@@ -62,6 +62,159 @@ async fn application_preview_binds_each_requested_target() {
 }
 
 #[tokio::test]
+async fn apply_submits_exact_reviewed_targets_and_rejects_cross_environment_receipts() {
+    use models::environments::{EnvironmentApplyRequest, EnvironmentApplyTarget};
+
+    let selection = EnvironmentRevisionReference {
+        environment_id: ENVIRONMENT.into(),
+        revision_id: REQUEST.into(),
+    };
+    let request = EnvironmentApplyRequest {
+        request_id: REQUEST.into(),
+        base_revision_id: REQUEST.into(),
+        revision_id: REQUEST.into(),
+        targets: vec![EnvironmentApplyTarget {
+            session_id: ENVIRONMENT.into(),
+            generation: REQUEST.into(),
+            base: selection,
+        }],
+        reason: "Apply reviewed sandbox settings".into(),
+    };
+    let mut server = Server::reply(200, pending().as_bytes(), None).await;
+    let hv = Hypervisor::new(&server.url, "private-token").unwrap();
+    let applied = hv.environments().apply(ENVIRONMENT, request.clone()).await.unwrap();
+    assert_eq!(applied.request_id, REQUEST);
+    assert_eq!(applied.application, models::requests::RequestApplicationState::Pending);
+    let (recorded, body) = server.received.recv().await.unwrap();
+    assert_eq!(recorded.method, axum::http::Method::POST);
+    assert_eq!(recorded.uri.to_string(), format!("/environments/{ENVIRONMENT}/apply"));
+    assert_eq!(
+        serde_json::from_slice::<EnvironmentApplyRequest>(&body).unwrap(),
+        request
+    );
+    assert!(matches!(
+        hv.environments().apply(REQUEST, request.clone()).await,
+        Err(Error::InvalidResponse(_))
+    ));
+    server.received.recv().await.unwrap();
+    let mut invalid = request;
+    invalid.targets.clear();
+    assert!(matches!(
+        hv.environments().apply(ENVIRONMENT, invalid).await,
+        Err(Error::InvalidInput(_))
+    ));
+    assert!(server.received.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn history_and_toml_validation_keep_the_requested_revision() {
+    let reference = EnvironmentRevisionReference {
+        environment_id: ENVIRONMENT.into(),
+        revision_id: REQUEST.into(),
+    };
+    let selected = reference.clone();
+    let mut server = Server::respond(move |parts| {
+        let body = if parts.uri.path().ends_with("/validate") {
+            json!({"base":selected, "specification":{"name":"development"}})
+        } else {
+            let summary = json!({"environment":selected, "previous_revision_id":null,"fork_parent":null,
+                "timestamp_unix_ms":10,"actor":"operator","reason":"create","request_id":null,"replayable":true});
+            if parts.uri.path().ends_with("/list") {
+                json!({"revisions":[summary], "next_cursor":10})
+            } else {
+                json!({"summary":summary,"availability":"complete","canonical_toml":"approved document",
+                    "partial_specification":null,"purged_variables":[]})
+            }
+        };
+        Response::new(Body::from(body.to_string()))
+    })
+    .await;
+    let hv = Hypervisor::new(&server.url, "private-token").unwrap();
+    let environments = hv.environments();
+    let query = EnvironmentRevisionListQuery {
+        before: Some(12),
+        limit: Some(1),
+    };
+    let page = environments.list_revisions(ENVIRONMENT, query).await.unwrap();
+    assert_eq!(page.next_cursor, Some(10));
+    assert_eq!(page.revisions[0].environment, reference);
+    let (listing, _) = server.received.recv().await.unwrap();
+    assert_eq!(
+        listing.uri.to_string(),
+        format!("/environments/{ENVIRONMENT}/revisions/list?before=12&limit=1")
+    );
+    let detail = environments.revision(&reference).await.unwrap();
+    assert_eq!(detail.canonical_toml.as_deref(), Some("approved document"));
+    let (read, _) = server.received.recv().await.unwrap();
+    assert_eq!(
+        read.uri.path(),
+        format!("/environments/{ENVIRONMENT}/revisions/{REQUEST}/info")
+    );
+    let validated = environments
+        .validate_toml(&reference, "edited document".into())
+        .await
+        .unwrap();
+    assert_eq!(validated.base, reference);
+    let (validation, body) = server.received.recv().await.unwrap();
+    assert_eq!(validation.method, axum::http::Method::POST);
+    assert_eq!(
+        validation.uri.path(),
+        format!("/environments/{ENVIRONMENT}/revisions/{REQUEST}/validate")
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        json!({"toml":"edited document"})
+    );
+
+    let stale = EnvironmentRevisionReference {
+        revision_id: ENVIRONMENT.into(),
+        ..reference
+    };
+    assert!(matches!(
+        environments.revision(&stale).await,
+        Err(Error::InvalidResponse(_))
+    ));
+    assert!(matches!(
+        environments.validate_toml(&stale, "edit".into()).await,
+        Err(Error::InvalidResponse(_))
+    ));
+}
+
+#[tokio::test]
+async fn image_update_pins_the_reviewed_digest_and_rejects_a_different_environment() {
+    use models::environments::{EnvironmentImageUpdateAction, EnvironmentImageUpdateRequest};
+
+    let mut server = Server::reply(200, pending().as_bytes(), None).await;
+    let hv = Hypervisor::new(&server.url, "private-token").unwrap();
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let update = EnvironmentImageUpdateRequest {
+        action: EnvironmentImageUpdateAction::UpdateImage,
+        request_id: REQUEST.into(),
+        base_revision_id: ENVIRONMENT.into(),
+        expected_digest: digest.clone(),
+        expected_version: Some("1.2.3".into()),
+        reason: "Use the reviewed image".into(),
+    };
+    let receipt = hv
+        .environments()
+        .update_image(ENVIRONMENT, update.clone())
+        .await
+        .unwrap();
+    assert_eq!(receipt.environment_id, ENVIRONMENT);
+    let (recorded, bytes) = server.received.recv().await.unwrap();
+    assert_eq!(recorded.uri.path(), format!("/environments/{ENVIRONMENT}/changes"));
+    let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(wire["action"], "update_image");
+    assert_eq!(wire["base_revision_id"], ENVIRONMENT);
+    assert_eq!(wire["expected_digest"], digest);
+    assert_eq!(wire["expected_version"], "1.2.3");
+    assert!(matches!(
+        hv.environments().update_image(REQUEST, update).await,
+        Err(Error::InvalidResponse(_))
+    ));
+}
+
+#[tokio::test]
 async fn promotion_submits_the_reviewed_fork_and_matches_the_receipt() {
     let body = models::EnvironmentPromotionRequest {
         request_id: REQUEST.into(),
@@ -507,6 +660,9 @@ async fn global_rules_return_typed_definitions_from_the_listed_catalog() {
     assert_eq!(request.uri.path(), "/rules/list");
     assert_eq!(request.uri.query().unwrap(), "search=review&after=first&limit=12");
     let detail = rules.get("review", "1.0.0", &page.catalog).await.unwrap();
+    let debug = format!("{detail:?}");
+    assert!(debug.contains("parameter_count: 1"));
+    assert!(!debug.contains("api.example"));
     let definition = serde_json::to_value(detail.definition).unwrap();
     assert_eq!(definition["rule"]["match"], "http.host == {{host}}");
     assert_eq!(
@@ -557,6 +713,9 @@ async fn global_mcps_return_published_requirements_from_the_listed_catalog() {
     assert_eq!(request.uri.path(), "/mcps/list");
     assert_eq!(request.uri.query().unwrap(), "search=review&limit=1");
     let detail = mcps.get("review", "1.0.0", &page.catalog).await.unwrap();
+    let debug = format!("{detail:?}");
+    assert!(debug.contains("mcp_id: \"review\""));
+    assert!(!debug.contains("Workspace key"));
     let definition = serde_json::to_value(detail.definition).unwrap();
     assert_eq!(definition["secret_variables"]["TOKEN"]["required"], true);
     assert_eq!(detail.published_tools.unwrap()[0].name, "review_file");
