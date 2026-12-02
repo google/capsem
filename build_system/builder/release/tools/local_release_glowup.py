@@ -123,6 +123,7 @@ class ExactInstalledGlowupEvidence:
     candidate_apply: Path | None = None
     channel_roundtrip: tuple[dict[str, object], ...] = ()
     corporate_channel_lock: Path | None = None
+    manifest_digest_rejection: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -574,6 +575,8 @@ def exact_glowup_report(
         adapter_evidence["explicit_apply"] = json.loads(
             exact_evidence.candidate_apply.read_text(encoding="utf-8")
         )
+    if exact_evidence.manifest_digest_rejection is not None:
+        adapter_evidence["manifest_digest_rejection"] = exact_evidence.manifest_digest_rejection
     report["adapter_evidence"] = adapter_evidence
     return report
 
@@ -1144,6 +1147,16 @@ def _materialize_exact_release_preview(
         if has_baseline and pairing.baseline_channel != pairing.channel:
             channels[pairing.baseline_channel] = transport.before_manifest
         _write_preview_snapshot(work / "publisher" / name, f"{route}/{name}", channels)
+    mismatch = work / "publisher" / "manifest-digest-rejection"
+    _write_preview_snapshot(
+        mismatch, f"{route}/{mismatch.name}", {pairing.channel: transport.after_manifest}
+    )
+    # Serve different, valid JSON at the catalog's URL while retaining the
+    # catalog's binding to the exact candidate. This isolates manifest digest
+    # rejection from the artifact and compatibility checks that follow it.
+    served_manifest = mismatch / "assets" / pairing.channel / "manifest.json"
+    served_manifest.unlink()
+    copy_artifact_tree(rejections.incompatible_manifest, served_manifest)
     return transport
 
 
@@ -1877,6 +1890,15 @@ probe_installed_transition rejection-preserved \
 """
     run(["bash", "-lc", preserved_script])
 
+    manifest_digest_rejection = None
+    if transport.preview is not None:
+        manifest_digest_rejection = installed_probe.prove_installed_manifest_digest_rejection(
+            channel=pairing.channel,
+            catalog_url=f"{transport.preview}/manifest-digest-rejection/channels.json",
+            declared_digest=file_sha256(transport.after_manifest),
+            served_digest=file_sha256(adversarial.incompatible_manifest),
+        )
+
     corporate_channel_lock = None
     if channel_roundtrip:
         alternate_source = cast(str, channel_roundtrip[0]["manifest_url"])
@@ -1921,6 +1943,7 @@ probe_installed_transition rejection-preserved \
         ),
         channel_roundtrip=channel_roundtrip,
         corporate_channel_lock=corporate_channel_lock,
+        manifest_digest_rejection=manifest_digest_rejection,
     )
 
 

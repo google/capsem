@@ -9,6 +9,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import replace
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -1409,6 +1410,22 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
             "blake3": module.file_blake3(manifest_path),
         }
         published.update((catalog_path, manifest_path))
+    mismatch = publisher / "manifest-digest-rejection"
+    mismatch_catalog = mismatch / "channels.json"
+    mismatch_manifest = mismatch / "assets" / "nightly" / "manifest.json"
+    mismatch_record = json.loads(mismatch_catalog.read_bytes())["channels"]["nightly"]["manifests"][0]
+    assert mismatch_record["url"] == (
+        "/qualification/test-fixture/manifest-digest-rejection/assets/nightly/manifest.json"
+    )
+    assert mismatch_manifest.read_bytes() == (
+        publisher / "compatibility-rejection/assets/nightly/manifest.json"
+    ).read_bytes()
+    assert mismatch_record["digest"] == {
+        "sha256": hashlib.sha256((publisher / "candidate/assets/nightly/manifest.json").read_bytes()).hexdigest(),
+        "blake3": module.file_blake3(publisher / "candidate/assets/nightly/manifest.json"),
+    }
+    assert mismatch_record["digest"]["sha256"] != hashlib.sha256(mismatch_manifest.read_bytes()).hexdigest()
+    published.update((mismatch_catalog, mismatch_manifest))
     assert {path for path in publisher.rglob("*") if path.is_file()} == published
     assert (
         preview / "artifacts/transitions/after/package" / after_package.name
@@ -1428,7 +1445,7 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
         assert timeout > 0
         if request.full_url in transient:
             transient.remove(request.full_url)
-            raise urllib.error.HTTPError(request.full_url, 500, "fixture unavailable", {}, None)
+            raise urllib.error.HTTPError(request.full_url, 500, "fixture unavailable", Message(), None)
         return BytesIO(served[request.full_url])
 
     monkeypatch.setattr(
@@ -1585,6 +1602,15 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
 
     monkeypatch.setattr(module, "run", capture)
     monkeypatch.setattr(module.installed_apply, "complete", lambda *args, **kwargs: None)
+    digest_rejections: list[dict[str, str]] = []
+
+    def reject_digest(**probe: str) -> dict[str, str]:
+        digest_rejections.append(probe)
+        return {"verdict": "rejected"}
+
+    monkeypatch.setattr(
+        module.installed_probe, "prove_installed_manifest_digest_rejection", reject_digest
+    )
     arguments = {
         "pairing": pairing,
         "transport": transport,
@@ -1616,9 +1642,17 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
         assert transport.current_manifest_url in scripts[8]
         assert "probe_installed_transition rejection-preserved" in scripts[9]
         assert current_manifest.read_bytes() == before_manifest.read_bytes()
+        assert evidence.manifest_digest_rejection == {"verdict": "rejected"}
+        assert len(digest_rejections) == 1
+        rejection = digest_rejections[0]
+        assert rejection["channel"] == "nightly"
+        assert rejection["catalog_url"] == f"{origin}/manifest-digest-rejection/channels.json"
+        assert rejection["declared_digest"] == hashlib.sha256(after_manifest.read_bytes()).hexdigest()
+        assert rejection["declared_digest"] != rejection["served_digest"]
         assert calls[-1] == AUTOMATIC_UPDATE_POLL_CLEANUP
         return
 
+    assert digest_rejections == []
     assert len(calls) == 7
     assert calls[-1] == AUTOMATIC_UPDATE_POLL_CLEANUP
     before_script = calls[0][-1]

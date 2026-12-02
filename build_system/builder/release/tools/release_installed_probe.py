@@ -226,6 +226,44 @@ def prove_installed_channel_check(
     }
 
 
+def prove_installed_manifest_digest_rejection(
+    *, channel: str, catalog_url: str, declared_digest: str, served_digest: str
+) -> dict[str, str]:
+    """The packaged updater must reject a catalog-bound manifest before recording a check."""
+    installed = Path.home() / ".capsem"
+    with tempfile.TemporaryDirectory(prefix=".capsem-digest-", dir=installed.parent) as root:
+        home = Path(root)
+        assets = home / "assets"
+        assets.mkdir()
+        originals = {}
+        for name in ("manifest.json", "manifest-metadata.json"):
+            path = assets / name
+            shutil.copy2(installed / "assets" / name, path)
+            originals[path] = path.read_bytes()
+        result = subprocess.run(
+            [str(installed / "bin" / "capsem"), "update", "--check", "--channel", channel],
+            env={
+                **os.environ,
+                "CAPSEM_HOME": root,
+                "CAPSEM_RUN_DIR": str(home / "run"),
+                "CAPSEM_RELEASE_CHANNELS_URL": catalog_url,
+            },
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+        if result.returncode == 0 or "manifest SHA-256 mismatch" not in result.stderr:
+            raise SystemExit(f"installed check did not reject the catalog manifest mismatch: {result.stderr}")
+        if any(path.read_bytes() != content for path, content in originals.items()):
+            raise SystemExit("installed check changed manifest state after the catalog manifest mismatch")
+
+    return {
+        "channel": channel,
+        "catalog_url": catalog_url,
+        "declared_manifest_sha256": declared_digest,
+        "served_manifest_sha256": served_digest,
+        "verdict": "rejected",
+    }
+
+
 def exact_installed_probe_shell(evidence_dir: Path) -> str:
     return f"""CAPSEM_BIN="$HOME/.capsem/bin/capsem"
 CAPSEM_HOME_DIR="$HOME/.capsem"

@@ -1439,6 +1439,9 @@ The same preview URL selects the sealed install proof for a manifest-selected
 package under `qualify-binaries` or activation-ready `qualify-assets`. Those
 commands use the release lane's exact before and candidate inputs and mount
 them read-only.
+The packaged CLI refuses a manifest whose bytes differ from the HTTPS
+catalog's bound digest. The proof checks that both the installed manifest and
+its metadata retain their original bytes after the refusal.
 When the channels share the same package bytes, the replay switches back to
 the starting channel and then reapplies the candidate. Doctor and Winterfell
 verify both states. Before each switch, the installed CLI checks the alternate
