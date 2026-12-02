@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import importlib
-from pathlib import Path
 
 import pytest
-from capsem_builder.gate.tools.web import check_cloudflare_pages_project as CLOUDFLARE_PROJECT
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from capsem_builder.gate.tools.web import (
+    check_cloudflare_pages_project as CLOUDFLARE_PROJECT,
+)
 
 
 def _checker_module():

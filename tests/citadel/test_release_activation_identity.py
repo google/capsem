@@ -49,7 +49,10 @@ def test_pages_preflight_binds_the_deploy_branch_to_cloudflare_production() -> N
     assert preflight["env"]["ACTIVATE_PRODUCTION"] == "${{ inputs.activate_production }}"
     assert preflight["env"]["DEPLOY_BRANCH"] == "${{ inputs.deploy_branch || 'main' }}"
     assert 'branch_option=--preview-branch' in preflight["run"]
-    assert 'if [ "$ACTIVATE_PRODUCTION" = "true" ]; then\n  branch_option=--production-branch' in preflight["run"]
+    assert (
+        'if [ "$ACTIVATE_PRODUCTION" = "true" ]; then\n  branch_option=--production-branch'
+        in preflight["run"]
+    )
     assert '"$branch_option" "$DEPLOY_BRANCH"' in preflight["run"], ACTIVATION_RATIONALE
 
 
