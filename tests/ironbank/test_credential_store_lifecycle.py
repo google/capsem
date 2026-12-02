@@ -13,7 +13,9 @@ from pathlib import Path
 
 import blake3
 import pytest
+from helpers.http_transport import Transport
 from helpers.service import ServiceInstance
+from helpers.uds_client import HttpClient
 
 pytestmark = pytest.mark.integration
 
@@ -34,6 +36,8 @@ def _credential_reference(provider: str, raw_credential: str) -> str:
 
 def test_credential_store_retry_and_hot_status_reads_pay_lifecycle_debt_blackbox() -> None:
     service = ServiceInstance()
+    status_transport = Transport(socket_path=str(service.uds_path))
+    status_client = HttpClient(status_transport)
     raw_credential = "this_is_not_a_real_key_ironbank_lifecycle"
     provider = "google"
     credential_ref = _credential_reference(provider, raw_credential)
@@ -46,7 +50,8 @@ def test_credential_store_retry_and_hot_status_reads_pay_lifecycle_debt_blackbox
             encoding="utf-8",
         )
 
-        service_status = client.get("/status")
+        code, service_status = status_client.call_json("GET", "/status")
+        assert code == 200, service_status
         assert service_status["ready"] is True
         assert service_status["components"]["credential_store"] == {
             "ready": True,
@@ -81,7 +86,8 @@ def test_credential_store_retry_and_hot_status_reads_pay_lifecycle_debt_blackbox
         assert raw_credential not in json.dumps(reloaded)
 
         for _ in range(5):
-            status = client.get("/status")
+            code, status = status_client.call_json("GET", "/status")
+            assert code == 200, status
             assert status["components"]["credential_store"] == {
                 "ready": True,
                 "status": "ready",
@@ -95,4 +101,5 @@ def test_credential_store_retry_and_hot_status_reads_pay_lifecycle_debt_blackbox
             assert raw_credential not in json.dumps(status)
             assert raw_credential not in json.dumps(detail)
     finally:
+        status_transport.close()
         service.stop()
