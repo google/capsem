@@ -1,0 +1,153 @@
+"""Relay the installed updater's TLS connection to the release preview.
+
+Run the Unix listener on the host and the loopback listener inside the sealed
+namespace. The updater still performs TLS and verifies the publisher hostname.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import os
+import select
+import signal
+import socket
+import socketserver
+import stat
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+PREVIEW_HOST = "staging.release-eq7.pages.dev"
+PREVIEW_PORT = 443
+CONNECT_LINE = f"CONNECT {PREVIEW_HOST}:{PREVIEW_PORT} HTTP/1.1".encode("ascii")
+HEADER_LIMIT = 8192
+CONNECT_TIMEOUT = 8
+IDLE_TIMEOUT = 30
+
+
+def _forward(left: socket.socket, right: socket.socket) -> None:
+    peers = {left: right, right: left}
+    while peers:
+        readable, _, _ = select.select(list(peers), [], [], IDLE_TIMEOUT)
+        if not readable:
+            return
+        for source in readable:
+            target = peers[source]
+            data = source.recv(65536)
+            if data:
+                target.sendall(data)
+            else:
+                del peers[source]
+                target.shutdown(socket.SHUT_WR)
+
+
+def _connect_request(client: socket.socket) -> bytes | None:
+    request = bytearray()
+    deadline = time.monotonic() + CONNECT_TIMEOUT
+    while len(request) < HEADER_LIMIT:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        client.settimeout(remaining)
+        chunk = client.recv(min(1024, HEADER_LIMIT - len(request)))
+        if not chunk:
+            return None
+        request.extend(chunk)
+        headers, separator, body = request.partition(b"\r\n\r\n")
+        if separator:
+            first_line = headers.partition(b"\r\n")[0]
+            if first_line == CONNECT_LINE:
+                client.settimeout(CONNECT_TIMEOUT)
+                return bytes(body)
+            break
+    client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    return None
+
+
+class _StagingTunnel(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        client = self.request
+        client.settimeout(CONNECT_TIMEOUT)
+        try:
+            initial_data = _connect_request(client)
+            if initial_data is None:
+                return
+            try:
+                upstream = socket.create_connection(
+                    (PREVIEW_HOST, PREVIEW_PORT), timeout=CONNECT_TIMEOUT
+                )
+            except OSError:
+                client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                return
+            with upstream:
+                client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                if initial_data:
+                    upstream.sendall(initial_data)
+                _forward(client, upstream)
+        except OSError:
+            return
+
+
+class _Relay(socketserver.BaseRequestHandler):
+    server: _RelayServer
+
+    def handle(self) -> None:
+        self.request.settimeout(CONNECT_TIMEOUT)
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as upstream:
+                upstream.settimeout(CONNECT_TIMEOUT)
+                upstream.connect(str(self.server.tunnel_path))
+                _forward(self.request, upstream)
+        except OSError:
+            return
+
+
+class _RelayServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+    def __init__(self, path: Path, port: int) -> None:
+        self.tunnel_path = path
+        super().__init__(("127.0.0.1", port), _Relay)
+
+
+class _TunnelServer(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+
+@contextlib.contextmanager
+def _host_listener(path: Path) -> Iterator[_TunnelServer]:
+    parent = path.parent.stat()
+    if parent.st_uid != os.getuid() or stat.S_IMODE(parent.st_mode) != 0o700:
+        raise ValueError("the staging tunnel requires a caller-owned mode-0700 directory")
+    with _TunnelServer(str(path), _StagingTunnel) as server:
+        try:
+            path.chmod(0o600)
+            yield server
+        finally:
+            path.unlink()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="mode", required=True)
+    host = commands.add_parser("host", help="listen on a new socket in a private host directory")
+    host.add_argument("socket", type=Path)
+    relay = commands.add_parser("relay", help="listen on loopback inside the namespace")
+    relay.add_argument("socket", type=Path)
+    relay.add_argument("--port", type=int, required=True)
+    args = parser.parse_args()
+    listener = (
+        _host_listener(args.socket) if args.mode == "host" else _RelayServer(args.socket, args.port)
+    )
+
+    def stop(signum: int, frame: object) -> None:
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    with listener as server, contextlib.suppress(KeyboardInterrupt):
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
