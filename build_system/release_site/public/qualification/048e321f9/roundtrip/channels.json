@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "channels": {
+    "stable": {
+      "label": "Stable",
+      "manifests": [
+        {
+          "version": "1.0.2",
+          "status": "current",
+          "url": "/qualification/048e321f9/roundtrip/assets/stable/manifest.json",
+          "digest": {
+            "sha256": "67c046d5e63c16c6e998f0ce56e8eb7941d667a217238222af52a3172a0b0071",
+            "blake3": "3bed84844a38512733667d2f51ce6f8e9d0ef79699c634afa47b737deb375b0e"
+          }
+        }
+      ]
+    },
+    "nightly": {
+      "label": "Nightly",
+      "manifests": [
+        {
+          "version": "1.0.2",
+          "status": "current",
+          "url": "/qualification/048e321f9/roundtrip/assets/nightly/manifest.json",
+          "digest": {
+            "sha256": "2316185e48c0dfc1cb99df5068954559b56fd64338e19c849265570f911d84b2",
+            "blake3": "d0c9c9a63311214f3a824949d6be719e00e99bb31562649ba4d56b9dfd527438"
+          }
+        }
+      ]
+    }
+  }
+}

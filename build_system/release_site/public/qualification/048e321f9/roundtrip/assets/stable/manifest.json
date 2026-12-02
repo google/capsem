@@ -1,0 +1,3705 @@
+{
+  "channel": "stable",
+  "packages": [],
+  "runtime": {
+    "architectures": [
+      {
+        "architecture": "arm64",
+        "evidence": [
+          {
+            "bytes": 4782249,
+            "digest": {
+              "blake3": "4c8e6dda185cee483006f2b4b81786b218f705ff31a83db7541733fbe017a9f8",
+              "sha256": "edfacee47ab9bfd96d048d06336ea9c466f2e4883811282101388152b975e2b9"
+            },
+            "kind": "obom",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/arm64/obom.cdx.json"
+          },
+          {
+            "bytes": 20778,
+            "digest": {
+              "blake3": "58e9fbf3586ac1e289f0230ce25d328cb2a433f945bca1a50aa083330946b641",
+              "sha256": "8c32af47ab79f9c5938b29a37e9d4297e2f096c1a7fe3f51cc0e6dc9172ddcdd"
+            },
+            "kind": "software_inventory",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json"
+          }
+        ],
+        "image_revision": "2026.1201.1",
+        "images": [
+          {
+            "bytes": 8505352,
+            "digest": {
+              "blake3": "b3d68899f0750d5de15718a798c62df3a3b85bc04b5665599ac0cb95953c06c9",
+              "sha256": "9faffa113ea4e1efa13cec3ea233937582a7a627c3f6b84e0e582b376cbcc779"
+            },
+            "kind": "kernel",
+            "name": "vmlinuz",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/arm64/vmlinuz"
+          },
+          {
+            "bytes": 6658864,
+            "digest": {
+              "blake3": "29b6ee4bb874f977ce9fb881c101de5f2079274c43c4f972a740ef0ec46e6390",
+              "sha256": "92179700bb09dfd0448d3d6511bf15181c9fa6875df9e8dcc332268a4be4141b"
+            },
+            "kind": "initrd",
+            "name": "initrd.img",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/arm64/initrd.img"
+          },
+          {
+            "bytes": 94351360,
+            "digest": {
+              "blake3": "ef5ccb8b7c307c1f8710df20ef0dda7e0ecf456f1676cb564d872437c3293aaa",
+              "sha256": "326e4d15a6807b3f6569041b57fce8589aaea88de3163d81b54850bf059e5ecc"
+            },
+            "kind": "rootfs",
+            "name": "rootfs.erofs",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/arm64/rootfs.erofs"
+          }
+        ],
+        "package_inventory_revision": "2026.1201.1",
+        "software": [
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "940ec9c614150aaad1d7fe9f9119fd8f6953e617882c30102de9253134f7cda0",
+              "sha256": "fdd300bca377e7f3871dd5da2ff3d974a082c5e0071a856d7ccbc736469fecd9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "adduser",
+            "source": "dpkg",
+            "version": "3.134"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "460f077ef4f10dd0267902fd8fc22d590191bb062afee0ee09ed0145de227dd7",
+              "sha256": "1c134cbe99e7a1b718056cdb7562fc24db2b045fa74d1cdb588b46192a21c565"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "apt",
+            "source": "dpkg",
+            "version": "2.6.1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "da03bb62f2dc78685cacf41a7fa3f8d06c20bf877adea3585b549cac5f3f7e54",
+              "sha256": "cb9ea72910245a6bf363286be494d2417e21a93e826d1efe16205fd1ea8937eb"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "auditd",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "dfdd6b84742d2e7a2bd0ffb563aec4755469d8573520b639fc3fb3e1f51d2aba",
+              "sha256": "4354697d6827c696345fa3f9e34e23beded7430f0c0ec337ae43489c89ec5672"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "base-files",
+            "source": "dpkg",
+            "version": "12.4+deb12u15"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "85b33cb1b7855f182823c4b90fceabaf92d49a4716d0ace44a1c8fd10f220938",
+              "sha256": "c40bd2547553abe047af748f023fc363695cb10ed725dbf1b286feddc7b5b031"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "base-passwd",
+            "source": "dpkg",
+            "version": "3.6.1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "96d8ec6c7936d1b014e9a0a62edab63c0581674dee72f982aaf39bf193aa9688",
+              "sha256": "b25f35d8cb414bbe052b6f210092ec3fbd68949c3d7845fa980c6d6fd3d05c62"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "bash",
+            "source": "dpkg",
+            "version": "5.2.15-2+b13"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c1ce83d59bc0e2d366c3eb943019771f81bc8d7c1cc7a68f8c373ec1d2e84afb",
+              "sha256": "7c1766801b3c4b6b86d9aae8f5296c3181bfba890c5194d22ba23240d8f75593"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "bsdutils",
+            "source": "dpkg",
+            "version": "1:2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "06ca41719286ea160b7247f47c12ff31ac19282957d31e32b11e7ed490bfbf65",
+              "sha256": "906a92c3617dc7ff630288341f907355a414abac01a0d7fe9c1edd23a189acb1"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "ca-certificates",
+            "source": "dpkg",
+            "version": "20250419~deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "0d20461ec797f15f14e45b8b5f58d3d11d9d4c24859a485650bbb484b353342c",
+              "sha256": "e76ce98b8d0199facc498270341d5b5c853d74912e799cee02708b92367a246e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "coreutils",
+            "source": "dpkg",
+            "version": "9.1-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "222c0d590672b43ee4f6bf27a9478a6aa9e94b04d9e4c5990f1a1e89d979ceb1",
+              "sha256": "998356c32a5662a6cdcaf498a03db65d784e1bd8079fe60096c2c07070e32d04"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "curl",
+            "source": "dpkg",
+            "version": "7.88.1-10+deb12u15"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "965375d5133542d62150e318124483782171f8def1e632784f16fe6378fac478",
+              "sha256": "50784164909f05ae1baf0a472ce101089be09b71aaaad34b20c24ac39df40d54"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "dash",
+            "source": "dpkg",
+            "version": "0.5.12-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "203594c1a318ffb695d7c6459241ba4bc9bbc58caf5e633107385983a7334a41",
+              "sha256": "2268ee68553403b4084b2a7b6a74b32b42f94ac76edbb3ce233d78b92a66ebc3"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "debconf",
+            "source": "dpkg",
+            "version": "1.5.82"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "446369b7b01f6c0597074a061018b9d0f7ff8d911b88f83484cf595c71612870",
+              "sha256": "fd04b7d599a41eebe6014ab27767c8b4a0de4c8eaf9ace49a156d6fb23ca045a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "debian-archive-keyring",
+            "source": "dpkg",
+            "version": "2023.3+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "7bd083e66fb18d8bebf817bfa84c511bdf28f9d5ca70d41653f4feb426028b5c",
+              "sha256": "af6f51c332b75af88ba7cd03565f367f94a3a5ca22aec654cf061166f95e71b3"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "debianutils",
+            "source": "dpkg",
+            "version": "5.7-0.5~deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "fa287b24a4f8dcbb200b413e7fc553c504e76ef874c745a6521eb0538d84918c",
+              "sha256": "0d0c2af4eca7888286dda049d911d60848106c90b67a632ebe4ddeb2076ab378"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "diffutils",
+            "source": "dpkg",
+            "version": "1:3.8-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "72c91140217ff3a18bbc0035e7a59a1c25e7e9d89d77981b5d035f65e78048d3",
+              "sha256": "58d78d49ea04ab58d35f812b58e8f9cc8c82d0c8e567298cc126758197610759"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "dpkg",
+            "source": "dpkg",
+            "version": "1.21.23"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "bb110a2094e3eec3be321f5bf73141edefc66d4d6d0d0c39e1b7df1d4bc26a0e",
+              "sha256": "006d7e47fb0d45432e240483c8cac7a6c8f6814ed9629a0a554577e7263dbfc8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "e2fsprogs",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "45f61adae6f03160396750e442a8dabe02aa55f2599d4abe7d50d36c2ad192d6",
+              "sha256": "9bd73a5d65258d2ca3c22ab284f85694add14dbdad39418244c172be718be06a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "findutils",
+            "source": "dpkg",
+            "version": "4.9.0-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "08b6f92ed709a494ac787046b4cccc1ebf6335b5e5b53e264f5b4528d304e4ee",
+              "sha256": "c5d057a183fe7eaabfebf0241836062b99a47886af92f8aed004738415d6b9af"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "gcc-12-base",
+            "source": "dpkg",
+            "version": "12.2.0-14+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "0fd62f9b28e7da503e88c2e2f3d5dc9467ca7219f059241e98e8299a68bbc873",
+              "sha256": "906c9fc37edd9472f401b404f7bb347404d863e08405f64d60a5835efacb524f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "gpgv",
+            "source": "dpkg",
+            "version": "2.2.40-1.1+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "92610306ed03094459762cd9cdd970b2a4fcaf525a94b6fd0ef63aa68bf5a735",
+              "sha256": "7c730e563d8d0e62bd834b6655e4ff4f697447ecd638893e99aa81e22314a3a7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "grep",
+            "source": "dpkg",
+            "version": "3.8-5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "678d4d6e172e099b217a09457d3bd3d028f554c1a50d3c7c28f615623544c4d6",
+              "sha256": "a92b7c2bc977c9337a63e897b349c9026706713ab0057ab13b9abffa2d44e3d0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "gzip",
+            "source": "dpkg",
+            "version": "1.12-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "1a12c00849ca45627e0dbd599aca8c67d78f7e33f325d5bf614707508b15f9b2",
+              "sha256": "dbbf102aa7345845a38b64b09f40a22d857323c7242d30726a95520ae219e90a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "hostname",
+            "source": "dpkg",
+            "version": "3.23+nmu1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "e18e9a11c37ad7a8d310eb35036bdb5eac8b9e16c745042e03db237e98b5b789",
+              "sha256": "06050e103d9d1a1bfd325c380a5dd81b7ceedcdbc052596f696c09af041f73e0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "init-system-helpers",
+            "source": "dpkg",
+            "version": "1.65.2+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6f15f5a154f1b27a9d3acff0e778336f1e9259bf99339ea1be3e5b23edcd7672",
+              "sha256": "76449a7d4bfdeb73e8c9c31c950417645942d6b85653da4a67b2ac60be8d7b56"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "iproute2",
+            "source": "dpkg",
+            "version": "6.1.0-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "edc5c07eb35697a52a2aecd6df97e0256c2782cc52890970fccb9f7310a4405c",
+              "sha256": "7dd61db9791e2b92d06de09c5fcb082c426a95dd4e290ea5e77b635c14a19d0f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "iptables",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "732bdb01ce6dcddabc2079c12d9c01f5aa4f0769dc940c861d07332a3bcb9a4d",
+              "sha256": "25a351bbddc393e65f8341437611f9adfa9605f5d74424f3307f6e55e71a7d2e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libacl1",
+            "source": "dpkg",
+            "version": "2.3.1-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c630787e3e1150934a149db7a64be0f5179af570d10a97a5e66427646822ed20",
+              "sha256": "5a65203b79c5321c9bf6f338c6a7f1b1663089a38b4c2b0b0a2c2b9be0a1738e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libapt-pkg6.0",
+            "source": "dpkg",
+            "version": "2.6.1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c35beed85af80cc532bbe951005d7018b23167abbbb26966db0f5e392e4739db",
+              "sha256": "9d182249ddccae34ccb823bd7f3ef3c50bde0c67aee773823ab2b468c9daa207"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libattr1",
+            "source": "dpkg",
+            "version": "1:2.5.1-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "343b991a04204d3d0a8caf7dbcca8f244d9aa91af520c3aff19db7baf7c6c5a0",
+              "sha256": "78354d5bde001247d16127e137a45a892e72e196212200070551171334271cf4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libaudit-common",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "a344d9e54c547885930d25710cefad0e981d61cddc7c559d60e7565888d39bdc",
+              "sha256": "9bcbf1c67db42c0c95d24071c2a118a59e588bf4dfe036ea1ede837306ec64d2"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libaudit1",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ad2c554449b763a9db3d5d9a81860697ab09862f66541020e4681baab76eac03",
+              "sha256": "fc6e682caf4e2b620d37fe2ac1cd4fccb64ae18977635c93c8988f12c350e4ff"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libauparse0",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "932e107e790b30436d2888ef5750222b7bed183ffe7b0a92375441b3f4150625",
+              "sha256": "8dece60ead4dfabe8fbd6f6a233e051e3d3f84209c36ead548cceee48a1b76e8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libblkid1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "f7aa545e884f3f352810b5815770ee047e2b622164e5768a761dc65e2f712836",
+              "sha256": "c60aa5b109c47a3816f3b325b3a81a1ae9ef6f2d55c40a352b794f46995ee6eb"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libbpf1",
+            "source": "dpkg",
+            "version": "1:1.1.2-0+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "58f9cd02a476a1f18e4f1ec3cdc9211ba16bcb09511b2f83ff7f46be2e4c0459",
+              "sha256": "ca7090752eaa1adca8ec581ba318415a17c4147fc6178a21a4605c1dffd2d436"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libbrotli1",
+            "source": "dpkg",
+            "version": "1.0.9-2+b6"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "862855d334f6bc8791d04c9b92ce1e55bd9252c063a83ffe5d8b6ec635d8a1e8",
+              "sha256": "b6096cf00d0a7a4fb50bee69191f5d73836e3f96048bfcfe5ba3b5b00471c9e4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libbsd0",
+            "source": "dpkg",
+            "version": "0.11.7-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "21e51b41009e58a2a9dea9575020620a0ada48cad0c4e5c7b2402dedaf75269f",
+              "sha256": "6092d54b3b77f795f5ae30d9416c07af71a0dc9f40b21201d1553d8a9c01dbb4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libbz2-1.0",
+            "source": "dpkg",
+            "version": "1.0.8-5+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "67631f9f164ae937beca13d951c1dd1458138d49b3035686178062bb2423640d",
+              "sha256": "7b6c8ffe8bd9e5b8366bb35ca2c40ecd02f4e2fe47881c68836a45127a66ae0d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libc-bin",
+            "source": "dpkg",
+            "version": "2.36-9+deb12u14"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "8c3bcee68a61a929ac54bf94a9209b123c7c5025fa8b7df201ff4cfe073fc77e",
+              "sha256": "0c3a71761f4955759392fdd5b0079a0538c7c603771cb2d3fc9bd9cbc2c380e4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libc6",
+            "source": "dpkg",
+            "version": "2.36-9+deb12u14"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6140a1c4fda882fb4601849ad697d15618eb638a6f02f59d2fbcfa8aa08872e5",
+              "sha256": "c746d504c860f53cded05b3a7407a29596b616294a324859fbd486d3990aa406"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libcap-ng0",
+            "source": "dpkg",
+            "version": "0.8.3-1+b3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "1c677dd36893d3767fedd530f9b04f5421c6198490f919ee6e3b515485befd09",
+              "sha256": "d83c4befa58a0c5452862baac9c46b429094d39155fe4fcd978c8adcb62e99f6"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libcap2",
+            "source": "dpkg",
+            "version": "1:2.66-4+deb12u3+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "b8995dd27e2a21d7f859dacd57215ca44e2b5ed5cdf792a2c10b13ee43fee4b8",
+              "sha256": "f125bbdbf509e314b95fe64bf39e68fcda1c3f25f70a12859ed9b2edc765549e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libcap2-bin",
+            "source": "dpkg",
+            "version": "1:2.66-4+deb12u3+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "5ed622e1be6afa36fc7ccba8c8794e66a876fc8c60d6827f323ffbc840cb1528",
+              "sha256": "58411cc4dded7c70699f1380cc2c04d60bf2e945fa249f2f12908a84b2a18f6d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libcom-err2",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ab899bfb439b4e9e9d834056197a15ca936aa12d3594c5132b10083378434261",
+              "sha256": "886f05900e5e7ac6c77cb16538425f849da3d8b84cbadbbbcf1d56b1a0470237"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libcrypt1",
+            "source": "dpkg",
+            "version": "1:4.4.33-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ea173ab886eb3b60f667dc8f034a7e0702e4cd7020a8dfd6b366cee5a34e5905",
+              "sha256": "25de3b73cf72fd06ce3c208f46683b0ff80cc70190a06a169153c773cdb42a05"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libcurl4",
+            "source": "dpkg",
+            "version": "7.88.1-10+deb12u15"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "127480e8ea8ebe57ba74438eda5995f0e476ccd8ecee49fa691ff5cb44dee413",
+              "sha256": "669448c4a65ebb2039ceba2814054787a1913ea01c0cc0fb455232023a4bfa16"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libdb5.3",
+            "source": "dpkg",
+            "version": "5.3.28+dfsg2-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "7477c8e02d46cc7cd50976ed2e7dcd83f18341119db9387ce29e07e8045f78d9",
+              "sha256": "77b0ecd9ddf97ebda02dfa9481e722e4edab2a054756053f8a902e601ce167a2"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libdebconfclient0",
+            "source": "dpkg",
+            "version": "0.270"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "cff37fc9b8549ae1f0f644d866c2e065144c6bbe0cdebf8e2b42151fec0ca290",
+              "sha256": "5a4eb3944f5bf2315f3a07b88dd17d4f10d762e78f67430560cb148e518a05cf"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libelf1",
+            "source": "dpkg",
+            "version": "0.188-2.1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "cebfa94595010d68ea8c800913014bed18405c7c46fc2d2021d3b4c6ee3336df",
+              "sha256": "1c39ac33192aedd18242d6032011f7e83dc913e50a74205a3f49b59a4b744d9b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libexpat1",
+            "source": "dpkg",
+            "version": "2.5.0-1+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "54dd1e67e4e6b5eed33bc01f077c7a4c586850dfa1423b0073c6f48807523927",
+              "sha256": "7cc6fc4e7b6c086f2b06a9a9b3832b1e0402ce3c283b9220d083d710ad9fcd5a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libext2fs2",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "7180f55172686566e155a1c84ae13582d363852935abea1d4f709b11023d0222",
+              "sha256": "b2ea08571a3a55c58d3f305dc51d9cd6e31835f0309b3f99ac6141cda96d60a0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libffi8",
+            "source": "dpkg",
+            "version": "3.4.4-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "cb831520abe04ea206b58dce8001f3ca13c8d9e0b5f3032529181aa67f1882a7",
+              "sha256": "55bc33d7b6125050cca8bb8016873295ea1fe7a35c808c50f8338b5008b9a6ef"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libgcc-s1",
+            "source": "dpkg",
+            "version": "12.2.0-14+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "83cc755b3a44fac58ead52da3f14aaac9d61019afbc67196d84661caf9eb1782",
+              "sha256": "96c6c66ac356576313056ed53e1e24a28ba4853d21aa6ab68829473467c2a09d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libgcrypt20",
+            "source": "dpkg",
+            "version": "1.10.1-3+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "e09911b028c2c8e70da7a41dbfb4a6b9e59204bbfbfc1f23e3614bd8d17b261c",
+              "sha256": "a1df5c8811c6a1126bdedf28ee4cb4bb5865e65c163d931ed68ca157941ec7b9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libgmp10",
+            "source": "dpkg",
+            "version": "2:6.2.1+dfsg1-1.1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "0855904ca3b949dc4e47d0a7b423a4c4aedbc57bb5a0a877d998962231cf2df7",
+              "sha256": "cb4f2fefb13a95763dc3f4e4cf53ea64d5eb31eb82d8dec9ede96a85b0b32072"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libgnutls30",
+            "source": "dpkg",
+            "version": "3.7.9-2+deb12u7"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6b9434eb40054590d30f946d5899edbd69cdb33025a0ec641935fd6d25333c56",
+              "sha256": "b171868ecc33ff20a7d929a4957b99541ac1ac4d49fa3fed5a8d0376fb7982b2"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libgpg-error0",
+            "source": "dpkg",
+            "version": "1.46-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "9eba49028c5346690b65a34b422b1c45ff9dc88aaf93d146303da8119069b52b",
+              "sha256": "2389bbda360cedd47c1fda0753ca8b2c1a6150aa2700616408f6a214571eb404"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libgssapi-krb5-2",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "1b092e557f822505106d8c28a9d91d7a641cf49f2a961fe557d8ef38fee5685e",
+              "sha256": "7fc13a48e2ff97e6683c7393bf167903dcbf2609bf1b174531868423f9747e56"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libhogweed6",
+            "source": "dpkg",
+            "version": "3.8.1-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c5981616f85f4e023c468a943cf578c35e81b29472f73495c0d119858045fc84",
+              "sha256": "30815d5223786e1ba136241360e7c2b49d723c2f25b4abc7e6dae0d44e7ffd9c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libidn2-0",
+            "source": "dpkg",
+            "version": "2.3.3-1+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "4d70aa98bf54edc6d50522e268b78584ff41c493796233519bc3b476dd321b43",
+              "sha256": "bcbb1fe5063b6bc34dbfb80969d334c85a48f223e1bb6ec95543f8d2e48efcae"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libip4tc2",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "a676d07f7a11e63363350e6bb9a705382dc6c332858c39d4852a60d491eedc16",
+              "sha256": "eade8d360acabc69ed60baee5143f2f9d94ecd39b05054134fb129b33730218f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libip6tc2",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "087ad22eb47e6d494522d38895a9c92c5b84650a00fae408ce0148681166de4d",
+              "sha256": "0087a2df7c462cc4dce2731539dd7019b3da9f21005b59c447e934a5bd575c3f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libk5crypto3",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "55b45f0d4e84c7ae00320734a629eadd1b778debdc6993cdd3bfce20e93a344b",
+              "sha256": "71e64634b17c1da402c6676923154f7e4472b47b031897c29ebe15c27774e089"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libkeyutils1",
+            "source": "dpkg",
+            "version": "1.6.3-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "3bcf7c5c296a15377c81e734ef64b6920369f37b7a5768509396587c3849765c",
+              "sha256": "0fd55f6c35592dd5b73f8fbfbf514526fba44efb3f8412ab9f130c8c14177ced"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libkrb5-3",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ad267fec7339172c39c00abeb753c5859d4ddc8e2e471111b74a9708cd1f2c72",
+              "sha256": "b34cce5cbcfc3ee7392fca5fa2369266187111489022f307447cd06e54cbe0dd"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libkrb5support0",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "88c09660e0c0c7529c6ecfc3e204c1c1bbf794e39bc7e88f05c64011c873db77",
+              "sha256": "6622d0a19e0187a95b002f9528aa9397096b2771bb6d417fa7c53337071d280e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libldap-2.5-0",
+            "source": "dpkg",
+            "version": "2.5.13+dfsg-5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "50b96b945dc846116cfc398e0bb878cb3e64d3b27cc5f3dcf18fc79d0f531e6d",
+              "sha256": "cdb64ab5715dc1bfa7b7cacf7164e808a0e1e118a7290daffc54e8a6b6b4669e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "liblz4-1",
+            "source": "dpkg",
+            "version": "1.9.4-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "55edd0ceef17102a1242f6c64eb6ae33f074c6d6726061352b373bc05dae185e",
+              "sha256": "492729eb68479d939ccffd08962ff1ef7ad0e1b9320ed76c2101b34187bcf47a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "liblzma5",
+            "source": "dpkg",
+            "version": "5.4.1-1+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "3301993d2930f94e3f17cbd0008abf7f55d0d9cdbf5eab70feda5e2807a83412",
+              "sha256": "8442bda6258f300b8f0a573fce2383b250dd460eca86e6cd2b0b0858a68a0bd8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libmd0",
+            "source": "dpkg",
+            "version": "1.0.4-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "78b40ceb3027307558fa28bfd5c7337cf4bdda11bfe6cd7abee01ccef72752d6",
+              "sha256": "55889607ea0749b8cda6367b4a432171c9fbd48aff3b999498cfcdd9618459b4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libmnl0",
+            "source": "dpkg",
+            "version": "1.0.4-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "94d9a5de380b6ebf677f20fd4a8d7eb62aa397af94de02cda90264292eb3f880",
+              "sha256": "9e5c6dfdb33c2eeb0913007ee895495983c72bf258da7b4b7069a4626d2e9ecf"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libmount1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "f8fd14dfc7159b77ae75a288c2870ffce5d96cf5b3a3f1f696a480d289f5801c",
+              "sha256": "c47f29cbb4ad5f6930a69652dc6571525ce527978132fdb9d9a7975d015dff19"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libncursesw6",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6416c88225d21dda5f147af6087047050562dddf8ffdb48b923dd62e823aaec9",
+              "sha256": "71c512a51d310a1cc8da1f11c72e2c169e064f2eb70bc8b98e1d621fc0833d2a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libnetfilter-conntrack3",
+            "source": "dpkg",
+            "version": "1.0.9-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "02db8d309981190b1b6d664da29dada609292a09cb3b643c0c46690121493d44",
+              "sha256": "9a5dafa8a266e264d4583ccb6837e2639025c0b900003cdafab2280ce6ff6ef4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libnettle8",
+            "source": "dpkg",
+            "version": "3.8.1-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "cceeab6849f800e2440bf2e587cbcff6376cb02a826baad010e3008cf8e63018",
+              "sha256": "6dc4283561c308267ace6407114b176ea7db14b3143003d351dcfb9d58f135d9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libnfnetlink0",
+            "source": "dpkg",
+            "version": "1.0.2-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "4f9fae515501517e431364525e46ed1a513e0003119610e522f07bdd85b9c04f",
+              "sha256": "d0b7533dc3810a88e0acd713df9fec1f35aa4eef86b9b2a823cfc526d30ce948"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libnftnl11",
+            "source": "dpkg",
+            "version": "1.2.4-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "dac1bdb9ba80bbf8fbe04a549f038adf8ed132646ceefe83e818f2b8a5212170",
+              "sha256": "74fb2a8742276783d1992c5c1ca5f79ff8ce9709e531b2ed8a20b5dc302f796a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libnghttp2-14",
+            "source": "dpkg",
+            "version": "1.52.0-1+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "9f31889de4956f3273a2036e47c8849d639f825f2753abd35733d9e95fe897e0",
+              "sha256": "061a2ef59bc6e088520960f815b349f6d44df8937502f54cbe3abd81b90f922b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libnsl2",
+            "source": "dpkg",
+            "version": "1.3.0-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "763da1ebf2fd3043afb78958c58b44a8c51bbfb7701ba68aff973b7b250eb1dc",
+              "sha256": "5cb980f94c04c458480d364aa71da6dd3680458def1ae8a031a4fa08be699c5c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libp11-kit0",
+            "source": "dpkg",
+            "version": "0.24.1-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "b0de5b18158d55e30bfaecabde241308f3ed727aaa9ee8257b57739345fc23d2",
+              "sha256": "71643709b07e2b47783907f61167a231a0f954fc30bd0464b527514567794617"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpam-modules",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ab3cfdc3ef4fa2e7e3c0dff4cc56217989a6fa05d02d9d8ba9655a1eba62913b",
+              "sha256": "27692f753c92a3c50aef9250dc1de9610fdba4e270b4dca9996312e92daf8581"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpam-modules-bin",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "369c0ad272599f7731d11013953d41c6d2fdbda00e8e76883976d9bddc4ca4d4",
+              "sha256": "63de0732e130c54e076efc2bfc2fdeff7e6a0d8d7536c43c5af9aa6d0346c61b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpam-runtime",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "3dbae4183b76794f4c106891453d9a95c52c0574503c8c86ff9b3b99e19756c6",
+              "sha256": "c081194e4854d61c45ff809fb7572244f2d1001714f38564d7748de4f3da3be7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpam0g",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ddd9a12f31d3180e5dca64f494c6b5eab9d55c1ce403b864d950736beb433cf6",
+              "sha256": "6f34d618dbb0acc3cc3c0254645dd2d08d368fb5ae011aad9594769f06f19bf7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpcre2-8-0",
+            "source": "dpkg",
+            "version": "10.42-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "a51762e15cba497e6343b69ef44bdcce867cb0b46c81c8ecf3e6c2e06d54846b",
+              "sha256": "d1f779f4409287a3186fdbb73dc086bd48ede980db2f4544c88ded6e73576d97"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libproc2-0",
+            "source": "dpkg",
+            "version": "2:4.0.2-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "902fe73fd14a9a61b58bea701d8a610954f0f6034a244d63c087975b21aa34c3",
+              "sha256": "2452317a4224a0b98ff6fe402c2e7baf5b3c8b48d99069ab1380f6bbe50e13ef"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpsl5",
+            "source": "dpkg",
+            "version": "0.21.2-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "bc0e6c77b03120e7f99cc81dba2c14ad9e92f9607cae4e286691e98a31dfe690",
+              "sha256": "de1e185128b85e88d4125411e841d7903facfaf0cd32b35faa077b6a1995ab84"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpython3-stdlib",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "eb046eb2e9c9f476e29ee7aca5acc1f0ca745b5482a8cb77ee6831cad5e27740",
+              "sha256": "0b40b14b33fa3b6ff7b09ffcc859475a2c13351e33d7d6b41d0e8e124f9a097a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpython3.11-minimal",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "59f66dfadd9655d7ea46c3d0ef1e9f6ec208e1f140b41f1a8130961efdb79e1c",
+              "sha256": "a8765117222fe542e852bc8d82ec5f1d7f1476de44e6c2592c6812474947843b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libpython3.11-stdlib",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "f9190afa1cd612d062f0be3f1f08f19bcd3ea880ecd3266d52885e57cd72db7a",
+              "sha256": "db7dd76caccae35b14d55830bdcd959d83cafe428bd98a97bfdc3bdb1ae25cdc"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libreadline8",
+            "source": "dpkg",
+            "version": "8.2-1.3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "fb208498b36962fa04762947a0b90e5e4fdd45f1a129924677ecea73c0782161",
+              "sha256": "b62ae91e2c68edbaf206e442fcb12eef2aada2ae4074c9d2f2f07f56ac0ee9e5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "librtmp1",
+            "source": "dpkg",
+            "version": "2.4+20151223.gitfa8646d.1-2+b2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "5c768cc8511f3491d385de372885d858353664adfc1274f77b95fe790c5a19be",
+              "sha256": "89403ae65578e5169fba9bce684887ae90926b5360dff92b3e34038655451e32"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsasl2-2",
+            "source": "dpkg",
+            "version": "2.1.28+dfsg-10"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "5f3c6269b102d1053934a9164c7c3a27171daed9769753f76e4ec2d3d48b8854",
+              "sha256": "fa5cb3d46b9c5bf4a91fffc4120321f61fda7d93039dd09ced7cabc4694ecec4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsasl2-modules-db",
+            "source": "dpkg",
+            "version": "2.1.28+dfsg-10"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "5266117779f6b77d980cd3afcc1e13a4e6b11eb75240b5b94efa83c8d2da3af6",
+              "sha256": "1354828cc6c6b2b7aae549afcabdad61b6475bec7d91e7ad7ba1cfe4f84cc725"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libseccomp2",
+            "source": "dpkg",
+            "version": "2.5.4-1+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ef36d9ac1cbd59ba2b8a20e2e6e58862b634a43d1c1d8b1814b925013bba88a6",
+              "sha256": "d546fb0ad722a49da9d8e12a3e5dbb419688965aab8df0878bb619e75fcb9453"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libselinux1",
+            "source": "dpkg",
+            "version": "3.4-1+b6"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "996b7170c9267be5afb8428d69502084eb98b1378dc6c1061ce7e343fae62b1f",
+              "sha256": "55941425561b8f6f1c1c258b6b4c0631ce7c5ed45ee6ffcca49a67d22ce6c521"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsemanage-common",
+            "source": "dpkg",
+            "version": "3.4-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "d8ea005fe4dcb92d2b06c93d9a4f9fc0f80d591c65ecf03cb931d6bfa9b22dbb",
+              "sha256": "da3bfa733a639ca5690906df0904a46a90ccf1fd5067138bb7bf1e655b4592cc"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsemanage2",
+            "source": "dpkg",
+            "version": "3.4-1+b5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "1b118d99de7893141ad57a5165b903a3fb11d8c1750cf1b298775f5e30e81c7e",
+              "sha256": "1e9c32a69fa9ffd23a6875657ba7485eda0336d2e8c761597a2f24319607f7f0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsepol2",
+            "source": "dpkg",
+            "version": "3.4-2.1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "cc679d453e5ca4ed8b153959946e93d43db8e50e3a14a3212f057b23d0fd6fec",
+              "sha256": "8a3ed529e42a4000028de33ffcbd3e455f7e87849a46d8f76c31b1575c5973cf"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsmartcols1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "69c8607eddda8f3b581094c686dde3c38c62522b10e0ff18e7f4a8a5d7b5520b",
+              "sha256": "6bb8d4c3c9a14def004ddad1e5f9aa58ab1c012ef194d58f6c199a9b57716dc9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsqlite3-0",
+            "source": "dpkg",
+            "version": "3.40.1-2+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "87bf710be1c45a02a3c11c834631a210ab294ddfbe1104e2f3af44e7cedc1d31",
+              "sha256": "5f86ff654142a98a3114b4bee65b201a5ee1fc956cbe064188137be66a0c5284"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libss2",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "f4b4a43d26339907fdab23fb9a16a4a218ba78a0d38a5c7e2044249eb1945acd",
+              "sha256": "2ced77702537332089d532a4d429f1f16e536c5944e5d978872ae29dc89b1ecb"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libssh2-1",
+            "source": "dpkg",
+            "version": "1.10.0-3+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "a6d1c1e5f69ee1b788f30bf64c82f6f62e821889d8fcd2f0179e2de6e88ace35",
+              "sha256": "5e82d1c1dcc4c2447181b79c742554834bc5b445fa0209953651000569d5837f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libssl3",
+            "source": "dpkg",
+            "version": "3.0.20-1~deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "a52cfb097fe452a642a7e25d702cd1596b947e06ff04ad07f0f2a8f4afd2753a",
+              "sha256": "242d5fb1d1a91e2cc6aef833d0abe348df5c4e03ab4507e832910a263058978c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libstdc++6",
+            "source": "dpkg",
+            "version": "12.2.0-14+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "689cb0937f9b5d42c84dd463699ba0226f9b6e41ee13499af566e09de3b0bdbf",
+              "sha256": "37d728f32280480ed51bc231ce1392131fe371766a09409104b96be7859b1348"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libsystemd0",
+            "source": "dpkg",
+            "version": "252.39-1~deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "7fd84d0bf5dc6660f2a7ed88c13a09d115968aa525446baffef9088242c7d164",
+              "sha256": "cbac06e64c6793ff5b69678fde2e1c2b2ce20dd25e601108f90bed2599863a04"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libtasn1-6",
+            "source": "dpkg",
+            "version": "4.19.0-2+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "dcabce2236edd7284d858dc6e14fb1ccef3ba2070c8bf031d9cae931cc255296",
+              "sha256": "ad38dae10a0c8d4ac287c99b07757edee76564c677270ee749d6d220885e1c25"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libtinfo6",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6355b8908eab9cdf5eacee7a205b6c6b2a2833c51e1ad11e509395a8bab2daf3",
+              "sha256": "1cebb75d50fd53aa23ce937758c9031fa4c437c894d76c44c0767eba1f03767b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libtirpc-common",
+            "source": "dpkg",
+            "version": "1.3.3+ds-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "25175f655270024466b1fd56d3b4f94fdcaf4dfcd7edac55c85aae983b8f50f3",
+              "sha256": "68b9e5a472ae16d6d338ba9465cc22cb35a85528cf580422a3cbf8cfd5d35ce6"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libtirpc3",
+            "source": "dpkg",
+            "version": "1.3.3+ds-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "7a4ac70673e6d4b622c829347c2c5570ec14d172ff8c33a3ec84b97f92229182",
+              "sha256": "53eb49e57b1fd6fa58c3a8cbe81e62e02b7b9def1433004d0f344b762ac8273a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libudev1",
+            "source": "dpkg",
+            "version": "252.39-1~deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "498d2575d5c4b6834d09c38da08e5adaeaacb072fb6cc22a9a3644eeb20fc5ed",
+              "sha256": "210a694c90fcc1e70cc4d07558e03722e6625c4905aa182d3fbe1ced09b3e034"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libunistring2",
+            "source": "dpkg",
+            "version": "1.0-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "bfb5fa8478543c50a63834da252923c325d1abac8fdbbe298f077e227ef2ab1b",
+              "sha256": "2283523c726ca82abe161be2f3f8e6f75860ab638c66523f7fd8bc6aa1981122"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libuuid1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "4142ad0ef56a62ac0a1e9d1a8e16e2a40dffbeb6081a7b3dae90e0820f11ea85",
+              "sha256": "14e2d71716fa7ed5ee2f4b1562a0639cae07a0eac5292dd1947ad154c038d3e9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libwrap0",
+            "source": "dpkg",
+            "version": "7.6.q-32"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "47039932b1579dac4b5223adeb466bb043e26e4b743e856a1e8434ace020bb40",
+              "sha256": "adc795d12c102d9ebf0a1f928f3e94ee4df0e12ff8c96da7ef034f82fcf0c1f6"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libxtables12",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "d88f0b828acb6e45176397627a7d24ba15e136c566d9214e7c802d69e481e9a5",
+              "sha256": "b62239f84c66b72c4d6748d5e127b6edc3882e1e65387de18fa0795ae3f7d7e5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libxxhash0",
+            "source": "dpkg",
+            "version": "0.8.1-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "af67aa15fab3e98d3725b8b611c5191816f6b3b183acea8daf301f5675de061d",
+              "sha256": "b4b3bd73643176b340cbe1abfa905bb523de58758554c53bcb8fb5377372cb55"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "libzstd1",
+            "source": "dpkg",
+            "version": "1.5.4+dfsg2-5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6eac673e09c36666157397b923975679fdb6c8cfe01388c42a2628e2ad8e1f42",
+              "sha256": "67e18593d0f00bfcb33aa20df6cec5f4e26d53b166a95b4a41cc6b602b20dca7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "login",
+            "source": "dpkg",
+            "version": "1:4.13+dfsg1-1+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "29ef044e3f16e43847ee812ccdb37d2014b3ee88cc5719f89d54ccd789eb1988",
+              "sha256": "c002db5ff62ba95cbee1271eaf61ad18659c31ff6c973a8ffa52ec4e41fc5356"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "logsave",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "b5651a6365999d2d390ab20a4354e9faede94601c738cccabeabe52c1565334e",
+              "sha256": "be4c59f6144c28c4900d82c073cb998c77bd1fbab48526d077fe172aa9563108"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "mawk",
+            "source": "dpkg",
+            "version": "1.3.4.20200120-3.1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "bff408c1b819028025487affb93dbbb810a1c5ff4cb82511680a2a6f20cb2565",
+              "sha256": "5db340e25e1bfbd36c768233ba79d2858753a91221bf6281c5874db6764e844e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "media-types",
+            "source": "dpkg",
+            "version": "10.0.0"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "ec54e24ec6769d5c1e71baed45768716f59f4cdf99b902955f7c3e5738f8c21d",
+              "sha256": "99a852ddb5d8531c6409428150be4384634a9a485721a0a9d3d67e7347cf5ab9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "mount",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "826c3efe9b9e48940f123b5baed61e482def9384877983e2fee7770fa269405a",
+              "sha256": "ac5738709c85f96c710a9589357403b0edc71e0b48f457b864b05a31cc9b1edb"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "ncurses-base",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "3e8bac57943cc546cbf56496a5064115a00269e3df50cba1a3eed7ecd7bf8f42",
+              "sha256": "dd485c7e0676fe6ed837e02800c3b4a69a22058b36de9d1a560299a51e4405de"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "ncurses-bin",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "9cf2dc7905139dc1a4495f5c12967948928f05a196415aa3bd961edea6f7d517",
+              "sha256": "0c050283f9821860339e0f9e78feabeb054d4d734ef579b152f7a1cbb60ed9fe"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "netbase",
+            "source": "dpkg",
+            "version": "6.4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6a856a735429405531d5e21982206e710c086222da4a5f7dc43d844693f60a59",
+              "sha256": "25135a483542060b4abaf05608816ad654bd9ea6ecdbd81202705178dfcff9c8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "openssl",
+            "source": "dpkg",
+            "version": "3.0.20-1~deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "f50c301028d04b427b86347a16aae4c9ea2d3fa8f0f29992b25317e8aed32aeb",
+              "sha256": "0d82bcd2194cb97cb76f6be9969031f145360934771b2f95ebb1a75e16a669ca"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "passwd",
+            "source": "dpkg",
+            "version": "1:4.13+dfsg1-1+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "b04a90b04c2309115622b72bb1239a277d817f9414d4e625c780be927382a5a9",
+              "sha256": "0fe7975273307f631a1509583ae75908026668a96a8a0b1fbde2df191ae72c94"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "perl-base",
+            "source": "dpkg",
+            "version": "5.36.0-7+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "1c5b84d1c9e2fbc4120883f6091d4d8484ed4075d41ea93e790c13ef84fed42d",
+              "sha256": "0e602684cc1bc9f10383335b2f68d72b432175a614f8633f921fb94a528961aa"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "procps",
+            "source": "dpkg",
+            "version": "2:4.0.2-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "8d6f53e210a9b131ad228cd4bb476c7ea0635495f2a58763129eacfb8346530e",
+              "sha256": "0be3101c52d50e91159a300c42059495f9da59a5fa73fce2d56a5bf6db53ecad"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "eb9494bed242efed0adfc3a65684925603f4bcd1befc6284929afd457bb0d735",
+              "sha256": "bf7241b06c06443c85362e16936ff245437cc18f76f895f31063f742e009abb2"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-attr",
+            "source": "dpkg",
+            "version": "22.2.0-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "d4906ae3865d9627258f09c8970811d786aac302058472ed971d3f7364f0bf06",
+              "sha256": "0b344365082ee648f5eedbdb27e146f973d68971db9cd96b782cfbc55c92141f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-distutils",
+            "source": "dpkg",
+            "version": "3.11.2-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "28927d1734053372feb27602c723a83bbd20a46b733463dcf9a5409ed5221dd5",
+              "sha256": "c731d69e378102b104aba6dc2102fb018b1bef2bc7a7ddd079c35d8f498cf7ee"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-iniconfig",
+            "source": "dpkg",
+            "version": "1.1.1-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "33704d251c5f6848046e55949f311c2f9c4d9b47b78ef702aefe7124b39207ef",
+              "sha256": "01c4f193f42439fe9b604f37f9a3435ae11e563d08def6c78b3116fd2ac7bb4b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-lib2to3",
+            "source": "dpkg",
+            "version": "3.11.2-3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "e65e788643281e38d20d4db8ed8eb976e617accc6ceee17fb028f15bebc0fc3a",
+              "sha256": "7cefb012921acde05b41e2b9f78c3c00a8f6873c38bd222128a5679470558264"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-markdown-it",
+            "source": "dpkg",
+            "version": "2.1.0-5"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "e1534d19209843050692fbb5c500a45491c47909f0953df7a27dd01972caa12a",
+              "sha256": "808c88f60c9a592a93e3bf5d12f6a930bd94ff1d8e8f7b337ff5cbdc38501ba7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-mdurl",
+            "source": "dpkg",
+            "version": "0.1.2-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c6bd2584157ec29cb2528e5757f60ad2aac3315e2fa21c398aaa2de9e257fdbc",
+              "sha256": "5384b6c787b45ef9557154c8383094f5a539ee59a09f2f8c6da693a2acbec210"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-minimal",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "9d7c1d5a988e452464fd950ab8aff601e0aa86b7e804fe2103ba20a67e40d53a",
+              "sha256": "5ac9315ad47beb7ebbf400b887296907761771c5d5e59227bf9d61a2cee5dc83"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-more-itertools",
+            "source": "dpkg",
+            "version": "8.10.0-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "5655768466828e649f64eede888b5c67eae8e0f07eb258194842757a49ffcd2c",
+              "sha256": "5c504b0e48329717d02aae4d315040e0416f105f07701ff98227a398241f17e4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-msgpack",
+            "source": "dpkg",
+            "version": "1.0.3-2+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "448b986b00d961cdcd64df850646259c2e9f1202f468dabda5e24765732fea0b",
+              "sha256": "52828917d9d96113d1e6f9664c0b0540aff6c20b38452101c7d01aaa1a0f1008"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-packaging",
+            "source": "dpkg",
+            "version": "23.0-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "d893d1cb191d6c8ea1fb6b141cf4ef51c7c9b529edfe0928184069e895486b82",
+              "sha256": "be9e8254df50cee866556b380a010389993b86e0c6cbbef9c88e66d8379ff4a5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-pip-whl",
+            "source": "dpkg",
+            "version": "23.0.1+dfsg-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "6b9236e443f5bd72fd6bf61c6290c0679bd487a0bba7dabd1a05fbc30be92f9d",
+              "sha256": "045104d7533ba619b692379acc83dc2d7a49c114d0f715607abb932ca636bcae"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-pkg-resources",
+            "source": "dpkg",
+            "version": "66.1.1-1+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "dddca612c775d14b189379579f7b54f1f0bd79675d4b485d6df0fe586d850c93",
+              "sha256": "e4b9b638789f2d9ff2294bc10adb42377dbc172a1bc0fa3073c17948b965eda8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-pluggy",
+            "source": "dpkg",
+            "version": "1.0.0+repack-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "bb8e41749d86db840482b47bb9de95048d6d71e227ddc5de9ada6d8d40d9abb5",
+              "sha256": "d454d308b44b430fabf21e353c130518829320abe241585e5ae069e9b8d792e7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-py",
+            "source": "dpkg",
+            "version": "1.11.0-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "756dea204e2c49be31e6073b1710fadf1d4a370995172c9b508f756c8093892d",
+              "sha256": "11939546ab981133597a177670a919532b4300eb26c465ec5b0337772526dd6b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-pygments",
+            "source": "dpkg",
+            "version": "2.14.0+dfsg-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "e89339e177bf7f61b8d6bc6ec8a28b8a7e69f7f1e782209457e7336bc9e7b66e",
+              "sha256": "2899864fd819ffe0e8add91b7f6429e81d9587d5798151f687777a3a9e03763d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-pytest",
+            "source": "dpkg",
+            "version": "7.2.1-2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "b10b386b5c3d8bba329104bb1dd3c0ad937dd912f91d8a8ab284f65c8d2fc90f",
+              "sha256": "b959868f66b36bcf38f91475f98ee2f76a43437d1acca1242d571d4fc5a99c95"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-rich",
+            "source": "dpkg",
+            "version": "13.3.1-1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "56e95f94096124d89ccdcc1e86e6c7109eb787cb2803e564220484f23033a250",
+              "sha256": "2b44031cf9c1e2c2fb8880a456a410c13f00c724e9690696783807378bac56fd"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-setuptools-whl",
+            "source": "dpkg",
+            "version": "66.1.1-1+deb12u2"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c6976eaa6b1bbaac6244f3c737fc5d836ff2ff498771d5c1eac9b1bceb7198fb",
+              "sha256": "8050be35e37d53fd960c4db7ec09cba9670d5ce6bd68e13aad9af5ca075e6d0f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3-venv",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "e1b36cea678470c08d0a26b063e32a6593d25093be02646673b0635d03f88746",
+              "sha256": "f11b2c88087571035f251abb1d9106b11d38f728876ce596baa72eed9ec722ab"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3.11",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c7f9c0859b980b1f077939401aab98336457260ae64c9d041c13b2d4a58b01f0",
+              "sha256": "b997276c2d1e7c5a7f51575f9232a0d81673527ffd3a14357b8cddb59cc953ba"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3.11-minimal",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "86b618a5b908a170cbd282d300c745665afe2c9a80dd77ada34ef7cc8e8ec577",
+              "sha256": "3c102a40b72b1805b9acb16b5434bc2f888fded1d4eb191caf8d68eb8f19cbed"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "python3.11-venv",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "b68186952ad1efebba2d16e1f54cc8439c3424557d72f2e04549fe4a0e0ed5c6",
+              "sha256": "1216113cb5e84626e247ef01787c88f0affd054d2b090a9ea16a63330e0f3547"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "readline-common",
+            "source": "dpkg",
+            "version": "8.2-1.3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "23a724b043f792a8409acd4e5475780c36215312eb7ef659ceabb4eeca170498",
+              "sha256": "2d78fb83ee92aa3ca5d2cab08225e527f6031d5063f3795d604071057dc1d7b5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "runc",
+            "source": "dpkg",
+            "version": "1.1.5+ds1-1+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "cfa9486fc9bb3bb5c948156b3440d19e326ee95e84f8c3ac17d0670d08ea1220",
+              "sha256": "2f24708fb6b426d2806298026d63d4e90574e6be6b712403871ff15fc1f88c0c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "sed",
+            "source": "dpkg",
+            "version": "4.9-1+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "e7390bf50eb1e1e5a5fee76fac34627051f8c1798489dd15cf1381e0232aa714",
+              "sha256": "03508fd837005f6ae9a5913c7f520cfd82fc2bcc1bc30687bcfdbf987e2a8b0b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "sysvinit-utils",
+            "source": "dpkg",
+            "version": "3.06-4"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "17af5cbf8780e394f4761dd00b8c51637fb088ebc837f3bc897750e955eb1bac",
+              "sha256": "8c71ed2fe538a2dbcfb67436ee939a20765390505899db1b16af8089eca07f4e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "tar",
+            "source": "dpkg",
+            "version": "1.34+dfsg-1.2+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "795d19997cb35447528d835699801d3d0bbbf9b238f3e37052df2e7269b33da1",
+              "sha256": "05b9d7b20afad43295b313ce1d5ead37a03f76a1e6eb99c59c5353691cdcba87"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "tzdata",
+            "source": "dpkg",
+            "version": "2026b-0+deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "0d406074210a6cdab4fc20de731314770f833712ed93c0cd4fd76dc446649e36",
+              "sha256": "7fae94abf0526aa69b86b13d6b1070ac2a1edd9661446cfb1f0c2ba8d25810ce"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "umoci",
+            "source": "dpkg",
+            "version": "0.4.7+ds-3+b7"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "f9482d66fb16dff20fcb7bb2936d7589548f4450913cb942b6139da9f80af280",
+              "sha256": "ee2a3a91695fba683ce29bf9803c351348f5e27d30b706148947aeab5d988120"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "usr-is-merged",
+            "source": "dpkg",
+            "version": "37~deb12u1"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "b4812f24d14c6876f6de0661fa09ed499c41d71356059321cb07800420ed73b7",
+              "sha256": "67effd50d6c25108483182cfda7c21aa8bea2731189b41450340ac048f662ee3"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "util-linux",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "c96732d22e83d01505e6503d657a789f3a6b9ef9c60b0c70e0e1149e0afffc3f",
+              "sha256": "5de3dac920e450d39d624a03e2e0505a908381650d427a1c1cb4b4ba510ae02d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "util-linux-extra",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "arm64",
+            "digest": {
+              "blake3": "157f603d02df73c3bffe10dd34569d5d6901ce3d4aac9b68bc06a33225b2fa14",
+              "sha256": "d63780d6510352613a72f1e581bbcb835aa32ae7950c1e68b9ed0b3a3247cb9b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/arm64/software-inventory.json",
+            "name": "zlib1g",
+            "source": "dpkg",
+            "version": "1:1.2.13.dfsg-1"
+          }
+        ]
+      },
+      {
+        "architecture": "x86_64",
+        "evidence": [
+          {
+            "bytes": 4825017,
+            "digest": {
+              "blake3": "3491e1870772545733603d27d414b19a3c2a541d8ccff6a991ead09e4a830c8b",
+              "sha256": "88b7e78bf662e1e095b22f6a43f97000b9041f4c93edcfe3e06836d49ca71b93"
+            },
+            "kind": "obom",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/x86_64/obom.cdx.json"
+          },
+          {
+            "bytes": 20779,
+            "digest": {
+              "blake3": "50fc4089aecf9b62279a7201bcec75f31931d9c1e19393bb1e27f5ce46b7f028",
+              "sha256": "d5955f17c1a560effdf23996adcfe54fc00353794d0494c1ef5d7c404651ad7b"
+            },
+            "kind": "software_inventory",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json"
+          }
+        ],
+        "image_revision": "2026.1201.1",
+        "images": [
+          {
+            "bytes": 4518912,
+            "digest": {
+              "blake3": "4361874f4a3b6237296f079028bb21d7e8db99fe73d625960151415471d75b1f",
+              "sha256": "68ca108db1be61e5e4cd6040f7777d6c7543f06b78eed660fe3472fb4d8581e1"
+            },
+            "kind": "kernel",
+            "name": "vmlinuz",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/x86_64/vmlinuz"
+          },
+          {
+            "bytes": 7069836,
+            "digest": {
+              "blake3": "e93f58c8c8d73a089ff4940840719e039c40b4259aeda9a4fcaf98ffc4a1bcb3",
+              "sha256": "d3bf9a540e14a585e5b7ccb216b442be6986428e375c1160e7caa3de5d512d9a"
+            },
+            "kind": "initrd",
+            "name": "initrd.img",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/x86_64/initrd.img"
+          },
+          {
+            "bytes": 96333824,
+            "digest": {
+              "blake3": "7161c60193f3122f00bcf3bf2cba2bf7c01823fd18d8b205a3e53e1065cc57da",
+              "sha256": "7b2743f945dc6de652be5b3648e9709dd56c469a6f8e22206dd1db3699dd46e5"
+            },
+            "kind": "rootfs",
+            "name": "rootfs.erofs",
+            "status": "current",
+            "url": "http://127.0.0.1:48761/runtime/releases/stable/2026.1201.1/x86_64/rootfs.erofs"
+          }
+        ],
+        "package_inventory_revision": "2026.1201.1",
+        "software": [
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "8d3b48422b852f7f54a8674a5f519780046355726e18ed6e0b1593888eba6fa4",
+              "sha256": "b9f4a52c88bae8a4f695f8a265f24b59c67bbf16fd9fa9c57cb3deb97fd1c785"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "adduser",
+            "source": "dpkg",
+            "version": "3.134"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "c4df5ba8c8ecfce76e9d11a3ecd046ae0788194c57123b32d4cf6b6b4684821b",
+              "sha256": "2697f65cb70bb07b3a25bfb1c9d373ae59938052cd4bf4a8c884f8e7aeecdd0e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "apt",
+            "source": "dpkg",
+            "version": "2.6.1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5b4bdb92a1e9376adc68fc27bda1626e7bf1b0bebab1539f102d720a69c9e097",
+              "sha256": "4d34287f7e7da419e1d3d2e270aec703da9fcc26ed6f102d5f94721e84a78a68"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "auditd",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "2d803f4ef5a72292809de67eda81e2f5a8ed19a7e0b5656da320bb833c9b57f0",
+              "sha256": "17ca5facf803bf1ffb3323a3bc0c0fd87f45b22913423a4aa683eed7f60f444d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "base-files",
+            "source": "dpkg",
+            "version": "12.4+deb12u15"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "c5e409c37a487d4623116df53b8686de0b9a17334086ecccca7b53b4f2656d86",
+              "sha256": "aa0e66b5e9463d7b2f8f575b2cd9b7ab5c5fc8c3a9e876b1ccb9b8bf20351748"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "base-passwd",
+            "source": "dpkg",
+            "version": "3.6.1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "505ba88d2db570a8446e3ba2d71a042fcc1f69012c46aab26443b5af8aca9b03",
+              "sha256": "1cdc1c110d22f7ebe82014b90cb81ba52ced1a550a0eb1ce3f05a9a69cbc775d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "bash",
+            "source": "dpkg",
+            "version": "5.2.15-2+b13"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "bee1e3f6f5f7291b1f5c0929f5141d6afa8567029041d63891442e12690f69f3",
+              "sha256": "0e7c5a187b21b07c90d1f823e049a97fbae2af3998027b98ae43259989672103"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "bsdutils",
+            "source": "dpkg",
+            "version": "1:2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "68d67e7906f19d705a65c69ecc65407e70cace2fca018b430366f06b37fb4187",
+              "sha256": "38def805d9a089e9e346fbae91b65eb3396f5477bf79ae3801f04cbda790bb66"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "ca-certificates",
+            "source": "dpkg",
+            "version": "20250419~deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "fb2a49201d1cb96e6cb3837f03b1461d990d579f0875fdd1e8df9ddc554af879",
+              "sha256": "cd20fd4ec10108567558088a739bbe1a0a3c37162c08144cba200b49cdffce16"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "coreutils",
+            "source": "dpkg",
+            "version": "9.1-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "0be2f143e7956ce238847e12d54f10837087dc1c06cc1a97ba2b92966f868034",
+              "sha256": "3a9f268ebed129533b5511109718a1ea5f2b39bf582e7b827f38ca52040728ff"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "curl",
+            "source": "dpkg",
+            "version": "7.88.1-10+deb12u15"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "4a52b4e45c61d1edd403fe11e73ed1723f17453dcabbfcb1a2c9b91a7f20b307",
+              "sha256": "ed4a2fed677a760ab47a4f7eef5acfb0dcab40839ee366c29297905509dac362"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "dash",
+            "source": "dpkg",
+            "version": "0.5.12-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "6fe2eec9fc75bb468553280e064641270756de0f0d164f3a72cc287374879554",
+              "sha256": "4a04b71188e47a6dc7f74af97107cf734b346ca4ba5afffc172f743a32afc7fe"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "debconf",
+            "source": "dpkg",
+            "version": "1.5.82"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "a400682e8b29dadc5d79e64d5da399dfa1a10c7bf2f9b1166b7c15ce6c030593",
+              "sha256": "ca687fd94907ef5045f05fcb6d0c029f5cff5c1bb5bd1b202a3ba6a72b6b89c7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "debian-archive-keyring",
+            "source": "dpkg",
+            "version": "2023.3+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "817bf98a2a4b64ed8d2809f505c44894abe597437ae17603ba0a418e7b833292",
+              "sha256": "a7814b7f1954d7e15134487b1256dd0957cd8bfa9dc6cf7dbe2174c8968dbeab"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "debianutils",
+            "source": "dpkg",
+            "version": "5.7-0.5~deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "2cd7c5f476d47ea82205535f8028e64a5044e6b5a4ecf38ff2aa30bcb2c70be3",
+              "sha256": "e1232123cb3faf463888e3e9ac366e661580e0c3c7bdf9474dc12b1b15b2d475"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "diffutils",
+            "source": "dpkg",
+            "version": "1:3.8-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "ba09494e55738c696905a31dde9259cb3ef537cb66b4259db5c021baacada83d",
+              "sha256": "5ced9f3ebb91748200d72e5031cc93d6d745e8424ed7b004ef8f30acd0fe2797"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "dpkg",
+            "source": "dpkg",
+            "version": "1.21.23"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "fd0b2aa07fd38475f799116726fb1ab54601c6921e676e9ff1c1f4753eb5d4a2",
+              "sha256": "b66f115cbd0898eeb99cded67f0fcad1652aeab9c04ef8dc083ce09a06f4305e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "e2fsprogs",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5e04c23ec6e1a063cda299826d086a5d7b3e43c9fbc2a06a043aaad9f45799a3",
+              "sha256": "dac56a17c04d50de44ccde139026be250ba5456fb6e4c08a11a06424cd8faf33"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "findutils",
+            "source": "dpkg",
+            "version": "4.9.0-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "59fa1bb93eacc503580afc43097c24291f3c1400683906c2eea5fc99572ee1cb",
+              "sha256": "68325be3fb47de1d18c326efa68afb523aee7458771be6f82bdbb59a6487a831"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "gcc-12-base",
+            "source": "dpkg",
+            "version": "12.2.0-14+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "6ce2432835984f169d248bc2dbfaa2cebc9d28a659e856c2c0617124d1cefa73",
+              "sha256": "894de5f882674fd9a15945fc2417bed3b2a4080c8fe1980582c1b7d63f184d91"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "gpgv",
+            "source": "dpkg",
+            "version": "2.2.40-1.1+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "8bfea634ba3c7fdd9bbf37c21b0e17b15cb56efcc548c0268fee64926d219c11",
+              "sha256": "2104bde3f1c675e2df60152c7688fa6d77b76f678d91073ab235823f8a553dc5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "grep",
+            "source": "dpkg",
+            "version": "3.8-5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "af10cb9afe61d3db35f720e9639234584e1f663dfe7d41ec6d9ead13aa921e6e",
+              "sha256": "672ab1489a8ed7e815115b7290c4b9ab7874f05f209896437f84df8546fc7453"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "gzip",
+            "source": "dpkg",
+            "version": "1.12-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "6591e36eb55a6e70df26f6d00185d07b606ce870d6a2527dc96366ff99f3b312",
+              "sha256": "852333f2b50b86cebbff1c13e3461accfff1c9a4fa0c6b83ef54bee8735a47f5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "hostname",
+            "source": "dpkg",
+            "version": "3.23+nmu1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "364b92b8f135dcdcaa24088880b1b5b1327d35755904038cac398949db7509ea",
+              "sha256": "93c47550d617aafa8a08220df3187a90f0e34e8c7f79041ef9ee62e20b3c13bc"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "init-system-helpers",
+            "source": "dpkg",
+            "version": "1.65.2+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "8105d038e103e09725625dce1e5632a40f3eaec096d5a39fc5ee2b66d001ad1a",
+              "sha256": "e70a8001ce3bdfeba9da1f18044dd0d9850fb8c49a0e8bddc2a22b6592e92d2f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "iproute2",
+            "source": "dpkg",
+            "version": "6.1.0-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "0cd43b786f0f22d053792144813a68da9e2f544771450b7ad97ab31060e620c1",
+              "sha256": "5a7ae6446726d483f7668efd7c23f21d854c218d06a985d7770f5962db28e55c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "iptables",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "ce0a45d3901d20f18c47e79d2c6fe460d9c15a5f7e486eb33f17656bae6512b2",
+              "sha256": "1e0f84b738c799d5e8de7b815115378e65de725d43a1c313facdbeba24774b29"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libacl1",
+            "source": "dpkg",
+            "version": "2.3.1-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "e358438a0b5c05da6218fb6863b043814d256aaf7e5e59efa9f708057e679e5f",
+              "sha256": "e6bfec9653aa0137c80aeb4c4ec3a02fbb112453eaca133e305d08167435c31a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libapt-pkg6.0",
+            "source": "dpkg",
+            "version": "2.6.1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "304f3f7e23723676a1d4a08fe25b5446fd08ce0197f2d93998734567e59dbbff",
+              "sha256": "cbb4c893262eada9f6d811e0d456ffcc8655ce44000c4b67d4ed03c2e36c43d3"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libattr1",
+            "source": "dpkg",
+            "version": "1:2.5.1-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "cd892a7b025b3e4b71cb1b8cf6498ecafa6fa1d4a7727abe9cdebf036597cdab",
+              "sha256": "1d9c4c386e7bbdcd66d6182b1b6d68f63256fa8f878349417bef3b648b941ca2"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libaudit-common",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "2d3f91dba08185b6b726c3b09fa40335c4bf784d85b2ed0aecbad0be6e559791",
+              "sha256": "e644475f00bf5a4fe01fc5371fbcba6e84d1af9245b05caf99a46ba38f101f7d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libaudit1",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "90726883615b561bcd4f656575fc808a84b557b13fcae35e620a2318d10730b9",
+              "sha256": "ded1be13423103b0b648ed395a87402c736a16a27d371ad897e4b4b09ffc004d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libauparse0",
+            "source": "dpkg",
+            "version": "1:3.0.9-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "384657c22b5d390843efe79ce77cf576bfeb5d5bc847fea4f785521a1611d0fe",
+              "sha256": "b3d4ccd3a5d8862510e8044cbfa02147b45f7facc5747c86f090731a1c662169"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libblkid1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "327ccf4c32f4116272569cf8c35de091d1ecfcd212d5da49b0104d55621c6470",
+              "sha256": "a6c049521617f420dc2fe3e8b68a5aeef65a27c19987f74c218ea7e078f80242"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libbpf1",
+            "source": "dpkg",
+            "version": "1:1.1.2-0+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "d0972a7d8bb3b5f4f90d07a4b47500f6c997ab9c7f2e360e78433174120b1947",
+              "sha256": "51ff6d75972f688e3d175ed04c0aef9569d161a61db31749b98a5917f73fd080"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libbrotli1",
+            "source": "dpkg",
+            "version": "1.0.9-2+b6"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "481948fd1d1e3ce007a72d2ffafd53aa75b895e0aa7f58227b85356e55670e13",
+              "sha256": "007cf3393e314aab35198818c5377e4caf7ab3e30194b3c34a6563f1db3843cd"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libbsd0",
+            "source": "dpkg",
+            "version": "0.11.7-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "53624acf462600422ee12d8b3d977963f19632085ee630267edc96c16b675d38",
+              "sha256": "1953e131fa693aae6a726ca064ce7c17e8eaf97571d6da6a4ede6c681205d44b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libbz2-1.0",
+            "source": "dpkg",
+            "version": "1.0.8-5+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "4f4a6bcfa4b0197b202f6fb42fe9a9eb845fbb63cad951bba7eb34c6c8f3591c",
+              "sha256": "c317e6cfe711af90d96ec103f63cab41864fa061291d0da4793af6fefdf78a47"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libc-bin",
+            "source": "dpkg",
+            "version": "2.36-9+deb12u14"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "dea4db81fa3396af4561253d786165fa85d25378747a1bc03afca66a0ab1ddc3",
+              "sha256": "f7a7e38c47ba0c0d56a34abc99d5642e251dea837de964bea9cb61b83b77f2e0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libc6",
+            "source": "dpkg",
+            "version": "2.36-9+deb12u14"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "e268883f7cf353736fcbdeea693705941c97380c80562eeb504981d7ce81f588",
+              "sha256": "b75ae90d9ce3d29d86e3a0eab91eebd7a99ed44f437b629e0e1f7dcdc5b8a1f5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libcap-ng0",
+            "source": "dpkg",
+            "version": "0.8.3-1+b3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "92cb7124b05b34cba6327a64dbd37712940e49789af8184ed0c64410502951e2",
+              "sha256": "53a34f7fb21ae8eb8f50b2bb12597be5e28a54807e432eda9f0ffdd45bfce785"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libcap2",
+            "source": "dpkg",
+            "version": "1:2.66-4+deb12u3+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "0d81dd935ecd52be4c2ded0c67589f5786e22792902f26f32f759a53e34c6fad",
+              "sha256": "842ac6bb9edf2333a7b8de03af94bc54b59c87dce2655ba0ef46ccd8ccab9473"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libcap2-bin",
+            "source": "dpkg",
+            "version": "1:2.66-4+deb12u3+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "418869610f011f4ebacbd1991fde4cb875ae589238606cc153353bd691135dbe",
+              "sha256": "c696e20237c4cec4ece2f7b2c196b320cc314092538b76319ce98e0f390c76de"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libcom-err2",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "1447b171a037db40adc817ac03ed860dc6aca39e16e54a430e1c0b154caf1658",
+              "sha256": "60ca34703f761ada15e37d451ef44bab1a5c963634705e4368250d4237326c9d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libcrypt1",
+            "source": "dpkg",
+            "version": "1:4.4.33-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "fc65db8a054fba9226022b2a0ded73f9f852dabf2e7f2e6aa2eca4e0c310ed57",
+              "sha256": "8c5d9d26e19cfc36b1882cef86aee364657249ce71efc7ca830641690e364694"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libcurl4",
+            "source": "dpkg",
+            "version": "7.88.1-10+deb12u15"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "bc0ecfe4a839798f332d1a4c5a348fce5d6525c5ffb75cef211281960b9ca2c7",
+              "sha256": "f803399e5fd98a3989fe4fddf1f1d3d0b17aa907ae35af832d8758d412539da8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libdb5.3",
+            "source": "dpkg",
+            "version": "5.3.28+dfsg2-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "87e5dd5b4578a4b1c7f361974e10a5a7da29ca4996fcc6a7c8cf78a75b212d79",
+              "sha256": "d5ed2d1e104390c71eccdcd3a076ad3f61c9fe59fbfdbcc3a2afea4b4d1e86cc"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libdebconfclient0",
+            "source": "dpkg",
+            "version": "0.270"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "423a2b545913d75afbee7d9ac405d48eca3ba797aac31b9f6ff3174c94142bca",
+              "sha256": "a291678ccb4157e7d21e97579d9c9770d078344dc9b05d22d9c9d88be4d31be7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libelf1",
+            "source": "dpkg",
+            "version": "0.188-2.1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "ac0e396b7a02ae012ae407b4107fdd372fe7cd54dcd8947d13897ada4e7de1c3",
+              "sha256": "e32dbea555ebd044576309a6e1833d0ce092b73097117b2563d191e8e0e1cdc6"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libexpat1",
+            "source": "dpkg",
+            "version": "2.5.0-1+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "d0d2a89f0653f0ff0df70ec998344317a2f4b9e6950d8598998b872827479c64",
+              "sha256": "05519f1bedff1c0c26643233a8aa0d19b930ab84692a48deef5bbf6babb2381a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libext2fs2",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "0ca88d8e538efbeb67cd38f001fec8146fa4e0a9bcace1e71891987dec15d69d",
+              "sha256": "f1a5c6e71ed0cd9b319c6249ef6e92f5988d6e33bb54c7631dfc591483f8a089"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libffi8",
+            "source": "dpkg",
+            "version": "3.4.4-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "18b9d7ab214efc6c47bcd22c1af67ec3d01d694349508999b69ab72845d69b61",
+              "sha256": "b4302fc0fceef315f280c288ac097e11f46e55a70b8d4a63bfaa4fbd8ea6b713"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libgcc-s1",
+            "source": "dpkg",
+            "version": "12.2.0-14+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "e1b569224c63e70269e2f3dd8aeb3750e8469f51baec97606482ae4afd52077b",
+              "sha256": "b3c28321db45c33f610302f0cf0fc1d3b96cba5ba2505a671e3fbc4f7f101d89"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libgcrypt20",
+            "source": "dpkg",
+            "version": "1.10.1-3+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "cf00023211714b3507434596c72cfb9862e925862fe040b536e329e818857e2f",
+              "sha256": "58caed315f535e328822a5423be1637fffac0fc5621bb81ea8a97ecdd259403c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libgmp10",
+            "source": "dpkg",
+            "version": "2:6.2.1+dfsg1-1.1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "1d8b9f0b3bed8e68bd200b7a76efeb88cf05997c2647b21f793fa05af9dce043",
+              "sha256": "3fb4c67b91d0757013ea1166b1a62353a8db4de67e31d121cf657d9dfa8e4191"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libgnutls30",
+            "source": "dpkg",
+            "version": "3.7.9-2+deb12u7"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "30931396414519fcf8da6793ed67a35f5d42988ae2da4ccee33a41dcf8cd3f61",
+              "sha256": "5427c318aa9575df26aeca05b3f0540c525a4027be6b09f7312fe0200a686338"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libgpg-error0",
+            "source": "dpkg",
+            "version": "1.46-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "2e72a9f46e3f64ac2963d17c56aa5f8e5d70a8915bc91043b959a568bcd70264",
+              "sha256": "c74bed240264da622ea9ea633710e1c49d645fe81265136b44b929602474cc4c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libgssapi-krb5-2",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "c3d9cc127789b4385c43d722891bd056f17223c21a0a119052962f79b61d2c5e",
+              "sha256": "5bfbbf2ba1e73c68dd6ed3dbcb9a28f0a3c88f3dd6bbabadee93046ec688ed69"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libhogweed6",
+            "source": "dpkg",
+            "version": "3.8.1-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "b09e9023ed9c410df107ed1d0f4c5079aa7dedbddaa2481306724cc32837c8cc",
+              "sha256": "289da19947c8a91f2f93fad23165fb05f3cd3c7f7119cf8a8a893534c144ac44"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libidn2-0",
+            "source": "dpkg",
+            "version": "2.3.3-1+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "2d5ba4a7f5a1e00ddacaeec020297f7702b8000548d5d96c3865b366d4901562",
+              "sha256": "d7855b0da6ce57de70f9b9aa5de01f7468ee73d1dd73a2a6a217ae8b4ac317c9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libip4tc2",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "dc8b89793fc85ccd0b4ff1652041591fd8c464f0450b05cdd25eb8d53900b5b0",
+              "sha256": "e51a5bf95e21001cddc3b0d0266ace9f850757c229d95c262506d497b1ded650"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libip6tc2",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "4326a0414f05793882f9a5adcdf71024bfe822006cfa67285835ba43d02d6ff6",
+              "sha256": "165ca040f765789d7f0e70b4a2036e635f51bdc4dbd551f4146bd75ff3c57b3e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libk5crypto3",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "dec4ffed2606842fee62b858d933129cee3aae4e2f3962c3883f29ec5b995b9f",
+              "sha256": "8f40cc4dd805a379886127d7e5b15cfe1e9c08ba9d662d4b701278247932537d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libkeyutils1",
+            "source": "dpkg",
+            "version": "1.6.3-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5dc9ad0d6a2289664343be34f688b1de9dfc3b00ad27150c8633a4a9d89f86d8",
+              "sha256": "ca5c01f648a0abe436ce65e47bb056a473cb8e186f27e044068edc6bd155067e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libkrb5-3",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "17eae26dbc43006e899a5aaea83e9928e939948d4e7ded957f2ebcde232f69bc",
+              "sha256": "b655978ffa289033ee792bd47d4bb81c5434921ce7eed72cc43b2f29af84f6b5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libkrb5support0",
+            "source": "dpkg",
+            "version": "1.20.1-2+deb12u5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "7080ef8ea2776b14e23369d2cbfbc51fabb21a16219e65f6224a4182cebeea1e",
+              "sha256": "61340a581a522ce6b99ebf21db93773d28fa94f241e25857a74d516fff3e6fa2"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libldap-2.5-0",
+            "source": "dpkg",
+            "version": "2.5.13+dfsg-5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f37db7be1469ce89a45e3533f43b2dcf48f68d538e6dad26c88749a5675958e4",
+              "sha256": "ceeecb102faa89ab042366145798b876209a3b117046f83475c884ce9e65ee85"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "liblz4-1",
+            "source": "dpkg",
+            "version": "1.9.4-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "8500a6b1f8b98a3029c1111c806857c44d654ac1ee83484233574ee08a06c979",
+              "sha256": "775eeb8b37718ca760fee3653c75ef9541125036554465a85d220beca6876161"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "liblzma5",
+            "source": "dpkg",
+            "version": "5.4.1-1+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "ec0510ae03eb276a4d566f70df93fdd85a31c4b9c604eb139b600d226b9a0a7e",
+              "sha256": "81bb75a62f6fa49561812fc8a4a5a95c5a8cce208d738c3714c7acf832994ea0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libmd0",
+            "source": "dpkg",
+            "version": "1.0.4-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "52ff9f8478dca41e60387bc3b5673e6807cf9228992ca490f95eb611077dd85b",
+              "sha256": "d77abd700af13e81ae98d46689bc9e4a72c3949b57482e6472e676c0210922d5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libmnl0",
+            "source": "dpkg",
+            "version": "1.0.4-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "927f462f15015fe3288eea813d98e23ca283b5fd737adcbf5ef468b3a628896f",
+              "sha256": "fbde5f7fc997c7cfbc75fba9d316c191b4ca66ec471b2c7520329d65e9f449e1"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libmount1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "e7fa4e306cd9a96a7b7b8ee9d7b0e28f87a8a01802179196b5e1b03e4bac1ea3",
+              "sha256": "ab0fc0706f5ffa02a4d07f3d454812e2ba3350be8243ab8d042a5351af7f0332"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libncursesw6",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "c42f91e774f6193e64eb0789fcaea1188d1a1eb18190dbe13ac2653b9b59e0ca",
+              "sha256": "85dd1823088963de07d61c6342729b6e7952fd8eb0fb04b928e8c5df52d491c9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libnetfilter-conntrack3",
+            "source": "dpkg",
+            "version": "1.0.9-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5a1153ccadc6a1b7e9499b0df0c03b95ba061b634586dc2e026d63b4ce8695d6",
+              "sha256": "c1ac6ea8fc16106680eb72640b40251ff4fe24cdf231f700841c0ff69b581cb0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libnettle8",
+            "source": "dpkg",
+            "version": "3.8.1-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f8a4732359b887b7af92fb8c65ff2f33a457127b7fe2b0adbee3d88f6d456c4f",
+              "sha256": "ad80bf5e06d086131448696d345939e98521ddb930616f38458a6b6025766537"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libnfnetlink0",
+            "source": "dpkg",
+            "version": "1.0.2-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "9f8563aa054fec14d38a261e810cf8079250dc3ae0efe6b00dfc97e1a30e48be",
+              "sha256": "2f8674e4655c557f4d412564fdb0b121f22404f18056809d85f917c436b35dd2"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libnftnl11",
+            "source": "dpkg",
+            "version": "1.2.4-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "acb6b68d943467b897fd0bb3716b0d1ab2e4e2c52abf9c482c5ed673c99911a8",
+              "sha256": "d7f471a66eab27fbfcff12bb0e0c38d8393a6a16772011a9522682260c77c2a4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libnghttp2-14",
+            "source": "dpkg",
+            "version": "1.52.0-1+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "79ef49680f50a6e5c36403904c2c3bb6dbb1bb5bde06d4d2b67bb1dbe46d5ede",
+              "sha256": "7ea16b6eff98956d7ef090b7080c3d743c9bfcc11713e3c0fc86514f26a281cc"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libnsl2",
+            "source": "dpkg",
+            "version": "1.3.0-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "31484bcb2a8f989bd4185d52a01ce777476f63d411e2b1c8d06c3517cb4b605e",
+              "sha256": "0283c11a5c9844a5be307af0e64e4f7f2a3c9a0452d693a75573ec2429d3c81b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libp11-kit0",
+            "source": "dpkg",
+            "version": "0.24.1-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "18a12edd5b9eaf1df3b15615145413426acc3bf5fa62712e5c3f345fc11b99b8",
+              "sha256": "b67d5fd1f7d687a870b2fa5bc56883be84e88490e214f84b6fd1534ecf68243b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpam-modules",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "6b6d81bfcae2b49fbe2632f412d518a0508b38b9834e9f29e8f415ca6332d209",
+              "sha256": "658f6c18eecbc27acaec506eba2c5d7d4cd81ffbb0d8512fbfb1413fc853e762"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpam-modules-bin",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "cee792830e2d268ae4afda131fa5c8ba60221c0064ee1db8c1347a02710a7d7a",
+              "sha256": "9a61972478c410bb1272d3486ee318e3c0b3559e64ee18c643c09763e093b3eb"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpam-runtime",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "d3ccdf1b9403e36b72a8d77466c1464c7c22cf1a1483cfd91e21257c5a21f6fa",
+              "sha256": "f2d3904b2ffe64b0bc5f51e7f8d9931a4446cd7240171b7c97585c3702538b81"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpam0g",
+            "source": "dpkg",
+            "version": "1.5.2-6+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "790f5913a93253b61d608365ede11e3eb378c5a0dd43a793d22d5b9b4ff91c8f",
+              "sha256": "34627fc8d5c1d28312e201777e70a46147d55c8e8b4e5334a9d71cb3f8f03cb5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpcre2-8-0",
+            "source": "dpkg",
+            "version": "10.42-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "e7bf814304fcf156e7e25d473fba32fcded32b43a7fda3d7b0c47a2d74c75341",
+              "sha256": "54d11b815be63f550e3d367ef1fafdf7ad2df0a941a0d3bc36d6da580681910c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libproc2-0",
+            "source": "dpkg",
+            "version": "2:4.0.2-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "948f7862d4e833b160c014ec132065ca07adad47d037e3ff7f1bff1f0cd9ed1d",
+              "sha256": "b9bb4ed770abaf184b74f1700e126dbb74e8517b148226ce00b853de363d1a70"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpsl5",
+            "source": "dpkg",
+            "version": "0.21.2-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "3c2c95fe7c0bbb74fb2384f05d30ed5499fde7cbef80170fb9547df37e1bace1",
+              "sha256": "686327d0a27c1a0c5d6e2a5c76544489ef1be4fbe8b61211a9aa40af34aac98d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpython3-stdlib",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "61dc54872672c204a9465864da5ff596023e0dd65b405a5eca9a484b16a27212",
+              "sha256": "e51a5f42469c91cc1cf9b2e9d420687e1ab847b29622b784804a2b94b945288e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpython3.11-minimal",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "b29fd294a60c0fb6e4d5caff012e945cde73086d7382a601bf555ec9bcd61bef",
+              "sha256": "5f502231be382c4027c8db2e18ea6a42430659159e0e44508bbdbce75d315407"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libpython3.11-stdlib",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "968a203d922acdd9e7291ccf33ea0eaee4389b8be2994f0f0a62ffa95c4720bf",
+              "sha256": "dbd5c586adb576fef5bef7bcdac0f4f2ff320237f5dd14e1dc0c42e0b39d862f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libreadline8",
+            "source": "dpkg",
+            "version": "8.2-1.3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "8c174d8ea32683e1adf15dfb57b9a3bf5a68773113512e6de8b05ca4a7941394",
+              "sha256": "549ec7bff6db0caa0bb6d01036f0fb5c1d0250f0e60c55b44c1af727ef9ae310"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "librtmp1",
+            "source": "dpkg",
+            "version": "2.4+20151223.gitfa8646d.1-2+b2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "2df0d77c2b511bbd9f70b03c01e262053fdb00ea15e24120a6a75aee461a0ac3",
+              "sha256": "9ddd0801303d159814866c0d7614e2f5fddd3d2e6bcb87f8f14fb797613cb458"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsasl2-2",
+            "source": "dpkg",
+            "version": "2.1.28+dfsg-10"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "281aee717e460a7b1d0f770feba622e24e4efc2a44c3ff0b321cdcbd4e4c8ca1",
+              "sha256": "ef4a8b34cc362142889c8b12522351f2b85e1082d48642a97ff6ace7ab598322"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsasl2-modules-db",
+            "source": "dpkg",
+            "version": "2.1.28+dfsg-10"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "0389fac9bd3f57197059c738297edacddfe02f6c7fcf08d6cab50a7a846c802f",
+              "sha256": "49247eb3736ae5a58bf72e148b37d9000e89ea78fdd79740103cadace82d0119"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libseccomp2",
+            "source": "dpkg",
+            "version": "2.5.4-1+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f3767610c9ab1cc8599b1e1b6cd5934850dcd11024ebd284885de6ab067f9371",
+              "sha256": "2c431fe93ea374248eba7ad79e7720617e4b1bf8b9c77347e225d515fbaef07f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libselinux1",
+            "source": "dpkg",
+            "version": "3.4-1+b6"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "681b0100a615060727a6e3c6162102e06ad4c2f0f1756bccec42ad5973cf4ccf",
+              "sha256": "3f3bb4bfaf2e640eaa9b38b3ab0d85862bfe3f5f894570c378423f599373ab36"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsemanage-common",
+            "source": "dpkg",
+            "version": "3.4-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "0c75625aee4a5fe66df6735f95f6e9931b247976961f9fd6d35efca8ab9aecf0",
+              "sha256": "15806a99b0c4a7fe2abda6a414ee60b623dbefabfa7fdbd0c725f45a8a2052cf"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsemanage2",
+            "source": "dpkg",
+            "version": "3.4-1+b5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "1877482f3760e26805dbfde52b7ffee8f0ba8bfec40e16af845445b75aa003fa",
+              "sha256": "780663ec1b9f02afa2582a626e44cd751f9f2c7fe517f522b2c029e8611e559d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsepol2",
+            "source": "dpkg",
+            "version": "3.4-2.1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "7df21788dc5ef462e9e8c68c55204be0ee05c041da06180529b3284bd66a79c4",
+              "sha256": "d19f5e033c5b49f3c584aa4b2dc4b6017a3bb3be4d37a94d3e82bc7587fe4711"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsmartcols1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "a6124c4072860ca020a76030117b4dd0d2962432a8ce5c68b0e73064bb91539b",
+              "sha256": "07c00938e0762dec51490237566d4aaf1c9bd66a1e973d5fbd48beae4292cbff"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsqlite3-0",
+            "source": "dpkg",
+            "version": "3.40.1-2+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f55f98c64c54ddde90bdf336c187d1390f42561649b687f55f357a051667564c",
+              "sha256": "5a4a741523b84994daceb1b668a463484848ceea38366ed153a006be1b9e9e8c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libss2",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "119e13b1343ffe8216b368a411d3d281ee7d962b528084392bf6842c7b30846e",
+              "sha256": "550aaa72ea5bcd408b5c7a6072d146a48a3eaef55d4384de57b83949af4adbe7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libssh2-1",
+            "source": "dpkg",
+            "version": "1.10.0-3+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "206f91ec6891828fce8403e6ece4b963d678b30bf1ac42ed041a77255a27c6ea",
+              "sha256": "4b99a3e4d42c38d64eab9b39635df64362e3aa4ebe0a25815dde37c3d8778d43"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libssl3",
+            "source": "dpkg",
+            "version": "3.0.20-1~deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5e919631e61574305b1bd5bc007099917bd4890d3498f797b7ee49842fe436ed",
+              "sha256": "53ae9091b5a3338132137570ff353d49f9bfda00cc28c2536fdc594f6b3df8a8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libstdc++6",
+            "source": "dpkg",
+            "version": "12.2.0-14+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "db913500231f7e175ca7104cb7f3102745588bb3949da96681e780ef6cdf187c",
+              "sha256": "429e5fe59502d2604a4d33aa44098d660b1e10c9703861d48e4a77289b77554f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libsystemd0",
+            "source": "dpkg",
+            "version": "252.39-1~deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "fc84350f150c89b429a43b23599edcec957a635ff12de3bc4cbe9c73dc919056",
+              "sha256": "3e8e75498ae88afeed504f86c236ae652fa0a45be3e7fe19174fdfee4ec926fe"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libtasn1-6",
+            "source": "dpkg",
+            "version": "4.19.0-2+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5a03dbb1534517b41b5fed5f350134d7030223eba39cfca6507ade8a79e741f6",
+              "sha256": "a9172f2ada22e5209d1dc9c0140d6b2cfd967324a8efd467ea3ef134f3d2ad40"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libtinfo6",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "b4351a7ed40f2002714d49e237e54b46c9c747ce3a7fdf30a9e39232e3c613bb",
+              "sha256": "6980d38b095d25c3cb05a8e9b170f110865846bb8f8b6fc5b0e4c96824db2cfb"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libtirpc-common",
+            "source": "dpkg",
+            "version": "1.3.3+ds-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "6242092d5bfa516ebee6de47ff699daa291cdd9875a8d1dec7b628f4078778fd",
+              "sha256": "c25c61aa236b2e9ddab22e49a9a0f2d4dc9bffe63b014248a895f21f475cc93b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libtirpc3",
+            "source": "dpkg",
+            "version": "1.3.3+ds-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "ee1e03b98487dbe80c5c5db65870f7c544d68866d42dc88962116069d359c1f5",
+              "sha256": "b7f94172260bf7eba6fa5807acb326385e99ce972e1dd958d923e6eb6a48189f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libudev1",
+            "source": "dpkg",
+            "version": "252.39-1~deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "d71adfb95f07f53893b9fa8284f2acc0d56642df831fe43630016bd8234435d6",
+              "sha256": "03908ba73d8bc1217cca8e7569ea60345dbfbbf6b67bac66a6c05e60ac40f631"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libunistring2",
+            "source": "dpkg",
+            "version": "1.0-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "1e430d28439913f33bdca96941be26af7f9b8d3f320673b884a20df8d231f8f8",
+              "sha256": "6a36ff8ac3d674e8d8f4656d1425ba24b4763e37867ee69c0f88b22c3ab9b76e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libuuid1",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "6297ab7fef76ab4f95f4d281bc50be4d66d230bfbadfcad9a868f35bdd2ec5ec",
+              "sha256": "07effffc947d7c6a787293115464b2a9bdec0ea3d98f794f0e5fa0633d0769b9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libwrap0",
+            "source": "dpkg",
+            "version": "7.6.q-32"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "e0de4b96187c8583dba770b3fc42ca385e370e442e0a2325d03e970ddd92a422",
+              "sha256": "00de0e190e3a3799e649302122114d6f76a58ead61f0d21419a1a82de06b0231"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libxtables12",
+            "source": "dpkg",
+            "version": "1.8.9-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "91e02f058e826c3e6fe7ef26726588f0d62f7e570983b60347539ea652d37364",
+              "sha256": "77b79df5f3d92709d192f5d2725b43c652e1d7ca3fffe74cfdc24a8b90f3233c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libxxhash0",
+            "source": "dpkg",
+            "version": "0.8.1-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f688c16c47230c23e1b1cc62fbe950038ba9ecfa0899f8ed10798b25e4ad2021",
+              "sha256": "6428fdb5a6a6007b7d826e666631417017e2ea32f5dd9b575cf812f310f3fbed"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "libzstd1",
+            "source": "dpkg",
+            "version": "1.5.4+dfsg2-5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "4d4bf1fec96d29c9ebe1be42717e25662b215d952a3755beb4acf08744358e2e",
+              "sha256": "e54bdf49271135e93a38963b48ecc74539011afea8160397da91b285c07c5d27"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "login",
+            "source": "dpkg",
+            "version": "1:4.13+dfsg1-1+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "d1e68caab92bb968200b3eddc62e87c834d3937e341a3edd2f3b36e95119aebb",
+              "sha256": "dc1db14e1a7b8118a9870f9477d4aff8bd3804a4e7dd1e73146501d1c01ca366"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "logsave",
+            "source": "dpkg",
+            "version": "1.47.0-2+b2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "7fc6c5f43b0526a31ca34a49167c0225210bcc33f8edbc88cc481958939a587e",
+              "sha256": "a963d68e44b4259cd924fb551f982e33948aef12095aebb3cfad0432008431c0"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "mawk",
+            "source": "dpkg",
+            "version": "1.3.4.20200120-3.1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "fc9f47eeb5f299000e440bea51024d9544b408cf80304b1d22da01e5c720776b",
+              "sha256": "0ebf4192ff2a3f6b8ff3db75c6ae362d18c13d6b9fa18d4408bbd9036b5b60d6"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "media-types",
+            "source": "dpkg",
+            "version": "10.0.0"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "67bb923a05b35e62138a5ed4fadc7260242b7eb6aa5f92bcfe3ffd9c322d1ffb",
+              "sha256": "312a4e8a407c1d219b9420039448a01b63c064bcf3337cefa94fe3bd2a564e70"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "mount",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "b2032b97832121d453eff4e5719f2d42f7c9789480022ccdf318f7748c751123",
+              "sha256": "5d2d6b657b0ce2679e7ee1dd9168714e73e882c63dc9a7b0edbc3c479f8b9586"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "ncurses-base",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "6ad2a3c6d59a99f960adb5b6ba99ed7c21d13e87c922d2f11e3602d3938c4d12",
+              "sha256": "d1b07acd56a8f75d16284536ec9e82fedb67422cd9821650191074e1a57b65e4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "ncurses-bin",
+            "source": "dpkg",
+            "version": "6.4-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f47130ef556486423c97785db6beb73171c795bb7c91c57661501d78cda553c4",
+              "sha256": "c8f1d379f80e732df7fa6d8f9f6ffd98b56b2e430987c5598817352c8234e877"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "netbase",
+            "source": "dpkg",
+            "version": "6.4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "882936043ab33dafe5723fc0ca7e6a8c20a19dd93f13434ec72d6845fc439cb1",
+              "sha256": "2a70dbeb9d1ef2e0cba61b2115bc38c4371a2cb9a181d6fd054783738e506168"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "openssl",
+            "source": "dpkg",
+            "version": "3.0.20-1~deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "4a388766749d8341e89fd06ab3fd1ffc13fa0eacd59135fc23342a76d8e90d2a",
+              "sha256": "0bd942322315ddb7626424d11c958f66c575cb8266f705bb49588cfa2a2acbe5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "passwd",
+            "source": "dpkg",
+            "version": "1:4.13+dfsg1-1+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "eb4bace36a445449539e1529e3df5882fe299c037b60a6936d712863035d4cdf",
+              "sha256": "1ca011679fce145b57cf8a0ec6bd79e9bd012accb14561fd76d3bfd07b5d4b9a"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "perl-base",
+            "source": "dpkg",
+            "version": "5.36.0-7+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "fb578568b0a2cb770a1d0e998931b8f2151d5fc130f1a65ea044ea2fa3a45cdf",
+              "sha256": "b56f876e1ec20107706ace2f8953d2ec0d0921e69dfb3f651388c194e74392ee"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "procps",
+            "source": "dpkg",
+            "version": "2:4.0.2-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "7272fcc8b13e218e116f3cb59230eaee467e7664cff1b1ea47e5e303fcf6361e",
+              "sha256": "939716b44c34a23c89858c35313d0d6f5a83893efb4e578ecdd02cbf507e47a4"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "b1203037ae79661d31854ee36fe61c83988673f0a46bfdd0a93e1dd3c84ccadb",
+              "sha256": "5237423c6cf66e6a0ecdd8690f17ce904d4f7716afdb4eb213df84d061a32532"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-attr",
+            "source": "dpkg",
+            "version": "22.2.0-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "ed3ea2e5a55e00ce5a0adb314e44d1d603dfddc3af5dd72d6b216b1a26413f59",
+              "sha256": "3665580be0eb44f0777d57ddd6c44fbdbf6f2a8f055ae9ced0164d72a82b2de9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-distutils",
+            "source": "dpkg",
+            "version": "3.11.2-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "a33978ad02b4dc3a95c1bf8660e5a852649b74c8f6c4fc5b7806c6abbe76a488",
+              "sha256": "0f341f993df9c13da8da0ed440cfceacc8823ae792ebc289d7d79030f574e687"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-iniconfig",
+            "source": "dpkg",
+            "version": "1.1.1-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5d7f9992f4ccab328d17150ca8ae6dfc8ab2aec9b47df78390e94f8edcb08439",
+              "sha256": "77a25d002beb35357deb7351ec3833c36e0b71d4c64319968184f90e84d1b9ce"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-lib2to3",
+            "source": "dpkg",
+            "version": "3.11.2-3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "0d6296b4f8ca4ac7911102e4d184313442dfa10474323a81466ced385c6a3337",
+              "sha256": "722cb6b66f9fdb5b8762ee498270a62f6e7f8acccf66537102c981903e773439"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-markdown-it",
+            "source": "dpkg",
+            "version": "2.1.0-5"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "34be72b04b0dddbd27c4e140afb1a35a25959caf612712c403d7ec57638423cc",
+              "sha256": "87cfb0c4fbccf90554fff4cdd74c41c2826427a32a987b193b47177942554477"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-mdurl",
+            "source": "dpkg",
+            "version": "0.1.2-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "891803416f9be3c60a85bbce286e87dcb50f4204df3fb8b5c908fb23b58aab06",
+              "sha256": "9f009f1098e26ac2e9643f3dfab31d4105e90f48f44900bca66b009559f6ad6f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-minimal",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "bd2af545c02714e4db746bdac2e280384fa545a6716bb819eb36a709ba255018",
+              "sha256": "31c2a960119be573f89058740d04d18571ef34e5d1b331244bb21b3632fdac30"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-more-itertools",
+            "source": "dpkg",
+            "version": "8.10.0-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "b3b013a6d80a07302c5874b2df852b8bb9a56586a945471b4d3006f5d240a112",
+              "sha256": "0b16ed2138ee6de8c50437a4b678438eaa5b46b3afa1c718df1c0532174d84c5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-msgpack",
+            "source": "dpkg",
+            "version": "1.0.3-2+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "d37bbdcaef5778b7dc05d7d584591268fffe7d6c5e583d70bcac10938c2b6405",
+              "sha256": "f8fe16bff60dab45e8cab962eb66f3499e918a55274c39bf8c6f0e9e2ddba67e"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-packaging",
+            "source": "dpkg",
+            "version": "23.0-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "4f57cb70b326d5cbb29b741869c40e337c8a449b05fd8bfbd1b5682ed62816f7",
+              "sha256": "03ab2e5244393b829cc712d59f7c9d140537922151da6398c1268b9fd18ca237"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-pip-whl",
+            "source": "dpkg",
+            "version": "23.0.1+dfsg-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "ac83ed8e729eaad9f7cd39c03c06ad6d2c26308164eace8b7db69690da07fda1",
+              "sha256": "04bab00a931a45765360c33e108ec311a708b1690af2f9fe1045181e71daef73"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-pkg-resources",
+            "source": "dpkg",
+            "version": "66.1.1-1+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "3cc2b53f7b47646b3cd23a1f874eb1c766afcc129d2328ea12296c79304da5e8",
+              "sha256": "61d1c8605c9fef749d2f662a24308b0e47cf7f179a84101f5329130a3fa37f57"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-pluggy",
+            "source": "dpkg",
+            "version": "1.0.0+repack-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "09fdc9315b3b1482bf1a4189b5c883f33923e1a847fafa98a450d2816c13ab5a",
+              "sha256": "cc3d3ac4ca4facd75062bd39a916bb73220fda40d8f022cafe76e8f5e42a7ed5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-py",
+            "source": "dpkg",
+            "version": "1.11.0-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "118a140a2b3ce828a138e5a8d01bb4aa34bb786d620bacd435f5269e295c2f9f",
+              "sha256": "65afcc64505dedc20eed372b84cb4ebda9e542ee4247af4bc6d418375b4ad6f8"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-pygments",
+            "source": "dpkg",
+            "version": "2.14.0+dfsg-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "d3b1b5560505fc0c2d9b686aa49f1174905dbc8d04d85c1edd6c32bece94085c",
+              "sha256": "6539e912dba91d52ff65033f9f6b83db2303cf1eb3607d3156f13dbe3785ec74"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-pytest",
+            "source": "dpkg",
+            "version": "7.2.1-2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "713a9f2ad9081f5240db21dcd3c92ba89920ae815931706646731c5158030ac5",
+              "sha256": "c37350a91e4a29277a105f44c43e13e4451a79351666da74ebe79113af5a783f"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-rich",
+            "source": "dpkg",
+            "version": "13.3.1-1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "5783d743cf2a13613193f06743ea82840b6aa0a98cfc9adef9b5917780cefdd0",
+              "sha256": "ea217981ac7ddd7db12980a9d16ae5fc7aaee0b0f903630f2c30ba4968b73fa5"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-setuptools-whl",
+            "source": "dpkg",
+            "version": "66.1.1-1+deb12u2"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f437541bf4b17603013c36cec771feb17ec97694407932e66a0e6037c27bf308",
+              "sha256": "df9278ff979102a608a5dcda7399335db4b6afe32d7734da5ffcf58dcd20eb77"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3-venv",
+            "source": "dpkg",
+            "version": "3.11.2-1+b1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "de449b5165838a03f221f179a19b8836b18791dbb954a3ca57e857c5a62c352b",
+              "sha256": "8a2f457b996e93f0c6b57f6fe6e77182d1e2c46aca3934e600fe448c1d151c35"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3.11",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "a536e32cc122e43c7abb4ed458f5888b2afb83a9732e9d3dfa745547fea6d2e8",
+              "sha256": "44242dd4a1ddc54022c999dcec9a16db1b63cedeece8e943f64ac3b6173f9af9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3.11-minimal",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "a24c21285dc3e4e0987cee87eb68f84fecf79af6506b0f938ab4acccd9e28784",
+              "sha256": "b3690d4e298f6bccc044db8c443b8dd55dd21fbfd8420860c915cc1109235676"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "python3.11-venv",
+            "source": "dpkg",
+            "version": "3.11.2-6+deb12u8"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "c67b1396b69170bcc42992b157f016653a401a6952e429286273ce6e245897b6",
+              "sha256": "89e11a06f19791d5f26f80780208e63f23802e3f925473ce2b4c42ca4f4adfeb"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "readline-common",
+            "source": "dpkg",
+            "version": "8.2-1.3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f95edcf4f60b34d3116d1711bfcd834f8b96808faae4f520b250d9122a2daacd",
+              "sha256": "29524d7e02ed69273915537636a7ab743da39a029fb82ac108729ac98a61b5ca"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "runc",
+            "source": "dpkg",
+            "version": "1.1.5+ds1-1+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "cdcf05879ab3099cd0cf62a843f5a02949bebabe8b0b52950b0d357a874f9851",
+              "sha256": "dfcc2d3f0fff22712c44196ca508c2f9f6cb6294cea2322d3f216598a07053b9"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "sed",
+            "source": "dpkg",
+            "version": "4.9-1+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "24dc2242da169947a8479603268e63befca1d7c8e7155d42487bd457961ebcc1",
+              "sha256": "0652a0bfb4884923e3eab17b438de2f3f7dde7fcdd71d529760cc77db1108d9c"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "sysvinit-utils",
+            "source": "dpkg",
+            "version": "3.06-4"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "f47a99d028d8ccbd6c70e40ad00ac699a4ad46dd658acb1dbb1e4b01c7b74620",
+              "sha256": "493d6519f8899b1210e35585a68fa5bdefdd958b161ea177bfbe838926a5d7d7"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "tar",
+            "source": "dpkg",
+            "version": "1.34+dfsg-1.2+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "69f09380d0cb95737accdcc832bb881990edaa4c5fd8d8aa970f7a26721ca711",
+              "sha256": "ef58515f48a458117a7b527b64f74ad63adb5b47f13147f7ba4cb9b6db9b0237"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "tzdata",
+            "source": "dpkg",
+            "version": "2026b-0+deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "060f14e2b700b2980238637fe7518ec73d2e3beedfd400a2c104e0a8b30dba48",
+              "sha256": "4298ac7850ccd92b5859b1bbcd0b54c87bd88f65f3e9944273b0d0fa5810597d"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "umoci",
+            "source": "dpkg",
+            "version": "0.4.7+ds-3+b7"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "3a007314f3a1e1a4e4c1b3b441068df1386f46af7fda2a9fed6cb86edc62d6d3",
+              "sha256": "9a19cb08e403059f8f84c0854bb75dcc2c35680912b5764eb2d6f3a438c88692"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "usr-is-merged",
+            "source": "dpkg",
+            "version": "37~deb12u1"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "171bc58e71e2b32e8a4bd79bc7a672f53a1265587af679049a7dbfabf59f5b2a",
+              "sha256": "6bf5592d00e828be4603d89a0616c8764241d91ce513a6d540a9bcdce3425fc6"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "util-linux",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "a4066a1fcfadfffde339460f7c44e6f1418396360c11e6d320948c2655ec6f37",
+              "sha256": "e83ce8cd7df03c54d2ca6257de853de49d4032e2f44478934840bf060796b898"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "util-linux-extra",
+            "source": "dpkg",
+            "version": "2.38.1-5+deb12u3"
+          },
+          {
+            "architecture": "x86_64",
+            "digest": {
+              "blake3": "099166411f5a422e2db3c8f80a7c8226bdc5ce7031dc720c84c950be0454a6c0",
+              "sha256": "157e1eac2c4b3bf49ccdb20104304768f3dd94ee30bf5046372dc394a80fa99b"
+            },
+            "evidence": "/runtime/releases/stable/2026.1201.1/x86_64/software-inventory.json",
+            "name": "zlib1g",
+            "source": "dpkg",
+            "version": "1:1.2.13.dfsg-1"
+          }
+        ]
+      }
+    ],
+    "min_capsem_version": "0.8.0",
+    "revision": "2026.1201.1",
+    "status": "current"
+  },
+  "status": "current",
+  "version": "1.0.2"
+}
