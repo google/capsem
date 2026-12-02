@@ -8,6 +8,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from argparse import Namespace
 from dataclasses import replace
 from email.message import Message
 from io import BytesIO
@@ -1435,6 +1436,8 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
         module.stage_exact_release_preview(
             pairing, output=preview, architecture="arm64", preview_url=url
         )
+    with pytest.raises(SystemExit, match="immutable"):
+        module.replay_exact_release_preview(Namespace(preview_url=url), pairing)
     served = {f"{url}/{path.relative_to(publisher)}": path.read_bytes() for path in published}
 
     transient = {f"{url}/candidate/channels.json"}

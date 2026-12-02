@@ -28,10 +28,7 @@ from capsem_builder.gate.installfixture import INSTALL_UPDATE_PREVIEW_ENV
 from capsem_builder.release.tools.local_release_glowup import (
     verify_exact_release_preview,
 )
-from capsem_builder.release.tools.staging_fixture_tunnel import (
-    PREVIEW_HOST,
-    preview_base,
-)
+from capsem_builder.release.tools.staging_fixture_tunnel import immutable_preview_base
 from helpers.bounded import bounded
 from helpers.install_update_publisher import write_publisher
 
@@ -41,9 +38,7 @@ def update_preview_url(tmp_path_factory: pytest.TempPathFactory) -> str | None:
     value = os.environ.get(INSTALL_UPDATE_PREVIEW_ENV)
     if not value:
         return None
-    selected = preview_base(value)
-    if selected.netloc == PREVIEW_HOST:
-        raise ValueError("installed updater checks require an immutable preview deployment")
+    selected = immutable_preview_base(value)
     root = tmp_path_factory.mktemp("update-publisher") / "publisher"
     write_publisher(root, selected.geturl())
     verify_exact_release_preview(root, selected.geturl())

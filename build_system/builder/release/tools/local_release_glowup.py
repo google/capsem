@@ -59,7 +59,7 @@ from .release_inputs import (
 )
 from .release_pairing_baseline import channel_catalog, exact_channel_catalog
 from .release_transition import validate_transition_verdict
-from .staging_fixture_tunnel import PREVIEW_PROXY, preview_base
+from .staging_fixture_tunnel import PREVIEW_PROXY, immutable_preview_base, preview_base
 
 PROJECT_ROOT = repository_root()
 
@@ -1027,12 +1027,15 @@ PREVIEW_ARTIFACT_BASE = "http://127.0.0.1:48761"
 
 def replay_exact_release_preview(args: argparse.Namespace, pairing: ExactReleasePairing) -> int:
     """Run the native proof with exact snapshots served by the staging publisher."""
+    try:
+        publisher = immutable_preview_base(args.preview_url)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     if not Path("/.dockerenv").is_file() or os.environ.get("CAPSEM_DEB_INSTALLED") != "1":
         raise SystemExit("preview replay requires the disposable Debian install container")
     if urllib.request.getproxies().get("https") != PREVIEW_PROXY:
         raise SystemExit("preview replay requires the local staging relay")
     validate_checked_in_marketing_install_surface(PROJECT_ROOT)
-    publisher = _preview_base(args.preview_url)
     origin = publisher.geturl()
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".preview-replay-", dir=args.evidence_dir) as scratch:
