@@ -14,7 +14,7 @@ from .errors import GateError
 from .execution import Kind, Needs, Speed, Step, step
 from .fileactions import make_dir, remove
 from .installcontainer import InstallContainer
-from .installfixture import PREVIEW_URL_ENV, transition_preview
+from .installfixture import transition_preview
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
 from .proc import Runner
 from .sourcecommit import source_commit_for_checkout
@@ -27,8 +27,8 @@ def preview_pairing_inputs(config: GateConfig) -> tuple[tuple[Path, ...], dict[s
         pairing.after_manifest,
         pairing.before_release_inputs,
         pairing.after_release_inputs,
-        "CAPSEM_RELEASE_BEFORE_PACKAGE",
-        "CAPSEM_RELEASE_CANDIDATE_RUNTIME_PUBLICATION",
+        pairing.before_package,
+        pairing.candidate_runtime_publication,
     )
     environment = {name: os.environ.get(name, "").strip() for name in pairing.variables}
     missing = [name for name, value in environment.items() if not value]
@@ -44,9 +44,9 @@ def preview_pairing_inputs(config: GateConfig) -> tuple[tuple[Path, ...], dict[s
                 raise GateError(f"preview release input {name} is unreadable: {error}") from error
             environment[name] = str(path)
             paths.append(path)
-    publication_base = os.environ.get("CAPSEM_RELEASE_PUBLICATION_BASE", "").strip()
+    publication_base = os.environ.get(pairing.publication_base, "").strip()
     if publication_base:
-        environment["CAPSEM_RELEASE_PUBLICATION_BASE"] = publication_base
+        environment[pairing.publication_base] = publication_base
     return _mount_roots(paths), environment
 
 
@@ -62,7 +62,7 @@ def _run_preview(config: GateConfig, runner: Runner, package: str) -> None:
     settings = config.install
     with transition_preview(settings, config.root) as preview:
         if preview is None:
-            raise GateError(f"missing {PREVIEW_URL_ENV} for the planned release preview")
+            raise GateError(f"missing {settings.preview.release_url} for the planned release preview")
         inputs, pairing = preview_pairing_inputs(config)
         archive = config.path(package).resolve(strict=True)
         references = {
@@ -98,7 +98,7 @@ def _run_preview(config: GateConfig, runner: Runner, package: str) -> None:
                 user=settings.guest_user.name,
                 env={
                     "XDG_RUNTIME_DIR": settings.guest_user.runtime_dir,
-                    "UV_PROJECT_ENVIRONMENT": settings.venv,
+                    config.environment.install.project_environment: settings.venv,
                     **pairing,
                     **references,
                     **container.release_fixture_environment(),

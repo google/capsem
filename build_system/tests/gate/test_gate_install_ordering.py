@@ -18,6 +18,7 @@ import json
 import re
 import shutil
 import socket
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -28,12 +29,6 @@ from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.install import InstallGate
 from capsem_builder.gate.installcontainer import InstallContainer
 from capsem_builder.gate.installfixture import (
-    INSTALL_PREVIEW_SOCKET_ENV,
-    INSTALL_PREVIEW_URL_ENV,
-    INSTALL_UPDATE_PREVIEW_ENV,
-    INSTALL_UPDATE_PREVIEW_PATH,
-    PREVIEW_SOCKET_ENV,
-    PREVIEW_URL_ENV,
     PreviewInstallFixture,
     preview_egress,
     transition_preview,
@@ -59,6 +54,7 @@ from runtime_content import materialize_required_artifacts
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CONFIG = gate_config.load(PROJECT_ROOT)
 INSTALL = CONFIG.install
+PREVIEW = INSTALL.preview
 LAYOUT = INSTALL.layout
 SERVE_READY_FILE = INSTALL.serve_ready_file
 PREINSTALL_ADMIN = INSTALL.preinstall_admin
@@ -353,20 +349,22 @@ def test_missing_https_fixture_fails_before_starting_the_container(
 
 
 def test_exact_transition_can_mount_the_private_preview_relay(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
-    tmp_path.chmod(0o700)
-    path = tmp_path / "staging.sock"
     url = f"{PREVIEW_DEPLOYMENT}/qualification/test-fixture"
     runner = RecordingRunner(PROJECT_ROOT)
     container = InstallContainer(runner)
-    monkeypatch.delenv(PREVIEW_URL_ENV, raising=False)
-    monkeypatch.setenv(PREVIEW_SOCKET_ENV, str(path))
-    with pytest.raises(GateError, match=PREVIEW_URL_ENV), transition_preview(INSTALL, PROJECT_ROOT):
-        pytest.fail("a supplied socket still needs a selected publisher")
-    monkeypatch.setenv(PREVIEW_URL_ENV, url)
-    with socket.socket(socket.AF_UNIX) as listener:
+    with (
+        tempfile.TemporaryDirectory(prefix=PREVIEW.temporary_prefix, dir=PREVIEW.temporary_root) as directory,
+        socket.socket(socket.AF_UNIX) as listener,
+    ):
+        path = Path(directory).resolve() / PREVIEW.host_socket
+        monkeypatch.delenv(PREVIEW.release_url, raising=False)
+        monkeypatch.setenv(PREVIEW.release_socket, str(path))
+        with pytest.raises(GateError, match=PREVIEW.release_url), transition_preview(INSTALL, PROJECT_ROOT):
+            pytest.fail("a supplied socket still needs a selected publisher")
+        monkeypatch.setenv(PREVIEW.release_url, url)
         listener.bind(str(path))
         path.chmod(0o600)
         with transition_preview(INSTALL, PROJECT_ROOT) as preview:
@@ -376,8 +374,9 @@ def test_exact_transition_can_mount_the_private_preview_relay(
             assert (mount.source, mount.options) == (str(path), "ro")
             assert fixture.arguments() == ("--replay-preview", "--preview-url", url)
             assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
-            assert fixture.install_suite_environment()[INSTALL_UPDATE_PREVIEW_ENV] == (
-                f"{PREVIEW_DEPLOYMENT}{INSTALL_UPDATE_PREVIEW_PATH}"
+            assert container.release_fixture_environment()[CONFIG.environment.install_proof.installed] == "1"
+            assert fixture.install_suite_environment()[PREVIEW.update_url] == (
+                f"{PREVIEW_DEPLOYMENT}{PREVIEW.update_path}"
             )
             fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
             assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
@@ -387,8 +386,8 @@ def test_exact_transition_can_mount_the_private_preview_relay(
 
 
 def test_exact_transition_can_own_and_reap_the_preview_relay(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
-    monkeypatch.setenv(PREVIEW_URL_ENV, f"{PREVIEW_DEPLOYMENT}/qualification/test-fixture")
+    monkeypatch.delenv(PREVIEW.release_socket, raising=False)
+    monkeypatch.setenv(PREVIEW.release_url, f"{PREVIEW_DEPLOYMENT}/qualification/test-fixture")
     with pytest.raises(RuntimeError, match="fixture consumer failed"), transition_preview(INSTALL, PROJECT_ROOT) as fixture:
         assert fixture is not None
         path = Path(fixture.socket.source)
@@ -400,14 +399,14 @@ def test_exact_transition_can_own_and_reap_the_preview_relay(monkeypatch: pytest
 
 
 def test_preview_egress_shares_one_host_relay_and_cleans_it_up(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
-    monkeypatch.delenv(INSTALL_PREVIEW_SOCKET_ENV, raising=False)
-    monkeypatch.setenv(PREVIEW_URL_ENV, f"{PREVIEW_DEPLOYMENT}/qualification/first")
-    monkeypatch.setenv(INSTALL_PREVIEW_URL_ENV, f"{PREVIEW_DEPLOYMENT}/qualification/second")
+    monkeypatch.delenv(PREVIEW.release_socket, raising=False)
+    monkeypatch.delenv(PREVIEW.install_socket, raising=False)
+    monkeypatch.setenv(PREVIEW.release_url, f"{PREVIEW_DEPLOYMENT}/qualification/first")
+    monkeypatch.setenv(PREVIEW.install_url, f"{PREVIEW_DEPLOYMENT}/qualification/second")
 
-    with preview_egress() as environment:
-        relay = Path(environment[PREVIEW_SOCKET_ENV])
-        assert environment[INSTALL_PREVIEW_SOCKET_ENV] == str(relay)
+    with preview_egress(INSTALL) as environment:
+        relay = Path(environment[PREVIEW.release_socket])
+        assert environment[PREVIEW.install_socket] == str(relay)
         assert relay.is_socket()
         assert relay.parent.stat().st_mode & 0o777 == 0o700
         assert relay.stat().st_mode & 0o777 == 0o600
@@ -416,9 +415,9 @@ def test_preview_egress_shares_one_host_relay_and_cleans_it_up(monkeypatch: pyte
 
 
 def test_installed_preview_refuses_a_mutable_alias(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
-    monkeypatch.setenv(PREVIEW_URL_ENV, f"https://{PREVIEW_HOST}/qualification/test-fixture")
-    with pytest.raises(GateError, match="requires an immutable Pages deployment"), preview_egress():
+    monkeypatch.delenv(PREVIEW.release_socket, raising=False)
+    monkeypatch.setenv(PREVIEW.release_url, f"https://{PREVIEW_HOST}/qualification/test-fixture")
+    with pytest.raises(GateError, match="requires an immutable Pages deployment"), preview_egress(INSTALL):
         pytest.fail("a mutable alias must not acquire a host relay")
 
 

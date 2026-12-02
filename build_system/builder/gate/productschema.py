@@ -110,8 +110,26 @@ class InstallBuilderConfig(Strict):
     apt_packages: tuple[str, ...]
 
 
+class InstallPreviewConfig(Strict):
+    release_url: str
+    release_socket: str
+    install_url: str
+    install_socket: str
+    update_url: str
+    update_path: str
+    temporary_root: str
+    temporary_prefix: str
+    host_socket: str
+    guest_socket: str
+    relay_script: str
+    proxy_variables: tuple[str, ...]
+    no_proxy_variables: tuple[str, ...]
+    no_proxy: str
+
+
 class InstallConfig(Strict):
     builder: InstallBuilderConfig
+    preview: InstallPreviewConfig
     container: str
     generated_inputs: tuple[str, ...]
     image: str

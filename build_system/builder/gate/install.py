@@ -28,12 +28,7 @@ from .errors import GateError
 from .execution import Kind, Needs, Speed, step
 from .fileactions import make_dir, remove
 from .installcontainer import InstallContainer
-from .installfixture import (
-    INSTALL_PREVIEW_SOCKET_ENV,
-    INSTALL_PREVIEW_URL_ENV,
-    PreviewInstallFixture,
-    transition_preview,
-)
+from .installfixture import PreviewInstallFixture, transition_preview
 from .installpairing import NativePairing
 from .installproof import InstallProof, macos_report
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
@@ -265,11 +260,7 @@ def install_step(config, *, content: InstallContent):
 
 def _install(context, *, content: InstallContent) -> None:
     config = context.config
-    with transition_preview(
-        config.install, config.root,
-        url_variable=INSTALL_PREVIEW_URL_ENV,
-        socket_variable=INSTALL_PREVIEW_SOCKET_ENV,
-    ) as preview:
+    with transition_preview(config.install, config.root, install_suite=True) as preview:
         InstallGate(
             context.runner,
             content=content,

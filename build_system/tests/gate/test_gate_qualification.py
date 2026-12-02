@@ -145,9 +145,7 @@ RUNTIME_LANE = qualification_for(CONFIG, environment(INPUT_DIR, PACKAGE, RUNTIME
 
 @pytest.mark.parametrize("qualification", [BINARY, RUNTIME_LANE])
 def test_a_pulled_release_always_requires_the_sealed_preview(monkeypatch, qualification) -> None:
-    from capsem_builder.gate.installfixture import PREVIEW_URL_ENV
-
-    monkeypatch.delenv(PREVIEW_URL_ENV, raising=False)
+    monkeypatch.delenv(CONFIG.install.preview.release_url, raising=False)
     preview = planned("test-glowup", qualification)
 
     assert "prove the selected release package with the exact HTTPS preview" in preview

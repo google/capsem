@@ -61,7 +61,7 @@ def prepare_egress(config: GateConfig) -> None:
     from .installfixture import preview_egress
 
     with ExitStack() as stack:
-        preview = stack.enter_context(preview_egress())
+        preview = stack.enter_context(preview_egress(config.install))
         metadata = egress.prepare(config, config.path(config.runlog.root))
         os.environ.update(preview)
         os.environ[config.sandbox.egress_metadata_variable] = str(metadata)

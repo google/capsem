@@ -2,7 +2,6 @@
 
 import os
 import stat
-import tempfile
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -24,15 +23,10 @@ from ..release.tools.staging_fixture_tunnel import (
 )
 from .docker import Docker, Mount
 from .errors import GateError
-from .productschema import InstallConfig
+from .fileactions import remove, scratch_dir
+from .productschema import InstallConfig, InstallPreviewConfig
 
 _FIXTURE_FILES = (HOSTNAME_FILE, CERTIFICATE_FILE, PRIVATE_KEY_FILE)
-PREVIEW_URL_ENV = "CAPSEM_RELEASE_PREVIEW_URL"
-PREVIEW_SOCKET_ENV = "CAPSEM_RELEASE_PREVIEW_SOCKET"
-INSTALL_PREVIEW_URL_ENV = "CAPSEM_INSTALL_PREVIEW_URL"
-INSTALL_PREVIEW_SOCKET_ENV = "CAPSEM_INSTALL_PREVIEW_SOCKET"
-INSTALL_UPDATE_PREVIEW_ENV = "CAPSEM_INSTALL_UPDATE_PREVIEW_URL"
-INSTALL_UPDATE_PREVIEW_PATH = "/qualification/install-update-080"
 
 
 @dataclass(frozen=True)
@@ -40,6 +34,7 @@ class PreviewInstallFixture:
     url: str
     socket: Mount
     relay: Path
+    settings: InstallPreviewConfig
 
     @classmethod
     def from_socket(cls, settings: InstallConfig, checkout: Path, url: str, path: Path) -> "PreviewInstallFixture":
@@ -61,22 +56,20 @@ class PreviewInstallFixture:
                 raise ValueError("the staging relay requires a private socket outside the source checkout")
         except (OSError, ValueError) as error:
             raise GateError(f"invalid release fixture preview: {error}") from error
-        target = Path(settings.release_fixture_input_mount) / "staging.sock"
-        relay = Path(settings.mount) / "build_system/builder/release/tools/staging_fixture_tunnel.py"
-        return cls(url, Mount.generated(str(path), str(target)), relay)
+        preview = settings.preview
+        target = Path(settings.release_fixture_input_mount) / preview.guest_socket
+        relay = Path(settings.mount) / preview.relay_script
+        return cls(url, Mount.generated(str(path), str(target)), relay, preview)
 
     def environment(self) -> dict[str, str]:
         return {
-            "CAPSEM_DEB_INSTALLED": "1",
-            "HTTPS_PROXY": PREVIEW_PROXY,
-            "https_proxy": PREVIEW_PROXY,
-            "NO_PROXY": "127.0.0.1,localhost",
-            "no_proxy": "127.0.0.1,localhost",
+            **dict.fromkeys(self.settings.proxy_variables, PREVIEW_PROXY),
+            **dict.fromkeys(self.settings.no_proxy_variables, self.settings.no_proxy),
         }
 
     def install_suite_environment(self) -> dict[str, str]:
-        base = preview_base(self.url)._replace(path=INSTALL_UPDATE_PREVIEW_PATH).geturl()
-        return {**self.environment(), INSTALL_UPDATE_PREVIEW_ENV: base}
+        base = preview_base(self.url)._replace(path=self.settings.update_path).geturl()
+        return {**self.environment(), self.settings.update_url: base}
 
     def options(self) -> tuple[str, ...]:
         return ()
@@ -141,13 +134,28 @@ class InstallFixture:
 
 
 @contextmanager
+def _preview_relay(settings: InstallPreviewConfig, origin: str) -> Iterator[Path]:
+    root = scratch_dir(settings.temporary_prefix, Path(settings.temporary_root))
+    try:
+        socket = root / settings.host_socket
+        with serve_preview_tunnel(socket, origin):
+            yield socket
+    finally:
+        remove(root)
+
+
+@contextmanager
 def transition_preview(
     settings: InstallConfig,
     checkout: Path,
     *,
-    url_variable: str = PREVIEW_URL_ENV,
-    socket_variable: str = PREVIEW_SOCKET_ENV,
+    install_suite: bool = False,
 ) -> Iterator[PreviewInstallFixture | None]:
+    preview = settings.preview
+    url_variable, socket_variable = (
+        (preview.install_url, preview.install_socket) if install_suite
+        else (preview.release_url, preview.release_socket)
+    )
     url = os.environ.get(url_variable)
     supplied = os.environ.get(socket_variable)
     if not url:
@@ -162,33 +170,29 @@ def transition_preview(
         origin = immutable_preview_base(url).geturl()
     except ValueError as error:
         raise GateError(f"invalid release fixture preview: {error}") from error
-    with tempfile.TemporaryDirectory(prefix="csm-preview-") as root:
-        socket = Path(root) / "relay.sock"
-        with serve_preview_tunnel(socket, origin):
-            yield PreviewInstallFixture.from_socket(settings, checkout, origin, socket)
+    with _preview_relay(preview, origin) as socket:
+        yield PreviewInstallFixture.from_socket(settings, checkout, origin, socket)
 
 
 @contextmanager
-def preview_egress() -> Iterator[dict[str, str]]:
+def preview_egress(settings: InstallConfig) -> Iterator[dict[str, str]]:
     """Keep the selected preview listeners in the parent network namespace."""
     sockets: dict[str, Path] = {}
     environment: dict[str, str] = {}
+    preview = settings.preview
     with ExitStack() as stack:
         for url_variable, socket_variable in (
-            (PREVIEW_URL_ENV, PREVIEW_SOCKET_ENV),
-            (INSTALL_PREVIEW_URL_ENV, INSTALL_PREVIEW_SOCKET_ENV),
+            (preview.release_url, preview.release_socket),
+            (preview.install_url, preview.install_socket),
         ):
             url = os.environ.get(url_variable)
             if not url or os.environ.get(socket_variable):
                 continue
             try:
-                preview = immutable_preview_base(url)
-                if preview.netloc not in sockets:
-                    directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="csm-preview-")))
-                    path = directory / "relay.sock"
-                    stack.enter_context(serve_preview_tunnel(path, preview.geturl()))
-                    sockets[preview.netloc] = path
+                origin = immutable_preview_base(url)
+                if origin.netloc not in sockets:
+                    sockets[origin.netloc] = stack.enter_context(_preview_relay(preview, origin.geturl()))
             except (OSError, ValueError) as error:
                 raise GateError(f"cannot prepare release fixture preview: {error}") from error
-            environment[socket_variable] = str(sockets[preview.netloc])
+            environment[socket_variable] = str(sockets[origin.netloc])
         yield environment

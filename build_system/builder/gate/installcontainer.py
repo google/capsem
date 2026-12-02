@@ -110,6 +110,11 @@ class InstallContainer:
         return self._release_fixture
 
     def release_fixture_environment(self) -> dict[str, str]:
+        if isinstance(self._release_fixture, PreviewInstallFixture):
+            return {
+                self._config.environment.install_proof.installed: "1",
+                **self._release_fixture.environment(),
+            }
         return self._release_fixture.environment() if self._release_fixture else {}
 
     # -- host capability ---------------------------------------------------

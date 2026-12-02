@@ -27,6 +27,9 @@ class ReleasePairingEnvironment(Strict):
     after_manifest: str
     before_release_inputs: str
     after_release_inputs: str
+    before_package: str
+    candidate_runtime_publication: str
+    publication_base: str
 
     def runtime(
         self,
@@ -52,7 +55,7 @@ class ReleasePairingEnvironment(Strict):
 
     @property
     def variables(self) -> tuple[str, ...]:
-        """Every name this table declares, for whoever has to clear them."""
+        """The seven required names that identify an exact pairing."""
         return (
             self.channel,
             self.baseline_channel,

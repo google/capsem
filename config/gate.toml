@@ -402,6 +402,22 @@ package_runtime_packages = [
     "libc6",
 ]
 
+[install.preview]
+release_url = "CAPSEM_RELEASE_PREVIEW_URL"
+release_socket = "CAPSEM_RELEASE_PREVIEW_SOCKET"
+install_url = "CAPSEM_INSTALL_PREVIEW_URL"
+install_socket = "CAPSEM_INSTALL_PREVIEW_SOCKET"
+update_url = "CAPSEM_INSTALL_UPDATE_PREVIEW_URL"
+update_path = "/qualification/install-update-080"
+temporary_root = "/tmp"
+temporary_prefix = "csm-preview-"
+host_socket = "relay.sock"
+guest_socket = "staging.sock"
+relay_script = "build_system/builder/release/tools/staging_fixture_tunnel.py"
+proxy_variables = ["HTTPS_PROXY", "https_proxy"]
+no_proxy_variables = ["NO_PROXY", "no_proxy"]
+no_proxy = "127.0.0.1,localhost"
+
 [install.builder]
 dockerfile = "build_system/docker/Dockerfile.install-builder"
 tag_template = "capsem-install-builder:{digest}"
@@ -2798,6 +2814,9 @@ before_manifest = "CAPSEM_RELEASE_BEFORE_MANIFEST"
 after_manifest = "CAPSEM_RELEASE_AFTER_MANIFEST"
 before_release_inputs = "CAPSEM_RELEASE_BEFORE_INPUTS"
 after_release_inputs = "CAPSEM_RELEASE_AFTER_INPUTS"
+before_package = "CAPSEM_RELEASE_BEFORE_PACKAGE"
+candidate_runtime_publication = "CAPSEM_RELEASE_CANDIDATE_RUNTIME_PUBLICATION"
+publication_base = "CAPSEM_RELEASE_PUBLICATION_BASE"
 
 # ---------------------------------------------------------------------------
 # The isolated home a gate run works in
