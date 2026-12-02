@@ -425,6 +425,36 @@ fn bridge_loop_transfers_multi_chunk_data_both_directions() {
     assert_eq!(master_out, test_data);
 }
 
+/// A host that goes away ends the bridge as a disconnect, which the agent
+/// answers by reconnecting to the same shell.
+#[test]
+fn bridge_loop_reports_a_host_hangup_as_a_disconnect() {
+    use std::os::unix::io::IntoRawFd;
+    use std::os::unix::net::UnixStream;
+
+    let (_master_host, master_guest) = UnixStream::pair().unwrap();
+    let (vsock_host, vsock_guest) = UnixStream::pair().unwrap();
+    let master_fd = master_guest.into_raw_fd();
+    let vsock_fd = vsock_guest.into_raw_fd();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let bridge = std::thread::spawn(move || {
+        done_tx
+            .send(bridge_loop(master_fd, vsock_fd, &HostShutdown::default()))
+            .unwrap();
+    });
+
+    drop(vsock_host);
+    let end = done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("bridge loop did not return after the host hung up");
+    bridge.join().unwrap();
+    assert_eq!(end, terminal_bridge::BridgeEnd::Disconnected);
+    unsafe {
+        libc::close(master_fd);
+        libc::close(vsock_fd);
+    }
+}
+
 #[test]
 fn bridge_loop_shuts_down_vsock_before_returning() {
     use std::os::unix::io::IntoRawFd;

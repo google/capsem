@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Start a fresh terminal shell when the shell exits (`exit`, Ctrl-D) instead of reconnecting to its dead PTY in a loop that pinned a host CPU and left the shell unreaped; repeated early exits back off (#66).
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.

@@ -12,6 +12,7 @@ mod exec;
 mod port_bridge;
 mod resume_workspace;
 use boot_timing::{parse_boot_timing, BOOT_TIMING_PATH};
+mod shell;
 mod shutdown;
 mod snapshot;
 use snapshot::thaw_system_filesystem;
@@ -24,7 +25,7 @@ use control_writer::{control_writer_loop, heartbeat_loop, BridgeShared, CtrlSend
 use exec::{run_exec, ExecCancellation};
 #[cfg(test)]
 use shutdown::HostShutdown;
-use terminal_bridge::bridge_loop;
+use terminal_bridge::{bridge_loop, BridgeEnd};
 #[path = "vsock_io.rs"]
 mod vsock_io;
 
@@ -39,9 +40,10 @@ use capsem_proto::{
     VSOCK_PORT_TERMINAL,
 };
 use nix::libc;
+#[cfg(test)]
 use nix::pty::openpty;
 use nix::sys::signal::{signal, SigHandler, Signal};
-use nix::unistd::{close, dup2, execvp, fork, setsid, ForkResult, Pid};
+use nix::unistd::Pid;
 
 use audit::audit_reader_loop;
 use vsock_io::{read_exact_fd, vsock_connect_retry, write_all_fd, VSOCK_HOST_CID};
@@ -422,260 +424,238 @@ fn main() {
         }
     }
 
-    // Step 5: Open PTY pair and set initial size.
-    let pty = openpty(None, None).expect("openpty failed");
-    let master_fd = pty.master.as_raw_fd();
-    let slave_fd = pty.slave.as_raw_fd();
-    set_winsize(master_fd, 80, 24);
+    // Step 5: Start the terminal shell on its own PTY. The command is built
+    // once, so a shell started after an `exit` gets the same environment.
+    let shell_command = shell::ShellCommand::terminal(&boot_env);
+    let terminal_shell = match shell::spawn(&shell_command, 80, 24) {
+        Ok(started) => started,
+        Err(e) => {
+            eprintln!("[capsem-agent] starting the terminal shell failed: {e}");
+            process::exit(1);
+        }
+    };
+    let boot_env_for_parent = boot_env;
 
-    // Clone boot env for the parent process (child consumes the original).
-    let boot_env_for_parent = boot_env.clone();
+    // Ignore SIGHUP so we don't die when the shell exits.
+    unsafe { signal(Signal::SIGHUP, SigHandler::SigIgn) }.ok();
 
-    // Step 6: Fork -- child becomes bash on the slave PTY.
-    match unsafe { fork() } {
-        Ok(ForkResult::Child) => {
-            // Close master in child.
-            drop(pty.master);
-            // The shell must take the hangup that ends it at shutdown even if
-            // whatever started this agent left SIGHUP ignored: an ignored
-            // disposition survives exec, and bash would then only die at the
-            // end of the grace period, killed.
-            unsafe { signal(Signal::SIGHUP, SigHandler::SigDfl) }.ok();
+    drop(blog); // flush and close boot log before loop
 
-            // Create a new session so the slave PTY becomes the controlling terminal.
-            setsid().expect("setsid failed");
+    // Per-VM-session dedup state for Exec. Lifted to outer scope
+    // so it survives reconnects: the host's ack/replay bridge may
+    // re-send Exec on a fresh control conn after the previous one was
+    // torn, and that replay must not double-execute. Two maps:
+    //   exec_inflight: ids whose run_exec is still running -- a
+    //                  duplicate must skip (the original will
+    //                  send ExecDone when it finishes).
+    //   exec_done:     ids whose run_exec has finished, mapped
+    //                  to (exit_code) -- a duplicate must
+    //                  re-send ExecDone with the cached code so
+    //                  the host's j_rx can resolve when the
+    //                  original ExecDone was lost on a torn
+    //                  return path.
+    // File ops are intentionally NOT deduped -- write/read/delete
+    // are idempotent, and re-acking lets the host recover from a
+    // FileOpDone lost on return.
+    let exec_inflight = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    let exec_done: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u64, i32>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    // Symmetric guest-side replay buffer: every ackable
+    // GuestToHost (ExecDone / FileOpDone / FileContent / Error)
+    // the writer thread sends gets inserted here keyed by `id`.
+    // On every fresh control conn after reconnect, run_bridge
+    // replays the pending entries before resuming normal writes
+    // -- protocol-level cover for Apple VZ's silent-drop
+    // pattern on the guest->host return path. The host sends
+    // `HostToGuest::AckReply { id }` on receipt; control_loop
+    // removes the entry. Lifted to outer scope so the map
+    // survives reconnects (the writer thread is per-run_bridge).
+    let pending_responses: PendingResponses =
+        std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    let (ctrl_sender, ctrl_rx) = CtrlSender::new(std::sync::Arc::clone(&pending_responses));
+    browser::start(ctrl_sender.clone()).expect("start guest browser request socket");
+    // The audit tailer owns its host connection and reconnects on its
+    // own, so it is spawned once for the process, not per bridge.
+    thread::spawn(audit_reader_loop);
+    let bridge_shared = BridgeShared {
+        exec_inflight: std::sync::Arc::clone(&exec_inflight),
+        exec_done: std::sync::Arc::clone(&exec_done),
+        ctrl_sender,
+        ctrl_rx,
+    };
 
-            // Set the slave as the controlling terminal.
-            #[cfg(target_os = "macos")]
-            let tiocsctty = libc::c_ulong::from(libc::TIOCSCTTY);
-            #[cfg(not(target_os = "macos"))]
-            let tiocsctty = libc::TIOCSCTTY;
-            unsafe {
-                libc::ioctl(slave_fd, tiocsctty, 0);
-            }
+    serve_terminal(
+        &shell_command,
+        terminal_shell,
+        terminal_fd,
+        control_fd,
+        &boot_env_for_parent,
+        &bridge_shared,
+    )
+}
 
-            // Redirect stdio to the slave PTY.
-            dup2(slave_fd, 0).expect("dup2 stdin failed");
-            dup2(slave_fd, 1).expect("dup2 stdout failed");
-            dup2(slave_fd, 2).expect("dup2 stderr failed");
+/// Bridge the terminal shell to the host, reconnecting whenever the
+/// connection drops and starting a new shell whenever the shell exits.
+/// Returns only by exiting the process.
+fn serve_terminal(
+    shell_command: &shell::ShellCommand,
+    mut terminal_shell: shell::Shell,
+    terminal_fd: RawFd,
+    control_fd: RawFd,
+    boot_env_for_parent: &[(String, String)],
+    bridge_shared: &BridgeShared,
+) -> ! {
+    let mut is_first = true;
+    let mut restart_delay = std::time::Duration::ZERO;
+    let mut t_fd = terminal_fd;
+    let mut c_fd = control_fd;
+    loop {
+        if !is_first {
+            use capsem_proto::poll::{retry_with_backoff, RetryOpts};
 
-            if slave_fd > 2 {
-                let _ = close(slave_fd);
-            }
+            let fds = retry_with_backoff(
+                &RetryOpts::new("reconnect", std::time::Duration::from_secs(RECONNECT_TIMEOUT_SECS)),
+                || {
+                    let t = vsock_io::vsock_connect(VSOCK_HOST_CID, VSOCK_PORT_TERMINAL).ok()?;
+                    match vsock_io::vsock_connect(VSOCK_HOST_CID, VSOCK_PORT_CONTROL) {
+                        Ok(c) => Some((t, c)),
+                        Err(_) => {
+                            unsafe {
+                                libc::close(t);
+                            }
+                            None
+                        }
+                    }
+                },
+            );
 
-            // Set environment from boot handshake.
-            // Hardcoded defaults first (in case BootConfig is empty / old host).
-            std::env::set_var("TERM", "xterm-256color");
-            std::env::set_var("HOME", "/root");
-            std::env::set_var("LANG", "C");
-            // Boot env vars override defaults (last wins).
-            for (key, value) in &boot_env {
-                std::env::set_var(key, value);
-            }
-
-            // Exec bash (never returns on success).
-            let bash = std::ffi::CString::new("/bin/bash").unwrap();
-            let rcfile = std::ffi::CString::new("--rcfile").unwrap();
-            let rcpath = std::ffi::CString::new("/etc/capsem-bashrc").unwrap();
-            let interactive = std::ffi::CString::new("-i").unwrap();
-            match execvp(&bash, &[&bash, &rcfile, &rcpath, &interactive]) {
-                Ok(infallible) => match infallible {},
+            match fds {
+                Ok((new_t, new_c)) => {
+                    t_fd = new_t;
+                    c_fd = new_c;
+                }
                 Err(e) => {
-                    eprintln!("[capsem-agent] execvp failed: {e}");
+                    eprintln!("[capsem-agent] reconnect failed: {e}");
+                    let _ = nix::sys::signal::kill(terminal_shell.pid, Signal::SIGHUP);
                     process::exit(1);
                 }
             }
-        }
-        Ok(ForkResult::Parent { child }) => {
-            // Close slave in parent.
-            drop(pty.slave);
 
-            // Ignore SIGHUP so we don't die when the child exits.
-            unsafe { signal(Signal::SIGHUP, SigHandler::SigIgn) }.ok();
-
-            drop(blog); // flush and close boot log before loop
-
-            let mut is_first = true;
-            let mut t_fd = terminal_fd;
-            let mut c_fd = control_fd;
-
-            // Per-VM-session dedup state for Exec. Lifted to outer scope
-            // so it survives reconnects: the host's ack/replay bridge may
-            // re-send Exec on a fresh control conn after the previous one was
-            // torn, and that replay must not double-execute. Two maps:
-            //   exec_inflight: ids whose run_exec is still running -- a
-            //                  duplicate must skip (the original will
-            //                  send ExecDone when it finishes).
-            //   exec_done:     ids whose run_exec has finished, mapped
-            //                  to (exit_code) -- a duplicate must
-            //                  re-send ExecDone with the cached code so
-            //                  the host's j_rx can resolve when the
-            //                  original ExecDone was lost on a torn
-            //                  return path.
-            // File ops are intentionally NOT deduped -- write/read/delete
-            // are idempotent, and re-acking lets the host recover from a
-            // FileOpDone lost on return.
-            let exec_inflight = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
-            let exec_done: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u64, i32>>> =
-                std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
-            // Symmetric guest-side replay buffer: every ackable
-            // GuestToHost (ExecDone / FileOpDone / FileContent / Error)
-            // the writer thread sends gets inserted here keyed by `id`.
-            // On every fresh control conn after reconnect, run_bridge
-            // replays the pending entries before resuming normal writes
-            // -- protocol-level cover for Apple VZ's silent-drop
-            // pattern on the guest->host return path. The host sends
-            // `HostToGuest::AckReply { id }` on receipt; control_loop
-            // removes the entry. Lifted to outer scope so the map
-            // survives reconnects (the writer thread is per-run_bridge).
-            let pending_responses: PendingResponses =
-                std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
-            let (ctrl_sender, ctrl_rx) = CtrlSender::new(std::sync::Arc::clone(&pending_responses));
-            browser::start(ctrl_sender.clone()).expect("start guest browser request socket");
-            // The audit tailer owns its host connection and reconnects on its
-            // own, so it is spawned once for the process, not per bridge.
-            thread::spawn(audit_reader_loop);
-            let bridge_shared = BridgeShared {
-                exec_inflight: std::sync::Arc::clone(&exec_inflight),
-                exec_done: std::sync::Arc::clone(&exec_done),
-                ctrl_sender,
-                ctrl_rx,
-            };
-
-            loop {
-                if !is_first {
-                    use capsem_proto::poll::{retry_with_backoff, RetryOpts};
-
-                    let fds = retry_with_backoff(
-                        &RetryOpts::new("reconnect", std::time::Duration::from_secs(RECONNECT_TIMEOUT_SECS)),
-                        || {
-                            let t = vsock_io::vsock_connect(VSOCK_HOST_CID, VSOCK_PORT_TERMINAL).ok()?;
-                            match vsock_io::vsock_connect(VSOCK_HOST_CID, VSOCK_PORT_CONTROL) {
-                                Ok(c) => Some((t, c)),
-                                Err(_) => {
-                                    unsafe {
-                                        libc::close(t);
-                                    }
-                                    None
-                                }
-                            }
-                        },
-                    );
-
-                    match fds {
-                        Ok((new_t, new_c)) => {
-                            t_fd = new_t;
-                            c_fd = new_c;
-                        }
-                        Err(e) => {
-                            eprintln!("[capsem-agent] reconnect failed: {e}");
-                            let _ = nix::sys::signal::kill(child, Signal::SIGHUP);
-                            process::exit(1);
-                        }
-                    }
-
-                    eprintln!("[capsem-agent] reconnected successfully");
-                    // KVM restores the guest at the exact point after the
-                    // persistent ext4 upper was frozen. Thaw it before any
-                    // workspace rebinding or abbreviated BootConfig writes.
-                    if let Err(e) =
-                        resume_workspace::ready_after(thaw_system_filesystem, resume_workspace::rebind, || {
-                            send_guest_msg(
-                                c_fd,
-                                &GuestToHost::Ready {
-                                    version: env!("CARGO_PKG_VERSION").to_string(),
-                                },
-                            )
-                        })
-                    {
-                        eprintln!("[capsem-agent] resume preparation failed: {e}");
-                        let _ = nix::sys::signal::kill(child, Signal::SIGHUP);
-                        process::exit(1);
-                    }
-
-                    // Drain abbreviated handshake, processing clock/timezone resync.
-                    loop {
-                        match recv_host_msg(c_fd) {
-                            Ok(HostToGuest::BootConfigDone) => break,
-                            Ok(HostToGuest::Shutdown) => {
-                                let _ = nix::sys::signal::kill(child, Signal::SIGTERM);
-                                process::exit(0);
-                            }
-                            Ok(HostToGuest::BootConfig {
-                                epoch_secs,
-                                traceparent,
-                            }) => {
-                                if !traceparent.is_empty() {
-                                    set_boot_traceparent(&traceparent);
-                                }
-                                if epoch_secs > 0 {
-                                    set_system_clock(epoch_secs);
-                                    eprintln!("[capsem-agent] resume: clock resynced to {epoch_secs}");
-                                }
-                            }
-                            Ok(HostToGuest::SetEnv { key, value }) => {
-                                std::env::set_var(&key, &value);
-                                eprintln!("[capsem-agent] resume: set {key}");
-                            }
-                            Ok(HostToGuest::FileWrite { path, data, mode, .. }) => {
-                                if let Some(parent) = std::path::Path::new(&path).parent() {
-                                    let _ = std::fs::create_dir_all(parent);
-                                }
-                                if let Err(e) = std::fs::write(&path, &data) {
-                                    eprintln!("[capsem-agent] resume: failed to write {path}: {e}");
-                                } else {
-                                    #[cfg(unix)]
-                                    {
-                                        use std::os::unix::fs::PermissionsExt;
-                                        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
-                                    }
-                                    eprintln!("[capsem-agent] resume: wrote {path}");
-                                }
-                            }
-                            Ok(_) => {}
-                            Err(_) => break, // vsock broke again
-                        }
-                    }
-                }
-
-                // Send BootReady
-                if let Err(e) = send_guest_msg(c_fd, &GuestToHost::BootReady) {
-                    eprintln!("[capsem-agent] failed to send BootReady: {e}");
-                }
-
-                // Send boot timing only on first boot
-                if is_first {
-                    let stages = parse_boot_timing(BOOT_TIMING_PATH);
-                    if !stages.is_empty() {
-                        let _ = send_guest_msg(c_fd, &GuestToHost::BootTiming { stages });
-                    }
-                    is_first = false;
-                }
-
-                // Enter bridge loop
-                run_bridge(
-                    master_fd,
-                    child,
-                    t_fd,
+            eprintln!("[capsem-agent] reconnected successfully");
+            // KVM restores the guest at the exact point after the
+            // persistent ext4 upper was frozen. Thaw it before any
+            // workspace rebinding or abbreviated BootConfig writes.
+            if let Err(e) = resume_workspace::ready_after(thaw_system_filesystem, resume_workspace::rebind, || {
+                send_guest_msg(
                     c_fd,
-                    &boot_env_for_parent,
-                    bridge_shared.clone(),
-                );
+                    &GuestToHost::Ready {
+                        version: env!("CARGO_PKG_VERSION").to_string(),
+                    },
+                )
+            }) {
+                eprintln!("[capsem-agent] resume preparation failed: {e}");
+                let _ = nix::sys::signal::kill(terminal_shell.pid, Signal::SIGHUP);
+                process::exit(1);
+            }
 
-                // Cleanup broken FDs
-                unsafe {
-                    libc::close(t_fd);
-                    libc::close(c_fd);
-                }
-                if bridge_shared.ctrl_sender.shutdown.is_requested() {
-                    eprintln!("[capsem-agent] host shutdown reported; not reconnecting");
-                    process::exit(0);
+            // Drain abbreviated handshake, processing clock/timezone resync.
+            loop {
+                match recv_host_msg(c_fd) {
+                    Ok(HostToGuest::BootConfigDone) => break,
+                    Ok(HostToGuest::Shutdown) => {
+                        let _ = nix::sys::signal::kill(terminal_shell.pid, Signal::SIGTERM);
+                        process::exit(0);
+                    }
+                    Ok(HostToGuest::BootConfig {
+                        epoch_secs,
+                        traceparent,
+                    }) => {
+                        if !traceparent.is_empty() {
+                            set_boot_traceparent(&traceparent);
+                        }
+                        if epoch_secs > 0 {
+                            set_system_clock(epoch_secs);
+                            eprintln!("[capsem-agent] resume: clock resynced to {epoch_secs}");
+                        }
+                    }
+                    Ok(HostToGuest::SetEnv { key, value }) => {
+                        std::env::set_var(&key, &value);
+                        eprintln!("[capsem-agent] resume: set {key}");
+                    }
+                    Ok(HostToGuest::FileWrite { path, data, mode, .. }) => {
+                        if let Some(parent) = std::path::Path::new(&path).parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        if let Err(e) = std::fs::write(&path, &data) {
+                            eprintln!("[capsem-agent] resume: failed to write {path}: {e}");
+                        } else {
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
+                            }
+                            eprintln!("[capsem-agent] resume: wrote {path}");
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => break, // vsock broke again
                 }
             }
         }
-        Err(e) => {
-            eprintln!("[capsem-agent] fork failed: {e}");
-            process::exit(1);
+
+        // Send BootReady
+        if let Err(e) = send_guest_msg(c_fd, &GuestToHost::BootReady) {
+            eprintln!("[capsem-agent] failed to send BootReady: {e}");
+        }
+
+        // Send boot timing only on first boot
+        if is_first {
+            let stages = parse_boot_timing(BOOT_TIMING_PATH);
+            if !stages.is_empty() {
+                let _ = send_guest_msg(c_fd, &GuestToHost::BootTiming { stages });
+            }
+            is_first = false;
+        }
+
+        // Enter bridge loop
+        let end = run_bridge(
+            terminal_shell.master.as_raw_fd(),
+            terminal_shell.pid,
+            t_fd,
+            c_fd,
+            boot_env_for_parent,
+            bridge_shared.clone(),
+        );
+
+        // Cleanup broken FDs
+        unsafe {
+            libc::close(t_fd);
+            libc::close(c_fd);
+        }
+        if end == BridgeEnd::ShellExited && !bridge_shared.ctrl_sender.shutdown.is_requested() {
+            // Reconnecting to a PTY whose shell is gone hangs up again
+            // at once, which looped forever (#66). Reap the shell and
+            // start a new one; the reconnect below then attaches the
+            // host terminal to it.
+            let ended = shell::reap(&terminal_shell);
+            restart_delay = shell::restart_delay(terminal_shell.lived(), restart_delay);
+            eprintln!(
+                "[capsem-agent] terminal shell ended ({ended}); starting a new one in {}ms",
+                restart_delay.as_millis()
+            );
+            thread::sleep(restart_delay);
+            let (cols, rows) = terminal_shell.winsize().unwrap_or((80, 24));
+            terminal_shell = match shell::spawn(shell_command, cols, rows) {
+                Ok(started) => started,
+                Err(e) => {
+                    eprintln!("[capsem-agent] restarting the terminal shell failed: {e}");
+                    process::exit(1);
+                }
+            };
+        }
+        if bridge_shared.ctrl_sender.shutdown.is_requested() {
+            eprintln!("[capsem-agent] host shutdown reported; not reconnecting");
+            process::exit(0);
         }
     }
 }
@@ -687,7 +667,7 @@ fn run_bridge(
     control_fd: RawFd,
     boot_env: &[(String, String)],
     shared: BridgeShared,
-) {
+) -> BridgeEnd {
     let BridgeShared {
         exec_inflight,
         exec_done,
@@ -739,7 +719,7 @@ fn run_bridge(
     });
 
     // Main I/O bridge: master PTY <-> vsock terminal port.
-    bridge_loop(master_fd, terminal_fd, &host_shutdown);
+    let end = bridge_loop(master_fd, terminal_fd, &host_shutdown);
 
     // This connection is over. Release the shared receiver, wake the control
     // reader out of its blocking read, and wait for every thread that holds
@@ -761,6 +741,7 @@ fn run_bridge(
     // If bridge exits, we just return. The reconnect loop will handle re-establishing vsock.
     // If it was a genuine Shutdown, control_loop already killed the child, and the process will eventually exit.
     eprintln!("[capsem-agent] bridge exited");
+    end
 }
 
 use capsem_proto::GUEST_WORKSPACE as GUEST_WORKSPACE_ROOT;

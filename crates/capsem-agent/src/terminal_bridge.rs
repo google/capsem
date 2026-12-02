@@ -2,6 +2,7 @@
 //! connection at a time.
 
 use std::os::unix::io::RawFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use nix::libc;
 use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
@@ -19,8 +20,23 @@ fn hold_for_shutdown_report(shutdown: &HostShutdown) {
     }
 }
 
-pub(crate) fn bridge_loop(master_fd: RawFd, vsock_fd: RawFd, shutdown: &HostShutdown) {
+/// Why a terminal bridge ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BridgeEnd {
+    /// The PTY hung up: the shell exited. Reconnecting to the same PTY would
+    /// only hang up again, so the caller starts a new shell first.
+    ShellExited,
+    /// The host connection closed or failed.
+    Disconnected,
+}
+
+pub(crate) fn bridge_loop(master_fd: RawFd, vsock_fd: RawFd, shutdown: &HostShutdown) -> BridgeEnd {
     let mut buf = [0u8; 8192];
+    let mut end = BridgeEnd::Disconnected;
+    // Set before this side shuts the vsock down, so the reader does not
+    // report its own shutdown as the host closing the connection.
+    let closing_locally = AtomicBool::new(false);
+    let closing_locally = &closing_locally;
 
     // Spawn a dedicated thread for vsock -> Master PTY (stdin direction)
     // This prevents deadlocks when both master_fd and vsock_fd buffers are full.
@@ -46,7 +62,9 @@ pub(crate) fn bridge_loop(master_fd: RawFd, vsock_fd: RawFd, shutdown: &HostShut
                     if revents.contains(PollFlags::POLLIN) {
                         match nix::unistd::read(vsock_fd_clone, &mut local_buf) {
                             Ok(0) => {
-                                eprintln!("[capsem-agent] terminal bridge: vsock read ended (host closed)");
+                                if !closing_locally.load(Ordering::SeqCst) {
+                                    eprintln!("[capsem-agent] terminal bridge: vsock read ended (host closed)");
+                                }
                                 break;
                             }
                             Ok(n) => {
@@ -109,6 +127,7 @@ pub(crate) fn bridge_loop(master_fd: RawFd, vsock_fd: RawFd, shutdown: &HostShut
                         Ok(0) => {
                             eprintln!("[capsem-agent] terminal bridge: pty closed");
                             hold_for_shutdown_report(shutdown);
+                            end = BridgeEnd::ShellExited;
                             break;
                         }
                         Ok(n) => {
@@ -119,8 +138,11 @@ pub(crate) fn bridge_loop(master_fd: RawFd, vsock_fd: RawFd, shutdown: &HostShut
                         }
                         Err(nix::errno::Errno::EAGAIN) => {}
                         Err(error) => {
+                            // EIO is how Linux reports a master whose shell
+                            // side has closed.
                             eprintln!("[capsem-agent] terminal bridge: pty read failed: {error}");
                             hold_for_shutdown_report(shutdown);
+                            end = BridgeEnd::ShellExited;
                             break;
                         }
                     }
@@ -128,12 +150,15 @@ pub(crate) fn bridge_loop(master_fd: RawFd, vsock_fd: RawFd, shutdown: &HostShut
                 if revents.intersects(PollFlags::POLLHUP | PollFlags::POLLERR) {
                     // The usual way a shell's exit shows up: a hangup on the
                     // master before any read returns zero.
+                    eprintln!("[capsem-agent] terminal bridge: pty hung up");
                     hold_for_shutdown_report(shutdown);
+                    end = BridgeEnd::ShellExited;
                     break;
                 }
             }
         }
 
+        closing_locally.store(true, Ordering::SeqCst);
         unsafe {
             libc::shutdown(vsock_fd, libc::SHUT_RDWR);
         }
@@ -141,4 +166,5 @@ pub(crate) fn bridge_loop(master_fd: RawFd, vsock_fd: RawFd, shutdown: &HostShut
             eprintln!("[capsem-agent] terminal reader thread panicked");
         }
     });
+    end
 }

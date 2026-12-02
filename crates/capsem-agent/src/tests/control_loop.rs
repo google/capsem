@@ -503,14 +503,16 @@ fn bridge_ends_at_once_on_shell_exit_when_no_shutdown_is_in_progress() {
     let vsock_fd = vsock_guest.into_raw_fd();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let bridge = std::thread::spawn(move || {
-        bridge_loop(master_fd, vsock_fd, &HostShutdown::default());
-        done_tx.send(()).unwrap();
+        done_tx
+            .send(bridge_loop(master_fd, vsock_fd, &HostShutdown::default()))
+            .unwrap();
     });
     drop(master_host);
-    done_rx
+    let end = done_rx
         .recv_timeout(std::time::Duration::from_secs(2))
         .expect("the bridge did not return after the shell exited");
     bridge.join().unwrap();
+    assert_eq!(end, crate::terminal_bridge::BridgeEnd::ShellExited);
     unsafe {
         libc::close(master_fd);
         libc::close(vsock_fd);
