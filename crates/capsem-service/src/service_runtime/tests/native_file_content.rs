@@ -152,10 +152,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             api.cancelled(id, request["ask_id"].as_str().unwrap()).await;
         } else {
             let receipt = api
-                .post(
-                    &route,
-                    json!({"generation": generation, "decision": decision}),
-                )
+                .post(&route, json!({"generation": generation, "decision": decision}))
                 .await;
             assert_eq!(
                 receipt["status"],

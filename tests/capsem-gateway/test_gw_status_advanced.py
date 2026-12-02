@@ -69,13 +69,14 @@ class TestStatusRefreshBehavior:
 
 class TestStatusServiceDown:
 
-    def test_status_returns_unavailable_when_service_down(self):
+    def test_status_returns_unavailable_when_service_down(self, isolated_mock_service):
         """GET /status returns service=unavailable when UDS is dead."""
         from helpers.gateway import GatewayInstance, TcpHttpClient
 
-        gw = GatewayInstance(uds_path="/tmp/capsem-gw-test-dead-service.sock")
+        gw = GatewayInstance(uds_path=isolated_mock_service.socket_path)
         gw.start()
         try:
+            isolated_mock_service.stop()
             client = TcpHttpClient(gw.base_url, gw.token)
             resp = client.get("/status")
             assert resp is not None
