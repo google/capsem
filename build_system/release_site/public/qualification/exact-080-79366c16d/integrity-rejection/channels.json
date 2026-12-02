@@ -1,0 +1,34 @@
+{
+  "channels": {
+    "nightly": {
+      "label": "Nightly",
+      "manifests": [
+        {
+          "digest": {
+            "blake3": "5fac6abd6be97437007aec74a111244837b9da9eb724d9767640b6669b01350d",
+            "sha256": "d6abd84dd0512829c166a82df0cfa8f1692bc099030e002a359b30dc63199f6e"
+          },
+          "status": "current",
+          "url": "/qualification/exact-080-79366c16d/integrity-rejection/assets/nightly/manifest.json",
+          "version": "1.0.2"
+        }
+      ]
+    },
+    "stable": {
+      "label": "Stable",
+      "manifests": [
+        {
+          "digest": {
+            "blake3": "ea2f847d3bb17513ac151a537c514354c91d5ae43aba3094cf1bb2fba9f3df41",
+            "sha256": "97783c85c93d5867b8f0c022c567ece829ac4b1d25349cdf631b39416737a4ea"
+          },
+          "status": "current",
+          "url": "/qualification/exact-080-79366c16d/integrity-rejection/assets/stable/manifest.json",
+          "version": "1.0.2"
+        }
+      ]
+    }
+  },
+  "generated_at": "2030-01-01T00:00:00Z",
+  "version": 1
+}

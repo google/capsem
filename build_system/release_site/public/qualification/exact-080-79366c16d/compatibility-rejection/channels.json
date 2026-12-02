@@ -1,0 +1,34 @@
+{
+  "channels": {
+    "nightly": {
+      "label": "Nightly",
+      "manifests": [
+        {
+          "digest": {
+            "blake3": "f2addae77a7704669a6cf9e5e744ac7c1f0e455dbc8cd59af8953982e58f03fa",
+            "sha256": "56648aaeffbcd035037ba691647e28a60930be2c1965de3c063c5bb0fe455498"
+          },
+          "status": "current",
+          "url": "/qualification/exact-080-79366c16d/compatibility-rejection/assets/nightly/manifest.json",
+          "version": "1.0.2"
+        }
+      ]
+    },
+    "stable": {
+      "label": "Stable",
+      "manifests": [
+        {
+          "digest": {
+            "blake3": "ea2f847d3bb17513ac151a537c514354c91d5ae43aba3094cf1bb2fba9f3df41",
+            "sha256": "97783c85c93d5867b8f0c022c567ece829ac4b1d25349cdf631b39416737a4ea"
+          },
+          "status": "current",
+          "url": "/qualification/exact-080-79366c16d/compatibility-rejection/assets/stable/manifest.json",
+          "version": "1.0.2"
+        }
+      ]
+    }
+  },
+  "generated_at": "2030-01-01T00:00:00Z",
+  "version": 1
+}

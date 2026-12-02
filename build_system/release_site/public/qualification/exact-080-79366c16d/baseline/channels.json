@@ -1,0 +1,20 @@
+{
+  "channels": {
+    "stable": {
+      "label": "Stable",
+      "manifests": [
+        {
+          "digest": {
+            "blake3": "ea2f847d3bb17513ac151a537c514354c91d5ae43aba3094cf1bb2fba9f3df41",
+            "sha256": "97783c85c93d5867b8f0c022c567ece829ac4b1d25349cdf631b39416737a4ea"
+          },
+          "status": "current",
+          "url": "/qualification/exact-080-79366c16d/baseline/assets/stable/manifest.json",
+          "version": "1.0.2"
+        }
+      ]
+    }
+  },
+  "generated_at": "2030-01-01T00:00:00Z",
+  "version": 1
+}
