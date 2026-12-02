@@ -70,6 +70,10 @@ jobs:
 
   deploy-staging-channel:
     needs: assemble-staging-channel
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
     uses: ./.github/workflows/release-channel.yaml
     with:
       channel: ${{ inputs.channel }}

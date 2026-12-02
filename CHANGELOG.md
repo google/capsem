@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Restore staging asset channel deployments and verify their branch is separate from production.
+
 - Fixed: Identify the ledger path when native installation refuses its ownership or permissions.
 
 - Fixed: Create new host ledger directories with owner-only permissions under a shared systemd umask.
