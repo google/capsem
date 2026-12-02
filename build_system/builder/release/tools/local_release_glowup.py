@@ -122,6 +122,7 @@ class ExactInstalledGlowupEvidence:
     fresh_uses_after: bool = False
     candidate_apply: Path | None = None
     channel_roundtrip: tuple[dict[str, object], ...] = ()
+    corporate_channel_lock: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -565,6 +566,10 @@ def exact_glowup_report(
     }
     if exact_evidence.channel_roundtrip:
         report["adapter_evidence"]["channel_roundtrip"] = list(exact_evidence.channel_roundtrip)
+    if exact_evidence.corporate_channel_lock is not None:
+        report["adapter_evidence"]["corporate_channel_lock"] = json.loads(
+            exact_evidence.corporate_channel_lock.read_bytes()
+        )
     if exact_evidence.candidate_apply is not None:
         report["adapter_evidence"]["explicit_apply"] = json.loads(
             exact_evidence.candidate_apply.read_text(encoding="utf-8")
@@ -1871,6 +1876,19 @@ probe_installed_transition rejection-preserved \
 """
     run(["bash", "-lc", preserved_script])
 
+    corporate_channel_lock = None
+    if channel_roundtrip:
+        alternate_source = cast(str, channel_roundtrip[0]["manifest_url"])
+        corporate_channel_lock = evidence_dir / "corporate-channel-lock.json"
+        installed_probe.prove_corporate_channel_lock(
+            source=transport.current_manifest_url,
+            alternate_source=alternate_source,
+            catalog_url=transport.channel_catalog_url,
+            public_channel=pairing.baseline_channel,
+            manifest=transport.after_manifest,
+            evidence=corporate_channel_lock,
+        )
+
     fresh_installed = evidence_dir / "fresh-install-installed.json"
     fresh_doctor = evidence_dir / "fresh-install-doctor.json"
     fresh_winterfell = evidence_dir / "fresh-install-winterfell.json"
@@ -1901,6 +1919,7 @@ probe_installed_transition rejection-preserved \
             None if first_activation or switch_command else evidence_dir / "candidate-apply.json"
         ),
         channel_roundtrip=channel_roundtrip,
+        corporate_channel_lock=corporate_channel_lock,
     )
 
 
