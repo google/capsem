@@ -11,7 +11,7 @@ async fn changed_boot_revision_recomposes_controls_without_resolving_head_or_pul
 }
 
 async fn recompose(behavior: &'static str) {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir_in("/tmp").unwrap();
     let (_paths, settings, _) = install_empty_settings_env(&directory);
     let state = make_test_state();
     let vm = id(90);

@@ -156,7 +156,7 @@ fn allowed(published: &PublishedActivePolicy) -> bool {
 async fn environment_launch_receipts_require_original_generation_and_exact_acknowledgement() {
     use capsem_logger::db::{EnvironmentReferenceQuery, EnvironmentReferenceRecord};
     let _lock = SETTINGS_ENV_LOCK.lock().await;
-    let directory = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir_in("/tmp").unwrap();
     let (_paths, _, _) = install_empty_settings_env(&directory);
     let state = make_test_state();
     state
@@ -277,7 +277,7 @@ async fn saved_image_preparation_requires_ack_before_revision_or_image_work() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn preparation_refreshes_current_corporate_policy_and_requires_exact_owner_ack() {
     let _lock = SETTINGS_ENV_LOCK.lock().await;
-    let directory = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir_in("/tmp").unwrap();
     let (_paths, _, corporate) = install_empty_settings_env(&directory);
     let state = make_test_state();
     state

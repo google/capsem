@@ -46,8 +46,9 @@ fn use_released_schema(conn: &Connection) {
 #[tokio::test]
 async fn published_072_ledger_admits_read_only_and_upgrades_with_history() {
     let home = tempfile::tempdir().unwrap();
-    std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    let sessions = home.path().join(".capsem/sessions");
+    let home_path = home.path().canonicalize().unwrap();
+    std::fs::set_permissions(&home_path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let sessions = home_path.join(".capsem/sessions");
     std::fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
@@ -105,7 +106,7 @@ async fn published_072_ledger_admits_read_only_and_upgrades_with_history() {
     }
     let before = std::fs::read(&path).unwrap();
     assert_eq!(
-        admit_preinstall_host_state(home.path(), Duration::from_secs(1)).expect("published 0.7.2 ledger must admit"),
+        admit_preinstall_host_state(&home_path, Duration::from_secs(1)).expect("published 0.7.2 ledger must admit"),
         HostSchemaAdmission::ReleasedV072,
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);

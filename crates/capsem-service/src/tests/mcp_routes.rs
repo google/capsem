@@ -10,7 +10,7 @@ async fn get(app: &Router, uri: &str) -> serde_json::Value {
 #[tokio::test]
 async fn vm_mcp_inventory_reads_the_requested_owner_and_preserves_the_tool_schema() {
     use capsem_proto::ipc::{McpServerStatus, McpToolStatus};
-    let (state, directory) = make_test_state_with_tempdir();
+    let (state, directory) = make_test_state_with_tempdir_at(tempfile::tempdir_in("/tmp").unwrap());
     let first = capsem_crypto::uuid_v4().to_string();
     let second = capsem_crypto::uuid_v4().to_string();
     for id in [&first, &second] {

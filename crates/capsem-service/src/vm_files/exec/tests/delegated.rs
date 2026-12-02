@@ -288,19 +288,13 @@ async fn delegated_authority_is_rechecked_after_hello_before_sending_any_command
         .await
         .unwrap_err();
         assert_eq!(error, ipc_command::IpcCommandError::AccessDenied, "{action}");
-        let mut socket = server.await.unwrap();
-        tokio::task::spawn_blocking(move || {
-            use std::io::Read;
-            socket
-                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
-                .unwrap();
-            assert_eq!(
-                socket.read(&mut [0; 1]).unwrap(),
-                0,
-                "no command may follow denied hello"
-            );
-        })
-        .await
-        .unwrap();
+        use tokio::io::AsyncReadExt;
+        let mut socket = tokio::net::UnixStream::from_std(server.await.unwrap()).unwrap();
+        let mut unexpected = [0; 1];
+        let read = tokio::time::timeout(std::time::Duration::from_secs(2), socket.read(&mut unexpected))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(read, 0, "no command may follow denied hello");
     }
 }
