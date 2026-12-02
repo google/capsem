@@ -1,0 +1,1 @@
+{"channels":{"nightly":{"manifests":[{"digest":{"blake3":"d8813825fc8558e1c50dc0b5f2339e13fab249514b21e78b8ef4c4b527ae9c65","sha256":"5282ede351b6a23c2aa8a26027a15086f81cda6fd8fc27f945d64c629aae0483"},"status":"current","url":"/qualification/install-update-080/mismatched-manifest/assets/nightly/manifest.json","version":"1.0.0"}]}},"version":1}

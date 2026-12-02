@@ -1,0 +1,1 @@
+{"channels":{"stable":{"manifests":[{"digest":{"blake3":"c68e18d8fcecad9f4a3a6e91706335258cf3ff8d932e46a3e022d5a96eef4ef3","sha256":"e2f1f902d5fc5a088c51b4d5b77ab6d52a01c6e654476ae35f3cf2e6ec1602ad"},"status":"current","url":"/qualification/install-update-080/downgrade/assets/stable/manifest.json","version":"1.0.0"}]}},"version":1}
