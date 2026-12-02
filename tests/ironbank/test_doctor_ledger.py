@@ -35,7 +35,7 @@ from helpers.service import (
     wait_exec_ready,
 )
 from helpers.session_ledger import open_session_ledger, stop_session_for_ledger_read
-from helpers.uds_client import UdsHttpClient
+from helpers.uds_client import HttpClient
 from log_streams import log_stream_files
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -144,9 +144,9 @@ def _assert_no_raw_secret_markers_in_session_db(conn: sqlite3.Connection) -> Non
 
 
 def _post_bytes_with_status(
-    socket_path: Path, path: str, data: bytes, timeout: int = 60
+    client: HttpClient, path: str, data: bytes, timeout: int = 60
 ) -> tuple[int, bytes]:
-    status, _, body = UdsHttpClient(socket_path).call(
+    status, _, body = client.call(
         "POST", path, body=data, headers={"Content-Type": "application/octet-stream"}, timeout=timeout
     )
     return status, body
@@ -677,7 +677,7 @@ def test_runtime_plugin_action_matrix_pays_file_import_ledger_debt():
         assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
 
         blocked_status, blocked_body = _post_bytes_with_status(
-            service.uds_path,
+            client,
             f"/vms/{vm_id}/files/content?path=eicar-blocked.txt",
             EICAR_TEXT.encode(),
             timeout=30,
@@ -702,7 +702,7 @@ def test_runtime_plugin_action_matrix_pays_file_import_ledger_debt():
         assert rewrite_pre["runtime"]["enabled"] is True
 
         rewrite_status, rewrite_body = _post_bytes_with_status(
-            service.uds_path,
+            client,
             f"/vms/{vm_id}/files/content?path=eicar-rewrite.txt",
             EICAR_TEXT.encode(),
             timeout=30,
@@ -731,7 +731,7 @@ def test_runtime_plugin_action_matrix_pays_file_import_ledger_debt():
         assert disabled_pre["runtime"]["enabled"] is False
 
         allowed_status, allowed_body = _post_bytes_with_status(
-            service.uds_path,
+            client,
             f"/vms/{vm_id}/files/content?path=eicar-allowed.txt",
             EICAR_TEXT.encode(),
             timeout=30,

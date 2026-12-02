@@ -20,9 +20,13 @@ MANAGED_REQUEST_ID = "fc120782-2272-4b3d-a2e6-a26ee2f8ab61"
 MANAGED_TOKEN = "af" * 32
 AGENT_ISSUE_ID = "d61cc17c-d5c7-410f-b2f8-767a2f8d5405"
 AGENT_REVOKE_ID = "2bba540e-c785-43f7-9c9b-e19225426132"
+MCP_TOOL_LIST = "/vms/{id}/mcps/{server_id}/tools"
+MCP_REFRESH = "/vms/{id}/mcps/{server_id}/refresh"
+MCP_TOOL_CALL = f"{MCP_TOOL_LIST}/{{tool_id}}/call"
+MCP_ECHO_TEXT = "Capsem route benchmark"
 LIVE_ROUTES = {
     "/vms/{id}/exposures", "/vms/{id}/security/status", "/vms/{id}/skills/list",
-    "/vms/{id}/mcps", "/vms/{id}/mcps/{server_id}/tools",
+    "/vms/{id}/mcps", MCP_TOOL_LIST, MCP_REFRESH, MCP_TOOL_CALL,
 }
 VM_READINESS = "/vms/{id}/readiness"
 VM_READINESS_URL = f"/vms/{VM_ID}/readiness?intent=start"
@@ -217,8 +221,8 @@ def request_path(
         raise ValueError(f"measured route requires a live owner fixture: {route}")
     subject = live_session_id if route in LIVE_ROUTES else VM_ID
     path = route.replace("{id}", subject).replace("{request_id}", MANAGED_REQUEST_ID)
-    if route == "/vms/{id}/mcps/{server_id}/tools":
-        return path.replace("{server_id}", "local")
+    if route in {MCP_TOOL_LIST, MCP_REFRESH, MCP_TOOL_CALL}:
+        return path.replace("{server_id}", "local").replace("{tool_id}", "echo")
     if "{" in path or "}" in path:
         raise ValueError(f"measured route has no successful fixture: {route}")
     return path
@@ -238,6 +242,10 @@ def request_input(path: str) -> tuple[str, bytes | None]:
     if path.endswith("/close"):
         payload = {"ownership_token": MANAGED_TOKEN, "outcome": "cancelled"}
         return "POST", json.dumps(payload).encode()
+    if path.endswith("/mcps/local/refresh"):
+        return "POST", None
+    if path.endswith("/mcps/local/tools/echo/call"):
+        return "POST", json.dumps({"text": MCP_ECHO_TEXT}).encode()
     return "GET", None
 
 
@@ -281,11 +289,19 @@ def request(transport: Transport, target: Target, path: str) -> None:
         if path.endswith("/validate"):
             raise RuntimeError(f"{path} did not return the validated draft from its original base")
         raise RuntimeError(f"{path} did not return the original applied receipt")
-    if path.startswith("/vms/") and ("/mcps" in path or path.endswith("/skills/list")):
+    if path.endswith("/mcps/local/tools/echo/call"):
+        result = payload.get("result", {})
+        if result.get("isError") or not any(
+            item.get("text") == MCP_ECHO_TEXT for item in result.get("content", [])
+        ):
+            raise RuntimeError("benchmark MCP echo did not return the fixture text")
+    elif path.startswith("/vms/") and ("/mcps" in path or path.endswith("/skills/list")):
         if payload["vm_id"] != path.split("/")[2] or not payload["owner_generation"]:
             raise RuntimeError("benchmark inspection did not return the live sandbox owner")
         if path.endswith("/local/tools") and (payload["server_id"] != "local" or not payload["tools"]):
             raise RuntimeError("benchmark MCP inspection did not return the built-in tools")
+        if path.endswith("/local/refresh") and payload["server_id"] != "local":
+            raise RuntimeError("benchmark MCP refresh selected a different server")
     if environment is not None:
         check_environment_response(path, payload, environment)
 

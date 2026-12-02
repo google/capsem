@@ -8,10 +8,14 @@ storage on hot reads.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import blake3
+import pytest
+from helpers.http_transport import Transport
+from helpers.uds_client import HttpClient
 
 CREDENTIAL_REF_PREFIX = "credential:blake3:"
 CREDENTIAL_REF_DOMAIN = b"capsem.credential.v1"
@@ -37,8 +41,18 @@ def _write_test_store(service_env: Any, *, provider: str, raw_credential: str) -
     return credential_ref
 
 
-def test_status_reports_credential_store_readiness_without_inventory(client: Any) -> None:
-    status = client.get("/status")
+@pytest.fixture
+def service_status(service_env: Any) -> Iterator[HttpClient]:
+    transport = Transport(socket_path=str(service_env.uds_path))
+    try:
+        yield HttpClient(transport)
+    finally:
+        transport.close()
+
+
+def test_status_reports_credential_store_readiness_without_inventory(service_status: HttpClient) -> None:
+    code, status = service_status.call_json("GET", "/status")
+    assert code == 200, status
     credential_store = status["components"]["credential_store"]
 
     assert credential_store == {
@@ -53,6 +67,7 @@ def test_status_reports_credential_store_readiness_without_inventory(client: Any
 def test_credential_broker_retry_loads_store_once_and_hot_reads_are_memory_only(
     client: Any,
     service_env: Any,
+    service_status: HttpClient,
 ) -> None:
     provider = "openai"
     raw_credential = "this_is_not_a_real_key_route_contract"
@@ -75,7 +90,8 @@ def test_credential_broker_retry_loads_store_once_and_hot_reads_are_memory_only(
     assert credential_ref not in json.dumps(before)
 
     for _ in range(3):
-        hot_status = client.get("/status")
+        code, hot_status = service_status.call_json("GET", "/status")
+        assert code == 200, hot_status
         assert hot_status["components"]["credential_store"] == {
             "ready": True,
             "status": "ready",
