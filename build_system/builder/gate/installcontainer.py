@@ -18,7 +18,7 @@ from . import host, installimage
 from .content import InstallContent, SelectedInstallContent
 from .docker import Docker, Mount
 from .errors import GateError
-from .installfixture import InstallFixture, PreviewInstallFixture
+from .installfixture import InstallFixture, PreviewInstallFixture, fixture_environment
 from .proc import Runner
 from .productschema import InstallConfig
 
@@ -110,12 +110,8 @@ class InstallContainer:
         return self._release_fixture
 
     def release_fixture_environment(self) -> dict[str, str]:
-        if isinstance(self._release_fixture, PreviewInstallFixture):
-            return {
-                self._config.environment.install_proof.installed: "1",
-                **self._release_fixture.environment(),
-            }
-        return self._release_fixture.environment() if self._release_fixture else {}
+        installed = self._config.environment.install_proof.installed
+        return fixture_environment(self._release_fixture, installed)
 
     # -- host capability ---------------------------------------------------
 

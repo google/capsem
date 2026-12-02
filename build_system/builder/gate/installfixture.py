@@ -24,7 +24,8 @@ from ..release.tools.staging_fixture_tunnel import (
 from .docker import Docker, Mount
 from .errors import GateError
 from .fileactions import remove, scratch_dir
-from .productschema import InstallConfig, InstallPreviewConfig
+from .productschema import InstallConfig
+from .releaseschema import InstallPreviewConfig
 
 _FIXTURE_FILES = (HOSTNAME_FILE, CERTIFICATE_FILE, PRIVATE_KEY_FILE)
 
@@ -131,6 +132,14 @@ class InstallFixture:
                 container,
                 ["install", "-o", user, "-m", "0400", str(self.input_mount / name), str(self.guest_dir / name)],
             )
+
+
+def fixture_environment(
+    fixture: InstallFixture | PreviewInstallFixture | None, installed_variable: str
+) -> dict[str, str]:
+    if isinstance(fixture, PreviewInstallFixture):
+        return {installed_variable: "1", **fixture.environment()}
+    return fixture.environment() if fixture else {}
 
 
 @contextmanager
