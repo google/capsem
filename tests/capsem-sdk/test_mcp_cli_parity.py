@@ -41,6 +41,17 @@ MCP_TO_CLI: dict[str, str | tuple[None, str]] = {
     "capsem_vm_logs": "logs",
     "capsem_status": "status",
     "capsem_history": "history",
+    # Saved environment and catalog operations exposed through the gateway.
+    "capsem_environment_create": (None, "creates a saved environment through the gateway"),
+    "capsem_environment_get": (None, "reads a saved environment or an exact revision"),
+    "capsem_environment_list": (None, "lists saved environments visible to the caller"),
+    "capsem_environment_update": (None, "revises a saved environment through the gateway"),
+    "capsem_rule_get": (None, "reads an exact environment rule catalog definition"),
+    "capsem_rule_list": (None, "lists published environment rule definitions"),
+    "capsem_rule_search": (None, "searches the environment rule catalog"),
+    "capsem_skill_get": (None, "reads an exact environment skill catalog definition"),
+    "capsem_skill_list": (None, "lists published environment skill definitions"),
+    "capsem_skill_search": (None, "searches the environment skill catalog"),
     # MCP bridge
     "capsem_mcp_list": (None, "published MCP template inventory"),
     "capsem_mcp_search": (None, "published MCP template search"),
