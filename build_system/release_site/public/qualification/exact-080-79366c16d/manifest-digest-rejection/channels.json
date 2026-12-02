@@ -1,0 +1,20 @@
+{
+  "channels": {
+    "nightly": {
+      "label": "Nightly",
+      "manifests": [
+        {
+          "digest": {
+            "blake3": "cdcd720322251445887d502b32c8736650d32e89ec4e1d2b6ad0617e5b554180",
+            "sha256": "d4636f78871882f511b1bc9b4cd6e9508770832260c6b665e791b37c815a1bd7"
+          },
+          "status": "current",
+          "url": "/qualification/exact-080-79366c16d/manifest-digest-rejection/assets/nightly/manifest.json",
+          "version": "1.0.2"
+        }
+      ]
+    }
+  },
+  "generated_at": "2030-01-01T00:00:00Z",
+  "version": 1
+}
