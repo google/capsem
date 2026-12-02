@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
 
 import pytest
+from capsem_builder.release.tools.release_fixture_server import serve_release_handler
 from helpers.update_release import _serve_installed_release
 
 from .conftest import INSTALL_DIR, fresh_capsem_binary
@@ -203,9 +204,8 @@ def _write_installed_manifest_and_assets(
     return manifest
 
 
-@pytest.fixture
-def http_fixture(tmp_path: Path):
-    """Spin an http.server in the background; yield (base_url, serve_dir)."""
+@contextmanager
+def _serve_release_files(tmp_path: Path, serve):
     serve_dir = tmp_path / "release"
     serve_dir.mkdir()
 
@@ -224,8 +224,21 @@ def http_fixture(tmp_path: Path):
         def log_message(self, format, *args):
             return
 
-    with _serve_installed_release(Handler) as base:
+    with serve(Handler) as base:
         yield base, serve_dir, requested_paths
+
+
+@pytest.fixture
+def http_fixture(tmp_path: Path):
+    with _serve_release_files(tmp_path, _serve_installed_release) as fixture:
+        yield fixture
+
+
+@pytest.fixture
+def loopback_fixture(tmp_path: Path):
+    """Serve digest-checked blobs or a development CLI's local authority."""
+    with _serve_release_files(tmp_path, serve_release_handler) as fixture:
+        yield fixture
 
 
 def _run(env: dict, *args: str) -> subprocess.CompletedProcess:
@@ -235,6 +248,7 @@ def _run(env: dict, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [str(CAPSEM_BIN), *args],
         capture_output=True,
+        check=False,
         text=True,
         timeout=30,
         env={**os.environ, **env},
@@ -282,6 +296,7 @@ def _run_binary(binary: Path, env: dict, *args: str) -> subprocess.CompletedProc
     return subprocess.run(
         [str(binary), *args],
         capture_output=True,
+        check=False,
         text=True,
         timeout=30,
         env={**os.environ, **env},
@@ -289,20 +304,14 @@ def _run_binary(binary: Path, env: dict, *args: str) -> subprocess.CompletedProc
 
 
 @contextmanager
-def _serve_interrupted_asset_channel(
-    manifest: dict,
+def _serve_interrupted_assets(
     blobs: dict[str, bytes],
     interrupted_path: str,
 ):
-    payloads = {
-        "/assets/stable/manifest.json": json.dumps(manifest).encode("utf-8"),
-        **blobs,
-    }
-
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = self.path.split("?", maxsplit=1)[0]
-            payload = payloads.get(path)
+            payload = blobs.get(path)
             if payload is None:
                 self.send_error(404)
                 return
@@ -327,7 +336,7 @@ def _serve_interrupted_asset_channel(
         def log_message(self, format, *args):
             return
 
-    with _serve_installed_release(Handler) as base:
+    with serve_release_handler(Handler) as base:
         yield base
 
 
@@ -364,12 +373,12 @@ def _serve_flaky_asset_channel(manifest: dict, blobs: dict[str, bytes], flaky_pa
         def log_message(self, format, *args):
             return
 
-    with _serve_installed_release(Handler) as base:
+    with serve_release_handler(Handler) as base:
         yield base, requested_paths
 
 
-def test_update_assets_downloads_missing(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_downloads_missing(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     # Fixture bytes: small so hashing is cheap but non-empty.
@@ -553,10 +562,10 @@ def test_update_assets_retries_transient_remote_channel_manifest_fetch(
 
 def test_update_assets_records_channel_change_audit_log(
     tmp_path: Path,
-    http_fixture,
+    loopback_fixture,
     installed_layout,
 ):
-    base_url, serve_dir, _requested_paths = http_fixture
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     old_files = {
@@ -631,10 +640,10 @@ def test_update_assets_records_channel_change_audit_log(
 
 def test_explicit_manifest_records_its_source_without_rebranding_public_channel(
     tmp_path: Path,
-    http_fixture,
+    loopback_fixture,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, serve_dir, requested_paths = loopback_fixture
     arch = _arch()
     old_files = {
         "vmlinuz": b"preactivation-old-kernel",
@@ -775,10 +784,10 @@ def test_update_assets_accepts_release_channel_runtime_manifest(
 
 def test_installed_cli_switches_public_channels_then_corporate_channel_locks(
     tmp_path: Path,
-    http_fixture,
+    loopback_fixture,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, serve_dir, requested_paths = loopback_fixture
     binary = _fresh_capsem_binary()
     arch = _arch()
     stable_files = {
@@ -1125,12 +1134,14 @@ def test_update_assets_interrupted_remote_blob_keeps_previous_manifest_and_clean
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
 
-    with _serve_interrupted_asset_channel(channel_manifest, blobs, interrupted_path) as base_url:
-        channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
+    with _serve_interrupted_assets(blobs, interrupted_path) as base_url:
+        channel_manifest["asset_base"] = f"{base_url}/assets/releases/{{asset_version}}"
+        candidate = tmp_path / "candidate.json"
+        candidate.write_text(json.dumps(channel_manifest), encoding="utf-8")
         old_origin = {
             "schema": "capsem.manifest_metadata.v1",
             "origin": "package",
-            "manifest_url": channel_manifest_url,
+            "manifest_url": "https://release.capsem.org/assets/stable/manifest.json",
             "packaged_at": "2026-06-16T00:00:00Z",
         }
         old_manifest = _write_installed_manifest_and_assets(
@@ -1141,7 +1152,9 @@ def test_update_assets_interrupted_remote_blob_keeps_previous_manifest_and_clean
             origin=old_origin,
         )
 
-        result = _run({"CAPSEM_HOME": str(capsem_home)}, "update", "--assets")
+        result = _run(
+            {"CAPSEM_HOME": str(capsem_home)}, "update", "--assets", "--manifest", candidate.as_uri()
+        )
 
     assert result.returncode != 0, "interrupted asset stream must fail the update"
     err = (result.stdout + result.stderr).lower()
@@ -1322,8 +1335,8 @@ def test_update_assets_rejects_manifest_assets_requiring_newer_binary(
     assert "no compatible asset release" in err, err
 
 
-def test_update_assets_idempotent_when_hashes_match(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_idempotent_when_hashes_match(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     files = {
@@ -1354,8 +1367,8 @@ def test_update_assets_idempotent_when_hashes_match(tmp_path: Path, http_fixture
     assert "up to date" in r2.stdout.lower() or "already" in r2.stdout.lower()
 
 
-def test_update_assets_hash_mismatch_fails(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_hash_mismatch_fails(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     declared = {"vmlinuz": b"the-right-bytes"}
@@ -1389,8 +1402,8 @@ def test_update_assets_hash_mismatch_fails(tmp_path: Path, http_fixture, install
     assert leftovers == [], f"stale tmp files: {leftovers}"
 
 
-def test_update_assets_404_fails(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_404_fails(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     files = {
