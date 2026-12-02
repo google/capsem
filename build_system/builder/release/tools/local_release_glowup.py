@@ -19,7 +19,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
-from urllib.parse import unquote, urljoin, urlparse
+from urllib.parse import ParseResult, unquote, urljoin, urlparse
 
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.releaseauthoring import author_native_candidate
@@ -155,7 +155,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--preview-url",
-        help="When preparing a pairing, verify the bytes at its deployed HTTPS preview path.",
+        help="Set the exact HTTPS preview path when preparing a pairing.",
+    )
+    parser.add_argument(
+        "--verify-preview",
+        action="store_true",
+        help="Check the deployed preview against the prepared catalog and manifest bytes.",
     )
     parser.add_argument("--skip-install", action="store_true")
     parser.add_argument(
@@ -219,16 +224,21 @@ def main() -> int:
         default=_environment_value("CAPSEM_RELEASE_PUBLICATION_BASE"),
     )
     args = parser.parse_args()
-    if args.preview_url is not None and args.prepare_preview is None:
-        parser.error("--preview-url requires --prepare-preview")
+    if args.prepare_preview is None and (args.preview_url is not None or args.verify_preview):
+        parser.error("--preview-url and --verify-preview require --prepare-preview")
     if args.prepare_preview is not None:
+        if args.preview_url is None:
+            parser.error("--prepare-preview requires --preview-url")
         pairing = validate_exact_release_pairing(args)
         if pairing is None:
             parser.error("--prepare-preview requires an exact release pairing")
         stage_exact_release_preview(
-            pairing, output=args.prepare_preview, architecture=deb_arch(args.input_deb)
+            pairing,
+            output=args.prepare_preview,
+            architecture=deb_arch(args.input_deb),
+            preview_url=args.preview_url,
         )
-        if args.preview_url is not None:
+        if args.verify_preview:
             verify_exact_release_preview(args.prepare_preview / "publisher", args.preview_url)
         return 0
 
@@ -967,9 +977,10 @@ PREVIEW_ARTIFACT_BASE = "http://127.0.0.1:48761"
 
 
 def stage_exact_release_preview(
-    pairing: ExactReleasePairing, *, output: Path, architecture: str
+    pairing: ExactReleasePairing, *, output: Path, architecture: str, preview_url: str
 ) -> None:
     """Produce immutable publisher metadata and the separate digest-bound local bytes."""
+    route = _preview_base(preview_url).path
     if output.exists() or output.is_symlink():
         raise SystemExit(f"release preview output already exists: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -993,22 +1004,23 @@ def stage_exact_release_preview(
         if has_baseline:
             _write_preview_snapshot(
                 work / "publisher" / "baseline",
+                f"{route}/baseline",
                 {pairing.baseline_channel: transport.before_manifest},
             )
         for name, manifest in snapshots.items():
             channels = {pairing.channel: manifest}
             if has_baseline and pairing.baseline_channel != pairing.channel:
                 channels[pairing.baseline_channel] = transport.before_manifest
-            _write_preview_snapshot(work / "publisher" / name, channels)
+            _write_preview_snapshot(work / "publisher" / name, f"{route}/{name}", channels)
         work.rename(output)
 
 
-def _write_preview_snapshot(root: Path, manifests: dict[str, Path]) -> None:
+def _write_preview_snapshot(root: Path, route: str, manifests: dict[str, Path]) -> None:
     records = {}
     for channel, manifest in manifests.items():
-        route = f"assets/{channel}/manifest.json"
-        copy_artifact_tree(manifest, root / route)
-        records[channel] = (route, root / route, file_blake3(manifest))
+        relative = f"assets/{channel}/manifest.json"
+        copy_artifact_tree(manifest, root / relative)
+        records[channel] = (f"{route}/{relative}", root / relative, file_blake3(manifest))
     (root / "channels.json").write_text(
         json.dumps(channel_catalog(records), indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -1019,8 +1031,7 @@ class _PreviewRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.URLError("release fixture preview must serve its exact URLs directly")
 
 
-def verify_exact_release_preview(publisher: Path, base_url: str) -> None:
-    """Require every externally served catalog and manifest to match the exact fixture."""
+def _preview_base(base_url: str) -> ParseResult:
     parsed = urlparse(base_url.rstrip("/"))
     if (
         parsed.scheme != "https"
@@ -1033,6 +1044,12 @@ def verify_exact_release_preview(publisher: Path, base_url: str) -> None:
         raise SystemExit(
             f"release fixture preview must use https://{PREVIEW_HOST}/qualification/<id>"
         )
+    return parsed
+
+
+def verify_exact_release_preview(publisher: Path, base_url: str) -> None:
+    """Require every externally served catalog and manifest to match the exact fixture."""
+    parsed = _preview_base(base_url)
     inputs = sorted(publisher.rglob("*.json"))
     if not inputs:
         raise SystemExit(f"release fixture preview contains no publisher metadata: {publisher}")

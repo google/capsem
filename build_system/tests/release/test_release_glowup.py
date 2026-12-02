@@ -1376,7 +1376,10 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
     assert candidates.incompatible_manifest.read_bytes() != transport.after_manifest.read_bytes()
 
     preview = tmp_path / "preview"
-    module.stage_exact_release_preview(pairing, output=preview, architecture="arm64")
+    url = f"https://{module.PREVIEW_HOST}/qualification/test-fixture"
+    module.stage_exact_release_preview(
+        pairing, output=preview, architecture="arm64", preview_url=url
+    )
     publisher = preview / "publisher"
     expected = {
         "baseline": transport.before_manifest,
@@ -1395,7 +1398,10 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
         )
         channel = json.loads(catalog_path.read_bytes())["channels"]["nightly"]
         channel_record = channel["manifests"][0]
-        assert channel_record["url"] == "assets/nightly/manifest.json"
+        assert (
+            channel_record["url"]
+            == f"/qualification/test-fixture/{name}/assets/nightly/manifest.json"
+        )
         assert channel_record["digest"] == {
             "sha256": hashlib.sha256(contents).hexdigest(),
             "blake3": module.file_blake3(manifest_path),
@@ -1407,9 +1413,9 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
     ).read_bytes() == after_package.read_bytes()
     assert after_manifest.read_bytes() == after_authority_bytes
     with pytest.raises(SystemExit, match="preview output already exists"):
-        module.stage_exact_release_preview(pairing, output=preview, architecture="arm64")
-
-    url = f"https://{module.PREVIEW_HOST}/qualification/test-fixture"
+        module.stage_exact_release_preview(
+            pairing, output=preview, architecture="arm64", preview_url=url
+        )
     served = {f"{url}/{path.relative_to(publisher)}": path.read_bytes() for path in published}
 
     def open_fixture(request: urllib.request.Request, *, timeout: int) -> BytesIO:

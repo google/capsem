@@ -1422,11 +1422,11 @@ permissions. The installed updater uses its ordinary release-manifest trust
 and HTTPS validation.
 
 For an HTTPS preview, `local-release-glowup.py --prepare-preview <output>`
-accepts the exact pairing inputs documented by its `--help`. Deploy the
-generated `publisher/` directory under an isolated preview path. It contains
+accepts the exact pairing inputs documented by its `--help`. Use `--preview-url`
+to set the isolated preview path where `publisher/` will be deployed. It contains
 the immutable channel catalogs and manifests for each scenario. The
 `artifacts/` directory stays on the proof runner and is served on loopback
-port 48761. The manifests bind those artifacts by digest. Pass `--preview-url`
+port 48761. The manifests bind those artifacts by digest. Pass `--verify-preview`
 when preparing the same pairing to verify that the deployed HTTPS preview
 serves the exact catalogs and manifests.
 
