@@ -1435,6 +1435,9 @@ For the native transition gate, pass the immutable Pages deployment URL as
 verifies the snapshot, and runs the installed updater in its network-isolated
 Debian container. To use an existing relay, also set
 `CAPSEM_RELEASE_PREVIEW_SOCKET` to its private socket path.
+When the channels share the same package bytes, the replay switches back to
+the starting channel and then reapplies the candidate. Doctor and Winterfell
+verify both states.
 
 An empty first-party bootstrap source is not a successful installed state and
 MUST NOT be inserted into this transition list merely to manufacture an upgrade.

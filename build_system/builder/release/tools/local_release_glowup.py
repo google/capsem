@@ -121,6 +121,7 @@ class ExactInstalledGlowupEvidence:
     preserved_winterfell: Path
     fresh_uses_after: bool = False
     candidate_apply: Path | None = None
+    channel_roundtrip: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -562,6 +563,8 @@ def exact_glowup_report(
             ),
         },
     }
+    if exact_evidence.channel_roundtrip:
+        report["adapter_evidence"]["channel_roundtrip"] = list(exact_evidence.channel_roundtrip)
     if exact_evidence.candidate_apply is not None:
         report["adapter_evidence"]["explicit_apply"] = json.loads(
             exact_evidence.candidate_apply.read_text(encoding="utf-8")
@@ -1691,6 +1694,7 @@ probe_installed_transition fresh-install \
     run(["bash", "-lc", fresh_script])
 
     candidate_transition = evidence_dir / "candidate-after-transition.json"
+    channel_roundtrip: tuple[dict[str, object], ...] = ()
     if not first_activation:
         candidate_marker = evidence_dir / "candidate-after-audit-line"
         record_update_audit_marker(candidate_marker)
@@ -1748,6 +1752,20 @@ probe_installed_transition candidate-after \
                 digest=file_sha256(transport.after_manifest),
                 authoritative_digest=file_sha256(pairing.after_manifest),
                 source_commit=str(source_commit),
+            )
+        if (
+            transport.preview is not None
+            and pairing.transition is TransitionKind.CHANNEL_SWITCH
+            and pairing.before is not None
+            and pairing.before.package_sha256 == pairing.after.package_sha256
+        ):
+            channel_roundtrip = _run_exact_channel_roundtrip(
+                before=pairing.before,
+                after=pairing.after,
+                transport=transport,
+                artifact=after_artifact,
+                package=pairing.after_package,
+                evidence_dir=evidence_dir,
             )
         run(["bash", "-lc", restore_automatic])
 
@@ -1882,7 +1900,71 @@ probe_installed_transition rejection-preserved \
         candidate_apply=(
             None if first_activation or switch_command else evidence_dir / "candidate-apply.json"
         ),
+        channel_roundtrip=channel_roundtrip,
     )
+
+
+def _run_exact_channel_roundtrip(
+    *,
+    before: PairingIdentity,
+    after: PairingIdentity,
+    transport: ExactReleaseTransport,
+    artifact: ArtifactIdentity,
+    package: Path,
+    evidence_dir: Path,
+) -> tuple[dict[str, object], ...]:
+    """Verify both switches through the candidate catalog using one exact binary."""
+    return_path = Path("assets", before.channel, "manifest.json").as_posix()
+    returned_source = urljoin(transport.channel_catalog_url, return_path)
+    switches = (
+        ("return-channel", after, before, returned_source, transport.before_manifest),
+        ("restore-candidate", before, after, transport.current_manifest_url, transport.after_manifest),
+    )
+    probes = installed_probe.exact_installed_probe_shell(evidence_dir)
+    rows = []
+    for label, previous, selected, source, manifest in switches:
+        marker = evidence_dir / f"{label}-audit-line"
+        verdict = evidence_dir / f"{label}-transition.json"
+        digest = file_sha256(manifest)
+        record_update_audit_marker(marker)
+        command = f"""
+set -euxo pipefail
+{probes}
+CAPSEM_HOME="$HOME/.capsem" CAPSEM_RUN_DIR="$HOME/.capsem/run" \
+  CAPSEM_RELEASE_CHANNELS_URL={shlex.quote(transport.channel_catalog_url)} \
+  "$HOME/.capsem/bin/capsem" update --assets --channel {shlex.quote(selected.channel)}
+observe_update_transition channel_switch activated \
+  {shlex.quote(source)} {shlex.quote(digest)} \
+  "$(cat {shlex.quote(str(marker))})" {shlex.quote(str(verdict))}
+probe_installed_transition {label} \
+  {shlex.quote(source)} {shlex.quote(selected.channel)} \
+  {shlex.quote(artifact.version)} {shlex.quote(str(package))} \
+  {shlex.quote(artifact.platform)} {shlex.quote(artifact.architecture.value)}
+"""
+        run(["bash", "-lc", command])
+        _validate_transition_verdict_file(
+            verdict,
+            kind="channel_switch",
+            result="activated",
+            source=source,
+            candidate_manifest_sha256=digest,
+        )
+        _validate_exact_installed_state(evidence_dir / f"{label}-installed.json", selected)
+        row = build_transition_evidence(
+            kind=TransitionKind.CHANNEL_SWITCH,
+            before=previous,
+            after=selected,
+            result="activated",
+            doctor_passed=_probe_report_passed(
+                evidence_dir / f"{label}-doctor.json", "capsem.installed_doctor.v1"
+            ),
+            winterfell_passed=_probe_report_passed(
+                evidence_dir / f"{label}-winterfell.json", "capsem.installed_winterfell.v1"
+            ),
+        )
+        row.update(manifest_url=source, manifest_sha256=digest)
+        rows.append(row)
+    return tuple(rows)
 
 
 def _probe_report_passed(path: Path, expected_schema: str) -> bool:
