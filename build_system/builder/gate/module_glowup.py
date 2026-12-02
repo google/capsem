@@ -6,8 +6,6 @@ the local lane builds one per architecture and proves that.
 
 from __future__ import annotations
 
-import os
-
 from . import (
     crosscompile,
     host,
@@ -26,7 +24,6 @@ from .command import GateCommand
 from .config import GateConfig
 from .content import LocalInstallContent, RuntimeContent
 from .execution import Kind, Needs, Speed, Step, step
-from .installfixture import PREVIEW_URL_ENV
 from .opacity import CallJustification, OpaqueKind, machine_effects
 from .pairedpreview import install_preview_step
 from .plan import Plan
@@ -80,7 +77,7 @@ def glowup(
     if qualification.pulled:
         content = staged or RuntimeContent.standalone(config)
         native = managedrestart.fragment(plan, config, after=after, content=content)
-        preview_image = installplan.fragment(plan, config) if os.environ.get(PREVIEW_URL_ENV) else None
+        preview_image = installplan.fragment(plan, config)
         return pulled_package(
             phase, config, qualification, (*after, native), content, preview_image=preview_image
         )

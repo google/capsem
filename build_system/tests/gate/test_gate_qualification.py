@@ -144,12 +144,10 @@ RUNTIME_LANE = qualification_for(CONFIG, environment(INPUT_DIR, PACKAGE, RUNTIME
 
 
 @pytest.mark.parametrize("qualification", [BINARY, RUNTIME_LANE])
-def test_a_pulled_release_preview_uses_the_sealed_install_image(monkeypatch, qualification) -> None:
+def test_a_pulled_release_always_requires_the_sealed_preview(monkeypatch, qualification) -> None:
     from capsem_builder.gate.installfixture import PREVIEW_URL_ENV
 
-    monkeypatch.setenv(
-        PREVIEW_URL_ENV, "https://1234abcd.release-eq7.pages.dev/qualification/test-fixture"
-    )
+    monkeypatch.delenv(PREVIEW_URL_ENV, raising=False)
     preview = planned("test-glowup", qualification)
 
     assert "prove the selected release package with the exact HTTPS preview" in preview
@@ -175,7 +173,7 @@ def test_a_binary_release_verifies_pulled_assets_and_proves_the_pulled_package()
     # The binary lane boots the pulled runtime through its functional phase;
     # only a runtime release boots it alone, here, before any pairing.
     assert SETTINGS.prove_runtime_assets_script not in artifacts
-    assert SETTINGS.glowup_script in glowup
+    assert "prove the selected release package with the exact HTTPS preview" in glowup
     assert "package." not in glowup, "a release lane must not rebuild the package it was handed"
 
 

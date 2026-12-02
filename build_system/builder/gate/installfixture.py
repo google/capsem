@@ -4,7 +4,7 @@ import os
 import stat
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +18,7 @@ from ..release.tools.release_fixture_server import (
 from ..release.tools.staging_fixture_tunnel import (
     PREVIEW_PROXY,
     RELAY_PORT,
+    immutable_preview_base,
     preview_base,
     serve_preview_tunnel,
 )
@@ -43,7 +44,7 @@ class PreviewInstallFixture:
     @classmethod
     def from_socket(cls, settings: InstallConfig, checkout: Path, url: str, path: Path) -> "PreviewInstallFixture":
         try:
-            url = preview_base(url).geturl()
+            url = immutable_preview_base(url).geturl()
             if path.is_symlink():
                 raise ValueError("the preview socket must be a direct path")
             path = path.resolve(strict=True)
@@ -158,10 +159,36 @@ def transition_preview(
         yield PreviewInstallFixture.from_socket(settings, checkout, url, Path(supplied))
         return
     try:
-        origin = preview_base(url).geturl()
+        origin = immutable_preview_base(url).geturl()
     except ValueError as error:
         raise GateError(f"invalid release fixture preview: {error}") from error
     with tempfile.TemporaryDirectory(prefix="csm-preview-") as root:
         socket = Path(root) / "relay.sock"
         with serve_preview_tunnel(socket, origin):
             yield PreviewInstallFixture.from_socket(settings, checkout, origin, socket)
+
+
+@contextmanager
+def preview_egress() -> Iterator[dict[str, str]]:
+    """Keep the selected preview listeners in the parent network namespace."""
+    sockets: dict[str, Path] = {}
+    environment: dict[str, str] = {}
+    with ExitStack() as stack:
+        for url_variable, socket_variable in (
+            (PREVIEW_URL_ENV, PREVIEW_SOCKET_ENV),
+            (INSTALL_PREVIEW_URL_ENV, INSTALL_PREVIEW_SOCKET_ENV),
+        ):
+            url = os.environ.get(url_variable)
+            if not url or os.environ.get(socket_variable):
+                continue
+            try:
+                preview = immutable_preview_base(url)
+                if preview.netloc not in sockets:
+                    directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="csm-preview-")))
+                    path = directory / "relay.sock"
+                    stack.enter_context(serve_preview_tunnel(path, preview.geturl()))
+                    sockets[preview.netloc] = path
+            except (OSError, ValueError) as error:
+                raise GateError(f"cannot prepare release fixture preview: {error}") from error
+            environment[socket_variable] = str(sockets[preview.netloc])
+        yield environment

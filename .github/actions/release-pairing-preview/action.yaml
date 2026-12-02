@@ -1,0 +1,79 @@
+name: Publish exact release pairing preview
+description: Expose only the qualification publisher metadata on an immutable Pages preview.
+
+inputs:
+  source-commit:
+    description: Commit selected by the release dispatch.
+    required: true
+  account-id:
+    description: Cloudflare Pages account for the release project.
+    required: true
+  api-token:
+    description: Existing Cloudflare Pages token for the release project.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare the exact pairing publisher
+      id: prepare
+      shell: bash
+      env:
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
+      run: |
+        set -euo pipefail
+        [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+        test "$GITHUB_SHA" = "$SOURCE_COMMIT"
+        test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"
+        test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+        [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+        branch="capsem-pairing-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        route="/qualification/$branch"
+        work="$RUNNER_TEMP/capsem-pairing-preview"
+        uv run --project build_system --frozen python build_system/scripts/release/local-release-glowup.py \
+          --input-deb "$CAPSEM_RELEASE_PACKAGE" \
+          --prepare-preview "$work/replay" \
+          --preview-url "https://staging.release-eq7.pages.dev$route"
+        mkdir -p "$work/site/qualification"
+        mv "$work/replay/publisher" "$work/site$route"
+        printf 'branch=%s\nroute=%s\nsite=%s\n' "$branch" "$route" "$work/site" >> "$GITHUB_OUTPUT"
+
+    - name: Verify the qualification branch is a Pages preview
+      shell: bash
+      env:
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+        PREVIEW_BRANCH: ${{ steps.prepare.outputs.branch }}
+      run: |
+        python3 build_system/scripts/web/check-cloudflare-pages-project.py \
+          --project release --preview-branch "$PREVIEW_BRANCH"
+
+    - name: Deploy qualification metadata to the preview branch
+      id: deploy
+      uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd
+      with:
+        apiToken: ${{ inputs.api-token }}
+        accountId: ${{ inputs.account-id }}
+        command: pages deploy ${{ steps.prepare.outputs.site }} --project-name=release --branch=${{ steps.prepare.outputs.branch }}
+
+    - name: Verify the deployed pairing and select it for the release gate
+      shell: bash
+      env:
+        DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+        PREVIEW_ROUTE: ${{ steps.prepare.outputs.route }}
+        PREVIEW_SITE: ${{ steps.prepare.outputs.site }}
+      run: |
+        set -euo pipefail
+        uv run --project build_system --frozen python - <<'PY'
+        import os
+        from pathlib import Path
+
+        from capsem_builder.release.tools.local_release_glowup import verify_exact_release_preview
+        from capsem_builder.release.tools.staging_fixture_tunnel import immutable_preview_base
+
+        route = os.environ["PREVIEW_ROUTE"]
+        url = immutable_preview_base(os.environ["DEPLOYMENT_URL"].rstrip("/") + route)
+        verify_exact_release_preview(Path(os.environ["PREVIEW_SITE"]) / route.lstrip("/"), url.geturl())
+        with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as env:
+            env.write(f"CAPSEM_RELEASE_PREVIEW_URL={url.geturl()}\n")
+        PY

@@ -1445,10 +1445,12 @@ origin. Prepare those files with `PYTHONPATH=tests uv run --project build_system
 sets of documents and checks their bytes before running the corresponding CLI
 tests. The synthetic installer payloads exercise digest checks and the package
 manager invocation without changing the host's installed package.
-The same preview URL selects the sealed install proof for a manifest-selected
-package under `qualify-binaries` or activation-ready `qualify-assets`. Those
-commands use the release lane's exact before and candidate inputs and mount
-them read-only.
+The binary and activation-ready runtime release workflows deploy a dedicated
+Pages preview containing only the exact pairing catalogs and manifests. They
+verify its HTTPS bytes before selecting it for `qualify-binaries` or
+`qualify-assets`. The sealed install proof mounts the release lane's exact
+before and candidate inputs read-only and reaches just that immutable preview
+through the gate's host relay.
 The packaged CLI refuses a manifest whose bytes differ from the HTTPS
 catalog's bound digest. The proof checks that both the installed manifest and
 its metadata retain their original bytes after the refusal.

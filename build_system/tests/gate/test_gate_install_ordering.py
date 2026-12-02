@@ -28,11 +28,14 @@ from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.install import InstallGate
 from capsem_builder.gate.installcontainer import InstallContainer
 from capsem_builder.gate.installfixture import (
+    INSTALL_PREVIEW_SOCKET_ENV,
+    INSTALL_PREVIEW_URL_ENV,
     INSTALL_UPDATE_PREVIEW_ENV,
     INSTALL_UPDATE_PREVIEW_PATH,
     PREVIEW_SOCKET_ENV,
     PREVIEW_URL_ENV,
     PreviewInstallFixture,
+    preview_egress,
     transition_preview,
 )
 from capsem_builder.gate.installproof import InstallProof
@@ -60,6 +63,7 @@ LAYOUT = INSTALL.layout
 SERVE_READY_FILE = INSTALL.serve_ready_file
 PREINSTALL_ADMIN = INSTALL.preinstall_admin
 SOURCE_COMMIT = SourceCommit("0" * 40)
+PREVIEW_DEPLOYMENT = "https://1234abcd.release-eq7.pages.dev"
 
 
 @pytest.fixture(autouse=True)
@@ -354,7 +358,7 @@ def test_exact_transition_can_mount_the_private_preview_relay(
     monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
     tmp_path.chmod(0o700)
     path = tmp_path / "staging.sock"
-    url = f"https://{PREVIEW_HOST}/qualification/test-fixture"
+    url = f"{PREVIEW_DEPLOYMENT}/qualification/test-fixture"
     runner = RecordingRunner(PROJECT_ROOT)
     container = InstallContainer(runner)
     monkeypatch.delenv(PREVIEW_URL_ENV, raising=False)
@@ -373,7 +377,7 @@ def test_exact_transition_can_mount_the_private_preview_relay(
             assert fixture.arguments() == ("--replay-preview", "--preview-url", url)
             assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
             assert fixture.install_suite_environment()[INSTALL_UPDATE_PREVIEW_ENV] == (
-                f"https://{PREVIEW_HOST}{INSTALL_UPDATE_PREVIEW_PATH}"
+                f"{PREVIEW_DEPLOYMENT}{INSTALL_UPDATE_PREVIEW_PATH}"
             )
             fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
             assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
@@ -384,7 +388,7 @@ def test_exact_transition_can_mount_the_private_preview_relay(
 
 def test_exact_transition_can_own_and_reap_the_preview_relay(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
-    monkeypatch.setenv(PREVIEW_URL_ENV, f"https://{PREVIEW_HOST}/qualification/test-fixture")
+    monkeypatch.setenv(PREVIEW_URL_ENV, f"{PREVIEW_DEPLOYMENT}/qualification/test-fixture")
     with pytest.raises(RuntimeError, match="fixture consumer failed"), transition_preview(INSTALL, PROJECT_ROOT) as fixture:
         assert fixture is not None
         path = Path(fixture.socket.source)
@@ -393,6 +397,29 @@ def test_exact_transition_can_own_and_reap_the_preview_relay(monkeypatch: pytest
         assert path.parent.stat().st_mode & 0o777 == 0o700
         raise RuntimeError("fixture consumer failed")
     assert not path.parent.exists()
+
+
+def test_preview_egress_shares_one_host_relay_and_cleans_it_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
+    monkeypatch.delenv(INSTALL_PREVIEW_SOCKET_ENV, raising=False)
+    monkeypatch.setenv(PREVIEW_URL_ENV, f"{PREVIEW_DEPLOYMENT}/qualification/first")
+    monkeypatch.setenv(INSTALL_PREVIEW_URL_ENV, f"{PREVIEW_DEPLOYMENT}/qualification/second")
+
+    with preview_egress() as environment:
+        relay = Path(environment[PREVIEW_SOCKET_ENV])
+        assert environment[INSTALL_PREVIEW_SOCKET_ENV] == str(relay)
+        assert relay.is_socket()
+        assert relay.parent.stat().st_mode & 0o777 == 0o700
+        assert relay.stat().st_mode & 0o777 == 0o600
+
+    assert not relay.parent.exists()
+
+
+def test_installed_preview_refuses_a_mutable_alias(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PREVIEW_SOCKET_ENV, raising=False)
+    monkeypatch.setenv(PREVIEW_URL_ENV, f"https://{PREVIEW_HOST}/qualification/test-fixture")
+    with pytest.raises(GateError, match="requires an immutable Pages deployment"), preview_egress():
+        pytest.fail("a mutable alias must not acquire a host relay")
 
 
 def test_the_graph_exists_before_anything_points_at_it(

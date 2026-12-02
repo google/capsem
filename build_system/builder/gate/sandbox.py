@@ -28,11 +28,13 @@ Two facts that are easy to get wrong and expensive to rediscover:
 
 from __future__ import annotations
 
+import atexit
 import os
 import shutil
 import socket
 import subprocess
 import sys
+from contextlib import ExitStack
 from enum import StrEnum
 from pathlib import Path
 
@@ -56,9 +58,14 @@ OFF, REPORT, ENFORCE = SandboxMode
 def prepare_egress(config: GateConfig) -> None:
     """Create the one-time release capability before entering the sandbox."""
     from . import egress
+    from .installfixture import preview_egress
 
-    metadata = egress.prepare(config, config.path(config.runlog.root))
-    os.environ[config.sandbox.egress_metadata_variable] = str(metadata)
+    with ExitStack() as stack:
+        preview = stack.enter_context(preview_egress())
+        metadata = egress.prepare(config, config.path(config.runlog.root))
+        os.environ.update(preview)
+        os.environ[config.sandbox.egress_metadata_variable] = str(metadata)
+        atexit.register(stack.pop_all().close)
 
 
 def reexec(

@@ -866,6 +866,23 @@ def test_runtime_release_builds_one_runtime_against_resolved_binary() -> None:
     )
 
 
+def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifying() -> None:
+    action_path = ".github/actions/release-pairing-preview"
+    for workflow, gate in (("release.yaml", "qualify-binaries"), ("release-assets.yaml", "qualify-assets")):
+        source = _workflow_text(workflow)
+        assert source.index(f"uses: ./{action_path}") < source.index(f"just {gate}")
+    assert action_path not in _workflow_text("ci.yaml")
+
+    action = yaml.safe_load((PROJECT_ROOT / action_path / "action.yaml").read_text())
+    prepare, branch, deploy, verify = action["runs"]["steps"]
+    assert set(prepare["env"]) == {"SOURCE_COMMIT"}
+    assert 'mv "$work/replay/publisher" "$work/site$route"' in prepare["run"]
+    assert "--project release --preview-branch" in branch["run"]
+    assert "--branch=${{ steps.prepare.outputs.branch }}" in deploy["with"]["command"]
+    assert "immutable_preview_base" in verify["run"]
+    assert verify["run"].index("verify_exact_release_preview(Path") < verify["run"].index('env.write(')
+
+
 def test_asset_channel_deploy_consumes_generated_dist_artifact() -> None:
     workflow = _workflow_text("release-channel.yaml")
 

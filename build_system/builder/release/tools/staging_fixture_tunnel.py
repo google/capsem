@@ -46,6 +46,13 @@ def preview_base(value: str) -> ParseResult:
     return parsed
 
 
+def immutable_preview_base(value: str) -> ParseResult:
+    parsed = preview_base(value)
+    if parsed.netloc == PREVIEW_HOST:
+        raise ValueError("installed release proof requires an immutable Pages deployment URL")
+    return parsed
+
+
 def _forward(left: socket.socket, right: socket.socket) -> None:
     peers = {left: right, right: left}
     while peers:
@@ -160,7 +167,7 @@ def _host_listener(path: Path, preview_url: str | None = None) -> Iterator[_Tunn
 def serve_preview_tunnel(path: Path, preview_url: str) -> Iterator[None]:
     """Hold one host relay for the lifetime of a disposable native replay."""
     with _host_listener(path, preview_url) as server:
-        worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1})
+        worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
         worker.start()
         try:
             yield
