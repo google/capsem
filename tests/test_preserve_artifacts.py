@@ -142,7 +142,24 @@ def test_configured_artifact_root_overrides_source_tree(
     assert not artifact_env.exists()
 
 
-def test_service_client_preserves_failure_evidence_before_delete(tmp_path, monkeypatch):
+@pytest.fixture
+def mocked_service_client(monkeypatch):
+    """Retain the real deletion callback while replacing the gateway transport."""
+    monkeypatch.setattr(svc_mod.OperatorServiceClient, "_ready_connection", lambda _self: ("fixture", 1))
+    service = svc_mod.ServiceInstance()
+    try:
+        client = service.client()
+        monkeypatch.setattr(
+            client._transport,
+            "request",
+            lambda *_args, **_kwargs: (200, {}, b'{"success":true}'),
+        )
+        yield service, client
+    finally:
+        service.stop()
+
+
+def test_service_client_preserves_failure_evidence_before_delete(mocked_service_client, monkeypatch):
     """A cleanup DELETE in an exception handler must not erase the evidence
     before the test harness can archive it.
 
@@ -156,32 +173,23 @@ def test_service_client_preserves_failure_evidence_before_delete(tmp_path, monke
         preserved.append((Path(path), force))
 
     monkeypatch.setattr(svc_mod, "preserve_tmp_dir_on_failure", _record_preserve)
-    service = svc_mod.ServiceInstance()
-    client = service.client()
-    monkeypatch.setattr(
-        client._transport,
-        "request",
-        lambda *_args, **_kwargs: (200, {}, b'{"success":true}'),
-    )
+    service, client = mocked_service_client
 
     try:
-        try:
-            raise AssertionError("original test failure")
-        except AssertionError:
-            client.delete("/vms/first/delete")
-            client.delete("/vms/second/delete")
+        raise AssertionError("original test failure")
+    except AssertionError:
+        client.delete("/vms/first/delete")
+        client.delete("/vms/second/delete")
 
-        assert preserved == [(service.home_dir, True)]
+    assert preserved == [(service.home_dir, True)]
 
-        # Passing-test cleanup must not create failure artifacts.
-        client.delete("/vms/third/delete")
-        assert preserved == [(service.home_dir, True)]
-    finally:
-        service.stop()
+    # Passing-test cleanup must not create failure artifacts.
+    client.delete("/vms/third/delete")
+    assert preserved == [(service.home_dir, True)]
 
 
 def test_service_client_preserves_explicit_diagnostic_evidence_before_delete(
-    tmp_path, monkeypatch
+    mocked_service_client, monkeypatch
 ):
     """Forced diagnostic capture must run before a successful VM DELETE.
 
@@ -195,21 +203,12 @@ def test_service_client_preserves_explicit_diagnostic_evidence_before_delete(
 
     monkeypatch.setenv("CAPSEM_TEST_PRESERVE_ALWAYS", "1")
     monkeypatch.setattr(svc_mod, "preserve_tmp_dir_on_failure", _record_preserve)
-    service = svc_mod.ServiceInstance()
-    client = service.client()
-    monkeypatch.setattr(
-        client._transport,
-        "request",
-        lambda *_args, **_kwargs: (200, {}, b'{"success":true}'),
-    )
+    service, client = mocked_service_client
 
-    try:
-        client.delete("/vms/first/delete")
-        client.delete("/vms/second/delete")
+    client.delete("/vms/first/delete")
+    client.delete("/vms/second/delete")
 
-        assert preserved == [(service.home_dir, True)]
-    finally:
-        service.stop()
+    assert preserved == [(service.home_dir, True)]
 
 
 def test_no_op_when_no_failures(artifact_env, tmp_path, monkeypatch):
