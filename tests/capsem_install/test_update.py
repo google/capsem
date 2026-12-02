@@ -12,22 +12,11 @@ import os
 import platform
 import shutil
 import subprocess
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import pytest
 import tomllib
 from blake3 import blake3
-from capsem_builder.gate.installfixture import INSTALL_UPDATE_PREVIEW_ENV
-from capsem_builder.release.tools.local_release_glowup import (
-    verify_exact_release_preview,
-)
-from capsem_builder.release.tools.staging_fixture_tunnel import (
-    PREVIEW_HOST,
-    preview_base,
-)
 from helpers.install_update_publisher import (
     CANDIDATE_BINARY,
     CANDIDATE_RUNTIME,
@@ -38,13 +27,11 @@ from helpers.install_update_publisher import (
     LINUX_PAYLOAD,
     MACOS_PAYLOAD,
     MANIFEST,
+    published_update,
     release_graph,
-    update_documents,
-    write_publisher,
 )
 from helpers.update_release import (
     _copy_user_dir_capsem,
-    _serve_manifest_release,
     _update_release_graph,
     _write_manifest_metadata,
 )
@@ -223,33 +210,6 @@ def _fresh_capsem_binary() -> Path:
     return fresh_capsem_binary()
 
 
-@pytest.fixture(scope="module")
-def update_preview_url(tmp_path_factory: pytest.TempPathFactory) -> str | None:
-    value = os.environ.get(INSTALL_UPDATE_PREVIEW_ENV)
-    if not value:
-        return None
-    selected = preview_base(value)
-    if selected.netloc == PREVIEW_HOST:
-        raise ValueError("installed updater checks require an immutable preview deployment")
-    root = tmp_path_factory.mktemp("update-publisher") / "publisher"
-    write_publisher(root, selected.geturl())
-    verify_exact_release_preview(root, selected.geturl())
-    return selected.geturl()
-
-
-@contextmanager
-def _published_update(
-    scenario: str, preview: str | None
-) -> Iterator[tuple[str, dict[str, bytes], list[str] | None]]:
-    if preview:
-        yield f"{preview}/{scenario}", update_documents(urlsplit(preview).path)[scenario], None
-        return
-    documents = update_documents("")[scenario]
-    prefixed = {f"/{scenario}{path}": body for path, body in documents.items()}
-    with _serve_manifest_release(prefixed) as (host, requests):
-        yield f"{host}/{scenario}", documents, requests
-
-
 def _assert_publisher_requests(requests: list[str] | None, scenario: str, *paths: str) -> None:
     if requests is not None:
         assert requests == [f"/{scenario}{path}" for path in paths]
@@ -295,7 +255,7 @@ def test_update_fetches_release_manifest_and_writes_channel_cache(
 ) -> None:
     capsem_home = tmp_path / ".capsem"
     capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
-    with _published_update("both", update_preview_url) as (base, documents, requests):
+    with published_update("both", update_preview_url) as (base, documents, requests):
         url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, url)
         result = _run_published_update(capsem, capsem_home)
@@ -317,7 +277,7 @@ def test_compiled_cli_switches_named_channels_and_records_latest_check_in_metada
     capsem_home = tmp_path / ".capsem"
     capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
     nightly = "/assets/nightly/manifest.json"
-    with _published_update("named-channels", update_preview_url) as (base, documents, requests):
+    with published_update("named-channels", update_preview_url) as (base, documents, requests):
         for channel, path in (("nightly", nightly), ("stable", MANIFEST)):
             result = _run_published_update(
                 capsem, capsem_home, "--check", "--channel", channel, catalog_url=f"{base}{CATALOG}"
@@ -333,7 +293,7 @@ def test_compiled_cli_rejects_tampered_named_channel_manifest(
 ) -> None:
     capsem_home = tmp_path / ".capsem"
     capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
-    with _published_update("mismatched-manifest", update_preview_url) as (base, _, requests):
+    with published_update("mismatched-manifest", update_preview_url) as (base, _, requests):
         result = _run_published_update(
             capsem, capsem_home, "--check", "--channel", "nightly", catalog_url=f"{base}{CATALOG}"
         )
@@ -348,7 +308,7 @@ def test_explicit_channel_selects_verified_lower_package_for_downgrade(
 ) -> None:
     capsem_home = tmp_path / ".capsem"
     capsem = _copy_layout_capsem(_fresh_capsem_binary(), tmp_path, "linux_deb")
-    with _published_update("downgrade", update_preview_url) as (base, documents, requests):
+    with published_update("downgrade", update_preview_url) as (base, documents, requests):
         result = _run_published_update(
             capsem, capsem_home, "--check", "--channel", "stable", catalog_url=f"{base}{CATALOG}"
         )
@@ -365,7 +325,7 @@ def test_corporate_manifest_metadata_uses_manifest_endpoint_for_update_check(
     capsem_home = tmp_path / ".capsem"
     capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
     _write_installed_asset_manifest(capsem_home, INSTALLED_RUNTIME)
-    with _published_update("corporate", update_preview_url) as (base, documents, requests):
+    with published_update("corporate", update_preview_url) as (base, documents, requests):
         url = f"{base}{CORPORATE_MANIFEST}"
         (capsem_home / "assets" / "manifest-metadata.json").write_text(json.dumps({
             "schema": "capsem.manifest_metadata.v1",
@@ -393,7 +353,7 @@ def test_update_check_reports_binary_asset_and_image_tracks(
 ) -> None:
     capsem_home = tmp_path / ".capsem"
     capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
-    with _published_update("both", update_preview_url) as (base, documents, _):
+    with published_update("both", update_preview_url) as (base, documents, _):
         url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, url)
         result = _run_published_update(capsem, capsem_home, "--check")
@@ -416,7 +376,7 @@ def test_runtime_update_requiring_newer_binary_is_rejected_before_apply(
     _write_installed_asset_manifest(capsem_home, INSTALLED_RUNTIME)
     installed_manifest = capsem_home / "assets" / "manifest.json"
     original = installed_manifest.read_bytes()
-    with _published_update("incompatible-runtime", update_preview_url) as (base, _, _):
+    with published_update("incompatible-runtime", update_preview_url) as (base, _, _):
         _write_manifest_metadata(capsem_home, f"{base}{MANIFEST}")
         result = _run_published_update(capsem, capsem_home, "--yes")
         assert result.returncode != 0
@@ -434,7 +394,7 @@ def test_staged_update_state_matrix_keeps_cli_tracks_separated(
     capsem_home = tmp_path / ".capsem"
     capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
     _write_installed_asset_manifest(capsem_home, INSTALLED_RUNTIME)
-    with _published_update(scenario, update_preview_url) as (base, documents, _):
+    with published_update(scenario, update_preview_url) as (base, documents, _):
         url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, url)
         result = _run_published_update(capsem, capsem_home, "--check")
@@ -468,7 +428,7 @@ def test_macos_update_yes_applies_verified_pkg_with_package_manager(
     installer_name = f"Capsem-{CANDIDATE_BINARY}-arm64.pkg"
     payload = MACOS_PAYLOAD
 
-    with _published_update("package-install", update_preview_url) as (base, _, _):
+    with published_update("package-install", update_preview_url) as (base, _, _):
         health_url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, health_url)
         result = _run_published_update(
@@ -500,7 +460,7 @@ def test_linux_update_yes_applies_verified_deb_with_package_manager(
     installer_name = f"Capsem_{CANDIDATE_BINARY}_{_deb_arch()}.deb"
     payload = LINUX_PAYLOAD
 
-    with _published_update("package-install", update_preview_url) as (base, _, _):
+    with published_update("package-install", update_preview_url) as (base, _, _):
         health_url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, health_url)
         result = _run_published_update(
@@ -563,7 +523,7 @@ def test_linux_update_yes_records_failed_installer_verification(
     installer_name = f"Capsem_{CANDIDATE_BINARY}_{_deb_arch()}.deb"
     declared_payload = DECLARED_LINUX_PAYLOAD
 
-    with _published_update("package-rejection", update_preview_url) as (base, _, _):
+    with published_update("package-rejection", update_preview_url) as (base, _, _):
         health_url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, health_url)
         result = _run_published_update(

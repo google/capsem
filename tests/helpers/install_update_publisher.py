@@ -5,12 +5,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from blake3 import blake3
 from capsem_builder.release.tools.staging_fixture_tunnel import preview_base
 
-from .update_release import _release_graph_package
+from .install_asset_fixtures import asset_documents
+from .update_release import _release_graph_package, _serve_manifest_release
 
 INSTALLED_RUNTIME = "2026.0627.8"
 CANDIDATE_RUNTIME = "2030.0101.1"
@@ -144,7 +148,21 @@ def update_documents(route: str) -> dict[str, dict[str, bytes]]:
         },
         "package-install": _install_documents(f"{route}/package-install"),
         "package-rejection": _install_documents(f"{route}/package-rejection", corrupt=True),
+        **asset_documents(route),
     }
+
+
+@contextmanager
+def published_update(
+    scenario: str, preview: str | None
+) -> Iterator[tuple[str, dict[str, bytes], list[str] | None]]:
+    if preview:
+        yield f"{preview}/{scenario}", update_documents(urlsplit(preview).path)[scenario], None
+        return
+    documents = update_documents("")[scenario]
+    prefixed = {f"/{scenario}{path}": body for path, body in documents.items()}
+    with _serve_manifest_release(prefixed) as (host, requests):
+        yield f"{host}/{scenario}", documents, requests
 
 
 def write_publisher(root: Path, url: str) -> None:
