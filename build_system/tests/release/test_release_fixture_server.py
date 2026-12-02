@@ -92,7 +92,8 @@ def _serving(server):
         thread.join(timeout=5)
 
 
-def test_staging_tunnel_relays_only_the_preview_destination(tmp_path, monkeypatch):
+@pytest.mark.parametrize("preview_url", [None, f"https://1234abcd.{tunnel.PREVIEW_PROJECT}/qualification/fixture"])
+def test_staging_tunnel_relays_only_the_preview_destination(tmp_path, monkeypatch, preview_url):
     upstream, peer = socket.socketpair()
     peer.settimeout(2)
     destinations = []
@@ -105,16 +106,22 @@ def test_staging_tunnel_relays_only_the_preview_destination(tmp_path, monkeypatc
     private = tmp_path / "private"
     private.mkdir(mode=0o700)
     path = private / "staging.sock"
+    destination = tunnel.PREVIEW_HOST if preview_url is None else f"1234abcd.{tunnel.PREVIEW_PROJECT}"
+    other_preview = f"abcd1234.{tunnel.PREVIEW_PROJECT}"
     with (
         upstream,
         peer,
-        tunnel._host_listener(path) as host,
+        tunnel._host_listener(path, preview_url) as host,
         _serving(host),
         tunnel._RelayServer(path, 0) as relay,
         _serving(relay),
     ):
         assert path.stat().st_mode & 0o777 == 0o600
-        for request in (b"CONNECT example.test:443 HTTP/1.1\r\n\r\n", b"x" * tunnel.HEADER_LIMIT):
+        for request in (
+            b"CONNECT example.test:443 HTTP/1.1\r\n\r\n",
+            f"CONNECT {other_preview}:443 HTTP/1.1\r\n\r\n".encode(),
+            b"x" * tunnel.HEADER_LIMIT,
+        ):
             with socket.socket() as client:
                 client.settimeout(2)
                 client.connect(relay.server_address)
@@ -126,7 +133,7 @@ def test_staging_tunnel_relays_only_the_preview_destination(tmp_path, monkeypatc
         with socket.socket() as client:
             client.settimeout(2)
             client.connect(relay.server_address)
-            client.sendall(tunnel.CONNECT_LINE + b"\r\n\r\nfirst bytes")
+            client.sendall(f"CONNECT {destination}:443 HTTP/1.1\r\n\r\nfirst bytes".encode())
             with client.makefile("rb") as stream:
                 assert stream.readline() == b"HTTP/1.1 200 Connection established\r\n"
                 assert stream.readline() == b"\r\n"
@@ -136,8 +143,22 @@ def test_staging_tunnel_relays_only_the_preview_destination(tmp_path, monkeypatc
                 peer.sendall(b"response after half close")
                 peer.shutdown(socket.SHUT_WR)
                 assert stream.read() == b"response after half close"
-        assert destinations == [(tunnel.PREVIEW_HOST, 443)]
+        assert destinations == [(destination, 443)]
     assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "main.release-eq7.pages.dev",
+        "1234abcd.release-eq7.pages.dev.example.test",
+        "1234abcd.release-eq7.pages.dev:443",
+        "user@staging.release-eq7.pages.dev",
+    ],
+)
+def test_preview_cannot_select_an_unapproved_host(host):
+    with pytest.raises(ValueError, match="release fixture preview must use"):
+        tunnel.preview_base(f"https://{host}/qualification/fixture")
 
 
 def test_staging_tunnel_refuses_shared_socket_directory(tmp_path):

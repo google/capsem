@@ -20,11 +20,11 @@ from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import ParseResult, urlparse
 
-PREVIEW_HOST = "staging.release-eq7.pages.dev"
+PREVIEW_PROJECT = "release-eq7.pages.dev"
+PREVIEW_HOST = f"staging.{PREVIEW_PROJECT}"
 PREVIEW_PORT = 443
 RELAY_PORT = 48762
 PREVIEW_PROXY = f"http://127.0.0.1:{RELAY_PORT}"
-CONNECT_LINE = f"CONNECT {PREVIEW_HOST}:{PREVIEW_PORT} HTTP/1.1".encode("ascii")
 HEADER_LIMIT = 8192
 CONNECT_TIMEOUT = 8
 IDLE_TIMEOUT = 30
@@ -32,15 +32,16 @@ IDLE_TIMEOUT = 30
 
 def preview_base(value: str) -> ParseResult:
     parsed = urlparse(value.rstrip("/"))
+    deployment_host = re.fullmatch(rf"[0-9a-f]{{8}}\.{re.escape(PREVIEW_PROJECT)}", parsed.netloc)
     if (
         parsed.scheme != "https"
-        or parsed.netloc != PREVIEW_HOST
+        or (parsed.netloc != PREVIEW_HOST and not deployment_host)
         or parsed.query
         or parsed.fragment
         or parsed.params
         or not re.fullmatch(r"/qualification/[a-z0-9][a-z0-9_-]{0,63}", parsed.path)
     ):
-        raise ValueError(f"release fixture preview must use https://{PREVIEW_HOST}/qualification/<id>")
+        raise ValueError(f"release fixture preview must use https://<deployment>.{PREVIEW_PROJECT}/qualification/<id>")
     return parsed
 
 
@@ -60,7 +61,7 @@ def _forward(left: socket.socket, right: socket.socket) -> None:
                 target.shutdown(socket.SHUT_WR)
 
 
-def _connect_request(client: socket.socket) -> bytes | None:
+def _connect_request(client: socket.socket, connect_line: bytes) -> bytes | None:
     request = bytearray()
     deadline = time.monotonic() + CONNECT_TIMEOUT
     while len(request) < HEADER_LIMIT:
@@ -75,7 +76,7 @@ def _connect_request(client: socket.socket) -> bytes | None:
         headers, separator, body = request.partition(b"\r\n\r\n")
         if separator:
             first_line = headers.partition(b"\r\n")[0]
-            if first_line == CONNECT_LINE:
+            if first_line == connect_line:
                 client.settimeout(CONNECT_TIMEOUT)
                 return bytes(body)
             break
@@ -84,16 +85,18 @@ def _connect_request(client: socket.socket) -> bytes | None:
 
 
 class _StagingTunnel(socketserver.BaseRequestHandler):
+    server: _TunnelServer
+
     def handle(self) -> None:
         client = self.request
         client.settimeout(CONNECT_TIMEOUT)
         try:
-            initial_data = _connect_request(client)
+            initial_data = _connect_request(client, self.server.connect_line)
             if initial_data is None:
                 return
             try:
                 upstream = socket.create_connection(
-                    (PREVIEW_HOST, PREVIEW_PORT), timeout=CONNECT_TIMEOUT
+                    (self.server.preview_host, PREVIEW_PORT), timeout=CONNECT_TIMEOUT
                 )
             except OSError:
                 client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
@@ -132,13 +135,19 @@ class _RelayServer(socketserver.ThreadingTCPServer):
 class _TunnelServer(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
 
+    def __init__(self, path: Path, preview_host: str) -> None:
+        self.preview_host = preview_host
+        self.connect_line = f"CONNECT {preview_host}:{PREVIEW_PORT} HTTP/1.1".encode("ascii")
+        super().__init__(str(path), _StagingTunnel)
+
 
 @contextlib.contextmanager
-def _host_listener(path: Path) -> Iterator[_TunnelServer]:
+def _host_listener(path: Path, preview_url: str | None = None) -> Iterator[_TunnelServer]:
+    selected_host = preview_base(preview_url).netloc if preview_url is not None else PREVIEW_HOST
     parent = path.parent.stat()
     if parent.st_uid != os.getuid() or stat.S_IMODE(parent.st_mode) != 0o700:
         raise ValueError("the staging tunnel requires a caller-owned mode-0700 directory")
-    with _TunnelServer(str(path), _StagingTunnel) as server:
+    with _TunnelServer(path, selected_host) as server:
         try:
             path.chmod(0o600)
             yield server
@@ -151,12 +160,14 @@ def main() -> None:
     commands = parser.add_subparsers(dest="mode", required=True)
     host = commands.add_parser("host", help="listen on a new socket in a private host directory")
     host.add_argument("socket", type=Path)
+    host.add_argument("--preview-url", help="pin one approved preview deployment for this relay")
     relay = commands.add_parser("relay", help="listen on loopback inside the namespace")
     relay.add_argument("socket", type=Path)
     relay.add_argument("--port", type=int, required=True)
     args = parser.parse_args()
     listener = (
-        _host_listener(args.socket) if args.mode == "host" else _RelayServer(args.socket, args.port)
+        _host_listener(args.socket, args.preview_url)
+        if args.mode == "host" else _RelayServer(args.socket, args.port)
     )
 
     def stop(signum: int, frame: object) -> None:
