@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Restore authenticated browser previews and Xpra session startup through the gateway.
+
 - Fixed: Configure installed updater HTTPS replay and clean up its private relay through the release gate.
 
 - Security: Update dependencies in the TypeScript SDK, MCP server, and Inspect AI integration.
