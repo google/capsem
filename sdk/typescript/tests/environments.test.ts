@@ -1,3 +1,4 @@
+import type {ServerResponse} from 'node:http';
 import {expect, it} from 'vitest';
 import {EnvironmentArchiveAction, Hypervisor, HttpError, RequestApplicationState, RequestDecision, RequestState, type EnvironmentCreateRequest, type CallOptions} from '../src/index.js';
 import {gateway} from './gateway.js';
@@ -169,16 +170,22 @@ it('reads review provenance and refuses a changed request identity', async () =>
 });
 
 it.each(['create', 'change'] as const)('retains the %s budget, deadlines and cancellation without replay', async mutation => {
-  await gateway((_request, response) => {setTimeout(() => response.end(JSON.stringify(pending)), 150);}, async (url, received) => {
+  let respond = (reply: ServerResponse): void => {setTimeout(() => reply.end(JSON.stringify(pending)), 150);};
+  await gateway((_request, response) => respond(response), async (url, received) => {
     const hv = new Hypervisor(url, 'token', {timeoutMs: 30});
     try {
       const invoke = (options: CallOptions = {}) => mutation === 'create' ? hv.environments.create(input, options) : hv.environments.change(environmentId, {...input, base_revision_id: requestId}, options);
       expect((await invoke()).request_id).toBe(requestId);
-      await expect(invoke({timeoutMs: 30})).rejects.toMatchObject({name: 'TimeoutError'});
+      expect(received).toHaveLength(1);
+
+      respond = () => {};
+      await expect(invoke({timeoutMs: 1000})).rejects.toMatchObject({name: 'TimeoutError'});
+      expect(received).toHaveLength(2);
+
       const controller = new AbortController();
-      const rejected = expect(invoke({signal: controller.signal})).rejects.toMatchObject({name: 'AbortError'});
-      setTimeout(() => controller.abort(), 30);
-      await rejected;
+      // The gateway records the mutation before cancelling the client request.
+      respond = () => controller.abort();
+      await expect(invoke({signal: controller.signal})).rejects.toMatchObject({name: 'AbortError'});
       expect(received.map(request => request.url)).toEqual(Array<string>(3).fill(mutation === 'create' ? '/environments/create' : `/environments/${environmentId}/changes`));
     } finally { hv.close(); }
   });
