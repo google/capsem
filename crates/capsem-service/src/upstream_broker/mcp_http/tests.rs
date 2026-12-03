@@ -29,10 +29,10 @@ async fn upstream() -> Upstream {
         axum::routing::any(move |request: Request<Body>| {
             let captured = captured.clone();
             async move {
-                captured
-                    .lock()
-                    .unwrap()
-                    .push((request.method().clone(), request.headers().clone()));
+                let (parts, body) = request.into_parts();
+                // Wait for the upload before replying, as an upstream consuming the request would.
+                body.collect().await.expect("complete upstream request body");
+                captured.lock().unwrap().push((parts.method, parts.headers));
                 let mut response = Response::new(Body::from("upstream-response"));
                 response.headers_mut().insert(
                     MCP_ADMISSION_HEADER,
@@ -425,10 +425,13 @@ async fn broker_bounds_request_bodies_even_when_the_worker_skips_client_validati
         .await
         .unwrap()
         .unwrap();
+    let status = response.status();
+    let reply = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(
-        response.status(),
+        status,
         StatusCode::OK,
-        "maximum correlation must not shrink usable content"
+        "maximum correlation must not shrink usable content: {}",
+        String::from_utf8_lossy(&reply)
     );
     assert_eq!(upstream.requests.lock().unwrap().len(), 2);
     authority.revoke();
