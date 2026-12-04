@@ -1,6 +1,6 @@
 """Container acceptance: explicit fixture acquisition, then hermetic VM proof."""
 
-from . import pytestsuite, runtimeprepare
+from . import pytestsuite, runtimeprepare, sdkchecks, toolchain
 from .actions import Script
 from .command import GateCommand
 from .config import GateConfig
@@ -88,6 +88,20 @@ class KingslandingModule(
 
     def plan(self) -> Plan:
         plan = Plan(self.name)
+        phase = plan.phase("kingslanding")
+        node = phase.add(toolchain.node(self._config, (self._config.sdk_typescript.project,)))
+        python_env = sdkchecks.python_environment(plan, self._config)
+        python_package = phase.shared(
+            sdkchecks.python_package(self._config.sdk_python), after=(python_env,)
+        )
+        python_ready = phase.add(
+            sdkchecks.python_package_prewarm(self._config), after=(python_package,)
+        )
+        bundle = sdkchecks.typescript_compiled(plan, self._config, after=(node,))
+        typescript_package = phase.shared(sdkchecks.typescript_package(self._config), after=(bundle,))
+        typescript_ready = phase.shared(
+            sdkchecks.typescript_prewarm(self._config), after=(typescript_package,)
+        )
         ready = (
             ()
             if self.qualification.pulled
@@ -97,11 +111,10 @@ class KingslandingModule(
                 ).ready,
             )
         )
-        phase = plan.phase("kingslanding")
         fixture = phase.add(prefetch(self._config), after=ready)
         phase.add(
             suite(self._config).as_step(self._config),
-            after=(fixture,),
+            after=(fixture, python_ready, typescript_ready),
         )
         return plan
 
