@@ -37,6 +37,22 @@ else
     set -- "${native_packages[@]}" "${cross_packages[@]}" curl wget ca-certificates git sqlite3 python3-venv
 fi
 
+# Retry transient snapshot errors after the worker's own short retry window.
+# The same URL, digest and size remain mandatory on each attempt.
+download_archive() {
+    local attempt=1 output
+    while ! output=$(LC_ALL=C /usr/lib/apt/apt-helper \
+        -o Acquire::https::Timeout="${APT_REQUEST_TIMEOUT_SECONDS}" \
+        -o Acquire::Retries="${APT_RETRIES}" download-file "$@" 2>&1); do
+        printf '%s\n' "$output" >&2
+        [[ "$attempt" -lt "$APT_RETRIES" ]] || return 1
+        grep -Eq '^E: Failed to fetch .*[[:space:]]50[234][[:space:]]' <<<"$output" || return 1
+        sleep "$((attempt * APT_REQUEST_TIMEOUT_SECONDS))"
+        attempt=$((attempt + 1))
+    done
+    printf '%s\n' "$output"
+}
+
 # APT serializes requests to one host. Hundreds of snapshot requests exhausted
 # all three retry windows despite retaining most archives. Resolve once from
 # authenticated indexes, then let independent APT workers fetch bounded batches.
@@ -61,9 +77,7 @@ materialize_archives() {
             failed=1
             break
         fi
-        /usr/lib/apt/apt-helper \
-            -o Acquire::https::Timeout="${APT_REQUEST_TIMEOUT_SECONDS}" \
-            -o Acquire::Retries="${APT_RETRIES}" download-file \
+        download_archive \
             "$uri" "/var/cache/apt/archives/$filename" "$digest" \
             "Checksum-FileSize:$size" &
         pids+=("$!")
@@ -80,6 +94,6 @@ materialize_archives() {
     [[ "$failed" == 0 ]] || return 1
     apt-get --no-download install -y --no-install-recommends "$@"
 }
-export -f materialize_archives
+export -f materialize_archives download_archive
 timeout --signal=TERM --kill-after=5s "${APT_INSTALL_TIMEOUT_SECONDS}s" \
     bash -c 'materialize_archives "$@"' host-apt "$@"

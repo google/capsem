@@ -24,6 +24,9 @@ def _run(
         (root / "var/cache/apt/archives").mkdir()
     commands = tmp_path / "bin"
     commands.mkdir()
+    sleep = commands / "sleep"
+    sleep.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE_ROOT/backoff"\n')
+    sleep.chmod(0o755)
     manager = commands / "apt-get"
     manager.write_text(
         f"#!{sys.executable}\n"
@@ -61,6 +64,14 @@ def _run(
         "uri, target, digest, size = args[at + 1:]\n"
         "assert digest == 'SHA256:' + 'a' * 64 and size == 'Checksum-FileSize:10'\n"
         "assert 'Acquire::Retries=3' in args and 'Acquire::https::Timeout=15' in args\n"
+        "if Path(target).name == 'p0.deb':\n"
+        "    tries = root / 'attempts'\n"
+        "    attempt = len(tries.read_text().splitlines()) + 1 if tries.exists() else 1\n"
+        "    with tries.open('a') as log: log.write(str(attempt) + '\\n')\n"
+        "    if os.environ['MODE'] == 'outage' or (os.environ['MODE'] == 'transient' and attempt < 3):\n"
+        "        status = '502  Bad Gateway' if attempt == 1 else '503  Service Unavailable'\n"
+        "        print(f'E: Failed to fetch {uri}  {status}', file=sys.stderr)\n"
+        "        sys.exit(100)\n"
         "active = root / ('active-' + Path(target).name)\n"
         "active.touch()\n"
         "time.sleep(0.1)\n"
@@ -109,6 +120,18 @@ def test_archives_download_concurrently_then_install_without_network(tmp_path: P
     counts = [int(value) for value in (tmp_path / "root/concurrency").read_text().split()]
     assert 1 < max(counts) <= 4
     assert (tmp_path / "root/installed").exists()
+
+
+@pytest.mark.parametrize(("mode", "installs"), [("transient", True), ("outage", False)])
+def test_transient_snapshot_errors_retry_only_to_the_request_limit(
+    tmp_path: Path, mode: str, installs: bool
+) -> None:
+    result = _run(tmp_path, mode)
+    root = tmp_path / "root"
+    assert (result.returncode == 0) is installs, result.stderr
+    assert (root / "installed").exists() is installs
+    assert (root / "attempts").read_text().splitlines() == ["1", "2", "3"]
+    assert (root / "backoff").read_text().splitlines() == ["15", "30"]
 
 
 def test_cross_package_archives_use_existing_indexes_and_pass_through_options(tmp_path: Path) -> None:
