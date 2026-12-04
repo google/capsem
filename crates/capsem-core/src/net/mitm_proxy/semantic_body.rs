@@ -12,6 +12,9 @@ mod tests;
 const BODY_LIMIT: usize = 16 * 1024 * 1024;
 const DECOMPRESSED_BODY_LIMIT: usize = 32 * 1024 * 1024;
 const BODY_DEADLINE: Duration = Duration::from_secs(60);
+/// A model response is buffered whole for inspection before forwarding, so its
+/// deadline must cover a long valid generation rather than one ordinary body.
+const MODEL_RESPONSE_DEADLINE: Duration = Duration::from_secs(5 * 60);
 
 pub(super) async fn admit(
     budget: &std::sync::Arc<tokio::sync::Semaphore>,
@@ -170,13 +173,25 @@ impl UpstreamRequestBody {
     }
 }
 
-pub(super) async fn collect<B>(body: B, span: tracing::Span) -> Result<Bytes, String>
+pub(super) const fn request_deadline() -> Duration {
+    BODY_DEADLINE
+}
+
+pub(super) const fn response_deadline(model_response: bool) -> Duration {
+    if model_response {
+        MODEL_RESPONSE_DEADLINE
+    } else {
+        BODY_DEADLINE
+    }
+}
+
+pub(super) async fn collect<B>(body: B, deadline: Duration, span: tracing::Span) -> Result<Bytes, String>
 where
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     match tokio::time::timeout(
-        BODY_DEADLINE,
+        deadline,
         http_body_util::Limited::new(body, BODY_LIMIT)
             .collect()
             .instrument(span),

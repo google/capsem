@@ -644,7 +644,7 @@ async fn handle_request(
                 MCP_BODY_CAPTURE_LIMIT
             };
             let collected = if inspect_outbound {
-                semantic_body::collect(body, sniff_span.clone()).await
+                semantic_body::collect(body, semantic_body::request_deadline(), sniff_span.clone()).await
             } else {
                 http_body_util::Limited::new(body, preview_limit)
                     .collect()
@@ -1155,23 +1155,26 @@ async fn handle_request(
         );
         let body_bytes = match request_body_source {
             RequestBodySource::Collected(body_bytes) => body_bytes,
-            RequestBodySource::Incoming(body) => match semantic_body::collect(body, model_request_span.clone()).await {
-                Ok(body_bytes) => body_bytes,
-                Err(error) => {
-                    model_request_span.record("decision", "error");
-                    model_request_span.record("status", "error");
-                    model_request_span.record("error_kind", "collect_model_request_body");
-                    return Ok(make_502(
-                        &error,
-                        &method,
-                        &path,
-                        &query,
-                        &req_hdrs,
-                        start_time,
-                        &request_security_decision,
-                    ));
+            RequestBodySource::Incoming(body) => {
+                match semantic_body::collect(body, semantic_body::request_deadline(), model_request_span.clone()).await
+                {
+                    Ok(body_bytes) => body_bytes,
+                    Err(error) => {
+                        model_request_span.record("decision", "error");
+                        model_request_span.record("status", "error");
+                        model_request_span.record("error_kind", "collect_model_request_body");
+                        return Ok(make_502(
+                            &error,
+                            &method,
+                            &path,
+                            &query,
+                            &req_hdrs,
+                            start_time,
+                            &request_security_decision,
+                        ));
+                    }
                 }
-            },
+            }
         };
         let mut body_for_upstream = body_bytes.clone();
         {
@@ -1810,7 +1813,13 @@ async fn handle_request(
             status = tracing::field::Empty,
             error_kind = tracing::field::Empty,
         );
-        let collected = match semantic_body::collect(resp_body, model_response_span.clone()).await {
+        let collected = match semantic_body::collect(
+            resp_body,
+            semantic_body::response_deadline(should_evaluate_model_response),
+            model_response_span.clone(),
+        )
+        .await
+        {
             Ok(body_bytes) => body_bytes,
             Err(error) => {
                 model_response_span.record("decision", "error");
