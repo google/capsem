@@ -54,9 +54,9 @@ runs:
             --prepare-preview "$work/replay" \
             --preview-url "$preview_origin$route"
         fi
-        mkdir -p "$work/site${route%/*}"
-        mv "$work/replay/publisher" "$work/site$route"
-        printf 'branch=%s\nroute=%s\nsite=%s\n' "$branch" "$route" "$work/site" >> "$GITHUB_OUTPUT"
+        mkdir -p "$work/publisher${route%/*}"
+        mv "$work/replay/publisher" "$work/publisher$route"
+        printf 'branch=%s\nroute=%s\nsite=%s\n' "$branch" "$route" "$work/publisher" >> "$GITHUB_OUTPUT"
 
     - name: Verify the qualification branch is a Pages preview
       shell: bash

@@ -81,7 +81,7 @@ def main() -> None:
 
     update_path = config.install.preview.update_path
     update_url = urlsplit(args.preview_url)._replace(path=update_path).geturl()
-    write_publisher(work / "site" / update_path.lstrip("/"), update_url)
+    write_publisher(work / "publisher" / update_path.lstrip("/"), update_url)
 
     settings = config.modules.release_pairing
     with (work / "pairing.env").open("x", encoding="utf-8") as environment:
