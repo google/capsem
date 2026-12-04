@@ -87,6 +87,12 @@ async fn accepted_restart_rejects_lifecycle_mutations_with_conflict() {
     let app = build_service_router(state);
     for (path, body) in [
         ("/vms/create", Some(json!({}))),
+        (
+            "/vms/create",
+            Some(json!({"managed": {
+                "request_id": capsem_crypto::uuid_v4(), "ownership_token": "a1".repeat(32),
+            }})),
+        ),
         ("/run", Some(json!({"command": "true"}))),
         ("/vms/missing/start", None),
         ("/vms/missing/resume", None),

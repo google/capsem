@@ -32,10 +32,6 @@ async fn original_guest_file_content_approve_deny_and_cancel() {
     assert_eq!(capsem_foundation::paths::capsem_home(), home);
     assert_eq!(std::env::var_os("HOME").unwrap(), home.as_os_str());
     assert!(!home.join("settings.toml").exists(), "native home must be fresh");
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("settings.toml"), format!(
-        "[profiles.rules.native_guest_file_content]\nname = 'native_guest_file_content'\naction = 'ask'\npriority = 10\nmatch = 'file.export.path == \"{}\"'\n", guest_file_path()
-    )).unwrap();
     let run = private_run_dir(&home.join("run")).unwrap();
     let args = Args {
         foreground: true,
@@ -52,12 +48,12 @@ async fn original_guest_file_content_approve_deny_and_cancel() {
         parent_pid: None,
     };
     let (ready, observed) = tokio::sync::oneshot::channel();
-    let mut service = tokio::spawn(start_and_serve(args, run.clone(), |state| {
+    let service = tokio::spawn(start_and_serve(args, run.clone(), |state| {
         let _ = ready.send(state);
     }));
-    let state = tokio::select! {
-        result = observed => result.expect("production service did not register state"),
-        result = &mut service => panic!("production startup ended before readiness: {result:?}"),
+    let state = match observed.await {
+        Ok(state) => state,
+        Err(_) => panic!("production startup ended before readiness: {:#?}", service.await),
     };
     assert!(state._test_tempdir.is_none());
     let result = std::panic::AssertUnwindSafe(async {
@@ -80,10 +76,33 @@ async fn original_guest_file_content_approve_deny_and_cancel() {
 
 async fn prove(state: Arc<ServiceState>, run: &StdPath) {
     let api = gateway::Gateway::ready(run).await;
+    let saved = api
+        .post(
+            "/environments/create",
+            json!({
+                "request_id": capsem_crypto::uuid_v4(),
+                "reason": "native guest file approval fixture",
+                "specification": {
+                    "name": "native-guest-file-approval",
+                    "access": {"custom": {"native_guest_file_content": {
+                        "name": "Native guest file approval",
+                        "action": "ask",
+                        "priority": 10,
+                        "match": format!("file.export.path == \"{}\"", guest_file_path()),
+                    }}},
+                },
+            }),
+        )
+        .await;
+    assert_eq!(saved["decision"], "approved");
+    assert_eq!(saved["application"], "applied");
     let created = api
         .post(
             "/vms/create",
-            json!({"name": "native-guest-file-content", "persistent": true, "ram_mb": 2048, "cpus": 2}),
+            json!({
+                "name": "native-guest-file-content", "persistent": true, "ram_mb": 2048, "cpus": 2,
+                "environment": saved["result"],
+            }),
         )
         .await;
     let id = created["id"].as_str().unwrap();
@@ -114,6 +133,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             .await
         });
         let listing = api.pending(id, &mut original).await;
+        let generation = listing["generation"].as_str().unwrap();
         assert!(
             !listing.to_string().contains(std::str::from_utf8(BYTES).unwrap()),
             "review leaked held bytes"
@@ -128,7 +148,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             "/vms/{id}/security/asks/{}/resolve",
             request["ask_id"].as_str().unwrap()
         );
-        let body = json!({"generation": listing["generation"], "decision": "approve"});
+        let body = json!({"generation": generation, "decision": "approve"});
         api.rejected(&route, &body, 401, false).await;
         api.rejected(&route, &json!({"decision": "approve"}), 422, true).await;
         api.rejected(
@@ -151,10 +171,7 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             api.cancelled(id, request["ask_id"].as_str().unwrap()).await;
         } else {
             let receipt = api
-                .post(
-                    &route,
-                    json!({"generation": listing["generation"], "decision": decision}),
-                )
+                .post(&route, json!({"generation": generation, "decision": decision}))
                 .await;
             assert_eq!(
                 receipt["status"],
@@ -175,11 +192,11 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
             }
         }
         api.rejected(&route, &body, 409, true).await;
-        receipts.push((request.clone(), decision));
+        receipts.push((request.clone(), generation.to_owned(), decision));
     }
     api.post(&format!("/vms/{id}/stop"), json!({})).await;
     let db = capsem_logger::DbHandle::open_external_reader(&session.join("session.db")).unwrap();
-    for (receipt, decision) in receipts {
+    for (receipt, generation, decision) in receipts {
         let params = [receipt["ask_id"].clone()];
         let rows: Value = serde_json::from_str(
             &db.query(
@@ -197,7 +214,11 @@ async fn prove(state: Arc<ServiceState>, run: &StdPath) {
                 ["pending", null, null, receipt["event_id"]],
                 [
                     terminal,
-                    "authenticated_client",
+                    if decision == "cancel" {
+                        format!("vm:{id}/{generation}")
+                    } else {
+                        "operator".to_owned()
+                    },
                     if decision == "cancel" {
                         "request_cancelled"
                     } else {

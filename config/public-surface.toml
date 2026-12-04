@@ -39,7 +39,7 @@ approved = [
 ]
 
 [capsem_cli]
-count = 42
+count = 41
 approved = [
   "assets ensure",
   "assets status",
@@ -57,10 +57,6 @@ approved = [
   "install",
   "list",
   "logs",
-  "mcp call",
-  "mcp refresh",
-  "mcp servers",
-  "mcp tools",
   "network connect",
   "network create",
   "network delete",
@@ -71,6 +67,10 @@ approved = [
   "persist",
   "proxy",
   "purge",
+  # Operator review journey approved by milestone #406.
+  "requests info",
+  "requests list",
+  "requests resolve",
   "restart",
   "resume",
   "run",
@@ -86,8 +86,43 @@ approved = [
 ]
 
 [http]
-count = 115
+count = 140
 approved = [
+  # Exact revision and generation-qualified wait planning for approved 0.7.3 scope.
+  "GET /environments/{id}/revisions/{revision_id}/readiness",
+  "GET /vms/{id}/readiness",
+  # Environment creation and inspection approved by milestone #406.
+  "GET /environments/list",
+  "POST /environments/create",
+  "GET /environments/{id}/info",
+  "GET /environments/plugins/list",
+  "GET /environments/{id}/plugins/list",
+  "GET /environments/{id}/rules/list",
+  "GET /environments/{id}/skills/list",
+  "GET /environments/{id}/skills/{skill_id}/info",
+  "GET /skills/list",
+  "GET /skills/{skill_id}/info",
+  "GET /rules/list",
+  "GET /rules/{rule_id}/info",
+  "GET /mcps/list",
+  "GET /mcps/{mcp_id}/info",
+  "GET /environments/{id}/revisions/list",
+  "GET /environments/{id}/revisions/{revision_id}/info",
+  "POST /environments/{id}/revisions/{revision_id}/validate",
+  "POST /environments/{id}/changes",
+  # Operator application and sandbox MCP inspection specified by #406 sections 9 and 13.
+  "POST /environments/{id}/apply",
+  "POST /environments/{id}/promote",
+  "GET /vms/{id}/mcps",
+  "GET /vms/{id}/mcps/{server_id}/tools",
+  "POST /vms/{id}/mcps/{server_id}/refresh",
+  "POST /vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
+  "GET /requests/list",
+  "GET /requests/{id}/info",
+  "POST /requests/{id}/resolve",
+  # Operator-issued delegated access, explicitly approved by milestone #407.
+  "POST /agent-access",
+  "DELETE /agent-access/{id}",
   # All nine connection/grant routes approved by the user on 2026-10-14.
   "GET /connections",
   "POST /connections/google/authorize",
@@ -143,6 +178,8 @@ approved = [
   "GET /vms/{id}/history/processes",
   "GET /vms/{id}/history/transcript",
   "GET /vms/{id}/info",
+  "GET /vms/{id}/skills/list",
+  "GET /vms/{id}/skills/{skill_id}/info",
   "GET /vms/{id}/logs",
   "GET /vms/{id}/save/status",
   "GET /vms/{id}/security/latest",
@@ -199,12 +236,4 @@ approved = [
   "POST /plugins/credential_broker/credentials/reload",
   # Explicit injection and file/memory storage requested by the user for 0.7.
   "POST /credentials/inject",
-  "GET /mcp/info",
-  "GET /mcp/servers/list",
-  "GET /mcp/default/info",
-  "PATCH /mcp/default/edit",
-  "GET /mcp/servers/{server_id}/tools/list",
-  "POST /mcp/servers/{server_id}/refresh",
-  "PATCH /mcp/servers/{server_id}/tools/{tool_id}/edit",
-  "POST /mcp/servers/{server_id}/tools/{tool_id}/call",
 ]

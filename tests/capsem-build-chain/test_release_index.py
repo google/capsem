@@ -12,8 +12,10 @@ import tarfile
 from pathlib import Path
 
 from blake3 import blake3
+from capsem_builder.release.tools.generate_host_binary_sbom import executable_entries
 from helpers.bounded import bounded
 from helpers.release_site import build_release_channel_site
+from helpers.workflow_contract import workflow_jobs
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_COMMIT = "0" * 40
@@ -665,7 +667,7 @@ def _runtime_release_jobs() -> tuple[str, str, str, str, str]:
 
 
 def test_runtime_release_deploys_generated_preview_only_when_activation_ready() -> None:
-    resolve, pairing, author, publish, deploy_channel = _runtime_release_jobs()
+    resolve, _, author, publish, deploy_channel = _runtime_release_jobs()
 
     assert "cargo run -p capsem-admin -- validate" in resolve
     assert "build_system/scripts/release/check-runtime-release-delta.py" in resolve
@@ -687,13 +689,17 @@ def test_runtime_release_deploys_generated_preview_only_when_activation_ready() 
     assert "functional_ready: ${{ needs.resolve-current-binary.outputs.functional_ready }}" in author
     assert "activation_ready: ${{ steps.author-release.outputs.activation_ready }}" in author
 
-    # The activation branch moved inside `qualify-assets`, so the lane passes
-    # the flag once instead of guarding three steps with it.
-    assert "outputs.activation_ready" in pairing
-    assert (
-        pairing.count("if: ${{ needs.author-runtime-release.outputs.activation_ready == 'true' }}")
-        == 0
-    )
+    # Preview publication needs a package cohort. The qualification command
+    # still runs for a runtime whose activation is deferred.
+    workflow = PROJECT_ROOT / ".github/workflows/release-assets.yaml"
+    steps = workflow_jobs(workflow)["test-runtime-pairing"]["steps"]
+    preview, = (step for step in steps if step.get("uses") == "./.github/actions/release-pairing-preview")
+    qualify, = (step for step in steps if step.get("run", "").startswith("just qualify-assets"))
+    assert preview["if"] == "${{ needs.author-runtime-release.outputs.activation_ready == 'true' }}"
+    assert "if" not in qualify
+    assert qualify["env"]["ACTIVATION_READY"] == "${{ needs.author-runtime-release.outputs.activation_ready }}"
+    assert '"$ACTIVATION_READY"' in qualify["run"]
+    assert steps.index(preview) < steps.index(qualify)
 
     assert "needs: [author-runtime-release, test-runtime-pairing" in publish
     assert "build_system/scripts/release/build-complete-release-channel.py" in publish
@@ -1300,7 +1306,14 @@ def test_binary_release_index_records_source_on_packages_without_changing_runtim
     sbom = artifacts / "capsem-sbom.spdx.json"
     pkg_bytes = _write_minimal_pkg(pkg)
     deb_bytes = _write_minimal_deb(deb)
-    sbom.write_bytes(b'{"spdxVersion":"SPDX-2.3","name":"capsem"}')
+    sbom.write_text(
+        json.dumps({
+            "spdxVersion": "SPDX-2.3",
+            "name": "capsem",
+            "files": executable_entries(pkg) + executable_entries(deb),
+        }),
+        encoding="utf-8",
+    )
 
     result = _run_admin(
         "assets",

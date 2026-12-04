@@ -8,6 +8,7 @@ import re
 
 from pydantic import BaseModel
 
+from .python_exports import render_exports
 from .schema import Schema, schema_order
 
 HEADER = '"""Generated from Capsem OpenAPI. Do not edit."""\n\n'
@@ -216,7 +217,7 @@ def _body(name: str, schema: Schema, private: bool) -> str:
 def render_models(schemas: dict[str, Schema]) -> dict[str, str]:
     schema_order(schemas)
     files = {"model_base.py": BASE}
-    exports = []
+    exports = {}
     for name, schema in sorted(schemas.items()):
         if not name.isidentifier() or keyword.iskeyword(name):
             raise ValueError(f"invalid schema identifier: {name}")
@@ -247,6 +248,9 @@ def render_models(schemas: dict[str, Schema]) -> dict[str, str]:
         if base_names:
             local.append(f"from .model_base import {', '.join(sorted(base_names))}")
         imports += sorted(local)
+        imports = [line if len(line) <= 88 or " import " not in line
+                   else line.split(" import ")[0] + " import (\n    " + line.split(" import ")[1] + ",\n)"
+                   for line in imports]
         source = HEADER + "from __future__ import annotations\n\n"
         spacing = "\n\n\n" if body.startswith("class ") else "\n\n"
         source += "\n".join(imports).strip() + spacing + body
@@ -257,21 +261,9 @@ def render_models(schemas: dict[str, Schema]) -> dict[str, str]:
         exported = f"from .{module_name(name)} import {name}"
         if len(exported) > 88:
             exported = f"from .{module_name(name)} import (\n    {name},\n)"
-        exports.append(exported)
-    # Keep both the imports and public barrel below the source ceiling as
-    # the API grows. Every re-export stays explicit for static SDK consumers.
-    public = []
-    names = sorted(schemas)
-    for index, start in enumerate(range(0, len(exports), 80)):
-        group = f"_exports_{index}"
-        group_names = names[start:start + 80]
-        files[group + ".py"] = HEADER + "\n".join(exports[start:start + 80]) + "\n\n__all__ = [\n" + "\n".join(
-            f"    {name!r}," for name in group_names
-        ) + "\n]\n"
-        for name in sorted(group_names, key=str.casefold):
-            exported = f"from .{group} import {name} as {name}"
-            if len(exported) > 88:
-                exported = f"from .{group} import (\n    {name} as {name},\n)"
-            public.append(exported)
-    files["__init__.py"] = HEADER + "\n".join(public) + "\n"
+        exports[name] = exported
+    for filename, source in render_exports(exports).items():
+        if filename in files:
+            raise ValueError(f"colliding export module: {filename}")
+        files[filename] = HEADER + source
     return files

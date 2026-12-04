@@ -19,12 +19,12 @@ does not compile.
 
 ## Where Rules Live
 
-A session's policy is merged from three sources:
+The host policy is merged from these sources.
 
 | Source | File | May set |
 |---|---|---|
 | Built-in defaults | `crates/capsem-config/src/default_provider_rules.toml` (compiled in) | `default.*` rules, `ai.*` providers, plugin modes |
-| User | `~/.capsem/settings.toml` | `default`, `profiles.rules`, `rule_files`, `ai`, `plugins`, `mcp` |
+| User | `~/.capsem/settings.toml` | `default`, `rule_files`, `ai`, `plugins`, `mcp` |
 | Corp | `corp.toml` | `corp.rules`, `corp_rule_files`, `refresh_policy`, `network`, and everything the user may set |
 
 Corp wins: a corp rule replaces the user's rule of the same id, corp plugin
@@ -32,11 +32,13 @@ modes and MCP servers are laid over the user's, and `corp_locked` rules cannot
 be overridden. `settings.toml` that sets a corp-only key is refused. The
 service writes the merged result into each session's `vm/active_policy.toml`;
 capsem-process (`--active-policy`) and capsem-mcp-builtin
-(`CAPSEM_ACTIVE_POLICY`) read only that file. Every VM enforces the same
-policy; there is no per-VM policy selection.
+(`CAPSEM_ACTIVE_POLICY`) read only that file. A saved environment supplies its
+own access and detection rules for the sandbox alongside mandatory corporate
+policy. Use **Settings → Environments** to author environment rules.
 
-`profiles.rules` is the name of the user rule table, kept for compatibility of
-rule ids; it does not refer to a VM profile.
+Standalone enforcement packs use the `profiles.rules` namespace. Capsem
+refuses an inline `[profiles.rules]` table in `settings.toml` and directs
+the operator to the environment editor.
 
 ```toml
 [profiles.rules.skill_loaded]
@@ -175,8 +177,6 @@ return 404 without contacting the UDS service.
 | `/plugins/list` | `GET` | Return every plugin's effective config and its source (built in, settings, corp) plus registry-owned version, name, description, info, stages, schemas, benchmark spec, and capabilities. |
 | `/plugins/{plugin_id}/info` | `GET` | Inspect one plugin's effective config, registry descriptor, and runtime activity across sessions. |
 | `/plugins/{plugin_id}/edit` | `PATCH` | Set one plugin's mode or detection level in `settings.toml`. Refused when corp decides it. |
-| `/mcp/default/edit` | `PATCH` | Set the default MCP tool permission in `settings.toml`. |
-| `/mcp/servers/{server_id}/tools/{tool_id}/edit` | `PATCH` | Allow, ask, or block one MCP tool in `settings.toml`. |
 | `/vms/{vm_id}/enforcement/latest` | `GET` | Return stored `security_rule_events` rows for one VM. |
 | `/vms/{vm_id}/enforcement/status` | `GET` | Return counters regenerated from stored security rule rows for one VM. |
 | `/vms/{vm_id}/detection/latest` | `GET` | Return stored detection-bearing security rule rows for one VM. |

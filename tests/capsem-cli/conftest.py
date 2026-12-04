@@ -40,3 +40,9 @@ def service_env():
 @pytest.fixture
 def uds_path(service_env):
     return service_env.uds_path
+
+
+@pytest.fixture(scope="session")
+def gateway_client(service_env):
+    """Authenticate VM setup and readiness checks through the same gateway as the CLI."""
+    return service_env.client()

@@ -27,6 +27,7 @@ type OwnerChannel = (
 );
 
 pub(crate) async fn handle_stream(
+    channel: crate::gateway_channel::GatewayChannel,
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
     upgrade: WebSocketUpgrade,
@@ -46,7 +47,15 @@ pub(crate) async fn handle_stream(
         .map_err(|e| AppError::new(StatusCode::BAD_GATEWAY, e))?;
     Ok(upgrade
         .max_message_size(stream::MAX_STREAM_FRAME_BYTES)
-        .on_upgrade(move |socket| session(state, id, owner, socket)))
+        .on_upgrade(move |socket| async move {
+            // Axum detaches this future after upgrade. The HTTP connection
+            // no longer owns cancellation of the upgraded socket.
+            tokio::select! {
+                biased;
+                () = channel.revoked() => {},
+                () = session(state, id, owner, socket) => {},
+            }
+        }))
 }
 
 async fn session(
@@ -78,16 +87,17 @@ async fn session(
                 // The stream protocol names no target yet, so a streamed exec
                 // goes where an untargeted POST exec goes.
                 let target = capsem_api::exec_target(None, container_setup::runs_container(&state, &id).await)?;
-                exec(
+                let exit = exec(
                     &state,
                     &grant,
                     owner?,
                     (command, proto_exec_target(target)),
+                    None,
                     &mut client_tx,
                     &mut client_rx,
                 )
-                .await
-                .map(drop)
+                .await?;
+                send_exit_status(&mut client_tx, exit).await
             }
             (StreamKind::Container, claim) => {
                 let Some(generation) = claim else {
@@ -95,22 +105,36 @@ async fn session(
                 };
                 let result = match owner {
                     Ok(owner) => {
-                        if let Err(error) = container_setup::record_launched(&state, &id) {
-                            warn!(vm_id = id.as_str(), %error, "attached container launch record not written");
+                        async {
+                            let preparation = crate::environment_launch::preparation_policy(&state, &grant).await?;
+                            if let Err(error) = container_setup::record_launched(&state, &id) {
+                                warn!(vm_id = id.as_str(), %error, "attached container launch record not written");
+                            }
+                            container_setup::grant_surface_in_background(&state, &id, generation);
+                            // The launcher is the VM's: it is what starts the workload.
+                            let command = capsem_core::container::LAUNCH_COMMAND.to_string();
+                            let job = (command, capsem_proto::ipc::ExecTarget::Vm);
+                            exec(
+                                &state,
+                                &grant,
+                                owner,
+                                job,
+                                Some(preparation),
+                                &mut client_tx,
+                                &mut client_rx,
+                            )
+                            .await
                         }
-                        container_setup::grant_surface_in_background(&state, &id, generation);
-                        // The launcher is the VM's: it is what starts the workload.
-                        let command = capsem_core::container::LAUNCH_COMMAND.to_string();
-                        let job = (command, capsem_proto::ipc::ExecTarget::Vm);
-                        exec(&state, &grant, owner, job, &mut client_tx, &mut client_rx).await
+                        .await
                     }
                     Err(error) => Err(error),
                 };
-                let ended = result
-                    .clone()
-                    .and_then(|exit| exit.ok_or_else(|| "attached client left".to_string()));
-                state.containers.finish_attach(&id, generation, ended);
-                result.map(drop)
+                let ended = result.as_ref().map_err(Clone::clone).and_then(|exit| {
+                    exit.map(|exit| exit.code)
+                        .ok_or_else(|| "attached client left".to_string())
+                });
+                container_setup::finish_attach(&state, &id, generation, ended).await;
+                send_exit_status(&mut client_tx, result?).await
             }
         }
     }
@@ -129,6 +153,31 @@ async fn session(
             reason: "".into(),
         })))
         .await;
+}
+
+#[derive(Clone, Copy)]
+struct ExecExit {
+    code: i32,
+    truncated: bool,
+}
+
+async fn send_exit_status(
+    client_tx: &mut futures::stream::SplitSink<WebSocket, Message>,
+    exit: Option<ExecExit>,
+) -> Result<(), String> {
+    match exit {
+        Some(exit) => {
+            send_status(
+                client_tx,
+                &StreamStatus::Exit {
+                    code: exit.code,
+                    truncated: exit.truncated,
+                },
+            )
+            .await
+        }
+        None => Ok(()),
+    }
 }
 
 async fn first_start(
@@ -246,16 +295,18 @@ async fn terminal(
     result
 }
 
-/// Run `command` attached. `Ok(Some(code))` is its exit; `Ok(None)` means the
-/// client left first and the command was cancelled.
+/// Run `command` attached. `Ok(Some(exit))` is its exit; `Ok(None)` means the
+/// client left first and the command was cancelled. The caller publishes the
+/// exit status after committing any state the client may observe next.
 async fn exec(
     state: &ServiceState,
     grant: &crate::owner_connection::OwnerConnection,
     (owner_tx, owner_rx): OwnerChannel,
     (command, target): (String, capsem_proto::ipc::ExecTarget),
+    preparation: Option<crate::policy_mutation::PolicyMutation<'_>>,
     client_tx: &mut futures::stream::SplitSink<WebSocket, Message>,
     client_rx: &mut futures::stream::SplitStream<WebSocket>,
-) -> Result<Option<i32>, String> {
+) -> Result<Option<ExecExit>, String> {
     let owner_closed = |e: std::io::Error| format!("VM owner closed: {e}");
     let job = state.next_job_id();
     grant.validate(state, false)?;
@@ -267,6 +318,8 @@ async fn exec(
         })
         .await
         .map_err(owner_closed)?;
+    // Admission covers dispatch, not the workload or startup approval lifetime.
+    drop(preparation);
     let mut stdin_closed = false;
     // Stdin frames the owner can still queue. Client frames are read only
     // while there is credit, so the owner's read loop never waits on a full
@@ -319,8 +372,7 @@ async fn exec(
                     if exit_code < 0 && !stderr.is_empty() {
                         break Err(String::from_utf8_lossy(&stderr).into_owned());
                     }
-                    send_status(client_tx, &StreamStatus::Exit { code: exit_code, truncated }).await?;
-                    break Ok(Some(exit_code));
+                    break Ok(Some(ExecExit { code: exit_code, truncated }));
                 }
                 _ => {}
                 }

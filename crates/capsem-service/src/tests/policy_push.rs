@@ -5,9 +5,10 @@
 //! bytes it was given. An edit that only rewrote the file left every running
 //! VM enforcing the old policy until someone reloaded it.
 use super::*;
+use crate::tests::OperatorRequestExt;
 
-use crate::mcp_routes::{handle_mcp_default_edit, handle_mcp_tool_edit, McpPermissionEditRequest};
 use crate::plugin_routes::{handle_plugin_update, PluginUpdate};
+use crate::policy_mutation::{apply_policy_mutation, MutationRoute};
 use capsem_core::net::policy_config::{ActivePolicyFile, DetectionLevel, SecurityPluginMode, SecurityRuleAction};
 
 const WIKI_SERVER: &str = "[[mcp.servers]]\nname = \"wiki\"\nurl = \"https://wiki.example.invalid/mcp\"\n";
@@ -46,7 +47,7 @@ async fn managed_host_policy_reload_refuses_invalid_inputs_and_restores_valid_me
             .body(Body::from(json!({"ownership_token":"af".repeat(32)}).to_string()))
             .unwrap()
     };
-    let response = app.clone().oneshot(claim()).await.unwrap();
+    let response = app.clone().operator_request(claim()).await.unwrap();
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     std::fs::write(
         &settings,
@@ -60,7 +61,7 @@ async fn managed_host_policy_reload_refuses_invalid_inputs_and_restores_valid_me
         0
     );
     drop(mutation);
-    let response = app.oneshot(claim()).await.unwrap();
+    let response = app.operator_request(claim()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
     assert_eq!(body["state"], "closed");
@@ -95,8 +96,23 @@ fn active_policy(session_dir: &StdPath) -> ActivePolicyFile {
     toml::from_str(&std::fs::read_to_string(session_dir.join("vm/active_policy.toml")).unwrap()).unwrap()
 }
 
-fn permission(action: SecurityRuleAction) -> Json<McpPermissionEditRequest> {
-    Json(McpPermissionEditRequest { action })
+async fn edit_mcp_default(
+    state: Arc<ServiceState>,
+    action: SecurityRuleAction,
+) -> Result<capsem_logger::PolicyMutationEvent, AppError> {
+    let route = MutationRoute {
+        name: "mcp_default_test",
+        target_kind: "mcp_default",
+        target_key: "default.mcp",
+        operation: "permission",
+    };
+    apply_policy_mutation(
+        &state,
+        &crate::tests::operator_actor(),
+        route,
+        move |edit, corp, actor| edit.set_mcp_default_permission(corp, action, actor),
+    )
+    .await
 }
 
 /// A plugin edit as a client sends it.
@@ -115,9 +131,9 @@ async fn every_edit_route_materializes_and_reloads_running_vms() {
     let (state, sessions, _env) = state_with_running_vms(&dir, &["push-vm"]);
     let session_dir = &sessions[0];
     // One IPC connection per mutation route below.
-    let process = spawn_fake_process_reload_ack(&uds_path(&state, "push-vm"), 3);
+    let process = spawn_fake_process_reload_ack(&uds_path(&state, "push-vm"), 2);
 
-    let _ = handle_mcp_default_edit(State(Arc::clone(&state)), permission(SecurityRuleAction::Block))
+    let _ = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
         .await
         .expect("mcp default edit");
     assert_eq!(
@@ -126,17 +142,8 @@ async fn every_edit_route_materializes_and_reloads_running_vms() {
         "the tightened MCP default must be in the running session's active policy"
     );
 
-    let _ = handle_mcp_tool_edit(
-        State(Arc::clone(&state)),
-        Path(("wiki".to_string(), "search".to_string())),
-        permission(SecurityRuleAction::Block),
-    )
-    .await
-    .expect("mcp tool edit");
-    let rules = active_policy(session_dir).user_rules.profiles.rules;
-    assert_eq!(rules["mcp_wiki_search_permission"].action, SecurityRuleAction::Block);
-
     let Json(plugin) = handle_plugin_update(
+        crate::tests::operator_actor(),
         State(Arc::clone(&state)),
         Path("dummy_pre_eicar".to_string()),
         block_plugin(Some(DetectionLevel::Critical)),
@@ -152,7 +159,7 @@ async fn every_edit_route_materializes_and_reloads_running_vms() {
         .await
         .expect("every mutation route must contact the running instance")
         .unwrap();
-    assert!(only_reloads(&received, 3), "each edit sends exactly one ReloadConfig");
+    assert!(only_reloads(&received, 2), "each edit sends exactly one ReloadConfig");
 }
 
 /// An edit the corp config owns is refused, and nothing is written or pushed.
@@ -169,6 +176,7 @@ async fn an_edit_of_a_corp_owned_setting_is_refused() {
     let settings_before = std::fs::read(dir.path().join("settings.toml")).unwrap();
 
     let error = handle_plugin_update(
+        crate::tests::operator_actor(),
         State(Arc::clone(&state)),
         Path("dummy_pre_eicar".to_string()),
         block_plugin(None),
@@ -209,7 +217,7 @@ async fn a_reload_acknowledging_another_active_policy_fails_the_push() {
         Box::pin(async move { reply })
     });
 
-    let error = handle_mcp_default_edit(State(Arc::clone(&state)), permission(SecurityRuleAction::Block))
+    let error = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
         .await
         .expect_err("an acknowledgement of another policy is not this edit applied");
     assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -249,7 +257,7 @@ async fn a_reload_ack_from_a_replaced_generation_cannot_update_its_broker() {
         }
     });
 
-    let error = handle_mcp_default_edit(State(Arc::clone(&state)), permission(SecurityRuleAction::Block))
+    let error = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
         .await
         .expect_err("a stale generation cannot publish into its replacement's broker");
     assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -301,11 +309,7 @@ async fn race_edit_b_against_held_edit_a(
         }
     });
 
-    let mut edit_a = tokio::spawn(handle_mcp_tool_edit(
-        State(Arc::clone(&state)),
-        Path(("wiki".to_string(), "search".to_string())),
-        permission(SecurityRuleAction::Block),
-    ));
+    let mut edit_a = tokio::spawn(edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Ask));
     tokio::select! {
         () = held.notified() => {}
         finished = &mut edit_a => panic!(
@@ -331,24 +335,14 @@ async fn race_edit_b_against_held_edit_a(
     active_policy(&sessions[0])
 }
 
-/// Two MCP edits: neither may be lost, and B's publication may not be
-/// acknowledged as A's.
+/// The second default edit wins, with each publication acknowledged in order.
 #[tokio::test]
-async fn concurrent_edits_keep_both_updates_and_their_own_acknowledgements() {
+async fn concurrent_default_edits_keep_their_own_acknowledgements() {
     let _env_lock = SETTINGS_ENV_LOCK.lock().await;
     let active = race_edit_b_against_held_edit_a(|state| {
-        tokio::spawn(async move {
-            handle_mcp_default_edit(State(state), permission(SecurityRuleAction::Block))
-                .await
-                .map(drop)
-        })
+        tokio::spawn(async move { edit_mcp_default(state, SecurityRuleAction::Block).await.map(drop) })
     })
     .await;
-    assert!(active
-        .user_rules
-        .profiles
-        .rules
-        .contains_key("mcp_wiki_search_permission"));
     assert_eq!(active.user_rules.default["mcp"].action, SecurityRuleAction::Block);
 }
 
@@ -358,17 +352,18 @@ async fn a_plugin_edit_is_serialized_with_a_concurrent_mcp_edit() {
     let _env_lock = SETTINGS_ENV_LOCK.lock().await;
     let active = race_edit_b_against_held_edit_a(|state| {
         tokio::spawn(async move {
-            handle_plugin_update(State(state), Path("dummy_pre_eicar".to_string()), block_plugin(None))
-                .await
-                .map(drop)
+            handle_plugin_update(
+                crate::tests::operator_actor(),
+                State(state),
+                Path("dummy_pre_eicar".to_string()),
+                block_plugin(None),
+            )
+            .await
+            .map(drop)
         })
     })
     .await;
-    assert!(active
-        .user_rules
-        .profiles
-        .rules
-        .contains_key("mcp_wiki_search_permission"));
+    assert_eq!(active.user_rules.default["mcp"].action, SecurityRuleAction::Ask);
     assert_eq!(active.plugins["dummy_pre_eicar"].mode, SecurityPluginMode::Block);
 }
 
@@ -385,7 +380,7 @@ async fn partial_apply_reaches_every_healthy_vm_and_names_the_failed_one() {
     std::fs::write(sessions[1].join("vm"), b"not a directory").unwrap();
     let healthy = spawn_fake_process_reload_ack(&uds_path(&state, "healthy-vm"), 1);
 
-    let error = handle_mcp_default_edit(State(Arc::clone(&state)), permission(SecurityRuleAction::Block))
+    let error = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Block)
         .await
         .expect_err("an edit that did not reach every running VM is not a success");
 
@@ -412,39 +407,17 @@ async fn an_edit_is_recorded_in_the_host_ledger() {
     let dir = tempfile::tempdir().unwrap();
     let (state, _, _env) = state_with_running_vms(&dir, &[]);
 
-    let Json(response) = handle_mcp_tool_edit(
-        State(Arc::clone(&state)),
-        Path(("wiki".to_string(), "search".to_string())),
-        permission(SecurityRuleAction::Ask),
-    )
-    .await
-    .expect("mcp tool edit");
+    let event = edit_mcp_default(Arc::clone(&state), SecurityRuleAction::Ask)
+        .await
+        .expect("mcp default edit");
 
-    let mutation = &response["mutation"];
-    assert_eq!(mutation["target_kind"], "mcp_tool");
-    assert_eq!(mutation["target_key"], "wiki/search");
+    let mutation = serde_json::to_value(event).unwrap();
+    assert_eq!(mutation["target_kind"], "mcp_default");
+    assert_eq!(mutation["target_key"], "default.mcp");
     assert_eq!(mutation["operation"], "permission");
     assert_eq!(mutation["affected_path"], "settings.toml");
-    assert_eq!(mutation["rule_id"], "profiles.rules.mcp_wiki_search_permission");
+    assert_eq!(mutation["rule_id"], "default.mcp");
     assert_ne!(mutation["old_hash"], mutation["new_hash"]);
     let settings = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
-    assert!(settings.contains("mcp_wiki_search_permission"), "{settings}");
-}
-
-/// A tool of an MCP server nobody declared cannot be given a permission.
-#[tokio::test]
-async fn a_tool_of_an_undeclared_server_is_refused() {
-    let _env_lock = SETTINGS_ENV_LOCK.lock().await;
-    let dir = tempfile::tempdir().unwrap();
-    let (state, _, _env) = state_with_running_vms(&dir, &[]);
-
-    let error = handle_mcp_tool_edit(
-        State(Arc::clone(&state)),
-        Path(("nowhere".to_string(), "search".to_string())),
-        permission(SecurityRuleAction::Allow),
-    )
-    .await
-    .expect_err("undeclared server");
-
-    assert_eq!(error.status, StatusCode::BAD_REQUEST);
+    assert!(settings.contains("[default.mcp]"), "{settings}");
 }

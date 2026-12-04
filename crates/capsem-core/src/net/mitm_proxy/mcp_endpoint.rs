@@ -63,7 +63,7 @@ fn env_duration_secs(key: &str, default_secs: u64) -> Duration {
 pub struct McpEndpointState {
     pub aggregator: AggregatorClient,
     builtin_ledger: Option<Arc<DbWriter>>,
-    builtin_servers: std::sync::RwLock<BTreeSet<String>>,
+    builtin_servers: BTreeSet<String>,
     policy: McpEndpointPolicy,
     pub inflight: Arc<tokio::sync::Semaphore>,
     pub timeouts: McpTimeouts,
@@ -108,7 +108,7 @@ impl McpEndpointState {
         Self {
             aggregator,
             builtin_ledger: None,
-            builtin_servers: std::sync::RwLock::new(BTreeSet::new()),
+            builtin_servers: BTreeSet::new(),
             policy: McpEndpointPolicy::Legacy {
                 security_rules,
                 plugin_policy,
@@ -134,7 +134,7 @@ impl McpEndpointState {
         Self {
             aggregator,
             builtin_ledger: None,
-            builtin_servers: std::sync::RwLock::new(BTreeSet::new()),
+            builtin_servers: BTreeSet::new(),
             policy: McpEndpointPolicy::Unified(policy),
             inflight,
             timeouts,
@@ -157,7 +157,7 @@ impl McpEndpointState {
             ),
             McpEndpointPolicy::Unified(policy) => {
                 let snapshot = policy.snapshot();
-                (Arc::clone(snapshot.security_rules()), Arc::clone(snapshot.plugins()))
+                (Arc::clone(snapshot.security_rules()), snapshot.plugins().clone())
             }
         }
     }
@@ -191,22 +191,12 @@ impl McpEndpointState {
     /// servers. Other endpoint users have no authority to write this ledger.
     pub fn with_builtin_ledger(mut self, ledger: Arc<DbWriter>, servers: BTreeSet<String>) -> Self {
         self.builtin_ledger = Some(ledger);
-        *self.builtin_servers.get_mut().expect("builtin server set poisoned") = servers;
+        self.builtin_servers = servers;
         self
     }
 
-    /// Replace the builtin server names after a refresh rebuilt the server list.
-    pub fn set_builtin_servers(&self, names: BTreeSet<String>) {
-        *self.builtin_servers.write().expect("builtin server set poisoned") = names;
-    }
-
     fn is_builtin_tool(&self, namespaced_tool: &str) -> bool {
-        parse_namespaced(namespaced_tool).is_some_and(|(server, _)| {
-            self.builtin_servers
-                .read()
-                .expect("builtin server set poisoned")
-                .contains(server)
-        })
+        parse_namespaced(namespaced_tool).is_some_and(|(server, _)| self.builtin_servers.contains(server))
     }
 
     /// Strip the reserved metadata from every tool result and record it only
@@ -274,7 +264,19 @@ impl McpEndpointState {
 
         let timeout = self.timeout_for_request(&req.method, param_str(req, "name")).await;
         match tokio::time::timeout(timeout, self.dispatch(req, timeout)).await {
-            Ok(response) => Some(response),
+            Ok(mut response) => {
+                // Adapt the decoded response in place to the advertised MCP
+                // 2024-11-05 shape. Legacy peers may reject the newer marker.
+                if let Some(result) = response
+                    .result
+                    .as_mut()
+                    .and_then(|result| result.as_object_mut())
+                    .filter(|result| result.get("resultType").is_some_and(|kind| kind == "complete"))
+                {
+                    result.remove("resultType");
+                }
+                Some(response)
+            }
             Err(_) => Some(JsonRpcResponse::err(
                 req.id.clone(),
                 -32000,

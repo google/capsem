@@ -41,11 +41,26 @@ MCP_TO_CLI: dict[str, str | tuple[None, str]] = {
     "capsem_vm_logs": "logs",
     "capsem_status": "status",
     "capsem_history": "history",
+    # Saved environment and catalog operations exposed through the gateway.
+    "capsem_environment_create": (None, "creates a saved environment through the gateway"),
+    "capsem_environment_get": (None, "reads a saved environment or an exact revision"),
+    "capsem_environment_list": (None, "lists saved environments visible to the caller"),
+    "capsem_environment_update": (None, "revises a saved environment through the gateway"),
+    "capsem_rule_get": (None, "reads an exact environment rule catalog definition"),
+    "capsem_rule_list": (None, "lists published environment rule definitions"),
+    "capsem_rule_search": (None, "searches the environment rule catalog"),
+    "capsem_skill_get": (None, "reads an exact environment skill catalog definition"),
+    "capsem_skill_list": (None, "lists published environment skill definitions"),
+    "capsem_skill_search": (None, "searches the environment skill catalog"),
     # MCP bridge
-    "capsem_mcp_servers": "mcp servers",
-    "capsem_mcp_tools": "mcp tools",
-    "capsem_mcp_call": "mcp call",
-    "capsem_mcp_refresh": "mcp refresh",
+    "capsem_mcp_list": (None, "published MCP template inventory"),
+    "capsem_mcp_search": (None, "published MCP template search"),
+    "capsem_mcp_get": (None, "exact published MCP template version and snapshot"),
+    "capsem_mcp_servers": (None, "live server inventory for one sandbox"),
+    "capsem_mcp_tool_list": (None, "live tool definitions for one sandbox MCP server"),
+    "capsem_mcp_tool_search": (None, "live tool search for one sandbox MCP server"),
+    "capsem_mcp_refresh": (None, "refreshes discovery for one sandbox MCP server"),
+    "capsem_mcp_tool_call": (None, "calls a tool through one sandbox MCP server"),
     # MCP-only: bridges / AI-caller helpers with no CLI analog
     "capsem_read_file": (
         None,
@@ -84,8 +99,6 @@ MCP_TO_CLI: dict[str, str | tuple[None, str]] = {
     "capsem_port_open": (None, "typed workload port control has no CLI command yet"),
     "capsem_port_list": (None, "typed workload port control has no CLI command yet"),
     "capsem_port_close": (None, "typed workload port control has no CLI command yet"),
-    "capsem_mcp_info": (None, "typed MCP readiness for AI callers"),
-    "capsem_mcp_default": (None, "MCP policy inspection for AI callers"),
     "capsem_network_create": "network create",
     "capsem_network_list": "network list",
     "capsem_network_inspect": "network inspect",
@@ -119,7 +132,9 @@ CLI_ONLY: dict[str, str] = {
     "version": "human CLI build metadata; MCP status reports typed gateway state",
     "assets status": "runtime asset diagnostics; MCP status includes aggregate asset health",
     "assets ensure": "local runtime asset repair; host MCP owns no asset download authority",
-    # MCP sub-namespace: not every entry has a tool
+    "requests info": "operator access to the full frozen approval review",
+    "requests list": "operator environment approval inbox",
+    "requests resolve": "operator decision or authenticated requester withdrawal",
 }
 
 

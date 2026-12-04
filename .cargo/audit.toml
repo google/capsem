@@ -13,6 +13,11 @@
 
 [advisories]
 ignore = [
+  # Upstream oci-client's standalone testcontainers dev dependency only.
+  # No product lockfile/runtime linkage; no maintained tar version exists.
+  # RELEASE.md 8.2 build-tool exception expires 2026-12-16 (OSV mirror).
+  "RUSTSEC-2026-0440",
+
   # --- glib VariantStrIter unsoundness (RUSTSEC-2024-0429) ---------------
   # Via webkit2gtk -> wry -> Tauri, and tray-icon/muda, on Linux: all pin
   # gtk-rs 0.18. We never use VariantStrIter. Leaves when Tauri moves on.
@@ -37,12 +42,10 @@ ignore = [
   "RUSTSEC-2025-0100",
   "RUSTSEC-2025-0098",
 
-  # --- zbus 5 split crates unmaintained (Tauri Linux plugins) -----------
-  # The stable Tauri 2 opener and single-instance plugins require zbus 5,
-  # whose names, variant and derive crates moved into zbus 6. These are
-  # maintenance notices, not reported vulnerabilities. No stable Tauri
-  # plugin release removes them; review by 2026-11-18 and drop when it does.
-  "RUSTSEC-2026-0371",
-  "RUSTSEC-2026-0370",
-  "RUSTSEC-2026-0372",
+  # chrono is absent from the product, OCI and Linux desktop Cargo graphs.
+  # serde_with 3.23/3.24 records its disabled optional chrono feature in all
+  # three lockfiles, which lockfile-only scanners cannot distinguish from an
+  # enabled dependency. Recheck this upstream metadata hold by 2026-12-21.
+  "RUSTSEC-2026-0543",
+
 ]

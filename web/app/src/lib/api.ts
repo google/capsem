@@ -1,7 +1,8 @@
 // Gateway API client. Token is module-scoped -- never in localStorage, DOM, logs, or URLs.
 
 import * as gateway from '@capsem/sdk/operations';
-import { Connections, CredentialGrants, HostLogSource, NetworkError, ServiceAvailability } from '@capsem/sdk';
+import { Connections, CredentialGrants, Environments, HostLogSource, Images, Mcps, NetworkError, Rules, ServiceAvailability, Skills, creationDeadlineMs } from '@capsem/sdk';
+import type { CatalogListOptions, CatalogSnapshot, EnvironmentListOptions, EnvironmentRevisionListOptions, EnvironmentRevisionReference, McpCatalogListResponse, RuleCatalogListResponse, SkillCatalogListResponse } from '@capsem/sdk';
 import type { AuthorizeGoogleRequest, CreateSessionGrantRequest } from '@capsem/sdk';
 import type { StopResponse, VmActionResponse, LogsResponse, VmStatsDetailResponse, EventBodiesResponse } from '@capsem/sdk';
 import type { ContainerStatusResponse, ImageListResponse, ImagePullResponse, CredentialInjectProvider, CredentialInjectResponse, CredentialStorage } from '@capsem/sdk';
@@ -31,10 +32,6 @@ import type {
   SettingsResponse,
 } from './types/settings';
 import type {
-  McpDefaultPermission,
-  McpServerInfo,
-  McpToolInfo,
-  ToolPermission,
   FileListResponse,
   FileContentResult,
   FileUploadResponse,
@@ -54,6 +51,134 @@ export function listSecurityAsks(vmId:string) {
 
 export function resolveSecurityAsk(vmId:string,askId:string,generation:string,decision:import('@capsem/sdk').SecurityAskDecision) {
   return _sdk.call(transport=>gateway.resolveSecurityAsk(transport,{id:vmId,ask_id:askId,body:{generation,decision}}),false);
+}
+
+export async function listEnvironmentRequests() {
+  return (await _sdk.call(transport => gateway.listRequests(transport, { pending_only: true }))).requests;
+}
+
+export function getEnvironmentRequest(id: string) {
+  return _sdk.call(transport => gateway.getRequestInfo(transport, { id }));
+}
+
+export function resolveEnvironmentRequest(id: string, body: import('@capsem/sdk').RequestResolveRequest) {
+  return _sdk.call(transport => gateway.resolveRequest(transport, { id, body }), false);
+}
+
+export function listSavedEnvironments(options: EnvironmentListOptions) {
+  return _sdk.call(transport => new Environments(transport).list(options));
+}
+
+export function getSavedEnvironment(id: string, signal: AbortSignal) {
+  return _sdk.call(transport => new Environments(transport).info(id, { signal }));
+}
+
+export function listEnvironmentPlugins(reference: EnvironmentRevisionReference | null, signal: AbortSignal) {
+  return _sdk.call(transport => new Environments(transport).plugins(reference, { signal }));
+}
+
+export function listEnvironmentRules(reference: EnvironmentRevisionReference, signal: AbortSignal) {
+  return _sdk.call(transport => new Environments(transport).rules(reference, { signal }));
+}
+
+export async function listSandboxMcpServers(id: string, signal: AbortSignal) {
+  const result = await _sdk.call(transport => gateway.listVmMcps(transport, { id }, { signal }));
+  if (result.vm_id !== id) throw new Error('Sandbox MCP inventory identity changed.');
+  return result;
+}
+
+export async function listSandboxMcpTools(id: string, server: string, signal: AbortSignal) {
+  const result = await _sdk.call(transport => gateway.listVmMcpTools(transport, { id, server_id: server }, { signal }));
+  if (result.vm_id !== id || result.server_id !== server) throw new Error('Sandbox MCP inventory identity changed.');
+  return result;
+}
+
+export function listEnvironmentCatalog(kind: 'skills' | 'rules' | 'mcp', options: CatalogListOptions) {
+  return _sdk.call<SkillCatalogListResponse | RuleCatalogListResponse | McpCatalogListResponse>(transport => {
+    if (kind === 'skills') return new Skills(transport).list(options);
+    if (kind === 'rules') return new Rules(transport).list(options);
+    return new Mcps(transport).list(options);
+  });
+}
+
+export function getPublishedSkill(id: string, version: string, catalog: CatalogSnapshot, signal: AbortSignal) {
+  return _sdk.call(transport => new Skills(transport).get(id, version, catalog, { signal }));
+}
+
+export function getPublishedRule(id: string, version: string, catalog: CatalogSnapshot, signal: AbortSignal) {
+  return _sdk.call(transport => new Rules(transport).get(id, version, catalog, { signal }));
+}
+
+export function getPublishedMcp(id: string, version: string, catalog: CatalogSnapshot, signal: AbortSignal) {
+  return _sdk.call(transport => new Mcps(transport).get(id, version, catalog, { signal }));
+}
+
+export async function environmentCatalogStatus(signal: AbortSignal) {
+  const status = await _sdk.call(transport => gateway.getHypervisorInfo(transport, { signal }));
+  return status.catalogs ?? [];
+}
+
+export function listSavedEnvironmentRevisions(id: string, options: EnvironmentRevisionListOptions) {
+  return _sdk.call(transport => new Environments(transport).listRevisions(id, options));
+}
+
+export function getSavedEnvironmentRevision(reference: EnvironmentRevisionReference, signal: AbortSignal) {
+  return _sdk.call(transport => new Environments(transport).revision(reference, { signal }));
+}
+
+export function validateSavedEnvironmentToml(reference: EnvironmentRevisionReference, toml: string, signal: AbortSignal) {
+  return _sdk.call(transport => new Environments(transport).validateToml(reference, toml, { signal }));
+}
+
+export function saveEnvironment(body: import('@capsem/sdk').EnvironmentCreateRequest,
+  base: import('@capsem/sdk').EnvironmentRevisionReference | null) {
+  return _sdk.call(transport => {
+    const environments = new Environments(transport);
+    return base ? environments.change(base.environment_id, { ...body, base_revision_id: base.revision_id }) : environments.create(body);
+  }, false);
+}
+
+export function archiveEnvironment(id: string, request: import('@capsem/sdk').EnvironmentArchiveRequest) {
+  return _sdk.call(transport => new Environments(transport).change(id, request), false);
+}
+
+export function checkSavedEnvironmentImageUpdate(reference: EnvironmentRevisionReference, signal: AbortSignal) {
+  return _sdk.call(async transport => {
+    const saved = await new Environments(transport).info(reference.environment_id, { signal });
+    if (saved.archived || saved.document.identity.revision_id !== reference.revision_id) {
+      throw new ApiError(409, 'The image update check requires the current active environment revision.');
+    }
+    const current = saved.document.specification.image ?? null;
+    const pin = /@(sha256:[0-9a-f]{64})$/;
+    if (!current || current.update_policy === 'pinned' || pin.test(current.reference)) {
+      return { current, available: null };
+    }
+    const pulled = await new Images(transport).pull(current.reference, { refresh: true, signal });
+    const digest = pin.exec(pulled.resolved)?.[1];
+    if (!digest || pulled.image !== current.reference) {
+      throw new ApiError(502, 'The image service returned a different image or an invalid digest.');
+    }
+    const available = digest === current.resolved_digest ? null : {
+      ...current, resolved_digest: digest, resolved_version: pulled.resolved_version ?? null,
+    };
+    return { current, available };
+  });
+}
+
+export function approveEnvironmentImageUpdate(id: string, request: import('@capsem/sdk').EnvironmentImageUpdateRequest) {
+  return _sdk.call(transport => new Environments(transport).change(id, request), false);
+}
+
+export function promoteEnvironment(id: string, request: import('@capsem/sdk').EnvironmentPromotionRequest) {
+  return _sdk.call(transport => new Environments(transport).promote(id, request), false);
+}
+
+export function applySavedEnvironment(id: string, request: import('@capsem/sdk').EnvironmentApplyRequest) {
+  return _sdk.call(transport => new Environments(transport).apply(id, request), false);
+}
+
+export function previewSavedEnvironmentApplication(id: string, request: import('@capsem/sdk').EnvironmentApplyPreviewRequest, signal: AbortSignal) {
+  return _sdk.call(transport => new Environments(transport).previewApplication(id, request, { signal }));
 }
 
 // -- Public getters --
@@ -316,6 +441,7 @@ async function _refreshToken(): Promise<boolean> {
     }
     _applyToken(token);
     _connected = true;
+    _connectEventWs();
     return true;
   } catch {
     _connected = false;
@@ -472,6 +598,12 @@ function emptyStatus(): StatusResponse {
 // -- VM lifecycle --
 
 export async function provisionVm(opts: ProvisionRequest): Promise<ProvisionResponse> {
+  if (opts.environment) {
+    return _sdk.call(async transport => {
+      const timeoutMs = await creationDeadlineMs(transport, opts);
+      return gateway.createVm(transport, { body: opts }, { timeoutMs });
+    }, false);
+  }
   return _sdk.call(transport => gateway.createVm(transport, { body: opts }));
 }
 
@@ -680,6 +812,9 @@ interface VmStateEvent {
 
 let _eventWs: WebSocket | null = null;
 const _vmStateCallbacks: ((payload: VmStateEvent) => void)[] = [];
+const _approvalCallbacks = new Set<{ changed: (id: string) => void; connected: () => void }>();
+const _environmentRequestCallbacks = new Set<{ changed: (id: string) => void; connected: () => void }>();
+const sessionUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function _connectEventWs() {
   if (_eventWs) return;
@@ -687,34 +822,56 @@ function _connectEventWs() {
   const wsBase = _baseUrl.replace(/^http/, 'ws');
   const evUrl = `${wsBase}/events?token=${_token}`;
   console.log('[api] events-ws connecting url=%s', evUrl.replace(/token=[^&]+/, 'token=***'));
-  _eventWs = new WebSocket(evUrl);
-  _eventWs.onopen = () => {
+  const ws = new WebSocket(evUrl);
+  _eventWs = ws;
+  ws.onopen = () => {
+    if (_eventWs !== ws) return;
     console.log('[api] events-ws connected');
+    for (const listener of _approvalCallbacks) listener.connected();
+    for (const listener of _environmentRequestCallbacks) listener.connected();
   };
-  _eventWs.onmessage = (ev) => {
+  ws.onmessage = (ev) => {
+    if (_eventWs !== ws) return;
     try {
       const msg = JSON.parse(ev.data as string);
       if (msg.type === 'vm-state-changed') {
         for (const cb of _vmStateCallbacks) cb(msg.payload);
+      } else if (msg.type === 'approval-pending' || msg.type === 'environment-requests-changed') {
+        const id: unknown = msg.payload?.id;
+        if (typeof id === 'string' && id !== '00000000-0000-0000-0000-000000000000' && sessionUuid.test(id)) {
+          const listeners = msg.type === 'approval-pending' ? _approvalCallbacks : _environmentRequestCallbacks;
+          for (const listener of listeners) listener.changed(id);
+        }
       }
     } catch {
       // Ignore malformed messages.
     }
   };
-  _eventWs.onerror = () => {
+  ws.onerror = () => {
     console.warn('[api] events-ws error');
   };
-  _eventWs.onclose = () => {
+  ws.onclose = () => {
+    if (_eventWs !== ws) return;
     console.log('[api] events-ws closed, reconnecting in 5s');
     _eventWs = null;
     // Auto-reconnect after 5s if still connected.
     if (_connected) {
-      setTimeout(async () => {
-        await _refreshToken();
-        _connectEventWs();
-      }, 5000);
+      setTimeout(() => { void _refreshToken(); }, 5000);
     }
   };
+}
+
+/** Refresh the named queue on an event and reconcile state when the feed opens. */
+export function onApprovalQueueChanged(changed: (id: string) => void, connected: () => void): () => void {
+  const listener = { changed, connected };
+  _approvalCallbacks.add(listener);
+  return () => { _approvalCallbacks.delete(listener); };
+}
+
+export function onEnvironmentRequestsChanged(changed: (id: string) => void, connected: () => void): () => void {
+  const listener = { changed, connected };
+  _environmentRequestCallbacks.add(listener);
+  return () => { _environmentRequestCallbacks.delete(listener); };
 }
 
 /** Subscribe to VM state change events. Returns an unsubscribe function. */
@@ -729,8 +886,8 @@ export function onVmStateChanged(cb: (payload: VmStateEvent) => void): () => voi
 // -- Settings --
 
 /** Load the merged settings tree (user + corp + defaults). */
-export async function getSettings(): Promise<SettingsResponse> {
-  const resp = await _get('/settings/info');
+export async function getSettings(signal?: AbortSignal): Promise<SettingsResponse> {
+  const resp = await _request('GET', '/settings/info', undefined, true, signal);
   return await resp.json();
 }
 
@@ -864,73 +1021,6 @@ export async function getCredentialBrokerInfo(): Promise<CredentialBrokerInfo> {
 
 export async function reloadCredentialBrokerStore(): Promise<CredentialBrokerInfo> {
   const resp = await _post('/plugins/credential_broker/credentials/reload', {});
-  return await resp.json();
-}
-
-// -- MCP --
-
-/** List configured MCP servers with tool counts (runtime). */
-export async function getMcpServers(): Promise<McpServerInfo[]> {
-  if (!_connected) return [];
-  try {
-    const resp = await _get('/mcp/servers/list');
-    return await resp.json();
-  } catch (err) {
-    if (isNetworkError(err)) return [];
-    throw err;
-  }
-}
-
-/** Read the default MCP tool permission and where it comes from. */
-export async function getMcpDefaultPermission(): Promise<McpDefaultPermission> {
-  const resp = await _get('/mcp/default/info');
-  return await resp.json();
-}
-
-/** List discovered MCP tools with their effective permission. */
-export async function getMcpTools(serverId: string): Promise<McpToolInfo[]> {
-  if (!_connected) return [];
-  try {
-    const resp = await _get(`/mcp/servers/${encodeURIComponent(serverId)}/tools/list`);
-    return await resp.json();
-  } catch (err) {
-    if (isNetworkError(err)) return [];
-    throw err;
-  }
-}
-
-/** Re-discover tools from an MCP server. */
-export async function refreshMcpTools(serverId: string): Promise<void> {
-  await _post(`/mcp/servers/${encodeURIComponent(serverId)}/refresh`);
-}
-
-/** Edit the default MCP tool permission in the user's settings.toml. */
-export async function updateMcpDefaultPermission(action: ToolPermission): Promise<void> {
-  await _patch('/mcp/default/edit', { action });
-}
-
-/** Edit one MCP tool's permission in the user's settings.toml. */
-export async function updateMcpToolPermission(
-  serverId: string,
-  toolId: string,
-  action: ToolPermission,
-): Promise<void> {
-  await _patch(
-    `/mcp/servers/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(toolId)}/edit`,
-    { action },
-  );
-}
-
-/** Call a built-in MCP file tool. */
-export async function callMcpTool(
-  serverId: string,
-  toolId: string,
-  args: Record<string, unknown>,
-): Promise<unknown> {
-  const resp = await _post(
-    `/mcp/servers/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(toolId)}/call`,
-    args,
-  );
   return await resp.json();
 }
 

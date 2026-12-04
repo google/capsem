@@ -188,10 +188,9 @@ graph TD
 
 ### User And Corp Rules
 
-Users customize policy with rules under `profiles.rules` in
-`~/.capsem/settings.toml` (the table name is the rule namespace; it does not
-select a VM profile); organizations add constraints with corp rules or
-referenced enforcement/Sigma files. Corp wins over the user.
+Users customize sandbox policy in **Settings → Environments**. Organizations
+add mandatory constraints with corporate rules or referenced enforcement and
+Sigma files. The examples below use standalone enforcement-pack syntax.
 
 ```toml
 [profiles.rules.allow_internal_http]

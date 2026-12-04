@@ -1,6 +1,85 @@
 use super::*;
 use tokio::io::AsyncWriteExt;
 
+#[tokio::test]
+async fn mcp_payload_json_expansion_fits_the_binary_control_envelope() {
+    let limit = crate::MCP_PAYLOAD_MAX_BYTES;
+    let dense_floats = serde_json::Value::Array(vec![serde_json::json!(0.0); limit / 4 - 64]);
+    let escaped = serde_json::json!({"content":"\0🧪\\\"".repeat(limit / 16 - 64)});
+    let mut nested = serde_json::json!({"content":"complete"});
+    for _ in 0..64 {
+        nested = serde_json::json!({"nested":nested});
+    }
+    for value in [dense_floats, escaped, nested] {
+        let mut external = crate::mcp_contracts::JsonRpcResponse::ok(Some(serde_json::json!(1)), value);
+        let json = crate::framing::encode_json_record(&external, limit).unwrap();
+        assert!(json.len() <= limit);
+        let response = AggregatorResponse {
+            id: 1,
+            body: AggregatorResult::CallResult {
+                result: external.result.take().unwrap(),
+            },
+        };
+        let mut encoded = Vec::new();
+        write_frame(&mut encoded, &response).await.unwrap();
+        assert!(encoded.len() - 4 <= MAX_FRAME_SIZE as usize);
+        let recovered: AggregatorResponse = read_frame(&mut encoded.as_slice()).await.unwrap().unwrap();
+        let (AggregatorResult::CallResult { result: before }, AggregatorResult::CallResult { result: after }) =
+            (response.body, recovered.body)
+        else {
+            panic!("unchanged call result")
+        };
+        assert!(before == after);
+    }
+}
+
+struct SerializationProbe<'a>(&'a std::sync::atomic::AtomicBool);
+impl Serialize for SerializationProbe<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.0.store(true, Ordering::Relaxed);
+        serializer.serialize_bool(true)
+    }
+}
+
+#[tokio::test]
+async fn oversized_aggregator_encoding_stops_before_visiting_later_fields() {
+    #[derive(Serialize)]
+    struct Message<'a> {
+        content: &'a str,
+        later: SerializationProbe<'a>,
+    }
+    let content = "x".repeat(MAX_FRAME_SIZE as usize + 1);
+    let visited = std::sync::atomic::AtomicBool::new(false);
+    let message = Message {
+        content: &content,
+        later: SerializationProbe(&visited),
+    };
+    let (mut writer, _reader) = tokio::io::duplex(128);
+    let error = write_frame(&mut writer, &message).await.unwrap_err();
+    assert!(error.downcast_ref::<AggregatorFrameTooLarge>().is_some());
+    assert!(
+        !visited.load(Ordering::Relaxed),
+        "oversized MCP encoding must stop before walking later fields"
+    );
+}
+
+#[tokio::test]
+async fn bounded_aggregator_encoder_preserves_existing_named_messagepack_wire_bytes() {
+    let message = AggregatorRequest {
+        id: 42,
+        method: AggregatorMethod::CallTool {
+            name: "server__tool".into(),
+            arguments: serde_json::json!({"text": "complete 🧪", "nested": [false, null, 1.25]}),
+            timeout_ms: Some(3000),
+        },
+    };
+    let expected = rmp_serde::to_vec_named(&message).unwrap();
+    let mut wire = Vec::new();
+    write_frame(&mut wire, &message).await.unwrap();
+    assert_eq!(&wire[..4], &(expected.len() as u32).to_be_bytes());
+    assert_eq!(&wire[4..], expected.as_slice());
+}
+
 /// Roundtrip helper: serialize to msgpack and back.
 fn msgpack_roundtrip<T: Serialize + for<'de> Deserialize<'de>>(val: &T) -> T {
     let bytes = rmp_serde::to_vec_named(val).unwrap();
@@ -49,32 +128,19 @@ fn request_shutdown_roundtrip() {
 }
 
 #[test]
-fn request_refresh_roundtrip() {
-    let req = AggregatorRequest {
+fn request_refresh_server_roundtrip() {
+    let request = AggregatorRequest {
         id: 10,
-        method: AggregatorMethod::Refresh {
-            servers: vec![McpServerDef {
-                name: "test".into(),
-                url: "https://mcp.example.com".into(),
-                command: None,
-                args: vec![],
-                env: Default::default(),
-                headers: Default::default(),
-                auth: None,
-                enabled: true,
-                source: "manual".into(),
-                pool_size: None,
-                pool_safe_tools: Vec::new(),
-            }],
+        method: AggregatorMethod::RefreshServer {
+            server_id: "fixture".into(),
         },
     };
-    let decoded = msgpack_roundtrip(&req);
-    if let AggregatorMethod::Refresh { servers } = decoded.method {
-        assert_eq!(servers.len(), 1);
-        assert_eq!(servers[0].name, "test");
-    } else {
-        panic!("expected Refresh");
-    }
+    let decoded = msgpack_roundtrip(&request);
+    assert_eq!(decoded.id, 10);
+    assert!(matches!(
+        decoded.method,
+        AggregatorMethod::RefreshServer { server_id } if server_id == "fixture"
+    ));
 }
 
 #[test]

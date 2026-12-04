@@ -161,9 +161,16 @@ fn symlinks_and_external_write_authority_never_admit() {
     for relative in ["", ".capsem", ".capsem/sessions", ".capsem/sessions/host.db"] {
         let (_root, home) = account();
         drop(current(&home, false));
-        let unsafe_path = home.join(relative);
+        let unsafe_path = if relative.is_empty() {
+            home.clone()
+        } else {
+            home.join(relative)
+        };
         std::fs::set_permissions(&unsafe_path, std::fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(admit_preinstall_host_schema(&home, Duration::from_secs(1)).is_err());
+        let error = admit_preinstall_host_schema(&home, Duration::from_secs(1)).unwrap_err();
+        let diagnostic = format!("{error:#}");
+        assert!(diagnostic.contains(&format!("{unsafe_path:?}")), "{diagnostic}");
+        assert!(diagnostic.contains("group/other write authority"), "{diagnostic}");
         assert_eq!(
             std::fs::metadata(unsafe_path).unwrap().permissions().mode() & 0o777,
             0o777

@@ -43,10 +43,10 @@ fn verify_matches_when_ours() {
 #[test]
 fn verify_detects_version_mismatch() {
     let mut h = Hello::ours("capsem-process-old", "");
-    h.version = 7;
+    h.version = crate::PROTOCOL_VERSION - 1;
     let err = verify(&h).unwrap_err();
     assert!(
-        matches!(err, HandshakeError::Version { ours, peer: 7, .. } if ours == crate::PROTOCOL_VERSION),
+        matches!(err, HandshakeError::Version { ours, peer, .. } if ours == crate::PROTOCOL_VERSION && peer == h.version),
         "{err:?}"
     );
     let msg = err.to_string();

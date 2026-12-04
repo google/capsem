@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from .schema import Schema, schema_order
-from .typescript import HEADER, render_models
+from .typescript import HEADER, render_exports, render_models
 
 
 def expression(schema: Schema) -> str:
@@ -14,6 +14,8 @@ def expression(schema: Schema) -> str:
     if schema.ref is not None:
         return f"z.lazy(() => {schema.ref.rsplit('/', 1)[1]}Schema)"
     if schema.one_of is not None:
+        if len(schema.one_of) == 1:
+            return expression(schema.one_of[0])
         return "z.union([" + ", ".join(expression(member) for member in schema.one_of) + "])"
     if isinstance(schema.type, list):
         kind = next(kind for kind in schema.type if kind != "null")
@@ -68,5 +70,5 @@ def render_validators(schemas: dict[str, Schema]) -> dict[str, str]:
         body = f"z.enum({name})" if schema.enum is not None else expression(schema)
         files[name + ".ts"] = HEADER + "\n".join(imports) + f"\n\nexport const {name}Schema: z.ZodType<{name}> = {body};\n"
         exports.append(f'export {{{name}Schema}} from "./{name}.js";')
-    files["index.ts"] = HEADER + "\n".join(exports) + "\n"
+    files.update(render_exports(exports))
     return files

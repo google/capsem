@@ -175,6 +175,11 @@ pub fn write_runtime_limits() {
     let mcp_startup_timeout_seconds = mcp_integer("startup_timeout_seconds", 300);
     let mcp_worker_queue_capacity = mcp_integer("worker_queue_capacity", 65_536);
     let mcp_builtin_peers_per_session = mcp_integer("builtin_peers_per_session", 16);
+    let mcp_request_id_max_bytes = mcp_integer("request_id_max_bytes", 65_536);
+    let mcp_payload_max_bytes = mcp_integer("payload_max_bytes", 8 * 1024 * 1024);
+    if mcp_payload_max_bytes <= 6 * mcp_request_id_max_bytes + 512 {
+        panic!("runtime limits: MCP payload must fit an escaped correlation ID and error envelope");
+    }
     let terminal_limits = config["terminal"]
         .as_table()
         .expect("terminal limits table")
@@ -193,7 +198,10 @@ pub fn write_runtime_limits() {
             output
         });
     let approval_limits = super::approval_limits::render(&config);
+    let agent_access_limits = super::agent_access_limits::render(&config);
     let update_limits = super::update_limits::render(&config);
+    let environment_limits = super::environment_limits::render(&config);
+    let catalog_limits = super::catalog_limits::render(&config);
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
     std::fs::write(
         format!("{out_dir}/runtime_limits.rs"),
@@ -211,6 +219,10 @@ pub fn write_runtime_limits() {
              pub const MCP_WORKER_QUEUE_CAPACITY: usize = {mcp_worker_queue_capacity};\n\
              /// Approved first-party tool peers for one VM generation.\n\
              pub const MCP_BUILTIN_PEERS_PER_SESSION: usize = {mcp_builtin_peers_per_session};\n\
+             /// MCP correlation ID byte bound; excludes tool content.\n\
+             pub const MCP_REQUEST_ID_MAX_BYTES: usize = {mcp_request_id_max_bytes};\n\
+             /// Shared usable external MCP JSON-RPC message byte ceiling.\n\
+             pub const MCP_PAYLOAD_MAX_BYTES: usize = {mcp_payload_max_bytes};\n\
              /// Live and retiring traffic grants allowed during connection replacement.\n\
              pub const NETWORK_TRAFFIC_GRANT_CAPACITY: usize = {traffic_grant_capacity};\n\
              /// Minimum descriptor budget for a network-facing process.\n\
@@ -260,7 +272,7 @@ pub fn write_runtime_limits() {
              /// Retry delay after an image catalog failure.\n\
              pub const CACHE_IMAGE_CATALOG_RETRY_SECONDS: u64 = {cache_image_catalog_retry_seconds};\n\
              /// Catalog keys admitted to one cache-verification request.\n\
-             pub const CACHE_IMAGE_VERIFICATION_BATCH_KEYS: usize = {cache_image_verification_batch_keys};\n{terminal_limits}{approval_limits}{update_limits}"
+             pub const CACHE_IMAGE_VERIFICATION_BATCH_KEYS: usize = {cache_image_verification_batch_keys};\n{terminal_limits}{approval_limits}{agent_access_limits}{update_limits}{environment_limits}{catalog_limits}"
         ),
     )
     .expect("runtime limits: write generated constants");

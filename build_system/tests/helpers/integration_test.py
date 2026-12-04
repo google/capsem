@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import http.client
 import json
 import os
 import re
@@ -239,6 +240,16 @@ def _kill_dev_service() -> None:
         SERVICE_SOCKET.unlink()
 
 
+def _gateway_status(run_dir: Path, method: str, path: str, *, timeout: float) -> int:
+    token = (run_dir / "gateway.token").read_text().strip()
+    port = int((run_dir / "gateway.port").read_text())
+    if not token or not 1 <= port <= 65535:
+        raise ValueError("invalid integration gateway readiness files")
+    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
+        connection.request(method, path, headers={"Authorization": f"Bearer {token}"})
+        return connection.getresponse().status
+
+
 def _wait_for_service_ready(
     proc: subprocess.Popen,
     *,
@@ -246,35 +257,23 @@ def _wait_for_service_ready(
     log_path: Path,
     timeout_secs: float = 15.0,
     poll_interval: float = 0.2,
-    run_cmd=subprocess.run,
+    gateway_status=_gateway_status,
     sleep=time.sleep,
     monotonic=time.monotonic,
 ) -> None:
-    """Wait for the service socket to answer, honoring idempotent startup.
+    """Wait for authenticated gateway requests, honoring idempotent startup.
 
     `capsem-service` intentionally exits 0 when a compatible peer wins a
-    startup race. The integration harness must keep probing the socket in that
+    startup race. The integration harness must keep probing the gateway in that
     case instead of treating a clean early exit as failure.
     """
     deadline = monotonic() + timeout_secs
     clean_early_exit = False
     while monotonic() < deadline:
         if service_socket.exists():
-            # Socket alone isn't enough -- wait for /list to respond.
-            r = run_cmd(
-                [
-                    "curl",
-                    "-s",
-                    "--unix-socket",
-                    str(service_socket),
-                    "--max-time",
-                    "2",
-                    "http://localhost/list",
-                ],
-                capture_output=True,
-            )
-            if r.returncode == 0:
-                return
+            with contextlib.suppress(OSError, ValueError, http.client.HTTPException):
+                if gateway_status(service_socket.parent, "GET", "/stats", timeout=2) == 200:
+                    return
         if proc.poll() is not None:
             if proc.returncode != 0:
                 raise RuntimeError(
@@ -457,15 +456,14 @@ def run_vm(binary: str, assets_dir: str) -> tuple[bool, int]:
         stop_process(mock_proc)
         mock_proc = None
 
-        stopped = subprocess.run(
-            ["curl", "-fsS", "--unix-socket", str(SERVICE_SOCKET),
-             "-X", "POST", f"http://localhost/vms/{session_id}/stop"],
-            capture_output=True, text=True, timeout=30,
-        )
-        if stopped.returncode != 0:
-            print(f"{RED}FAIL: could not stop retained integration session{RESET}")
-            print(_bounded_tail(stopped.stdout + stopped.stderr))
-            return False, stopped.returncode
+        try:
+            stopped = _gateway_status(INTEGRATION_RUN_DIR, "POST", f"/vms/{session_id}/stop", timeout=30)
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            print(f"{RED}FAIL: could not stop retained integration session: {type(error).__name__}{RESET}")
+            return False, 1
+        if not 200 <= stopped < 300:
+            print(f"{RED}FAIL: gateway refused to stop retained integration session (HTTP {stopped}){RESET}")
+            return False, 1
 
         exit_code = proc.returncode
         if proc.stdout.strip():

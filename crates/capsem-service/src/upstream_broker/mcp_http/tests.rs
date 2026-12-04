@@ -29,10 +29,10 @@ async fn upstream() -> Upstream {
         axum::routing::any(move |request: Request<Body>| {
             let captured = captured.clone();
             async move {
-                captured
-                    .lock()
-                    .unwrap()
-                    .push((request.method().clone(), request.headers().clone()));
+                let (parts, body) = request.into_parts();
+                // Wait for the upload before replying, as an upstream consuming the request would.
+                body.collect().await.expect("complete upstream request body");
+                captured.lock().unwrap().push((parts.method, parts.headers));
                 let mut response = Response::new(Body::from("upstream-response"));
                 response.headers_mut().insert(
                     MCP_ADMISSION_HEADER,
@@ -97,11 +97,77 @@ fn remote_request(method: Method, url: &str) -> reqwest::Request {
 }
 
 #[tokio::test]
+async fn environment_mcp_broker_requires_http_policy_and_the_exact_enabled_endpoint() {
+    use capsem_config::environment::{EnvironmentMcpPermissions, EnvironmentSpecification};
+    use capsem_core::environment::EnvironmentPolicyInputs;
+    let upstream = upstream().await;
+    let boot: EnvironmentSpecification = toml::from_str(&format!(
+        "name='mcp-test'\n[mcps.servers.assigned]\nkind='remote'\nurl='{}'\n[mcps.servers.assigned.headers]\nX-Workspace='approved'",
+        upstream.url,
+    )).unwrap();
+    let request = || {
+        let mut request = remote_request(Method::POST, &upstream.url);
+        request
+            .headers_mut()
+            .insert("x-workspace", HeaderValue::from_static("caller-value"));
+        request
+    };
+    let policy = |boot, live, corporate| {
+        let active =
+            ActivePolicyFile::from_environment(&EnvironmentPolicyInputs::new(boot, live, corporate), None).unwrap();
+        BrokerPolicy::new("environment".into(), Arc::new(active.compile_runtime().unwrap()))
+    };
+    let corporate = SettingsFile::default();
+    let (client, publisher, authority, task) =
+        capability(policy(&boot, &boot, &corporate), McpHttpRole::Aggregator).await;
+    assert_eq!(client.execute(request()).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert!(upstream.requests.lock().unwrap().is_empty());
+    let mut boot = boot.clone();
+    boot.access.custom.insert(
+        "local-fixture".into(),
+        toml::from_str("name='Allow local fixture'\naction='allow'\nmatch='http.host == \"127.0.0.1\"'").unwrap(),
+    );
+    publisher.send(policy(&boot, &boot, &corporate)).unwrap();
+    assert_eq!(client.execute(request()).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(upstream.requests.lock().unwrap()[0].1["x-workspace"], "approved");
+    assert_eq!(
+        client
+            .execute(remote_request(
+                Method::POST,
+                &format!("{}?unexpected=true", upstream.url)
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN,
+    );
+    let corporate_block =
+        toml::from_str("[corp.rules.remote]\nname='block-fixture'\naction='block'\nmatch='http.host == \"127.0.0.1\"'")
+            .unwrap();
+    publisher.send(policy(&boot, &boot, &corporate_block)).unwrap();
+    assert_eq!(client.execute(request()).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let mut live = boot.clone();
+    live.mcps.permissions.insert(
+        "assigned".into(),
+        EnvironmentMcpPermissions {
+            enabled: false,
+            ..Default::default()
+        },
+    );
+    publisher.send(policy(&boot, &live, &corporate)).unwrap();
+    assert_eq!(client.execute(request()).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(upstream.requests.lock().unwrap().len(), 1);
+    authority.revoke();
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn configured_capability_owns_destination_and_credentials_and_retires_independently() {
     let _lock = crate::tests::SETTINGS_ENV_LOCK.lock().await;
     let first = upstream().await;
     let second = upstream().await;
     let store = capsem_credentials::CredentialStore::global();
+    store.clear_for_test();
     let first_ref = store
         .inject(
             capsem_credentials::CredentialProvider::Mcp,
@@ -168,6 +234,7 @@ async fn configured_capability_owns_destination_and_credentials_and_retires_inde
     );
     other_authority.revoke();
     other_task.await.unwrap();
+    store.clear_for_test();
 }
 
 #[tokio::test]
@@ -317,7 +384,7 @@ async fn broker_bounds_request_bodies_even_when_the_worker_skips_client_validati
         .header(MCP_SERVER_HEADER, "assigned")
         .body(http_body_util::Full::new(bytes::Bytes::from(vec![
             0;
-            capsem_proto::MCP_FRAME_MAX_SIZE
+            capsem_proto::MCP_PAYLOAD_MAX_BYTES
                 + 1
         ])))
         .unwrap();
@@ -327,8 +394,84 @@ async fn broker_bounds_request_bodies_even_when_the_worker_skips_client_validati
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert!(upstream.requests.lock().unwrap().is_empty());
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(&upstream.url)
+        .header(MCP_SERVER_HEADER, "assigned")
+        .body(http_body_util::Full::new(bytes::Bytes::from(
+            vec![0; capsem_proto::MCP_PAYLOAD_MAX_BYTES],
+        )))
+        .unwrap();
+    let response = tokio::time::timeout(Duration::from_secs(2), sender.send_request(request))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(upstream.requests.lock().unwrap().len(), 1);
+    let empty = serde_json::json!({"jsonrpc":"2.0","method":"tools/call","params":{"text":""}});
+    let overhead = serde_json::to_vec(&empty).unwrap().len();
+    let body = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc":"2.0", "method":"tools/call", "id":"\0".repeat(capsem_proto::MCP_REQUEST_ID_MAX_BYTES),
+        "params":{"text":"x".repeat(capsem_proto::MCP_PAYLOAD_MAX_BYTES - overhead)}
+    }))
+    .unwrap();
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(&upstream.url)
+        .header(MCP_SERVER_HEADER, "assigned")
+        .body(http_body_util::Full::new(bytes::Bytes::from(body)))
+        .unwrap();
+    let response = tokio::time::timeout(Duration::from_secs(2), sender.send_request(request))
+        .await
+        .unwrap()
+        .unwrap();
+    let status = response.status();
+    let reply = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "maximum correlation must not shrink usable content: {}",
+        String::from_utf8_lossy(&reply)
+    );
+    assert_eq!(upstream.requests.lock().unwrap().len(), 2);
     authority.revoke();
     task.await.unwrap();
     driver.abort();
     let _ = driver.await;
+}
+
+#[tokio::test]
+async fn environment_policy_published_bytes_control_the_native_builtin_broker() {
+    use capsem_core::environment::EnvironmentPolicyInputs;
+    let upstream = upstream().await;
+    let directory = tempfile::tempdir().unwrap();
+    let boot: capsem_config::environment::EnvironmentSpecification = toml::from_str("name='development'\n[access.custom.loopback]\nname='Loopback'\naction='allow'\nmatch='http.host == \"127.0.0.1\"'").unwrap();
+    let publish = |live: &capsem_config::environment::EnvironmentSpecification, corporate: &SettingsFile| {
+        let active =
+            ActivePolicyFile::from_environment(&EnvironmentPolicyInputs::new(&boot, live, corporate), None).unwrap();
+        let published = crate::active_policy::publish_active_policy(directory.path(), &active).unwrap();
+        assert_eq!(std::fs::read(&published.path).unwrap(), published.bytes);
+        assert_eq!(
+            published.digest,
+            capsem_core::net::policy_config::active_policy_digest(&published.bytes)
+        );
+        published.broker_policy()
+    };
+    let allowed = publish(&boot, &SettingsFile::default());
+    let (client, publisher, authority, task) = capability(allowed, McpHttpRole::Builtin).await;
+    let request = || reqwest::Client::new().get(&upstream.url).build().unwrap();
+    assert_eq!(client.execute(request()).await.unwrap().status(), StatusCode::OK);
+    let mut live = boot.clone();
+    live.access.custom.get_mut("loopback").unwrap().action = capsem_config::SecurityRuleAction::Block;
+    publisher.send_replace(publish(&live, &SettingsFile::default()));
+    assert_eq!(client.execute(request()).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let corporate: SettingsFile = toml::from_str("[corp.rules.mandatory]\nname='mandatory'\naction='block'\nmatch='http.host == \"127.0.0.1\"'\n[environment_plugins.utf8_guard]\nmode='block'\n[environment_plugins.utf8_guard.options]\ninbound=false\noutbound=true").unwrap();
+    publisher.send_replace(publish(&boot, &corporate));
+    assert_eq!(client.execute(request()).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(upstream.requests.lock().unwrap().len(), 1);
+    authority.revoke();
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap();
 }

@@ -52,6 +52,18 @@ fn image_only_flags_do_not_mix_with_plain_create() {
     }
 }
 
+#[test]
+fn following_automatic_image_updates_requires_a_saved_environment_and_no_clone_source() {
+    let revision = "00000000-0000-4000-8000-000000000001@00000000-0000-4000-8000-000000000002";
+    let valid = ["capsem", "create", "--follow-image-updates", "--environment", revision];
+    let Commands::Session(SessionCommands::Create(args)) = Cli::parse_from(valid).command.unwrap() else {
+        panic!("expected Create")
+    };
+    assert!(args.follow_image_updates && args.environment.is_some());
+    assert!(Cli::try_parse_from(["capsem", "create", "--follow-image-updates"]).is_err());
+    assert!(Cli::try_parse_from(valid.into_iter().chain(["--from", "source"])).is_err());
+}
+
 mod against_the_service {
     use super::super::*;
     use crate::client::tests::fake_service::FakeService;
@@ -75,7 +87,15 @@ mod against_the_service {
     #[tokio::test]
     async fn create_asks_for_what_was_given_and_leaves_the_rest_to_the_service() {
         let service = FakeService::start();
-        service.route("POST", "/vms/create", 200, created("vm-1"));
+        let selection = json!({"id":"vm-1","generation":null,"running":false,"environment":null});
+        service
+            .route(
+                "GET",
+                "/vms/keep/readiness",
+                200,
+                json!({"selection":selection,"startup_timeout_seconds":0}),
+            )
+            .route("POST", "/vms/create", 200, created("vm-1"));
 
         create(
             &service.client,
@@ -102,6 +122,7 @@ mod against_the_service {
             json!({"name": "keep", "ram_mb": 2048, "cpus": 3, "persistent": true})
         );
         assert_eq!(bodies[2]["persistent"], true, "a clone keeps its source's state");
+        assert_eq!(bodies[2]["expected_source"], selection);
     }
 
     #[tokio::test]
@@ -195,8 +216,15 @@ mod against_the_service {
         let service = FakeService::start();
         let mut sandbox = capsem_api::SandboxInfo::new("vm-1".into(), 1, capsem_api::VmLifecycleState::Running, true);
         sandbox.name = Some("vm-1".into());
+        let selection = json!({"id":"vm-1","generation":null,"running":false,"environment":null});
         service
             .route("GET", "/vms/list", 200, json!({"sandboxes": [sandbox]}))
+            .route(
+                "GET",
+                "/vms/vm-1/readiness",
+                200,
+                json!({"selection":selection,"startup_timeout_seconds":0}),
+            )
             .route(
                 "POST",
                 "/vms/vm-1/fork",
@@ -228,7 +256,8 @@ mod against_the_service {
             json!({
                 "name": "img-1",
                 "description": "eval snapshot",
-                "labels": {"suite": "eval", "tier": "fast"}
+                "labels": {"suite": "eval", "tier": "fast"},
+                "expected": selection
             })
         );
     }

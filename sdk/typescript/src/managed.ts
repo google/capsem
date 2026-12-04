@@ -1,10 +1,10 @@
 import * as api from './operations/index.js';
 import * as models from './models/index.js';
+import {creationDeadlineMs} from './readiness.js';
 import {createDeadlineMs} from './execution.js';
+import {UUID_V4} from './identity.js';
 import {HttpError, Transport, type CallOptions} from './transport.js';
 import {VM} from './vm.js';
-
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function wait(ms: number, signal: AbortSignal, wake: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -62,11 +62,12 @@ export class ManagedSession {
 
   /** @internal */
   static async open(transport: Transport, request: models.ProvisionRequest, options: CallOptions): Promise<ManagedSession> {
+    const timeoutMs = await creationDeadlineMs(transport, request, options);
     const scope = new ManagedSession(transport, request, options);
     if (options.signal?.aborted) throw options.signal.reason;
     options.signal?.addEventListener('abort', scope.#abort, {once: true});
     scope.#creation = api.createVm(transport, {body: request}, {
-      signal: scope.#requests.signal, timeoutMs: options.timeoutMs ?? createDeadlineMs(transport.timeoutMs),
+      signal: scope.#requests.signal, timeoutMs,
     }).finally(() => {scope.#creationDone = true;});
     scope.#renewal = scope.#maintain().catch((error: unknown) => {
       if (!scope.#closing) scope.#fail(error, models.ManagedSessionOutcome.FAILED);
@@ -75,7 +76,7 @@ export class ManagedSession {
       const response = await Promise.race([scope.#creation, scope.#ended]);
       scope.#session(response);
       if (scope.#failed) throw scope.#failure;
-      scope.#vm = VM.bind(transport, response.id, response.name, request.container != null);
+      scope.#vm = VM.bind(transport, response.id, response.name, request.attach === true || request.container != null ? true : request.environment != null || request.from != null ? undefined : false);
       return scope;
     } catch (error) {
       await scope.#join(options.signal?.aborted ? models.ManagedSessionOutcome.CANCELLED : models.ManagedSessionOutcome.FAILED, false);

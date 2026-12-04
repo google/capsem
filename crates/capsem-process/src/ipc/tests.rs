@@ -12,7 +12,9 @@ mod publications;
 mod reload;
 mod streams;
 mod write_file;
-use capsem_proto::mcp_aggregator::{AggregatorClient, AggregatorResponse, AggregatorResult, AggregatorServerStatus};
+use capsem_proto::mcp_aggregator::{
+    AggregatorClient, AggregatorResponse, AggregatorResult, AggregatorServerStatus, McpServerRefreshOutcome,
+};
 use capsem_proto::mcp_contracts::McpToolDef;
 use classification::{classify_ipc_message, IpcAction};
 use tokio::io::AsyncWriteExt;
@@ -131,7 +133,7 @@ impl Dispatcher {
         let plugins = BTreeMap::new();
         let model_endpoints = capsem_core::net::policy_config::ModelEndpointRegistry::default();
         let security_rules = Arc::new(std::sync::RwLock::new(Arc::new(rule_set.clone())));
-        let plugin_policy = Arc::new(std::sync::RwLock::new(Arc::new(plugins.clone())));
+        let plugin_policy = Arc::new(std::sync::RwLock::new(plugins.clone().into()));
         let proxy_policy = capsem_core::net::proxy_engine::ProxyPolicyHandle::new(
             capsem_core::net::proxy_engine::ProxyPolicySnapshot::new(
                 initial_digest,
@@ -176,7 +178,15 @@ impl Dispatcher {
                             timeout_secs: None,
                         }],
                     },
-                    capsem_proto::mcp_aggregator::AggregatorMethod::Refresh { .. } => AggregatorResult::Ok { ok: true },
+                    capsem_proto::mcp_aggregator::AggregatorMethod::RefreshServer { server_id } => {
+                        AggregatorResult::ServerRefresh {
+                            outcome: if server_id == "fixture" {
+                                McpServerRefreshOutcome::Refreshed
+                            } else {
+                                McpServerRefreshOutcome::NotConfigured
+                            },
+                        }
+                    }
                     capsem_proto::mcp_aggregator::AggregatorMethod::CallTool { name, arguments, .. } => {
                         AggregatorResult::CallResult {
                             result: serde_json::json!({"tool": name, "arguments": arguments}),
@@ -193,7 +203,7 @@ impl Dispatcher {
             capsem_core::net::mitm_proxy::McpEndpointState::new(
                 aggregator.clone(),
                 Arc::clone(&security_rules),
-                Arc::clone(&plugin_policy),
+                plugin_policy.clone(),
                 Arc::new(tokio::sync::Semaphore::new(4)),
                 capsem_core::net::mitm_proxy::McpTimeouts::from_env(),
             )
@@ -243,8 +253,6 @@ impl Dispatcher {
             Arc::clone(&self.net_state),
             Arc::clone(&self.mcp_runtime),
             self.runtime_source.clone(),
-            None,
-            HashMap::new(),
             Arc::clone(&self.ready),
         ))
     }
@@ -652,15 +660,17 @@ async fn negotiated_dispatcher_covers_stream_jobs_queries_and_lifecycle() {
     ));
     dispatcher.fail_mcp_list_tools.store(false, Ordering::Relaxed);
     service_tx
-        .send(ServiceToProcess::McpRefreshTools { id: 24 })
+        .send(ServiceToProcess::McpRefreshServer {
+            id: 24,
+            server_id: "fixture".into(),
+        })
         .await
         .unwrap();
     assert!(matches!(
         service_rx.recv().await.unwrap(),
-        ProcessToService::McpRefreshResult {
+        ProcessToService::McpServerRefreshResult {
             id: 24,
-            success: true,
-            error: None,
+            outcome: McpServerRefreshOutcome::Refreshed,
         }
     ));
     service_tx
@@ -668,6 +678,7 @@ async fn negotiated_dispatcher_covers_stream_jobs_queries_and_lifecycle() {
             id: 25,
             namespaced_name: "fixture__echo".to_string(),
             arguments_json: r#"{"text":"hello"}"#.to_string(),
+            caller: Some("operator".into()),
         })
         .await
         .unwrap();

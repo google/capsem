@@ -17,7 +17,13 @@ def test_isolated_corp_input_only_changes_child_environment(monkeypatch, tmp_pat
     captured = []
     proc = SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda **_: 0)
     monkeypatch.setattr(helper.subprocess, 'Popen', lambda *_, **kwargs: (captured.append(kwargs['env']) or proc))
-    monkeypatch.setattr(helper, 'Transport', lambda **_: SimpleNamespace(request=lambda *a, **kw: (200, b'{}'), close=lambda: None))
+    def version_request(method, path, *, timeout):
+        assert (method, path, timeout) == ('GET', '/version', 2)
+        return 200, {}, b'{"version":"fixture"}'
+
+    monkeypatch.setattr(
+        helper, 'Transport', lambda **_: SimpleNamespace(request=version_request, close=lambda: None)
+    )
     service = helper.ServiceInstance(sign_binaries=False, isolated_corp_config=isolated)
     service.uds_path.touch()
     try:

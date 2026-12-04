@@ -11,6 +11,9 @@ use crate::events::{
     ToolResponseEntry,
 };
 use crate::schema;
+
+pub(crate) struct QueryDeadlineGuard<'a>(&'a std::sync::atomic::AtomicU64);
+
 mod columns;
 mod file_events;
 
@@ -101,7 +104,7 @@ const MODEL_CALL_COLUMNS_TAIL: &str = "model, process_name, pid,
 /// Parse a model_calls row into (id, ModelCall). Column order must match MODEL_CALL_COLUMNS.
 fn read_model_call_row(row: &Row<'_>) -> rusqlite::Result<(i64, ModelCall)> {
     let ts_str: String = row.get(1)?;
-    let timestamp = humantime::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
+    let timestamp = capsem_foundation::time::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
     let id: i64 = row.get(0)?;
 
     Ok((
@@ -184,11 +187,17 @@ pub fn validate_select_only(sql: &str) -> Result<(), String> {
 pub struct DbReader {
     conn: Connection,
     sync: schema_sync::SyncState,
+    query_deadline: rawquery::QueryDeadline,
 }
 
 impl DbReader {
     pub(crate) fn connection(&self) -> &Connection {
         &self.conn
+    }
+
+    #[cfg(test)]
+    pub(crate) fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.conn
     }
 
     /// Every host event in database-owned insertion order.
@@ -230,7 +239,7 @@ impl DbReader {
 
         let rows = stmt.query_map(params![limit as i64], |row| {
             let ts_str: String = row.get(0)?;
-            let timestamp = humantime::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
+            let timestamp = capsem_foundation::time::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
             let decision_str: String = row.get(3)?;
 
             Ok(NetEvent {
@@ -373,7 +382,7 @@ impl DbReader {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![pattern, limit as i64], |row| {
             let ts_str: String = row.get(0)?;
-            let timestamp = humantime::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
+            let timestamp = capsem_foundation::time::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
             let decision_str: String = row.get(3)?;
             Ok(NetEvent {
                 event_id: row.get(25)?,
@@ -496,7 +505,7 @@ impl DbReader {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![limit as i64], |row| {
             let ts_str: String = row.get(0)?;
-            let timestamp = humantime::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
+            let timestamp = capsem_foundation::time::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
             Ok(ExecEvent {
                 event_id: row.get(7)?,
                 timestamp,
@@ -523,7 +532,7 @@ impl DbReader {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![limit as i64], |row| {
             let ts_str: String = row.get(0)?;
-            let timestamp = humantime::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
+            let timestamp = capsem_foundation::time::parse_rfc3339(&ts_str).unwrap_or(SystemTime::UNIX_EPOCH);
             Ok(AuditEvent {
                 event_id: row.get(15)?,
                 timestamp,

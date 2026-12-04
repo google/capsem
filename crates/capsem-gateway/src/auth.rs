@@ -12,6 +12,9 @@ use tracing::{info, warn};
 
 use crate::AppState;
 
+mod delegated;
+mod query;
+
 /// Classify the shape of an authorization header for diagnostic logs. Never
 /// returns token bytes -- only the structural shape -- so it's safe to log
 /// at info level without leaking secrets.
@@ -216,10 +219,9 @@ pub fn request_names_loopback_host<B>(req: &Request<B>) -> bool {
 
 /// `/vms/{id}/stream`, the one WebSocket control route a browser opens.
 fn is_stream_path(path: &str) -> bool {
-    matches!(
-        path.trim_start_matches('/').split('/').collect::<Vec<_>>().as_slice(),
-        ["vms", id, "stream"] if !id.is_empty()
-    )
+    path.strip_prefix("/vms/")
+        .and_then(|path| path.strip_suffix("/stream"))
+        .is_some_and(|id| crate::stream::validate_vm_id(id).is_ok())
 }
 
 /// `/vms/{id}/surface/` and its `launch.js`: the static launcher of a VM's
@@ -237,7 +239,7 @@ fn is_surface_launcher_path(path: &str) -> bool {
 /// routes except `GET /health` and the surface launcher.
 pub async fn auth_middleware(
     State(state): State<Arc<AppState>>,
-    req: Request<axum::body::Body>,
+    mut req: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
     if !request_names_loopback_host(&req) {
@@ -249,31 +251,60 @@ pub async fn auth_middleware(
             .into_response();
     }
 
+    for (name, value) in req.headers_mut().iter_mut() {
+        if name == http::header::AUTHORIZATION {
+            value.set_sensitive(true);
+        }
+    }
+
+    let query_denied = query::canonicalize(&mut req, &state.token).is_err();
     // Health check and the static surface launcher are unauthenticated.
     let path = req.uri().path();
-    if req.method() == http::Method::GET && (path == "/" || path == "/health" || is_surface_launcher_path(path)) {
+    if !query_denied
+        && req.method() == http::Method::GET
+        && (path == "/" || path == "/health" || is_surface_launcher_path(path))
+    {
         return next.run(req).await;
     }
 
-    let header_valid = req
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| token_matches(t, &state.token));
+    let delegated_denied = if query_denied {
+        true
+    } else {
+        match delegated::authenticate(&state, req.headers()).await {
+            Ok(true) => {
+                if req.uri().path() == "/events" {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        axum::Json(serde_json::json!({"error": "operator authority required"})),
+                    )
+                        .into_response();
+                }
+                // Streams retain their authenticated service tunnel. Every other
+                // delegated request goes to the service for target authorization.
+                return if is_stream_path(req.uri().path()) {
+                    next.run(req).await
+                } else {
+                    crate::proxy::handle_proxy(State(state), req).await
+                };
+            }
+            Ok(false) => false,
+            Err(StatusCode::UNAUTHORIZED) => true,
+            Err(status) => return (status, "delegated authority unavailable").into_response(),
+        }
+    };
 
-    // For WebSocket paths: allow ?token= query param as fallback
-    // (browser WebSocket API cannot set custom headers).
-    // Only the "token" param is recognized; all others are dropped.
-    let query_valid = !header_valid
-        && (path == "/events" || is_stream_path(path))
+    let header_valid = !delegated_denied
         && req
-            .uri()
-            .query()
-            .and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix("token=")))
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
             .is_some_and(|t| token_matches(t, &state.token));
 
-    if header_valid || query_valid {
+    if header_valid {
+        if let Some(value) = req.headers_mut().get_mut(http::header::AUTHORIZATION) {
+            value.set_sensitive(true);
+        }
         next.run(req).await
     } else {
         let shape = classify_auth_header(req.headers().get("authorization"));

@@ -51,25 +51,78 @@ pub fn load_settings_file(path: &Path) -> Result<SettingsFile, String> {
 /// would inline the referenced rules and then refuse them as duplicates on
 /// the next load. `None` when the file does not exist.
 pub fn load_settings_document(path: &Path) -> Result<Option<SettingsFile>, String> {
-    let content = match std::fs::read_to_string(path) {
-        Ok(content) => content,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("failed to read {}: {}", path.display(), e)),
-    };
+    read_settings_content(path)?
+        .map(|content| parse_settings_document(path, &content))
+        .transpose()
+}
+
+fn read_settings_content(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("failed to read {}: {}", path.display(), e)),
+    }
+}
+
+fn parse_settings_document(path: &Path, content: &str) -> Result<SettingsFile, String> {
     // One parse: polled routes load this file on every request. A retired MCP
     // key fails the typed parse (`McpConfig` denies unknown fields), so the
     // untyped look that names it runs only to explain a failure.
-    let mut file: SettingsFile = match toml::from_str(&content) {
+    let mut file: SettingsFile = match toml::from_str(content) {
         Ok(file) => file,
         Err(error) => {
-            reject_retired_mcp_policy_keys(path, &content)?;
-            reject_retired_ai_setting_ids_in_content(&path.display().to_string(), &content)?;
+            reject_retired_mcp_policy_keys(path, content)?;
+            reject_retired_ai_setting_ids_in_content(&path.display().to_string(), content)?;
             return Err(format!("failed to parse {}: {}", path.display(), error));
         }
     };
     reject_retired_ai_setting_id_keys(&path.display().to_string(), file.settings.keys())?;
     migrate_setting_ids(&mut file);
-    Ok(Some(file))
+    Ok(file)
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(super) enum LocalSettingsError {
+    #[error("{} contains the retired [profiles.rules] table. Recreate the rules in Settings → Environments, then remove the legacy table.", .0.display())]
+    RetiredProfileRules(std::path::PathBuf),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+fn reject_retired_profile_rules(path: &Path, content: &str) -> Result<(), LocalSettingsError> {
+    // A TOML key must occur literally or use a quoted escape. Keep the usual
+    // settings load to one parse, and inspect the table when either is possible.
+    if (content.contains("profiles") || content.contains('\\'))
+        && toml::from_str::<toml::Table>(content).is_ok_and(|root| {
+            root.get("profiles")
+                .and_then(toml::Value::as_table)
+                .is_some_and(|table| table.contains_key("rules"))
+        })
+    {
+        return Err(LocalSettingsError::RetiredProfileRules(path.to_owned()));
+    }
+    Ok(())
+}
+
+/// Named environments use their own workload policy, but a launch must still
+/// report a legacy inline user rule table before proceeding.
+pub fn check_local_settings_transition() -> Result<(), String> {
+    if let Some(path) = settings_config_path() {
+        if let Some(content) = read_settings_content(&path)? {
+            reject_retired_profile_rules(&path, &content).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn load_local_settings_document(path: &Path) -> Result<Option<SettingsFile>, LocalSettingsError> {
+    read_settings_content(path)
+        .map_err(LocalSettingsError::Invalid)?
+        .map(|content| {
+            reject_retired_profile_rules(path, &content)?;
+            parse_settings_document(path, &content).map_err(LocalSettingsError::Invalid)
+        })
+        .transpose()
 }
 
 /// Merge a document's referenced rule files and validate the result, as a
@@ -83,14 +136,22 @@ fn resolve_settings_document(path: &Path, mut file: SettingsFile) -> Result<Sett
     }
     file.validate_metadata_contract()
         .map_err(|e| format!("failed to validate {}: {e}", path.display()))?;
+    crate::environment::validate_corporate_catalog_sources(&file)?;
     Ok(file)
 }
 
-/// Load the user's settings.toml and reject the sections only corp.toml may
-/// define. Every registry setting id is the user's; see `ownership`.
+/// Load the user's settings.toml with referenced rules and ownership checks.
 pub fn load_local_settings_file(path: &Path) -> Result<SettingsFile, String> {
-    let file = load_settings_file(path)?;
-    validate_settings_toml_contract(&file).map_err(|e| format!("failed to validate {}: {e}", path.display()))?;
+    resolve_local_settings_file(path).map_err(|error| error.to_string())
+}
+
+fn resolve_local_settings_file(path: &Path) -> Result<SettingsFile, LocalSettingsError> {
+    let Some(document) = load_local_settings_document(path)? else {
+        return Ok(SettingsFile::default());
+    };
+    let file = resolve_settings_document(path, document).map_err(LocalSettingsError::Invalid)?;
+    validate_settings_toml_contract(&file)
+        .map_err(|error| LocalSettingsError::Invalid(format!("failed to validate {}: {error}", path.display())))?;
     Ok(file)
 }
 
@@ -98,6 +159,9 @@ pub fn load_local_settings_file(path: &Path) -> Result<SettingsFile, String> {
 /// `path` -- referenced rule files merged, the settings contract held -- and
 /// write it whole. Returns the merged view the next load will see.
 pub fn write_local_settings_document(path: &Path, document: &SettingsFile) -> Result<SettingsFile, String> {
+    if !document.profiles.rules.is_empty() {
+        return Err(LocalSettingsError::RetiredProfileRules(path.to_owned()).to_string());
+    }
     let resolved = resolve_settings_document(path, document.clone())?;
     validate_settings_toml_contract(&resolved).map_err(|e| format!("failed to validate {}: {e}", path.display()))?;
     write_settings_file(path, document)?;
@@ -313,8 +377,14 @@ fn managed_session_policy_from_paths(
     capsem_config::ManagedSessionPolicy::resolve(user.as_ref(), corp.as_ref())
 }
 
-/// Corp constraints from every available path (system + user-provisioned).
-/// First path wins per-key (/etc/capsem/corp.toml overrides ~/.capsem/corp.toml).
+/// Enforcement-only corporate reads. Local UI/user settings do not select
+/// catalog authority; a broken corporate file remains an error.
+pub fn load_corp_policy_files() -> Result<SettingsFile, String> {
+    policy_files_from_paths(None, &corp_config_paths()).map(|(_, corporate)| corporate)
+}
+
+/// Corporate UI view, retaining the warning-and-empty fallback for repair.
+/// First path wins per key; enforcement uses `load_corp_policy_files`.
 pub fn load_corp_files() -> SettingsFile {
     merge_corp_files(corp_config_paths().into_iter().filter_map(|path| {
         load_settings_file(&path)
@@ -339,6 +409,25 @@ fn merge_corp_files(files: impl IntoIterator<Item = SettingsFile>) -> SettingsFi
         // Image policy: first non-None wins, and replaces the user's.
         if corp.images.is_none() && file.images.is_some() {
             corp.images = file.images;
+        }
+        // Each catalog is independent; the first declared corporate source
+        // wins for that kind, without erasing lower-priority unrelated kinds.
+        if let Some(sources) = file.catalogs {
+            let target = corp.catalogs.get_or_insert_with(Default::default);
+            if target.skills.is_none() {
+                target.skills = sources.skills;
+            }
+            if target.rules.is_none() {
+                target.rules = sources.rules;
+            }
+            if target.mcp.is_none() {
+                target.mcp = sources.mcp;
+            }
+        }
+        if let Some(plugins) = file.environment_plugins {
+            corp.environment_plugins
+                .get_or_insert_with(Default::default)
+                .merge_first_wins(plugins);
         }
         if corp.managed_sessions.is_none() {
             corp.managed_sessions = file.managed_sessions;
@@ -385,13 +474,22 @@ pub fn can_write_corp_settings() -> bool {
 // ---------------------------------------------------------------------------
 
 /// Load the unified settings response (tree + issues) in one call.
-pub fn load_settings_response() -> super::types::SettingsResponse {
-    let (settings, corp) = load_settings_and_corp_files();
+pub fn load_settings_response() -> Result<super::types::SettingsResponse, String> {
+    let settings = match settings_config_path().as_deref().map(resolve_local_settings_file) {
+        Some(Ok(file)) => file,
+        Some(Err(error @ LocalSettingsError::RetiredProfileRules(_))) => return Err(error.to_string()),
+        Some(Err(error)) => {
+            tracing::warn!(%error, "local settings");
+            SettingsFile::default()
+        }
+        None => SettingsFile::default(),
+    };
+    let corp = load_corp_files();
     let resolved = super::resolver::resolve_settings(&settings, &corp);
-    super::types::SettingsResponse {
+    Ok(super::types::SettingsResponse {
         tree: super::tree::build_settings_tree(&resolved),
         issues: super::lint::config_lint(&resolved),
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -428,7 +526,9 @@ pub(super) fn batch_update_settings_json_inner(
     }
 
     let settings_path = settings_config_path().ok_or("HOME not set")?;
-    let mut settings_file = load_settings_document(&settings_path)?.unwrap_or_default();
+    let mut settings_file = load_local_settings_document(&settings_path)
+        .map_err(|error| error.to_string())?
+        .unwrap_or_default();
     // Every corp file locks what it sets, not only the first: an edit an
     // overriding corp value would silently undo is refused instead. An
     // unreadable corp file refuses the edit rather than being skipped.
@@ -443,9 +543,7 @@ pub(super) fn batch_update_settings_json_inner(
     let mut errors = Vec::new();
     for (id, value) in changes {
         if id.starts_with("policy.") {
-            errors.push(format!(
-                "unknown setting: {id}; use profiles.rules, corp.rules, ai.<provider>.rules, or rule_files"
-            ));
+            errors.push(format!("unknown setting: {id}; edit rules in Settings → Environments"));
             continue;
         }
 

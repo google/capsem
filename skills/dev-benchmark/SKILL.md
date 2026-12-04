@@ -166,9 +166,16 @@ service/gateway topology drift. `unmeasured` is debt that may only shrink;
 `internal` is a one-entry ratchet, not an easy exemption for new routes.
 
 For every route in `measured`, the `routes` collector records sequential warm
-and cold latency plus a 16-client kept-alive load window for both the service
-UDS and authenticated gateway. The load window emits raw concurrent latency,
-aggregate RPS, and CPU samples. Mutation and external-state routes remain in
+and cold latency plus a 16-client kept-alive load window through the actual
+service-owned, authenticated gateway. The load window emits raw concurrent
+latency, aggregate RPS, and separate gateway/downstream-service CPU samples.
+The historical `service.*` series measured anonymous public-UDS ingress and is
+retired: gateway timings include authentication and forwarding and must never
+be labeled service-only latency. The route-health gate uses the same ingress.
+Contention archive format 0.3.0 measures authenticated gateway reads during
+environment revision commits and records the observed write overlap. Its
+writer differs from the legacy default-permission writer in 0.2.0. Both CPU
+owners retain separate measurements and their existing ceilings. Mutation and external-state routes remain in
 the explicit debt inventory until their owning fixture can replay them safely.
 
 ## Benchmarks that are still pytest
@@ -195,3 +202,16 @@ changing guest categories, storage/rootfs attribution, or protocol deltas.
 - `just bench criterion` after touching MITM, SSE, JSON-RPC, DNS, the
   interpreters, or the logger's write path
 - the lifecycle and fork suites after boot, teardown, image or VirtioFS changes
+
+
+### Product stream measurements
+
+The stream collector delegates framing and authentication to the host-only
+`capsem-bench-rs stream-probe`, using the product Rust SDK over the owned gateway.
+Its explicit bearer is passed only in `CAPSEM_BENCH_GATEWAY_BEARER`.
+`terminal.edit_projection_ms` measures an editable-line update reaching the
+terminal display projection; `terminal.output_completion_seconds` waits for a
+unique command-output marker, and `terminal.projection_bytes` counts projected
+payload bytes. These replace incomparable v1 `terminal.keystroke_echo_ms` and
+`terminal.output_mbps` measurements, which assumed raw PTY output. Exec retains
+its verified 100 MiB raw stdout transfer and exact successful, untruncated exit.

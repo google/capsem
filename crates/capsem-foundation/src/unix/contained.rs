@@ -213,7 +213,7 @@ where
     bits.try_into().expect("Unix permission bits fit mode_t")
 }
 
-fn check_component(name: &OsStr) -> io::Result<()> {
+pub(super) fn check_component(name: &OsStr) -> io::Result<()> {
     let bytes = name.as_bytes();
     if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&b'/') || bytes.contains(&0) {
         return Err(io::Error::new(
@@ -320,12 +320,18 @@ impl ContainedDir {
         })
     }
 
+    /// Create a child directory, failing if its name is already occupied.
+    pub fn create_dir(&self, name: &OsStr, mode: u32) -> io::Result<()> {
+        check_component(name)?;
+        mkdirat(Some(self.fd.as_raw_fd()), name, permission_mode(mode)).map_err(Into::into)
+    }
+
     /// Descend into a child, creating it first when absent.
     pub fn descend_or_create(&self, name: &OsStr, mode: u32) -> io::Result<Self> {
-        check_component(name)?;
-        match mkdirat(Some(self.fd.as_raw_fd()), name, permission_mode(mode)) {
-            Ok(()) | Err(Errno::EEXIST) => {}
-            Err(error) => return Err(error.into()),
+        match self.create_dir(name, mode) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
         self.descend(name)
     }
@@ -455,6 +461,32 @@ impl ContainedDir {
         check_component(to_name)?;
         renameat(Some(self.fd.as_raw_fd()), name, Some(to.fd.as_raw_fd()), to_name)?;
         Ok(())
+    }
+
+    /// Move a child atomically if the destination name is absent.
+    #[cfg(target_os = "linux")]
+    pub fn rename_to_if_absent(&self, name: &OsStr, to: &ContainedDir, to_name: &OsStr) -> io::Result<()> {
+        check_component(name)?;
+        check_component(to_name)?;
+        let name = std::ffi::CString::new(name.as_bytes())?;
+        let to_name = std::ffi::CString::new(to_name.as_bytes())?;
+        // The paths are single NUL-terminated components and both directory
+        // descriptors remain owned. Call Linux directly for static musl guests.
+        let result = unsafe {
+            nix::libc::syscall(
+                nix::libc::SYS_renameat2,
+                self.fd.as_raw_fd(),
+                name.as_ptr(),
+                to.fd.as_raw_fd(),
+                to_name.as_ptr(),
+                nix::libc::RENAME_NOREPLACE,
+            )
+        };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 
     /// Make `to_name` below `to` a second name for the regular file `name`.

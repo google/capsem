@@ -196,19 +196,18 @@ def test_wait_assets_settled_polls_the_asset_status_route() -> None:
     assert client.paths == ["/assets/status", "/assets/status"]
 
 
-def test_settings_rule_replaces_only_its_own_table(tmp_path: Path) -> None:
+def test_settings_rule_updates_only_its_own_rule_in_the_referenced_pack(tmp_path: Path) -> None:
     grant = '[images]\nsources = ["127.0.0.1:5000"]\nadmit = ["127.0.0.1:5000"]\n'
     (tmp_path / "settings.toml").write_text(grant)
     write_settings_rule(tmp_path, "block_example", action="ask", match='http.host == "example.com"')
     write_settings_rule(tmp_path, "block_example", action="block", match='http.host == "example.com"')
     write_settings_rule(tmp_path, "other", action="allow", match="true")
 
-    text = (tmp_path / "settings.toml").read_text()
-    assert text.startswith(grant)
-    assert text.count("[profiles.rules.block_example]") == 1
-    settings = tomllib.loads(text)
-    assert settings["images"]["sources"] == ["127.0.0.1:5000"]
-    assert settings["profiles"]["rules"] == {
+    settings = tomllib.loads((tmp_path / "settings.toml").read_text())
+    assert settings["images"] == tomllib.loads(grant)["images"]
+    assert "profiles" not in settings
+    pack = tomllib.loads((tmp_path / settings["rule_files"]["enforcement"]).read_text())
+    assert pack["profiles"]["rules"] == {
         "block_example": {
             "name": "block_example",
             "action": "block",
@@ -258,3 +257,30 @@ def test_registry_entry_has_the_current_shape_and_manifest_pins(tmp_path: Path) 
 
     bare = registry_entry(run, "bare-id", "bare-name", assets_dir=assets, overlay=False)
     assert not (Path(bare["session_dir"]) / "system").exists()
+
+
+@pytest.mark.parametrize("first", [
+    (403, {}, b'{"error":"forbidden"}'), (200, {}, b'not-json'),
+    (200, {}, b'{}'), (200, {}, b'{"version":0}'), (200, {}, b'{"version":""}'),
+])
+def test_start_uses_successful_named_bootstrap_probe(monkeypatch: pytest.MonkeyPatch, first) -> None:
+    from types import SimpleNamespace
+
+    service = service_helper.ServiceInstance(sign_binaries=False)
+    service.uds_path.touch()
+    replies = [first, (200, {}, b'{"version":"0.7.3"}')]
+    calls = []
+
+    def request(method, path, **_kwargs):
+        calls.append((method, path))
+        return replies.pop(0)
+
+    monkeypatch.setattr(service_helper, "Transport", lambda **_kwargs: SimpleNamespace(request=request, close=lambda: None))
+    monkeypatch.setattr(service_helper.subprocess, "Popen", lambda *_args, **_kwargs: SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(service_helper.time, "sleep", lambda _: None)
+    try:
+        service.start()
+        assert calls == [("GET", "/version"), ("GET", "/version")]
+    finally:
+        service.proc = None
+        service.stop()

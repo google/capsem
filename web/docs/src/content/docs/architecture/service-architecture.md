@@ -295,14 +295,11 @@ policy digest) before the route returns.
 | PATCH | `/plugins/{plugin_id}/edit` | Set one plugin's mode or detection level |
 | GET | `/plugins/credential_broker/credentials/info` | Credential broker store and brokered activity, no raw secrets |
 | POST | `/plugins/credential_broker/credentials/reload` | Retry the durable credential store |
-| GET | `/mcp/info` | MCP server count and built-in `local` server state |
-| GET | `/mcp/servers/list` | Configured MCP servers |
-| GET | `/mcp/default/info` | Default MCP tool permission |
-| PATCH | `/mcp/default/edit` | Set the default MCP tool permission |
-| GET | `/mcp/servers/{server_id}/tools/list` | Tools for one MCP server, with effective permissions |
-| POST | `/mcp/servers/{server_id}/refresh` | Rediscover one server's tools in every running VM |
-| PATCH | `/mcp/servers/{server_id}/tools/{tool_id}/edit` | Allow, ask, or block one MCP tool |
-| POST | `/mcp/servers/{server_id}/tools/{tool_id}/call` | Call one MCP tool through a running VM |
+| GET | `/mcps/list` | Published MCP templates from the configured catalog |
+| GET | `/vms/{id}/mcps` | MCP servers applied to one running sandbox |
+| GET | `/vms/{id}/mcps/{server_id}/tools` | Live definitions from one configured server |
+| POST | `/vms/{id}/mcps/{server_id}/refresh` | Refresh one configured server's discovery |
+| POST | `/vms/{id}/mcps/{server_id}/tools/{tool_id}/call` | Call a tool through the selected sandbox's policy |
 
 ### Service, Settings, Corp
 

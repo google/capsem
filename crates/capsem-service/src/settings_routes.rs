@@ -9,34 +9,39 @@ pub(super) async fn handle_reload_config(
     let mutation = state.policy_mutation.begin().await;
     let reloaded = push_policy_to_running_instances(&state, &mutation).await?;
     state.invalidate_plugin_policy_cache();
+    crate::environment_routes::refresh_catalog_sources(&state).await;
     drop(mutation);
     Ok(Json(serde_json::json!({ "success": true, "reloaded": reloaded })))
 }
 
 /// GET /settings/info -- unified settings tree + issues.
-pub(super) async fn handle_get_settings() -> Json<serde_json::Value> {
-    let resp = capsem_core::net::policy_config::load_settings_response();
-    Json(serde_json::to_value(resp).unwrap_or_default())
+pub(super) async fn handle_get_settings() -> Result<Json<serde_json::Value>, AppError> {
+    let resp = capsem_core::net::policy_config::load_settings_response()
+        .map_err(|error| AppError::new(StatusCode::BAD_REQUEST, error))?;
+    Ok(Json(serde_json::to_value(resp).unwrap_or_default()))
 }
 
 /// PATCH /settings/edit -- batch-update settings and return the refreshed tree.
 pub(super) async fn handle_save_settings(
+    _actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Json(raw): Json<HashMap<String, serde_json::Value>>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    _actor.require_operator()?;
     let _mutation = state.policy_mutation.begin().await;
     capsem_core::net::policy_config::batch_update_settings_json(&raw)
         .map_err(|e| AppError::new(StatusCode::BAD_REQUEST, e))?;
     state.invalidate_plugin_policy_cache();
-    let resp = capsem_core::net::policy_config::load_settings_response();
-    Ok(Json(serde_json::to_value(resp).unwrap_or_default()))
+    handle_get_settings().await
 }
 
 /// PUT /corp/edit -- apply corporate config from URL or inline TOML.
 pub(super) async fn handle_corp_config(
+    _actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Json(payload): Json<CorpConfigRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    _actor.require_operator()?;
     use capsem_core::net::policy_config::corp_provision;
     let _mutation = state.policy_mutation.begin().await;
     let capsem_dir = capsem_foundation::paths::capsem_home_opt()
@@ -59,6 +64,7 @@ pub(super) async fn handle_corp_config(
     }
 
     state.invalidate_plugin_policy_cache();
+    crate::environment_routes::refresh_catalog_sources(&state).await;
 
     Ok(Json(json!({ "success": true })))
 }
@@ -92,13 +98,14 @@ pub(super) fn corp_info_value() -> Result<serde_json::Value, AppError> {
 
 /// POST /corp/validate -- validate corporate config from URL or inline TOML without installing it.
 pub(super) async fn handle_corp_validate(
+    _actor: crate::caller_auth::AuthenticatedActor,
     Json(payload): Json<CorpConfigRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    _actor.require_operator()?;
     use capsem_core::net::policy_config::corp_provision;
 
     if let Some(source) = &payload.source {
-        let client = reqwest::Client::new();
-        corp_provision::fetch_corp_config(&client, source)
+        corp_provision::fetch_corp_config(source)
             .await
             .map_err(|e| AppError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
     } else if let Some(toml_content) = &payload.toml {
@@ -116,8 +123,10 @@ pub(super) async fn handle_corp_validate(
 
 /// POST /corp/reload -- refresh/re-read the corp overlay and reload running VMs.
 pub(super) async fn handle_corp_reload(
+    _actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    _actor.require_operator()?;
     use capsem_core::net::policy_config::corp_provision;
 
     let capsem_dir = capsem_foundation::paths::capsem_home_opt()

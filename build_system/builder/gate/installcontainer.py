@@ -1,18 +1,8 @@
-"""The privileged systemd container the install proof runs inside.
+"""Start the systemd container for Debian packaging and real-guest proof.
 
-Two host facts decide what this container can prove, and both were buried in
-the middle of a 270-line recipe. On Linux with `/dev/kvm` and
-`/dev/vhost-vsock` it boots a real guest and the glow-up is complete; without
-them the run is a Linux packaging proof only, and saying which one happened is
-the difference between a passing gate and a meaningful one.
-
-Device names, timeouts, and the container's identity are `[install]` in
-`config/gate.toml`.
-
-Rosetta is checked twice on purpose. A privileged systemd container has
-removed Colima's binfmt registration before now, and that breaks every later
-x86 build on the machine rather than only this run -- so the second check
-attributes the damage to the thing that caused it.
+`[install]` configures required VM devices, timeouts, and container identity.
+Rosetta is checked before and after startup because a privileged container
+can remove Colima's binfmt registration.
 """
 
 from __future__ import annotations
@@ -28,6 +18,7 @@ from . import host, installimage
 from .content import InstallContent, SelectedInstallContent
 from .docker import Docker, Mount
 from .errors import GateError
+from .installfixture import InstallFixture, PreviewInstallFixture, fixture_environment
 from .proc import Runner
 from .productschema import InstallConfig
 
@@ -111,6 +102,16 @@ class InstallContainer:
         self._rosetta_required = False
         self._runtime_user_devices: tuple[str, ...] = ()
         self.boots_a_guest = False
+        self._release_fixture: InstallFixture | PreviewInstallFixture | None = None
+
+    def require_release_fixture(self, *, preview: PreviewInstallFixture | None = None) -> InstallFixture | PreviewInstallFixture:
+        """Select the HTTPS fixture for the installed proof being run."""
+        self._release_fixture = preview or InstallFixture.require(self._settings, self._config.root)
+        return self._release_fixture
+
+    def release_fixture_environment(self) -> dict[str, str]:
+        installed = self._config.environment.install_proof.installed
+        return fixture_environment(self._release_fixture, installed)
 
     # -- host capability ---------------------------------------------------
 
@@ -157,6 +158,9 @@ class InstallContainer:
     def start(self, *, options: list[str]) -> None:
         self._runner.note("Starting systemd container...")
         image = installimage.require_local_image(self._runner, self._config)
+        fixture = self._release_fixture
+        if fixture:
+            options = [*options, *fixture.options()]
         # A stable name plus a preemptive removal is what recovers from a
         # predecessor that died before its own cleanup -- a cargo SIGTERM under
         # a Colima OOM, for instance.
@@ -186,10 +190,13 @@ class InstallContainer:
                 ),
                 *self._content_mounts(),
                 *(Mount.generated(str(path), str(path)) for path in self._inputs),
+                *(fixture.mounts() if fixture else ()),
             ],
             sleep=self._sleep,
         )
         claim_owned_paths(self._docker, self.name, self._settings)
+        if fixture:
+            fixture.install(self._docker, self.name, self._settings.guest_user.name)
 
     def verify_vm_device_access(self) -> None:
         if self.boots_a_guest:

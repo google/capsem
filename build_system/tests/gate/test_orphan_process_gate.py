@@ -436,18 +436,28 @@ def test_a_process_from_this_checkout_is_ours() -> None:
     assert ORPHANS._from_this_tree(ours, ROOT)
 
 
-def test_a_process_from_a_worktrees_shared_cargo_root_is_ours(tmp_path: Path) -> None:
+@pytest.mark.parametrize("link_at", ["cargo", "target"])
+def test_a_process_from_a_worktrees_shared_cargo_root_is_ours(
+    tmp_path: Path,
+    link_at: str,
+) -> None:
     checkout = tmp_path / "checkout"
-    shared = tmp_path / "shared-cargo"
-    (checkout / "cache" / "target").mkdir(parents=True)
-    (shared / "debug").mkdir(parents=True)
-    (checkout / "cache" / "target" / "cargo").symlink_to(shared, target_is_directory=True)
-    ours = _facts(14, 100.0, exe=str(shared / "debug" / "capsem-service"))
+    shared_target = tmp_path / "shared-target"
+    shared_cargo = shared_target / "cargo"
+    (shared_cargo / "debug").mkdir(parents=True)
+    local_target = checkout / "cache" / "target"
+    if link_at == "target":
+        local_target.parent.mkdir(parents=True)
+        local_target.symlink_to(shared_target, target_is_directory=True)
+    else:
+        local_target.mkdir(parents=True)
+        (local_target / "cargo").symlink_to(shared_cargo, target_is_directory=True)
 
-    assert ORPHANS._from_this_tree(ours, checkout), (
-        "isolated gate worktrees link the whole shared Cargo root, so their "
-        "process accounting must follow that ownership edge"
-    )
+    ours = _facts(14, 100.0, exe=str(shared_cargo / "debug" / "capsem-service"))
+    sibling = _facts(15, 110.0, exe=str(shared_target / "other" / "capsem-service"))
+
+    assert ORPHANS._from_this_tree(ours, checkout)
+    assert not ORPHANS._from_this_tree(sibling, checkout)
 
 
 # ---------------------------------------------------------------------------

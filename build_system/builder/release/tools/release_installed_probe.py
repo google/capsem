@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from ...crypto import sha256
 from .package_payload import deb_payload_files
 
 HOST_BINARIES = (
@@ -85,6 +90,178 @@ def clear_accelerated_automatic_update_polling(
             "CAPSEM_AUTOMATIC_UPDATE_POLL_SECS",
         ]
     )
+
+
+def prove_corporate_channel_lock(
+    *,
+    source: str,
+    alternate_source: str,
+    catalog_url: str,
+    public_channel: str,
+    manifest: Path,
+    evidence: Path,
+) -> None:
+    """Apply and exercise an HTTPS corporate source with the installed CLI."""
+    installed = Path.home() / ".capsem"
+    expected_digest = sha256(manifest.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix=".capsem-corp-", dir=installed.parent) as root:
+        home = Path(root)
+        assets = home / "assets"
+        shutil.copytree(installed / "assets", assets, symlinks=True)
+        environment = {
+            **os.environ,
+            "CAPSEM_HOME": root,
+            "CAPSEM_RUN_DIR": str(home / "run"),
+            "CAPSEM_RELEASE_CHANNELS_URL": catalog_url,
+        }
+
+        def update(*arguments: str, rejection: str | None = None) -> None:
+            result = subprocess.run(
+                [str(installed / "bin" / "capsem"), "update", "--assets", *arguments],
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            if rejection is None:
+                if result.returncode != 0:
+                    raise SystemExit(f"installed corporate update failed: {result.stderr}")
+            elif result.returncode == 0 or rejection not in result.stderr:
+                raise SystemExit(f"installed corporate channel failed to refuse the switch: {result.stderr}")
+            metadata = json.loads((assets / "manifest-metadata.json").read_bytes())
+            if (
+                metadata.get("channel") != "corp"
+                or metadata.get("channel_kind") != "corporate"
+                or metadata.get("channel_locked") is not True
+                or metadata.get("manifest_url") != source
+                or sha256((assets / "manifest.json").read_bytes()).hexdigest() != expected_digest
+            ):
+                raise SystemExit("installed corporate channel identity or exact manifest changed")
+
+        update("--manifest", source)
+        update()
+        update("--channel", public_channel, rejection="corporate channel is locked")
+        update("--manifest", alternate_source, rejection="corporate channel is locked to")
+
+    evidence.write_text(json.dumps({
+        "source": source,
+        "manifest_sha256": expected_digest,
+        "refresh": "preserved",
+        "public_channel_switch": "rejected",
+        "alternate_manifest": "rejected",
+    }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def prove_installed_channel_check(
+    *,
+    channel: str,
+    source: str,
+    catalog_url: str,
+    loopback_catalog_url: str,
+    manifest: Path,
+    package_version: str,
+) -> dict[str, object]:
+    """Check the selected HTTPS manifest without activating it."""
+    installed = Path.home() / ".capsem"
+    candidate_bytes = manifest.read_bytes()
+    candidate_digest = sha256(candidate_bytes).hexdigest()
+    candidate_runtime = json.loads(candidate_bytes)["runtime"]["revision"]
+    authority_fields = (
+        "origin", "manifest_url", "channel", "channel_kind", "channel_locked", "package_version"
+    )
+    with tempfile.TemporaryDirectory(prefix=".capsem-check-", dir=installed.parent) as root:
+        home = Path(root)
+        assets = home / "assets"
+        assets.mkdir()
+        local_manifest = assets / "manifest.json"
+        metadata_path = assets / "manifest-metadata.json"
+        for path in (local_manifest, metadata_path):
+            shutil.copy2(installed / "assets" / path.name, path)
+        installed_bytes = local_manifest.read_bytes()
+        original = json.loads(metadata_path.read_bytes())
+        environment = {
+            **os.environ,
+            "CAPSEM_HOME": root,
+            "CAPSEM_RUN_DIR": str(home / "run"),
+        }
+        command = [str(installed / "bin" / "capsem"), "update", "--check", "--channel", channel]
+        result = subprocess.run(
+            command, env={**environment, "CAPSEM_RELEASE_CHANNELS_URL": catalog_url},
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+        if result.returncode != 0:
+            raise SystemExit(f"installed check for {channel} failed: {result.stderr}")
+        checked_bytes = metadata_path.read_bytes()
+        checked = json.loads(checked_bytes)
+        if (
+            checked.get("checked_url") != source
+            or checked.get("validation_status") != "valid"
+            or checked.get("channel_hash") != candidate_digest
+            or checked.get("latest_version") != package_version
+            or checked.get("latest_assets") != candidate_runtime
+            or any(checked.get(key) != original.get(key) for key in authority_fields)
+            or local_manifest.read_bytes() != installed_bytes
+        ):
+            raise SystemExit(f"installed check did not report the exact {channel} manifest without applying it")
+        rejected = subprocess.run(
+            command, env={**environment, "CAPSEM_RELEASE_CHANNELS_URL": loopback_catalog_url},
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if (
+            rejected.returncode == 0
+            or "release authority requires HTTPS" not in rejected.stderr
+            or metadata_path.read_bytes() != checked_bytes
+            or local_manifest.read_bytes() != installed_bytes
+        ):
+            raise SystemExit("installed check did not reject the HTTP catalog with state intact")
+
+    return {
+        "manifest_url": source,
+        "manifest_sha256": candidate_digest,
+        "latest_version": package_version,
+        "latest_assets": candidate_runtime,
+        "installed_manifest_sha256": sha256(installed_bytes).hexdigest(),
+        "http_catalog": "rejected",
+    }
+
+
+def prove_installed_manifest_digest_rejection(
+    *, channel: str, catalog_url: str, declared_digest: str, served_digest: str
+) -> dict[str, str]:
+    """The packaged updater must reject a catalog-bound manifest before recording a check."""
+    installed = Path.home() / ".capsem"
+    with tempfile.TemporaryDirectory(prefix=".capsem-digest-", dir=installed.parent) as root:
+        home = Path(root)
+        assets = home / "assets"
+        assets.mkdir()
+        originals = {}
+        for name in ("manifest.json", "manifest-metadata.json"):
+            path = assets / name
+            shutil.copy2(installed / "assets" / name, path)
+            originals[path] = path.read_bytes()
+        result = subprocess.run(
+            [str(installed / "bin" / "capsem"), "update", "--check", "--channel", channel],
+            env={
+                **os.environ,
+                "CAPSEM_HOME": root,
+                "CAPSEM_RUN_DIR": str(home / "run"),
+                "CAPSEM_RELEASE_CHANNELS_URL": catalog_url,
+            },
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+        if result.returncode == 0 or "manifest SHA-256 mismatch" not in result.stderr:
+            raise SystemExit(f"installed check did not reject the catalog manifest mismatch: {result.stderr}")
+        if any(path.read_bytes() != content for path, content in originals.items()):
+            raise SystemExit("installed check changed manifest state after the catalog manifest mismatch")
+
+    return {
+        "channel": channel,
+        "catalog_url": catalog_url,
+        "declared_manifest_sha256": declared_digest,
+        "served_manifest_sha256": served_digest,
+        "verdict": "rejected",
+    }
 
 
 def exact_installed_probe_shell(evidence_dir: Path) -> str:

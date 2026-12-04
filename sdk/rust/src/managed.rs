@@ -17,6 +17,7 @@ pub struct ManagedSession {
     token: Option<models::ManagedOwnershipToken>,
     ownership: Option<models::ManagedSessionOwnership>,
     vm_id: Option<String>,
+    create_options: crate::transport::CallOptions,
 }
 
 impl std::fmt::Debug for ManagedSession {
@@ -45,6 +46,7 @@ impl ManagedSession {
             })
             .collect();
         Ok(Self {
+            create_options: client.create_options(),
             client,
             request_id: random::uuid_v4().to_string(),
             token: Some(models::ManagedOwnershipToken::new(token).map_err(Error::Managed)?),
@@ -64,7 +66,7 @@ impl ManagedSession {
             || ownership.lease_seconds == 0
             || ownership.renew_after_seconds == 0
             || ownership.renew_after_seconds >= ownership.lease_seconds
-            || humantime::parse_rfc3339(&ownership.expires_at)
+            || capsem_foundation::time::parse_rfc3339(&ownership.expires_at)
                 .map_err(|_| Error::Managed("invalid ownership expiry"))?
                 <= SystemTime::now()
             || self
@@ -133,7 +135,7 @@ impl ManagedSession {
         });
         let remaining = self.ownership.as_ref().map(|meta| {
             // Validation admitted this timestamp. Zero remaining time expires immediately.
-            humantime::parse_rfc3339(&meta.expires_at)
+            capsem_foundation::time::parse_rfc3339(&meta.expires_at)
                 .expect("validated expiry")
                 .duration_since(SystemTime::now())
                 .unwrap_or_default()
@@ -169,7 +171,7 @@ impl ManagedSession {
     async fn created(&mut self, body: models::ProvisionRequest, cancel: &CancellationToken) -> Result<VM> {
         let client = self.client.clone();
         let params = api::CreateVmParams { body };
-        let create = api::create_vm(&client.transport, &params, client.create_options());
+        let create = api::create_vm(&client.transport, &params, self.create_options);
         tokio::pin!(create);
         loop {
             tokio::select! {
@@ -179,7 +181,7 @@ impl ManagedSession {
                     let response = result?;
                     self.validate(response.ownership.clone().ok_or(Error::Managed("create omitted ownership"))?)?;
                     self.validate_vm(&response)?;
-                    return VM::created(client.clone(), response.id, response.name, Some(params.body.container.is_some()));
+                    return VM::created(client.clone(), response.id, response.name, Hypervisor::provision_has_container(&params.body));
                 },
                 result = self.next_claim() => match result {
                     Err(Error::Http { status:404, .. }) if self.ownership.is_none() => {},
@@ -225,7 +227,10 @@ impl Hypervisor {
             return Err(Error::InvalidInput("managed sessions must be unnamed"));
         }
         let mut body = Self::provision_request(options)?;
-        let mut session = ManagedSession::new(self.managed_client())?;
+        let client = self.managed_client();
+        let create_options = crate::prepare_create(&client.transport, &mut body, client.options).await?;
+        let mut session = ManagedSession::new(client)?;
+        session.create_options = create_options;
         body.managed = Some(models::ManagedSessionCreate {
             request_id: session.request_id.clone(),
             ownership_token: session.token.as_ref().expect("new owner").clone(),

@@ -23,7 +23,7 @@ from helpers.constants import (
     ASSETS_DIR,
 )
 from helpers.debug_session import debug_session
-from helpers.gateway import GatewayInstance, TcpHttpClient
+from helpers.gateway import TcpHttpClient
 from helpers.mock_server import MOCK_SERVER_BINARY, start_mock_server, stop_process
 from helpers.service import (
     ServiceInstance,
@@ -31,6 +31,7 @@ from helpers.service import (
     vm_name,
     vm_session_db_path,
 )
+from helpers.service_gateway import ServiceGateway
 from helpers.session_ledger import ledger_totals, open_session_ledger
 from ironbank.model_client_config import (
     HERMETIC_ANTHROPIC_MODEL,
@@ -286,6 +287,7 @@ def _broker_replay_script(base_url: str, credential_ref: str) -> str:
     return textwrap.dedent(
         f"""
         import json
+        import urllib.error
         import urllib.parse
         import urllib.request
 
@@ -311,8 +313,15 @@ def _broker_replay_script(base_url: str, credential_ref: str) -> str:
             headers={{"Content-Type": "text/plain"}},
             method="POST",
         )
-        with urllib.request.urlopen(query_echo_req, timeout=30) as response:
-            query_echo = json.loads(response.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(query_echo_req, timeout=30) as response:
+                query_echo_status = response.status
+        except urllib.error.HTTPError as error:
+            query_echo_status = error.code
+            with error:
+                error_text = error.read().decode("utf-8")
+            assert "not in an approved credential slot" in error_text
+            assert cfg["credential_ref"] not in error_text
 
         client = OpenAI(base_url=cfg["base_url"], api_key=cfg["credential_ref"])
         completion = client.chat.completions.create(
@@ -323,8 +332,7 @@ def _broker_replay_script(base_url: str, credential_ref: str) -> str:
         result = {{
             "echo_has_authorization": echo["has_authorization"],
             "echo_authorization_is_broker_ref": echo["authorization_is_broker_ref"],
-            "query_echo_has_access_token": query_echo["query_has_access_token"],
-            "query_echo_has_broker_ref": query_echo["query_has_broker_ref"],
+            "query_echo_status": query_echo_status,
             "model": completion.model,
             "content": message.content,
             "usage_total": completion.usage.total_tokens if completion.usage else 0,
@@ -807,7 +815,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
     service = ServiceInstance()
     client = None
     mock_proc = None
-    gateway: GatewayInstance | None = None
+    gateway: ServiceGateway | None = None
     gateway_client: TcpHttpClient | None = None
     session_id = vm_name("ironbank-sdk")
     sessions = contextlib.ExitStack()
@@ -864,7 +872,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
         os.environ["CAPSEM_CORP_CONFIG"] = str(corp_path)
         service.start()
         client = service.client()
-        gateway = GatewayInstance(uds_path=service.uds_path)
+        gateway = ServiceGateway(service)
         gateway.start()
         gateway_client = TcpHttpClient(gateway.base_url, gateway.token)
         mock_base_url = WORKLOAD_OLLAMA_URL
@@ -1161,8 +1169,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                 "echo_authorization_is_broker_ref": False,
                 "echo_has_authorization": True,
                 "model": "gemma4:latest",
-                "query_echo_has_access_token": True,
-                "query_echo_has_broker_ref": False,
+                "query_echo_status": 502,
                 "usage_total": 78,
             }
 
@@ -1245,7 +1252,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                     ORDER BY id
                     """
                 ).fetchall(),
-                lambda rows: len(rows) >= 1,
+                lambda rows: len(rows) >= 2,
             )
             replay_echo = next(row for row in echo_rows if not row["query"])
             _assert_event_id(replay_echo["event_id"])
@@ -1262,10 +1269,11 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
             query_echo = next(
                 row for row in echo_rows if row["query"] == "[REDACTED]"
             )
-            assert query_echo["credential_ref"] == credential_ref
-            assert credential_ref not in (query_echo["query"] or "")
-            assert RAW_SDK_SECRET not in (query_echo["query"] or "")
-            assert '"query_has_broker_ref":false' in (query_echo["response_body_preview"] or "")
+            _assert_event_id(query_echo["event_id"])
+            assert query_echo["decision"] == "error"
+            assert query_echo["status_code"] == 502
+            assert query_echo["credential_ref"] is None
+            assert query_echo["response_body_preview"] is None
 
             token_rows = _eventually(
                 lambda: conn.execute(
@@ -1814,7 +1822,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
             assert len(substitutions) >= len(net_rows)
             injected_sources = {row["source"] for row in substitutions if row["outcome"] == "injected"}
             assert "http.header.authorization" in injected_sources
-            assert "http.query.access_token" in injected_sources
+            assert "http.query.access_token" not in injected_sources
 
             body_substitutions = conn.execute(
                 """

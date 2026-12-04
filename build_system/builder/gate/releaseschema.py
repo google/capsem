@@ -10,6 +10,23 @@ from ..release.releasechannel import FirstPartyChannel
 from .configschema import Strict
 
 
+class InstallPreviewConfig(Strict):
+    release_url: str
+    release_socket: str
+    install_url: str
+    install_socket: str
+    update_url: str
+    update_path: str
+    temporary_root: str
+    temporary_prefix: str
+    host_socket: str
+    guest_socket: str
+    relay_script: str
+    proxy_variables: tuple[str, ...]
+    no_proxy_variables: tuple[str, ...]
+    no_proxy: str
+
+
 class ReleasePairingEnvironment(Strict):
     """What a glow-up is told about the transition it is proving.
 
@@ -27,6 +44,9 @@ class ReleasePairingEnvironment(Strict):
     after_manifest: str
     before_release_inputs: str
     after_release_inputs: str
+    before_package: str
+    candidate_runtime_publication: str
+    publication_base: str
 
     def runtime(
         self,
@@ -52,7 +72,7 @@ class ReleasePairingEnvironment(Strict):
 
     @property
     def variables(self) -> tuple[str, ...]:
-        """Every name this table declares, for whoever has to clear them."""
+        """The seven required names that identify an exact pairing."""
         return (
             self.channel,
             self.baseline_channel,

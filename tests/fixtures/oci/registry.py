@@ -116,13 +116,14 @@ def registry(directory, *, image_config=None, image="redis", artifacts=None, bef
 CATALOG_MEDIA = "application/vnd.capsem.catalog.v1+json"
 OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 OCI_EMPTY = "application/vnd.oci.empty.v1+json"
+IMAGE_VERSION_MEDIA = "application/vnd.capsem.image-versions.v1+json"
 
 
-def publish_catalog(artifacts, repository, tag, entries, channel="stable"):
+def publish_catalog(artifacts, repository, tag, entries, channel="stable", *, software_versions=None):
     """Publish an image catalog into a served registry's `artifacts` as
     `repository:tag`, shaped as the image workflow pushes it: an OCI manifest
-    with an empty config and one layer of the catalog media type holding the
-    document. Returns the catalog version's manifest digest."""
+    with one catalog layer and an optional version metadata config.
+    Returns the catalog version's manifest digest."""
     document = json.dumps(
         {"schema_version": 1, "channel": channel, "entries": entries}, sort_keys=True
     ).encode()
@@ -134,18 +135,22 @@ def publish_catalog(artifacts, repository, tag, entries, channel="stable"):
             "size": len(data),
         }
 
-    empty = b"{}"
+    config = b"{}"
+    config_type = OCI_EMPTY
+    if software_versions is not None:
+        config = json.dumps({"schema_version": 1, "versions": software_versions}, sort_keys=True).encode()
+        config_type = IMAGE_VERSION_MEDIA
     manifest = json.dumps(
         {
             "schemaVersion": 2,
             "mediaType": OCI_MANIFEST,
             "artifactType": CATALOG_MEDIA,
-            "config": descriptor(empty, OCI_EMPTY),
+            "config": descriptor(config, config_type),
             "layers": [descriptor(document, CATALOG_MEDIA)],
         },
         sort_keys=True,
     ).encode()
-    for data, kind in ((document, CATALOG_MEDIA), (empty, OCI_EMPTY)):
+    for data, kind in ((document, CATALOG_MEDIA), (config, config_type)):
         path = f"/v2/{repository}/blobs/{descriptor(data, kind)['digest']}"
         artifacts[path] = (data, "application/octet-stream")
     artifacts[f"/v2/{repository}/manifests/{tag}"] = (manifest, OCI_MANIFEST)

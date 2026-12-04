@@ -866,6 +866,37 @@ def test_runtime_release_builds_one_runtime_against_resolved_binary() -> None:
     )
 
 
+def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifying() -> None:
+    action_path = ".github/actions/release-pairing-preview"
+    for workflow, gate in (("release.yaml", "qualify-binaries"), ("release-assets.yaml", "qualify-assets")):
+        source = _workflow_text(workflow)
+        assert source.index(f"uses: ./{action_path}") < source.index(f"just {gate}")
+    install_steps = _workflow_job("test-install")["steps"]
+    build = next(step for step in install_steps if step.get("name") == "Build the exact install candidate")
+    preview = next(step for step in install_steps if step.get("uses") == f"./{action_path}")
+    install = next(step for step in install_steps if step.get("id") == "install_e2e")
+    assert install_steps.index(build) < install_steps.index(preview) < install_steps.index(install)
+    assert "test-glowup --slow --until glowup.install" in build["run"]
+    assert preview["if"] == build["if"]
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in preview["if"]
+    assert preview["with"]["source-commit"] == "${{ github.sha }}"
+    assert preview["with"]["install-test"] == "true"
+    assert install["env"]["CAPSEM_INSTALL_PREVIEW_URL"] == "${{ steps.install_preview.outputs.install-preview-url }}"
+    assert 'source "$INSTALL_PAIRING_ENVIRONMENT"' in install["run"]
+    assert "capsem-gate install --slow" in install["run"]
+
+    action = yaml.safe_load((PROJECT_ROOT / action_path / "action.yaml").read_text())
+    prepare, branch, deploy, verify = action["runs"]["steps"]
+    assert set(prepare["env"]) == {"SOURCE_COMMIT", "INSTALL_TEST"}
+    assert 'test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"' in prepare["run"]
+    assert 'mv "$work/replay/publisher" "$work/publisher$route"' in prepare["run"]
+    assert "--project release --preview-branch" in branch["run"]
+    assert "--branch=${{ steps.prepare.outputs.branch }}" in deploy["with"]["command"]
+    assert "immutable_preview_base" in verify["run"]
+    assert verify["run"].index("verify_exact_release_preview(site / route") < verify["run"].index("env.write(")
+    assert verify["run"].index("verify_exact_release_preview(site / update_route") < verify["run"].index("outputs.write(")
+
+
 def test_asset_channel_deploy_consumes_generated_dist_artifact() -> None:
     workflow = _workflow_text("release-channel.yaml")
 
@@ -2000,11 +2031,11 @@ def test_release_lanes_reuse_complete_modules_without_independent_sha_authority(
 
 def test_clean_build_pins_sse_stream_api() -> None:
     workspace = _source_text("Cargo.toml")
-    server_manager = _source_text("crates/capsem-mcp-aggregator/src/server_manager.rs")
+    http_response = _source_text("crates/capsem-mcp-aggregator/src/server_manager/http_response.rs")
 
     assert 'sse-stream = "=0.2.4"' in workspace
-    assert "SseStream::from_bytes_stream" in server_manager
-    assert "SseStream::from_byte_stream" not in server_manager
+    assert "SseStream::from_bytes_stream" in http_response
+    assert "SseStream::from_byte_stream" not in http_response
 
 
 def test_binary_release_installs_exact_artifacts_before_publication() -> None:

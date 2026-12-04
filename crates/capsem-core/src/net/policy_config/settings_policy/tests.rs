@@ -132,27 +132,28 @@ match = 'has(mcp.method)'
 }
 
 #[test]
-fn a_tool_permission_is_one_managed_rule_updated_in_place() {
-    let home = Home::new("");
-    let none = SettingsFile::default();
-    let first = home
-        .edit()
-        .set_mcp_tool_permission(&none, "local", "fetch_http", SecurityRuleAction::Block, "test")
-        .expect("tool edit applies");
-    assert_eq!(
-        first.rule_id.as_deref(),
-        Some("profiles.rules.mcp_local_fetch_http_permission")
-    );
-    assert_eq!(first.target_kind, "mcp_tool");
-    assert_eq!(first.target_key, "local/fetch_http");
+fn referenced_managed_tool_permission_is_read() {
+    let existing = Home::new("[rule_files]\nenforcement = 'mcp.toml'\n");
+    std::fs::write(
+        existing.dir.path().join("mcp.toml"),
+        r#"
+[profiles.rules.mcp_local_fetch_http_permission]
+name = "mcp_local_fetch_http_permission"
+action = "ask"
+match = 'mcp.response.valid == "false" && mcp.server.name == "local" && mcp.tool_call.name == "local__fetch_http"'
 
-    home.edit()
-        .set_mcp_tool_permission(&none, "local", "fetch_http", SecurityRuleAction::Ask, "test")
-        .expect("second tool edit applies");
-    let loaded = home.loaded();
-    assert_eq!(loaded.profiles.rules.len(), 1, "{:?}", loaded.profiles.rules.keys());
+[profiles.rules.mcp_local_fetch_http_permission.managed]
+kind = "mcp_tool"
+server = "local"
+tool = "fetch_http"
+operation = "permission"
+"#,
+    )
+    .unwrap();
+    let settings = super::super::loader::load_local_settings_file(&existing.path()).unwrap();
+    let none = SettingsFile::default();
     assert_eq!(
-        mcp_tool_permission(&loaded, &none, "local", "fetch_http").unwrap(),
+        mcp_tool_permission(&settings, &none, "local", "fetch_http").unwrap(),
         McpToolPermissionStatus {
             action: SecurityRuleAction::Ask,
             source: "settings".to_string(),
@@ -160,46 +161,11 @@ fn a_tool_permission_is_one_managed_rule_updated_in_place() {
         }
     );
     assert_eq!(
-        mcp_tool_permission(&loaded, &none, "local", "other_tool")
+        mcp_tool_permission(&settings, &none, "local", "other_tool")
             .unwrap()
             .source,
         "default"
     );
-}
-
-#[test]
-fn a_tool_permission_needs_a_configured_server() {
-    let home = Home::new("");
-    let error = home
-        .edit()
-        .set_mcp_tool_permission(
-            &SettingsFile::default(),
-            "nowhere",
-            "tool",
-            SecurityRuleAction::Block,
-            "test",
-        )
-        .expect_err("undeclared server refused");
-    assert!(error.contains("not configured"), "{error}");
-
-    let corp = corp("[mcp.server_enabled]\nlocal = false\n");
-    let error = home
-        .edit()
-        .set_mcp_tool_permission(&corp, "local", "fetch_http", SecurityRuleAction::Block, "test")
-        .expect_err("disabled local server refused");
-    assert!(error.contains("not configured"), "{error}");
-
-    let declared = Home::new("[[mcp.servers]]\nname = \"wiki\"\nurl = \"https://wiki.example.invalid/mcp\"\n");
-    declared
-        .edit()
-        .set_mcp_tool_permission(
-            &SettingsFile::default(),
-            "wiki",
-            "search",
-            SecurityRuleAction::Allow,
-            "test",
-        )
-        .expect("declared server accepted");
 }
 
 #[test]

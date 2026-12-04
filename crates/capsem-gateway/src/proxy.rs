@@ -13,6 +13,7 @@ use http_body_util::{BodyExt, Limited};
 use tracing::Instrument;
 
 use crate::AppState;
+mod readiness;
 
 /// Maximum request body size. Prevents OOM from malicious oversized payloads.
 const MAX_BODY_SIZE: usize = capsem_api::MAX_REQUEST_BODY_BYTES;
@@ -30,10 +31,17 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// bounds by `capsem_api::MAX_EXEC_TIMEOUT_SECS`; they get that ceiling plus
 /// the ordinary request budget for readiness, boot and teardown.
 fn upstream_deadline(path: &str) -> Duration {
-    if path == "/images/pull" {
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    if matches!(
+        segments.as_slice(),
+        ["images", "pull"]
+            | ["environments", "create"]
+            | ["environments", _, "changes"]
+            | ["environments", _, "apply"]
+            | ["environments", _, "promote"]
+    ) {
         return Duration::from_millis(capsem_api::IMAGE_PULL_REQUEST_TIMEOUT_MS);
     }
-    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let waits_for_a_command = matches!(segments.as_slice(), ["run"] | ["vms", _, "exec"]);
     if waits_for_a_command {
         REQUEST_TIMEOUT + Duration::from_secs(capsem_api::MAX_EXEC_TIMEOUT_SECS)
@@ -145,7 +153,7 @@ fn gateway_request_id() -> GatewayRequestId {
 }
 
 async fn forward(state: &AppState, mut req: Request) -> anyhow::Result<Response> {
-    let deadline = upstream_deadline(req.uri().path());
+    let mut deadline = upstream_deadline(req.uri().path());
     let should_buffer_json = req.method() == Method::GET && {
         let path = req.uri().path();
         !path.contains("/logs") && !path.starts_with("/host-logs/") && path != "/service-logs"
@@ -154,7 +162,13 @@ async fn forward(state: &AppState, mut req: Request) -> anyhow::Result<Response>
     // Clean up headers
     let headers = req.headers_mut();
     headers.remove(http::header::HOST);
-    headers.remove(http::header::AUTHORIZATION);
+    // The service validates the credential on its sealed gateway channel.
+    // Caller claims never become authenticated actor evidence.
+    headers.remove("x-capsem-actor");
+    headers.remove("x-capsem-gateway");
+    if let Some(value) = headers.get_mut(http::header::AUTHORIZATION) {
+        value.set_sensitive(true);
+    }
     strip_hop_by_hop_request_headers(headers);
 
     // Build the absolute upstream URI while retaining the parsed path/query.
@@ -164,20 +178,30 @@ async fn forward(state: &AppState, mut req: Request) -> anyhow::Result<Response>
     *req.uri_mut() =
         http::Uri::from_parts(upstream_uri).map_err(|error| anyhow::anyhow!("invalid upstream URI: {error}"))?;
 
-    let (parts, body) = req.into_parts();
+    let (mut parts, body) = req.into_parts();
+    let mutation = readiness::Mutation::for_request(&mut parts).await;
 
-    // A body that declared its length was checked against MAX_BODY_SIZE
-    // before we got here and streams straight through, still capped in case
-    // the declaration lied. A chunked body has no length to check up front:
-    // it is collected here, under the cap, so an oversized upload answers
-    // 413. It used to fail mid-stream on the upstream connection instead and
-    // surface as a 502 "service unavailable", so the client never learned
-    // the body was the problem.
-    let body = if parts.headers.contains_key(http::header::CONTENT_LENGTH) {
+    // Long lifecycle operations plan their wait before dispatch. Other sized
+    // uploads stream through under the same cap; unsized uploads are collected
+    // here so excess bytes produce413 before any upstream operation starts.
+    let body = if mutation.is_none() && parts.headers.contains_key(http::header::CONTENT_LENGTH) {
         axum::body::Body::new(Limited::new(body, MAX_BODY_SIZE))
     } else {
         match tokio::time::timeout(REQUEST_TIMEOUT, Limited::new(body, MAX_BODY_SIZE).collect()).await {
-            Ok(Ok(collected)) => axum::body::Body::from(collected.to_bytes()),
+            Ok(Ok(collected)) => {
+                let mut bytes = collected.to_bytes();
+                if let Some(mutation) = mutation {
+                    let original_len = bytes.len();
+                    (deadline, bytes) = match mutation.plan(state, &parts.headers, bytes, deadline).await {
+                        Ok(plan) => plan,
+                        Err(response) => return Ok(response),
+                    };
+                    if bytes.len() != original_len {
+                        parts.headers.remove(CONTENT_LENGTH);
+                    }
+                }
+                axum::body::Body::from(bytes)
+            }
             Ok(Err(error)) if error.is::<http_body_util::LengthLimitError>() => {
                 return Ok((
                     StatusCode::PAYLOAD_TOO_LARGE,

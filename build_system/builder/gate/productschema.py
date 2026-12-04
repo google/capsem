@@ -1,14 +1,7 @@
-"""What `config/gate.toml` says about the product being installed and shipped.
+"""Configuration for the install and package gates.
 
-Split out of `configschema`, which had grown to carry both the shapes the
-harness needs to describe *itself* -- architectures, storage phases, pidfile
-policy, the environment protocol -- and the shapes describing what the
-machinery produces and installs. The seam is the same one `buildschema` sits
-on: whether a section is about the machinery or about what it makes.
-
-`configschema` keeps `Strict` and the harness-facing families, and this holds
-the install layout, the guest the proof runs as, the package rail, the asset
-manifest, and the three files a bootable tree is made of.
+The release schema owns the hosted preview contract. The schemas here describe
+the builders, install layout, test guest, and package proofs.
 """
 
 from __future__ import annotations
@@ -20,6 +13,7 @@ from pydantic import Field, PositiveInt, model_validator
 
 from ..policy.dockerpolicy import BuildNetwork, ContainerNetwork
 from .configschema import SafeToken, Strict
+from .releaseschema import InstallPreviewConfig
 
 
 class InstallLayout(Strict):
@@ -112,6 +106,7 @@ class InstallBuilderConfig(Strict):
 
 class InstallConfig(Strict):
     builder: InstallBuilderConfig
+    preview: InstallPreviewConfig
     container: str
     generated_inputs: tuple[str, ...]
     image: str
@@ -122,6 +117,8 @@ class InstallConfig(Strict):
     venv: str
     source_cli: str
     mount: str
+    release_fixture_input_mount: str
+    release_fixture_guest_dir: str
     runtime_network: Literal[ContainerNetwork.NONE]
     channel: str
     manifest_version: str

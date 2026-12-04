@@ -1,4 +1,4 @@
-use crate::net::policy_config::{PolicyActionId, SecurityPluginConfig};
+use crate::environment::CompiledPluginConfiguration;
 use crate::security_engine::{
     SecurityActionError, SecurityDecisionKind, SecurityEvent, SecurityPlugin, SecurityPluginResult, SecurityPluginStage,
 };
@@ -17,10 +17,9 @@ impl SecurityPlugin for DummyPostAllowPlugin {
     fn apply(
         &self,
         mut event: SecurityEvent,
-        _config: SecurityPluginConfig,
+        _config: &CompiledPluginConfiguration,
     ) -> Result<SecurityPluginResult, SecurityActionError> {
         event.request_decision(SecurityDecisionKind::Allow);
-        event.action_trace.push(PolicyActionId::CredentialBrokerSubstitute);
         Ok(SecurityPluginResult::applied(event))
     }
 }

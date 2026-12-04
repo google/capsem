@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def _run(
-    tmp_path: Path, mode: str, *, fresh_cache: bool = False, archive_name: str = ""
+    tmp_path: Path, mode: str, *, fresh_cache: bool = False, archive_name: str = "",
+    arguments: tuple[str, ...] = (),
 ) -> subprocess.CompletedProcess[str]:
     """Remap only absolute filesystem/tool locations, keeping the shell intact."""
     root = tmp_path / "root"
@@ -23,6 +24,9 @@ def _run(
         (root / "var/cache/apt/archives").mkdir()
     commands = tmp_path / "bin"
     commands.mkdir()
+    sleep = commands / "sleep"
+    sleep.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE_ROOT/backoff"\n')
+    sleep.chmod(0o755)
     manager = commands / "apt-get"
     manager.write_text(
         f"#!{sys.executable}\n"
@@ -60,6 +64,14 @@ def _run(
         "uri, target, digest, size = args[at + 1:]\n"
         "assert digest == 'SHA256:' + 'a' * 64 and size == 'Checksum-FileSize:10'\n"
         "assert 'Acquire::Retries=3' in args and 'Acquire::https::Timeout=15' in args\n"
+        "if Path(target).name == 'p0.deb':\n"
+        "    tries = root / 'attempts'\n"
+        "    attempt = len(tries.read_text().splitlines()) + 1 if tries.exists() else 1\n"
+        "    with tries.open('a') as log: log.write(str(attempt) + '\\n')\n"
+        "    if os.environ['MODE'] == 'outage' or (os.environ['MODE'] == 'transient' and attempt < 3):\n"
+        "        status = ['500  Internal Server Error', '502  Bad Gateway', '503  Service Unavailable'][attempt - 1]\n"
+        "        print(f'E: Failed to fetch {uri}  {status}', file=sys.stderr)\n"
+        "        sys.exit(100)\n"
         "active = root / ('active-' + Path(target).name)\n"
         "active.touch()\n"
         "time.sleep(0.1)\n"
@@ -78,7 +90,7 @@ def _run(
     script = tmp_path / "materializer.sh"
     script.write_text(source)
     return subprocess.run(
-        ["bash", str(script)],
+        ["bash", str(script), *arguments],
         env={
             **os.environ,
             "PATH": str(commands) + os.pathsep + os.environ["PATH"],
@@ -108,6 +120,31 @@ def test_archives_download_concurrently_then_install_without_network(tmp_path: P
     counts = [int(value) for value in (tmp_path / "root/concurrency").read_text().split()]
     assert 1 < max(counts) <= 4
     assert (tmp_path / "root/installed").exists()
+
+
+@pytest.mark.parametrize(("mode", "installs"), [("transient", True), ("outage", False)])
+def test_transient_snapshot_errors_retry_only_to_the_request_limit(
+    tmp_path: Path, mode: str, installs: bool
+) -> None:
+    result = _run(tmp_path, mode)
+    root = tmp_path / "root"
+    assert (result.returncode == 0) is installs, result.stderr
+    assert (root / "installed").exists() is installs
+    assert (root / "attempts").read_text().splitlines() == ["1", "2", "3"]
+    assert (root / "backoff").read_text().splitlines() == ["15", "30"]
+
+
+def test_cross_package_archives_use_existing_indexes_and_pass_through_options(tmp_path: Path) -> None:
+    options = ("--reinstall", "--allow-downgrades", "-o", "Dpkg::Options::=--force-overwrite", "libssl-dev:arm64")
+    result = _run(tmp_path, "valid", arguments=("--archives-only", *options))
+
+    assert result.returncode == 0, result.stderr
+    log = (tmp_path / "root/commands").read_text().splitlines()
+    assert len(log) == 2
+    assert "--print-uris" in log[0]
+    assert "--no-download" in log[1]
+    for option in options:
+        assert all(repr(option) in command for command in log)
 
 
 def test_fresh_builder_cache_creates_download_destinations_before_workers(tmp_path: Path) -> None:

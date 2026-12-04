@@ -11,11 +11,13 @@ Remote and browser clients take a complete HTTP(S) URL and bearer token.
 | Interface | Methods |
 | --- | --- |
 | Hypervisor | `info`, `list`, `create`, `run`, `purge`, `log`, `update`, `restart` |
+| Operator request review | `requests.list/info/resolve` |
 | Agent debugging | `debug.panics/triage` |
 | Private networks | `networks.create/list/inspect/delete/logs` |
-| MCP | `mcp.info/servers/default_permission/get`; scoped `server.tools.list/call`, `server.refresh` |
+| Published MCP catalog | `mcps.list/get` on `Hypervisor` |
 | VM | `info`, `exec`, `persist`, `start`, `stop`, `pause`, `resume`, `delete`, `fork` |
 | VM inspection | `log`, `history`, `timeline` |
+| VM MCP | `mcps`, `mcp_tools`, `refresh_mcp_server`, `call_mcp_tool` (TypeScript `mcpTools`, `refreshMcpServer`, and `callMcpTool`) |
 | VM files | `files.list/read/write` |
 | VM networks | `networks.list/attach/detach` |
 | VM stats | `stats.summary`, `stats.details` |
@@ -64,10 +66,11 @@ requires explicit reconnection with new credentials. No mutation is retried.
 `run` executes a command in a temporary VM and accepts its own CPU, memory,
 environment and guest deadline. Omitted CPU and memory take the service
 defaults (4 CPUs, 12 GiB). `debug.panics` and `debug.triage` provide typed host
-diagnostics; triage can include one VM's session ledger. `mcp` covers the MCP
-servers every VM runs (settings.toml `[mcp]` with corp's laid over it); tool
-calls preserve arbitrary JSON arguments and results while discovery and
-permissions remain typed.
+diagnostics, including one VM's session ledger. The VM MCP methods inspect the
+servers applied to a running sandbox and preserve the native JSON arguments
+and results on tool calls. Search live definitions with `mcp_tools(server_id, search=…)`
+in Python, `mcpTools(serverId, {search})` in TypeScript, or `search_mcp_tools`
+in Rust.
 
 VM creation accepts a top-level OCI image, command, environment, and typed
 `Registry`. The VM remains the workload's private runtime.

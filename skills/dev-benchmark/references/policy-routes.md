@@ -21,9 +21,6 @@ The six operation contracts are:
   both the owned configuration and a fresh effective-host plugin read.
 - `PATCH /mcp/default/edit`: change the default permission and verify the file,
   public effective host permission and returned audit acknowledgement.
-- `PATCH /mcp/servers/{server_id}/tools/{tool_id}/edit`: change an existing
-  canonically created managed rule for the cached local tool; verify its exact
-  target condition, persisted action and fresh effective-host permission.
 
 Each case proves the public VM set is empty before and after its operation.
 These are **host-only filesystem/effective-config** cases. They do not certify

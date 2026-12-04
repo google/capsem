@@ -27,8 +27,6 @@ BudgetName = Literal[
     "default",
     "latest",
     "ledger",
-    "mcp_default",
-    "mcp_servers",
     "plugin_info",
     "stats",
     "stats_detail",
@@ -193,10 +191,6 @@ def hot_route_budget(path: str, *, gateway: bool = False) -> RouteBudget:
         budget_name = "aggregate_ledger" if aggregate else "ledger"
     elif path.endswith("/assets/status"):
         budget_name = "assets_status"
-    elif path.endswith("/mcp/default/info"):
-        budget_name = "mcp_default"
-    elif path.endswith("/mcp/servers/list"):
-        budget_name = "mcp_servers"
     elif path.endswith("/latest"):
         budget_name = "latest"
     elif "/plugins/" in path and path.endswith(("/info", "/credentials/info")):

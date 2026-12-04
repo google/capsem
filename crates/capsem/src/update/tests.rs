@@ -1,4 +1,8 @@
+use std::time::Duration;
+
 use super::*;
+
+mod source_url;
 
 #[test]
 fn preverified_package_manifest_defers_asset_hydration_to_the_service() {
@@ -685,44 +689,6 @@ fn selected_channel_manifest_verification_rejects_payload_substitution() {
 }
 
 #[test]
-fn release_manifest_url_env_rejects_bare_paths() {
-    let err = validate_release_manifest_url("/tmp/release/assets/stable/manifest.json").unwrap_err();
-    assert!(
-        format!("{err:#}").contains("CAPSEM_RELEASE_MANIFEST_URL must be a URL"),
-        "{err:#}"
-    );
-}
-
-#[test]
-fn update_source_url_flags_are_url_only() {
-    for flag in ["--manifest", "--corp"] {
-        for source in [
-            "https://release.capsem.org/assets/stable/manifest.json",
-            "http://127.0.0.1:8080/assets/stable/manifest.json",
-            "file:///tmp/capsem/assets/stable/manifest.json",
-        ] {
-            assert_eq!(
-                validate_source_url_arg(flag, source),
-                Ok(source.to_string()),
-                "{flag} should accept {source}"
-            );
-        }
-
-        for source in [
-            "/tmp/capsem/assets/stable/manifest.json",
-            "assets/stable/manifest.json",
-            "file:assets/stable/manifest.json",
-            "file://relative/manifest.json",
-            "ssh://updates.example/assets/stable/manifest.json",
-            "https:release.capsem.org/assets/stable/manifest.json",
-        ] {
-            let err = validate_source_url_arg(flag, source).expect_err("source should be rejected");
-            assert!(err.contains(flag), "error for {source} should mention {flag}: {err}");
-        }
-    }
-}
-
-#[test]
 fn release_graph_update_check_selects_linux_deb_package() {
     let package_name = format!("Capsem_2.0.0_{}.deb", deb_arch());
     let other_package_architecture = match package_architecture() {
@@ -1300,7 +1266,7 @@ fn binary_installer_for_layout_selects_matching_deb_arch() {
     ];
 
     let installer = binary_installer_for_layout(&files, &InstallLayout::LinuxDeb).unwrap();
-
+    assert_eq!(binary_installer_for_layout(&files, &InstallLayout::SystemPackage), None);
     assert_eq!(installer.name, format!("Capsem_99.99.99_{}.deb", deb_arch()));
     assert_eq!(installer.sha256, "2".repeat(64));
     assert_eq!(installer.blake3, "b".repeat(64));
@@ -1410,6 +1376,21 @@ fn binary_installer_metadata_rejects_path_names() {
         format!("{err:#}").contains("binary installer name must be a plain filename"),
         "{err:#}"
     );
+}
+
+#[test]
+fn binary_installer_metadata_accepts_http_when_manifest_digests_bind_the_bytes() {
+    let installer = BinaryInstaller {
+        name: "Capsem-99.99.99.pkg".to_string(),
+        url: "http://artifacts.example/Capsem-99.99.99.pkg".to_string(),
+        sha256: "0".repeat(64),
+        blake3: "0".repeat(64),
+        size: 10,
+        install_layout: "macos_pkg".to_string(),
+    };
+
+    validate_binary_installer_metadata(&installer)
+        .expect("trusted manifest digests, not artifact transport, bind installer authority");
 }
 
 async fn installer_http_server(payload: &[u8]) -> (std::net::SocketAddr, tokio::task::JoinSet<()>) {

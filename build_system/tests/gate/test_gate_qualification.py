@@ -143,6 +143,16 @@ BINARY = qualification_for(CONFIG, environment(INPUT_DIR, PACKAGE))
 RUNTIME_LANE = qualification_for(CONFIG, environment(INPUT_DIR, PACKAGE, RUNTIME))
 
 
+@pytest.mark.parametrize("qualification", [BINARY, RUNTIME_LANE])
+def test_a_pulled_release_always_requires_the_sealed_preview(monkeypatch, qualification) -> None:
+    monkeypatch.delenv(CONFIG.install.preview.release_url, raising=False)
+    preview = planned("test-glowup", qualification)
+
+    assert "prove the selected release package with the exact HTTPS preview" in preview
+    assert "build the network-denied install qualification image" in preview
+    assert "--package-ready" not in preview
+
+
 def test_a_local_run_builds_both_families() -> None:
     artifacts = planned("test-artifacts", LOCAL)
     glowup = planned("test-glowup", LOCAL)
@@ -161,7 +171,7 @@ def test_a_binary_release_verifies_pulled_assets_and_proves_the_pulled_package()
     # The binary lane boots the pulled runtime through its functional phase;
     # only a runtime release boots it alone, here, before any pairing.
     assert SETTINGS.prove_runtime_assets_script not in artifacts
-    assert SETTINGS.glowup_script in glowup
+    assert "prove the selected release package with the exact HTTPS preview" in glowup
     assert "package." not in glowup, "a release lane must not rebuild the package it was handed"
 
 
@@ -394,16 +404,13 @@ def test_a_local_state_cannot_carry_release_inputs() -> None:
     import pydantic
     from capsem_builder.gate.qualification import LocalQualification
 
-    # Through a named mapping, so the type checker does not report the very
-    # error this asserts happens at *runtime*. It would be right -- that is
-    # the point -- and a literal splat is what ruff objects to instead.
     local_with_release_input = {
         "bin_dir": "cache/target/cargo/debug",
         "input_dir": VALUES[INPUT_DIR],
     }
 
-    with pytest.raises((pydantic.ValidationError, TypeError)):
-        LocalQualification(**local_with_release_input)
+    with pytest.raises(pydantic.ValidationError):
+        LocalQualification.model_validate(local_with_release_input)
 
 
 def test_a_binary_release_cannot_be_built_without_its_package() -> None:
@@ -413,7 +420,7 @@ def test_a_binary_release_cannot_be_built_without_its_package() -> None:
     without_package = {"input_dir": VALUES[INPUT_DIR], "bin_dir": "cache/target/cargo/debug"}
 
     with pytest.raises(pydantic.ValidationError):
-        BinaryQualification(**without_package)
+        BinaryQualification.model_validate(without_package)
 
 
 def test_a_release_path_may_not_be_empty_or_whitespace() -> None:

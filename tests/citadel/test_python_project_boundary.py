@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from capsem_builder.gate.tools.audit.vendor_documents import pinned_rust_vendor_files
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = Path(__file__).with_name("python_boundary_debt.toml")
@@ -107,9 +108,16 @@ def _observe(root: Path = ROOT, tracked: list[str] | None = None) -> Observed:
     obsolete = [path for path in OBSOLETE_ROOTS[:2] if path in path_set]
     if any(path.startswith(OBSOLETE_ROOTS[2]) for path in paths):
         obsolete.append(OBSOLETE_ROOTS[2])
-    distributions, entrypoints = _project_records(root, paths)
-    old_import_count, old_import_sha256 = _old_import_inventory(root, paths)
-    python_roots = sorted({path.split("/", 1)[0] for path in paths if path.endswith(".py")})
+    pinned = pinned_rust_vendor_files(root, suffixes=frozenset({".py", ".toml"}))
+    owned = [
+        path for path in paths
+        if path not in pinned
+        or (root / path).is_symlink()
+        or hashlib.sha256((root / path).read_bytes()).hexdigest() != pinned[path]
+    ]
+    distributions, entrypoints = _project_records(root, owned)
+    old_import_count, old_import_sha256 = _old_import_inventory(root, owned)
+    python_roots = sorted({path.split("/", 1)[0] for path in owned if path.endswith(".py")})
     nested = sorted(
         path for path in paths if any(path.startswith(prefix) for prefix in FORBIDDEN_NESTING)
     )

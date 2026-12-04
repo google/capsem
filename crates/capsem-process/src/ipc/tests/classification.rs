@@ -31,7 +31,7 @@ pub(super) fn classify_ipc_message(msg: &ServiceToProcess) -> IpcAction {
         | ServiceToProcess::LogFileBoundary { .. }
         | ServiceToProcess::McpListServers { .. }
         | ServiceToProcess::McpListTools { .. }
-        | ServiceToProcess::McpRefreshTools { .. }
+        | ServiceToProcess::McpRefreshServer { .. }
         | ServiceToProcess::McpCallTool { .. }
         | ServiceToProcess::CloneState { .. }
         | ServiceToProcess::CloneStateComplete { .. } => IpcAction::Job,

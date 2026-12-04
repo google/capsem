@@ -38,7 +38,7 @@ bwrap() { return 0; }
 capsem_linux_network_interfaces() { printf '%s\n' ${CAPSEM_TEST_INTERFACES}; }
 check_platform
 """
-    environment = {
+    environment: dict[str, str] = {
         **os.environ,
         "CAPSEM_SKIP_KVM_CHECK": "1",
         "CAPSEM_TEST_INTERFACES": interfaces,

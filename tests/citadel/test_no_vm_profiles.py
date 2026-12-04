@@ -75,6 +75,9 @@ REMOVAL_SITES: dict[str, str] = {
         "reads the `profile_id` an entry written before the removal carries, so resume can refuse it by name"
     ),
     "crates/capsem-service/src/registry/tests.rs": "proves such an entry keeps its marker through a save",
+    "tests/ironbank/kingslanding/test_legacy_profiles.py": (
+        "proves start and resume refuse a retained profile-era registry entry without spawning a VM"
+    ),
     "crates/capsem/src/update.rs": "removes the retired ~/.capsem/profiles catalog on `capsem update --yes`",
     "crates/capsem/src/update/verified_update.rs": "the no-follow removal of the retired catalog",
     "crates/capsem/src/update/runtime_contract_tests.rs": "proves that removal never follows a link",

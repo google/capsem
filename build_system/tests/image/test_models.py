@@ -115,7 +115,7 @@ def _build(**kw):
 def _mcp_stdio(**kw):
     defaults = {"name": "Test", "transport": McpTransport.STDIO, "command": "/bin/test"}
     defaults.update(kw)
-    return McpServerConfig(**defaults)
+    return McpServerConfig.model_validate(defaults)
 
 
 # ---------------------------------------------------------------------------

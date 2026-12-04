@@ -19,26 +19,29 @@ npm install --global @capsem/mcp
 ```
 
 The native installer does not install Node.js or download npm packages. Pass an
-explicit gateway URL, bearer token, and transport timeout when registering the
-server. The token is read from `CAPSEM_GATEWAY_TOKEN` or `--token-file`;
-`--token` is refused because argv is visible to every local process. For
-example:
+explicit gateway URL, operator-issued access ID, and transport timeout when
+registering the server. The operator creates scoped access through
+`POST /agent-access`; supply the managed capability from issuance only through
+`CAPSEM_AGENT_CAPABILITY`. Token files, operator environment fallback, and
+credential arguments are unsupported. For example:
 
 ```json
 {
   "mcpServers": {
     "capsem": {
       "command": "capsem-mcp",
-      "args": ["--gateway-url", "http://127.0.0.1:19222", "--timeout-ms", "30000"],
-      "env": {"CAPSEM_GATEWAY_TOKEN": "${CAPSEM_GATEWAY_TOKEN}"}
+      "args": ["--gateway-url", "http://127.0.0.1:19222", "--access-id", "<operator-issued-access-id>", "--timeout-ms", "30000"],
+      "env": {"CAPSEM_AGENT_CAPABILITY": "${CAPSEM_AGENT_CAPABILITY}"}
     }
   }
 }
 ```
 
 Use your MCP client's secret or environment-variable support rather than
-committing the gateway token. The token belongs to the host MCP process. Do not
-copy it into a VM, container, tool argument, or webpage.
+committing the capability. It belongs to the host MCP process. Do not copy it
+into a VM, container, tool argument, or webpage. Revocation, expiry, or service
+restart requires fresh operator-issued access; the server never falls back to
+operator authority.
 
 stdout carries MCP protocol messages only. Sanitized diagnostics use stderr.
 Successful tools return structured content. Failures set `isError` and return a
@@ -120,24 +123,61 @@ open SQLite directly or maintain a second projection cache.
 immutable `vm_id`. `capsem_network_logs` reads cursor-based audit events and
 accepts VM, connection, event type, decision, and time filters.
 
-## Guest MCP servers
+## Saved environments
 
-Every VM runs the same MCP servers: the `[mcp]` table of `~/.capsem/settings.toml`
-with the corp config laid over it.
+Lists and reads use delegated inspect access. A proposal returns its request
+receipt for operator review. Reuse the same `request_id` when retrying an
+identical proposal.
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `capsem_environment_list` | `search?`, `limit?`, `after?` | List visible environments with a cursor for the next page. |
+| `capsem_environment_get` | `environment_id` | Read the current saved environment and its revision. |
+| `capsem_environment_create` | `request_id`, `specification`, `reason`, `requesting_sandbox` | Propose an environment fork for the specified running sandbox. Supply its `session_id` and owner `generation`. |
+| `capsem_environment_update` | `environment_id`, `base_revision_id`, `request_id`, `specification`, `reason` | Propose changes against the exact saved revision used by the requesting sandbox. |
+
+## Published skill and rule catalogs
+
+Catalog reads require delegated discovery access. Pass the `catalog` snapshot
+returned by list or search when fetching an exact version.
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `capsem_skill_list` | `limit?`, `after?` | List skill versions and the current catalog snapshot. |
+| `capsem_skill_search` | `search`, `limit?`, `after?` | Search skill metadata and return the catalog snapshot. |
+| `capsem_skill_get` | `skill_id`, `version`, `catalog` | Read the complete verified skill files and metadata. |
+| `capsem_rule_list` | `limit?`, `after?` | List rule versions and the current catalog snapshot. |
+| `capsem_rule_search` | `search`, `limit?`, `after?` | Search rule metadata and return the catalog snapshot. |
+| `capsem_rule_get` | `rule_id`, `version`, `catalog` | Read the verified rule definition, parameters, and metadata. |
+
+## Sandbox MCP servers
+
+Each sandbox uses the MCP servers and permissions applied from its saved
+environment and corporate policy. The host MCP client needs `inspect` access
+on the running sandbox's owner generation for inventory and search, and
+`execute` access for refresh and tool calls.
 
 | Tool | Main parameters | Purpose |
 | --- | --- | --- |
-| `capsem_mcp_info` | — | Count configured servers and report whether the built-in `local` server is enabled. |
-| `capsem_mcp_servers` | — | List configured servers and their discovery status. |
-| `capsem_mcp_default` | — | Read the default MCP tool permission. |
-| `capsem_mcp_tools` | `server_id` | List one server's discovered tools with their effective permissions. |
-| `capsem_mcp_refresh` | `server_id` | Rediscover one server's tools in every running VM. |
-| `capsem_mcp_call` | `server_id`, `tool_id`, `arguments?` | Invoke one tool with native JSON arguments. |
+| `capsem_mcp_servers` | `vm_id` | List the sandbox's MCP servers and their current status. |
+| `capsem_mcp_tool_list` | `vm_id`, `server_id` | List the server's live tool definitions. |
+| `capsem_mcp_tool_search` | `vm_id`, `server_id`, `search` | Find live tools by name or description. |
+| `capsem_mcp_refresh` | `vm_id`, `server_id` | Refresh discovery for a configured server in the selected sandbox. |
+| `capsem_mcp_tool_call` | `vm_id`, `server_id`, `tool_id`, `arguments` | Call a tool by its original name through the selected sandbox's MCP policy. |
 
-`capsem_mcp_call` needs a running VM: the call travels through that VM's
-process, policy engine, aggregator, and logger. Listing tools does not create phantom call rows.
-Allowed and denied calls retain trusted VM, trace, server, tool, decision, byte,
-and security-rule correlation in the existing ledgers.
+Agents running inside the guest use the VM-owned MCP relay. The relay binds
+tool calls to that VM for policy and ledger attribution.
+
+### Published MCP templates
+
+The `discover` operation grants access to the configured MCP catalog. Pass the
+`catalog` object returned by list or search when reading a template version.
+
+| Tool | Main parameters | Purpose |
+| --- | --- | --- |
+| `capsem_mcp_list` | `limit?`, `after?` | List template versions from the current catalog snapshot. |
+| `capsem_mcp_search` | `search`, `limit?`, `after?` | Find template versions by catalog metadata. |
+| `capsem_mcp_get` | `mcp_id`, `version`, `catalog` | Read a template's configuration requirements and published tool metadata. |
 
 A guest agent also discovers `capsem__expose_port` from its VM-owned endpoint.
 It must select the `container` or `vm` namespace explicitly and may request host

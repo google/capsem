@@ -8,7 +8,7 @@ onlyBuiltDependencies:
   - esbuild
 
 overrides:
+  cross-spawn: 7.1.0
   esbuild: 0.28.1
-  # GHSA-g3hv-75wg-m249: bound globparts amplification in SDK lint tooling.
-  minimatch: 11.0.1
+  minimatch: 11.0.8
   vite: 8.3.3

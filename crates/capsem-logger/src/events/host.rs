@@ -23,13 +23,25 @@ pub enum HostEventKind {
     ImageDenied,
     GrantMinted,
     GrantRevoked,
+    AccessDenied,
     SettingsChanged,
     ServiceStarted,
     ServiceStopped,
+    EnvironmentRevisionPrepared,
+    EnvironmentRevisionCommitted,
+    EnvironmentRevisionRecovered,
+    EnvironmentRequestPrepared,
+    EnvironmentRequestDecided,
+    EnvironmentRequestInvalidated,
+    EnvironmentRequestResultBound,
+    EnvironmentReferenceChanged,
+    EnvironmentApplicationChanged,
+    EnvironmentVariablePurgePrepared,
+    EnvironmentVariablePurgeChanged,
 }
 
 impl HostEventKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 27] = [
         Self::SessionCreated,
         Self::SessionStarted,
         Self::SessionStopped,
@@ -42,9 +54,21 @@ impl HostEventKind {
         Self::ImageDenied,
         Self::GrantMinted,
         Self::GrantRevoked,
+        Self::AccessDenied,
         Self::SettingsChanged,
         Self::ServiceStarted,
         Self::ServiceStopped,
+        Self::EnvironmentRevisionPrepared,
+        Self::EnvironmentRevisionCommitted,
+        Self::EnvironmentRevisionRecovered,
+        Self::EnvironmentRequestPrepared,
+        Self::EnvironmentRequestDecided,
+        Self::EnvironmentRequestInvalidated,
+        Self::EnvironmentRequestResultBound,
+        Self::EnvironmentReferenceChanged,
+        Self::EnvironmentApplicationChanged,
+        Self::EnvironmentVariablePurgePrepared,
+        Self::EnvironmentVariablePurgeChanged,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -61,9 +85,21 @@ impl HostEventKind {
             Self::ImageDenied => "image_denied",
             Self::GrantMinted => "grant_minted",
             Self::GrantRevoked => "grant_revoked",
+            Self::AccessDenied => "access_denied",
             Self::SettingsChanged => "settings_changed",
             Self::ServiceStarted => "service_started",
             Self::ServiceStopped => "service_stopped",
+            Self::EnvironmentRevisionPrepared => "environment_revision_prepared",
+            Self::EnvironmentRevisionCommitted => "environment_revision_committed",
+            Self::EnvironmentRevisionRecovered => "environment_revision_recovered",
+            Self::EnvironmentRequestPrepared => "environment_request_prepared",
+            Self::EnvironmentRequestInvalidated => "environment_request_invalidated",
+            Self::EnvironmentRequestDecided => "environment_request_decided",
+            Self::EnvironmentRequestResultBound => "environment_request_result_bound",
+            Self::EnvironmentVariablePurgeChanged => "environment_variable_purge_changed",
+            Self::EnvironmentVariablePurgePrepared => "environment_variable_purge_prepared",
+            Self::EnvironmentApplicationChanged => "environment_application_changed",
+            Self::EnvironmentReferenceChanged => "environment_reference_changed",
         }
     }
 

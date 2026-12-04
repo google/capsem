@@ -10,9 +10,13 @@ export const provision = {
 };
 /** The gateway's status. */
 export const hypervisorInfo = {service: 'running', gateway_version: '0.6.3', vm_count: 0, vms: []};
+export const lifecycleSelection = {
+  id: 'vm-1', generation: '00000000-0000-4000-8000-000000000001', running: true,
+};
 
 /** Canned JSON replies keyed by `METHOD /path`. */
 export const routeFixtures: Record<string, object> = {
+  'GET /vms/vm-1/readiness': {selection: lifecycleSelection, startup_timeout_seconds: 0},
   'POST /vms/vm-1/start': provision,
   'POST /vms/vm-1/stop': {persistent: false, success: true},
   'POST /vms/vm-1/pause': {success: true},

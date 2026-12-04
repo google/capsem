@@ -147,7 +147,7 @@ fn write_test_assets_manifest(root: &Path, arch: &str) -> PathBuf {
 
 /// A complete runtime graph for `channel`: one package cohort at 1.0.0 and a
 /// runtime at `revision` whose arm64 image set validates.
-fn test_runtime_graph(channel: &str, revision: &str) -> serde_json::Value {
+pub(super) fn test_runtime_graph(channel: &str, revision: &str) -> serde_json::Value {
     let digest = |sha256: char, blake3: char| {
         serde_json::json!({
             "sha256": sha256.to_string().repeat(64),

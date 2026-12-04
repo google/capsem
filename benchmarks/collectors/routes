@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure HTTP route latency and per-request CPU, direct and via the gateway.
+"""Measure authenticated gateway route latency and per-process CPU.
 
 Routes come from `[benchmark.routes] measured` in `config/gate.toml`. Citadel
 requires every registered route to be measured, recorded as debt, or identified
@@ -7,8 +7,13 @@ as an internal control route.
 
 Warm latency reuses connections like the UI and gateway pool; cold latency
 includes setup. Every response must be successful JSON. Managed lifecycle
-POSTs use an idempotently closed tombstone. Prints raw milliseconds plus service
-and gateway CPU deltas; `capsem-bench` computes every statistic.
+POSTs use an idempotently closed tombstone. Environment POSTs measure replay of
+the original applied receipt for mutations performed before timing.
+Prints raw milliseconds plus service
+and gateway CPU deltas; `capsem-bench` computes every statistic. Gateway latency
+includes the authenticated service hop. The retired `service.*` latency series
+measured anonymous public-UDS access, which is no longer an authorized ingress;
+service CPU remains visible as `gateway.*.downstream_service_cpu_s`.
 """
 
 from __future__ import annotations
@@ -19,9 +24,7 @@ import json
 import sys
 import threading
 import time
-from collections.abc import Callable
 from contextlib import ExitStack, redirect_stdout
-from dataclasses import dataclass
 from pathlib import Path
 
 import tomllib
@@ -34,25 +37,27 @@ import psutil
 from helpers.benchmark_assets import clone_benchmark_assets
 from helpers.constants import ASSETS_DIR
 from helpers.debug_session import debug_session
-from helpers.gateway import GatewayInstance
+from helpers.gateway import TcpHttpClient
 from helpers.http_transport import Transport
 from helpers.process_cpu import process_cpu_seconds
 from helpers.service import ServiceInstance
-from helpers.stopped_workspace import (
-    BODY_ROUTE,
-    BODY_URL,
-    VM_ID,
-    assert_event_bodies,
-    seed_stopped_workspace,
-)
+from helpers.service_gateway import ServiceGateway
+from helpers.stopped_workspace import seed_stopped_workspace
 
 from benchmarks.helpers.route_measurements import route_metrics
+from benchmarks.helpers.route_requests import (
+    AGENT_REVOKE_ID,
+    ENV_ROUTES,
+    LIVE_ROUTES,
+    Target,
+    request,
+    request_input,
+    request_path,
+    seed_environment,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 WARMUP = 2
-MANAGED_REQUEST_ID = "fc120782-2272-4b3d-a2e6-a26ee2f8ab61"
-MANAGED_TOKEN = "af" * 32
-LIVE_ROUTES = {"/vms/{id}/exposures", "/vms/{id}/security/status"}
 
 
 def measured_routes() -> list[str]:
@@ -63,60 +68,6 @@ def measured_routes() -> list[str]:
 def route_load_config() -> dict[str, int]:
     config = tomllib.loads((ROOT / "config" / "gate.toml").read_text(encoding="utf-8"))
     return dict(config["benchmark"]["route_load"])
-
-
-def request_path(route: str, live_session_id: str | None = None) -> str:
-    """Resolve a configured route template against the stopped VM fixture."""
-    if route == BODY_ROUTE:
-        return BODY_URL
-    if route in LIVE_ROUTES and live_session_id is None:
-        raise ValueError(f"measured route requires a live owner fixture: {route}")
-    subject = live_session_id if route in LIVE_ROUTES else VM_ID
-    path = route.replace("{id}", subject).replace("{request_id}", MANAGED_REQUEST_ID)
-    if "{" in path or "}" in path:
-        raise ValueError(f"measured route has no successful fixture: {route}")
-    return path
-
-
-def request_input(path: str) -> tuple[str, bytes | None]:
-    """Return the method and body for one repeatable benchmark request."""
-    if path.endswith("/claim"):
-        return "POST", json.dumps({"ownership_token": MANAGED_TOKEN}).encode()
-    if path.endswith("/close"):
-        payload = {"ownership_token": MANAGED_TOKEN, "outcome": "cancelled"}
-        return "POST", json.dumps(payload).encode()
-    return "GET", None
-
-
-@dataclass(frozen=True)
-class Target:
-    label: str
-    transport_factory: Callable[[], Transport]
-    headers: dict[str, str]
-    cpu_processes: dict[str, psutil.Process]
-
-
-def request(transport: Transport, target: Target, path: str) -> None:
-    """Require one successful JSON response."""
-    method, request_body = request_input(path)
-    headers = dict(target.headers)
-    if request_body is not None:
-        headers["Content-Type"] = "application/json"
-    status, _, body = transport.request(
-        method, path, headers=headers, body=request_body
-    )
-    if not 200 <= status < 300:
-        raise RuntimeError(
-            f"{target.label} {path} returned HTTP {status}: {body[:500]!r}"
-        )
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError as error:
-        raise RuntimeError(
-            f"{target.label} {path} returned non-JSON: {body[:500]!r}"
-        ) from error
-    if path == BODY_URL:
-        assert_event_bodies(payload)
 
 
 def sample_warm_route(
@@ -223,34 +174,39 @@ def main() -> int:
     service.assets_dir = clone_benchmark_assets(
         ASSETS_DIR, service.home_dir / "benchmark-assets"
     )
-    gateway = GatewayInstance(service.uds_path)
+    gateway = ServiceGateway(service)
 
     metrics: dict[str, dict] = {}
     try:
         seed_stopped_workspace(service.tmp_dir, service.assets_dir)
+        environment = None
         with redirect_stdout(sys.stderr):
             service.start()
             gateway.start()
+            if "/agent-access/{id}" in routes:
+                _, body = request_input("/agent-access")
+                grant = json.loads(body)
+                grant["request_id"] = AGENT_REVOKE_ID
+                service.client().post("/agent-access", grant)
+            if ENV_ROUTES.intersection(routes):
+                client = TcpHttpClient(gateway.base_url, gateway.token)
+                try:
+                    environment = seed_environment(client, gateway.base_url, set(routes))
+                finally:
+                    client.close()
         service_proc = psutil.Process(service.proc.pid)
         gateway_proc = psutil.Process(gateway.proc.pid)
-        targets = (
-            Target(
-                label="service",
-                transport_factory=lambda: Transport(socket_path=str(service.uds_path)),
-                headers={},
-                cpu_processes={"service": service_proc},
+        target = Target(
+            label="gateway",
+            transport_factory=lambda: Transport(
+                host="127.0.0.1", port=gateway.port
             ),
-            Target(
-                label="gateway",
-                transport_factory=lambda: Transport(
-                    host="127.0.0.1", port=gateway.port
-                ),
-                headers={"Authorization": f"Bearer {gateway.token}"},
-                cpu_processes={
-                    "gateway": gateway_proc,
-                    "downstream_service": service_proc,
-                },
-            ),
+            headers={"Authorization": f"Bearer {gateway.token}"},
+            cpu_processes={
+                "gateway": gateway_proc,
+                "downstream_service": service_proc,
+            },
+            environment=environment,
         )
         with ExitStack() as fixtures:
             live_id = None
@@ -259,16 +215,15 @@ def main() -> int:
                     debug_session(service, service.home_dir / "route-registry", "route-live-owner")
                 )
             for path in routes:
-                concrete_path = request_path(path, live_id)
-                for target in targets:
-                    print(f"{target.label} {path}", file=sys.stderr)
-                    latencies, cpu = sample_warm_route(target, concrete_path, samples)
-                    cold_latencies = sample_cold_route(target, concrete_path, samples)
-                    metrics.update(route_metrics(target.label, path, latencies, cold_latencies, cpu))
-                    concurrent_latencies, concurrent_cpu, rps = sample_concurrent_route(
-                        target, concrete_path, load_samples, concurrency
-                    )
-                    metrics.update(route_metrics(target.label, path, concurrent_latencies, None, concurrent_cpu, rps))
+                concrete_path = request_path(path, live_id, environment=environment)
+                print(f"{target.label} {path}", file=sys.stderr)
+                latencies, cpu = sample_warm_route(target, concrete_path, samples)
+                cold_latencies = sample_cold_route(target, concrete_path, samples)
+                metrics.update(route_metrics(target.label, path, latencies, cold_latencies, cpu))
+                concurrent_latencies, concurrent_cpu, rps = sample_concurrent_route(
+                    target, concrete_path, load_samples, concurrency
+                )
+                metrics.update(route_metrics(target.label, path, concurrent_latencies, None, concurrent_cpu, rps))
     finally:
         gateway.stop()
         service.stop()

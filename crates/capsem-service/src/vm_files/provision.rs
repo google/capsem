@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) async fn handle_provision(
+    actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     payload: Result<Json<ProvisionRequest>, axum::extract::rejection::JsonRejection>,
 ) -> axum::response::Response {
@@ -8,17 +9,50 @@ pub(crate) async fn handle_provision(
         Ok(payload) => payload,
         Err(_) => return crate::managed_routes::ManagedError::invalid().into_response(),
     };
+    if let Err(error) = payload.validate_environment() {
+        return AppError::new(StatusCode::BAD_REQUEST, error.into()).into_response();
+    }
+    if let Err(error) = state.lifecycle.check_accepting_launches() {
+        return AppError::new(StatusCode::CONFLICT, error.to_string()).into_response();
+    }
+    if let Some(reference) = &payload.environment {
+        if let Err(error) = actor.require_operator() {
+            return error.into_response();
+        }
+        if let Err(error) = crate::environment_launch::validate_selection(&state, reference, payload.attach).await {
+            return error.into_response();
+        }
+    }
+    // Fail a stale public plan before allocating a managed ownership ticket.
+    // The producer compares it again under selection exclusion before effects.
+    if let (Some(source), Some(expected)) = (&payload.from, &payload.expected_source) {
+        let source = source.clone();
+        let expected = expected.clone();
+        match state
+            .off_worker(move |state| {
+                state.verify_lifecycle_selection(&source, capsem_api::VmLifecycleIntent::Clone, &expected)
+            })
+            .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) | Err(error) => return error.into_response(),
+        }
+    }
     if payload.managed.is_some() {
         return crate::managed_routes::create(state, payload).await.into_response();
     }
-    provision(state, payload).await.into_response()
+    match tokio::spawn(provision(state, payload)).await {
+        Ok(result) => result.into_response(),
+        Err(error) => {
+            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("provision task: {error}")).into_response()
+        }
+    }
 }
 
-async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Result<Json<ProvisionResponse>, AppError> {
-    let _launch = state
-        .lifecycle
-        .admit()
-        .map_err(|e| AppError::new(StatusCode::CONFLICT, e.to_string()))?;
+async fn provision(
+    state: Arc<ServiceState>,
+    mut payload: ProvisionRequest,
+) -> Result<Json<ProvisionResponse>, AppError> {
     validate_vm_labels(payload.labels.as_ref()).map_err(|e| AppError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
     let labels = non_empty_labels(payload.labels.clone());
     if let Some(reason) = state.off_worker(|state| vm_asset_block_reason(&state)).await? {
@@ -39,6 +73,13 @@ async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Resul
     }
     let id = new_persistent_vm_id();
     let networks = network_routes::resolve_network_names(&*state.networks.lock().await, &payload.networks)?;
+    if let Some(base) = payload.environment.take_if(|_| payload.follow_image_updates) {
+        payload.environment = Some(automatic_image_selection(&state, base).await?);
+    }
+    let _launch = state
+        .lifecycle
+        .admit()
+        .map_err(|e| AppError::new(StatusCode::CONFLICT, e.to_string()))?;
 
     let resources = resolve_vm_resources(payload.ram_mb, payload.cpus);
     let ram_mb = resources.ram_mb;
@@ -67,9 +108,19 @@ async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Resul
         let id = id_for_loop.clone();
         let name = name.clone();
         let payload_env = capsem_core::container::session_env(payload.env.clone(), payload.container.is_some());
+        let environment =
+            payload
+                .environment
+                .clone()
+                .map(|reference| capsem_logger::events::EnvironmentRevisionParent {
+                    environment_id: reference.environment_id,
+                    revision_id: reference.revision_id,
+                });
         let payload_labels = labels.clone();
         let payload_from = payload.from.clone().map(|source| crate::CloneFrom {
             source,
+            expected: payload.expected_source.clone(),
+            cancel: None,
             replace_image: payload.container.is_some(),
         });
         let payload_persistent = persistent;
@@ -114,6 +165,7 @@ async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Resul
                 payload_env,
                 payload_labels,
                 payload_from,
+                environment,
             )
             .await;
             // Log structured context BEFORE losing the outcome to classify_*.
@@ -146,7 +198,9 @@ async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Resul
     drop(_launch);
 
     match result {
-        Ok(Ok(_)) => finish_create(&state, &id, &networks, payload.container).await.map(Json),
+        Ok(Ok(_)) => finish_create(&state, &id, &networks, payload.container, payload.attach)
+            .await
+            .map(Json),
         Ok(Err(app_err)) => Err(app_err),
         Err(timed_out) => {
             // Exhausted retries on launchd transient. Surface the most
@@ -171,6 +225,31 @@ async fn provision(state: Arc<ServiceState>, payload: ProvisionRequest) -> Resul
     }
 }
 
+async fn automatic_image_selection(
+    state: &ServiceState,
+    base: capsem_api::environments::EnvironmentRevisionReference,
+) -> Result<capsem_api::environments::EnvironmentRevisionReference, AppError> {
+    use capsem_service::environment_revisions::{EnvironmentMutationCoordinator, EnvironmentMutationError};
+    let mutation_error = crate::environment_routes::mutation_error;
+    let current = state
+        .environments
+        .load_current(&base.environment_id)
+        .await
+        .map_err(|error| mutation_error(EnvironmentMutationError::Publication(error)))?;
+    if current.revision.revision_id != base.revision_id {
+        return Err(mutation_error(EnvironmentMutationError::Conflict));
+    }
+    if let Some(image) = current.document.specification.image {
+        if let Some(candidate) = crate::container_setup::images::automatic_update(state, &image).await? {
+            return EnvironmentMutationCoordinator::new(state.environments.clone())
+                .adopt_automatic_image(base, candidate)
+                .await
+                .map_err(mutation_error);
+        }
+    }
+    Ok(base)
+}
+
 /// Everything `POST /vms/create` does once the VM is registered and running.
 /// A create that fails here must leave nothing behind: the caller never
 /// learns the VM's id, and a named VM would keep its name. A readiness
@@ -181,8 +260,9 @@ pub(crate) async fn finish_create(
     id: &str,
     networks: &[uuid::Uuid],
     container: Option<api::ContainerSpec>,
+    attach: bool,
 ) -> Result<ProvisionResponse, AppError> {
-    let created = complete_create(state, id, networks, container).await;
+    let created = complete_create(state, id, networks, container, attach).await;
     if matches!(&created, Err(error) if error.status != StatusCode::GATEWAY_TIMEOUT) {
         discard_failed_create(state, id).await;
     }
@@ -194,8 +274,12 @@ pub(crate) async fn complete_create(
     id: &str,
     networks: &[uuid::Uuid],
     container: Option<api::ContainerSpec>,
+    attach: bool,
 ) -> Result<ProvisionResponse, AppError> {
-    let response = provision_response_for_running(state, id.to_owned())?;
+    crate::environment_launch::initialize(state, id)
+        .await
+        .map_err(|error| AppError::new(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    let response = provision_response_for_running(state, id.to_owned(), None)?;
     let socket = state
         .instances
         .lock()
@@ -210,7 +294,7 @@ pub(crate) async fn complete_create(
     network_routes::attach_provisioned(state, id, networks).await?;
     if container.is_none() {
         // A `--from` clone boots its source's staged image, if it had one.
-        container_setup::restore_ready(state, id).await?;
+        container_setup::restore_ready_with_transport(state, id, attach).await?;
     }
     if let Some(spec) = container {
         container_setup::start(state, id.to_owned(), spec);
@@ -250,6 +334,9 @@ async fn discard_failed_create(state: &Arc<ServiceState>, id: &str) {
 /// The caller's view of a failed provision: the whole cause chain, since the
 /// top context alone ("load the policy inputs") never says why.
 pub(crate) fn provision_failure(e: &anyhow::Error) -> AppError {
+    if let Some(refusal) = e.downcast_ref::<crate::lifecycle_readiness::SelectionRefusal>() {
+        return AppError::new(refusal.0.status, refusal.0.body.error.clone());
+    }
     let message = format!("{e:#}");
     let status = if message.contains("already exists") {
         StatusCode::CONFLICT

@@ -579,7 +579,15 @@ pub(crate) async fn service_json<T: serde::de::DeserializeOwned>(
     path: &str,
     body: Option<serde_json::Value>,
 ) -> Result<T, Response> {
-    let request = Request::builder().method(method).uri(format!("http://localhost{path}"));
+    // The service authenticates these gateway-owned calls separately from the
+    // browser's scoped preview session.
+    let mut authorization = http::HeaderValue::from_str(&format!("Bearer {}", state.token))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
+    authorization.set_sensitive(true);
+    let request = Request::builder()
+        .method(method)
+        .uri(format!("http://localhost{path}"))
+        .header(http::header::AUTHORIZATION, authorization);
     let request = match body {
         Some(body) => {
             let bytes = serde_json::to_vec(&body).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
