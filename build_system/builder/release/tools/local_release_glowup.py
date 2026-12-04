@@ -30,6 +30,7 @@ from ... import crypto as hashlib
 from . import release_installed_apply as installed_apply
 from . import release_installed_probe as installed_probe
 from . import repository_root
+from .fetch_release_artifacts import fetch_release_inputs
 from .marketing_install_surface import validate_checked_in_marketing_install_surface
 from .package_payload import deb_field
 from .release_first_release import (
@@ -140,7 +141,7 @@ def _environment_value(name: str) -> str | None:
     return (os.environ.get(name) or "").strip() or None
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     config = gate_config.load(PROJECT_ROOT)
     qualified_source_commit = config.environment.qualified_source_commit
     parser = argparse.ArgumentParser()
@@ -179,6 +180,11 @@ def main() -> int:
         help="Use the verified preview in the native installed transition proof.",
     )
     parser.add_argument("--skip-install", action="store_true")
+    parser.add_argument(
+        "--stage-install-inputs",
+        type=Path,
+        help="Capture the generated stable and nightly runtime inputs for an installed CI proof.",
+    )
     parser.add_argument(
         "--package-ready",
         action="store_true",
@@ -239,7 +245,11 @@ def main() -> int:
         "--publication-base",
         default=_environment_value("CAPSEM_RELEASE_PUBLICATION_BASE"),
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.stage_install_inputs is not None and (
+        not args.package_ready or not args.skip_install or args.prepare_preview or args.replay_preview
+    ):
+        parser.error("--stage-install-inputs requires --package-ready --skip-install in glow-up mode")
     if args.replay_preview:
         if (
             args.prepare_preview is not None
@@ -441,6 +451,15 @@ def main() -> int:
             expected_version=nightly_version,
             expected_architecture=arch,
         )
+        if args.stage_install_inputs is not None:
+            for channel, url in (("stable", stable_manifest_url), ("nightly", nightly_manifest_url)):
+                fetch_release_inputs(
+                    url,
+                    "runtime",
+                    args.stage_install_inputs / channel,
+                    architecture=config.arch(arch).name,
+                    cache_dir=args.stage_install_inputs / "input-cache",
+                )
         if not args.skip_install:
             if exact_pairing is not None:
                 if exact_transport is None:

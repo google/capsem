@@ -614,16 +614,43 @@ jobs:
             pnpm --dir "$workspace" install --frozen-lockfile
           done
 
-      # A source candidate must be installable before its first runtime is
-      # published. The canonical local owner constructs and proves that cohort;
-      # publication lanes still consume manifest-selected immutable inputs.
+      # Only repository-owned runs can publish test metadata to the release preview.
+      - name: Build the exact install candidate
+        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: uv run --project build_system --frozen capsem-gate test-glowup --slow --until glowup.install
+
+      - name: Publish the install test metadata
+        id: install_preview
+        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: ./.github/actions/release-pairing-preview
+        with:
+          source-commit: ${{ github.sha }}
+          install-test: 'true'
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Run install e2e tests
         id: install_e2e
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-        run: uv run --project build_system --frozen capsem-gate test-glowup --slow
+          INSTALL_PREVIEW_OUTCOME: ${{ steps.install_preview.outcome }}
+          CAPSEM_INSTALL_PREVIEW_URL: ${{ steps.install_preview.outputs.install-preview-url }}
+          INSTALL_PAIRING_ENVIRONMENT: ${{ steps.install_preview.outputs.install-environment }}
+        run: |
+          if [[ "$INSTALL_PREVIEW_OUTCOME" == success ]]; then
+            : "${CAPSEM_INSTALL_PREVIEW_URL:?missing verified install preview}"
+            # shellcheck disable=SC1090
+            source "$INSTALL_PAIRING_ENVIRONMENT"
+            uv run --project build_system --frozen capsem-gate install --slow
+          else
+            uv run --project build_system --frozen capsem-gate test-glowup --slow
+          fi
 
       # The unit lane checks the CID filter, but only two live KVM guests can
       # prove a sibling cannot hold the other's listener or see its workspace.
