@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Give buffered model responses a bounded five-minute collection deadline in the MITM proxy so long valid model turns no longer fail with HTTP 502 "deadline has elapsed" after 60 seconds (#417); ordinary HTTP bodies and request-body collection keep the 60-second limit.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.
