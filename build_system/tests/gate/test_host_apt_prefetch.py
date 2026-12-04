@@ -69,7 +69,7 @@ def _run(
         "    attempt = len(tries.read_text().splitlines()) + 1 if tries.exists() else 1\n"
         "    with tries.open('a') as log: log.write(str(attempt) + '\\n')\n"
         "    if os.environ['MODE'] == 'outage' or (os.environ['MODE'] == 'transient' and attempt < 3):\n"
-        "        status = '502  Bad Gateway' if attempt == 1 else '503  Service Unavailable'\n"
+        "        status = ['500  Internal Server Error', '502  Bad Gateway', '503  Service Unavailable'][attempt - 1]\n"
         "        print(f'E: Failed to fetch {uri}  {status}', file=sys.stderr)\n"
         "        sys.exit(100)\n"
         "active = root / ('active-' + Path(target).name)\n"

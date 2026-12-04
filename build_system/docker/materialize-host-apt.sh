@@ -46,7 +46,7 @@ download_archive() {
         -o Acquire::Retries="${APT_RETRIES}" download-file "$@" 2>&1); do
         printf '%s\n' "$output" >&2
         [[ "$attempt" -lt "$APT_RETRIES" ]] || return 1
-        grep -Eq '^E: Failed to fetch .*[[:space:]]50[234][[:space:]]' <<<"$output" || return 1
+        grep -Eq '^E: Failed to fetch .*[[:space:]]50[0234][[:space:]]' <<<"$output" || return 1
         sleep "$((attempt * APT_REQUEST_TIMEOUT_SECONDS))"
         attempt=$((attempt + 1))
     done
