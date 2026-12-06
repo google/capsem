@@ -3069,6 +3069,13 @@ def test_ci_install_job_builds_and_qualifies_its_source_runtime() -> None:
     from helpers.workflow_contract import parsed_commands, workflow_jobs
 
     steps = workflow_jobs(PROJECT_ROOT / ".github/workflows/ci.yaml")["test-install"]["steps"]
+    cache = next(step for step in steps if step.get("uses") == "./.github/actions/private-image-cache")
+    builder = next(step for step in steps if step.get("name") == "Prepare the exact Linux host builder")
+    candidate = next(step for step in steps if step.get("name") == "Build the exact install candidate")
+    assert cache["with"]["token"] == "${{ github.token }}"
+    assert builder["run"] == "uv run --project build_system --frozen capsem-gate host-image --slow"
+    assert not builder.get("if") and not builder.get("continue-on-error")
+    assert steps.index(cache) < steps.index(builder) < steps.index(candidate)
     commands = [command.argv for step in steps
                 for command in parsed_commands(step.get("run", ""), origin="source install CI")]
     assert any(argv == ("uv", "run", "--project", "build_system", "--frozen", "capsem-gate", "test-glowup", "--slow")

@@ -614,6 +614,14 @@ jobs:
             pnpm --dir "$workspace" install --frozen-lockfile
           done
 
+      - uses: ./.github/actions/private-image-cache
+        with:
+          token: ${{ github.token }}
+
+      # Resolve the exact host builder before the cross-architecture VM builds.
+      - name: Prepare the exact Linux host builder
+        run: uv run --project build_system --frozen capsem-gate host-image --slow
+
       # Only repository-owned runs can publish test metadata to the release preview.
       - name: Build the exact install candidate
         if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
