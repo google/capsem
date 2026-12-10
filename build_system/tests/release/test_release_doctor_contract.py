@@ -890,7 +890,11 @@ def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifyi
     assert set(prepare["env"]) == {"SOURCE_COMMIT", "INSTALL_TEST"}
     assert 'test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"' in prepare["run"]
     assert 'mv "$work/replay/publisher" "$work/publisher$route"' in prepare["run"]
+    assert 'work="$RUNNER_TEMP/$branch"' in prepare["run"]
+    assert '"$work/wrangler"' in prepare["run"]
+    assert "wrangler-directory=%s" in prepare["run"]
     assert "--project release --preview-branch" in branch["run"]
+    assert deploy["with"]["workingDirectory"] == "${{ steps.prepare.outputs.wrangler-directory }}"
     assert "--branch=${{ steps.prepare.outputs.branch }}" in deploy["with"]["command"]
     assert "immutable_preview_base" in verify["run"]
     assert verify["run"].index("verify_exact_release_preview(site / route") < verify["run"].index("env.write(")

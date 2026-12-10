@@ -560,7 +560,8 @@ jobs:
     needs: [scope, fast-gate]
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    # Cold packaging and live KVM qualification can consume four hours before native transfers.
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
 

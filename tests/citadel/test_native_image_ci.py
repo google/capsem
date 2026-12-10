@@ -77,7 +77,7 @@ def validate(workflow, settings):
     assert set(settings["apps"]) == {image for _, _, image in CANDIDATES[2:]}, RATIONALE
     assert workflow["permissions"] == {"contents": "read", "packages": "read"}, RATIONALE
     job = workflow["jobs"]["test-install"]
-    assert job["runs-on"] == "ubuntu-24.04" and job["timeout-minutes"] == 240, RATIONALE
+    assert job["runs-on"] == "ubuntu-24.04" and job["timeout-minutes"] == 360, RATIONALE
     assert "permissions" not in job and "strategy" not in job, RATIONALE
     assert settings["transfer"]["base_outer_seconds"] <= job["timeout-minutes"] * 60, RATIONALE
     steps = job["steps"]

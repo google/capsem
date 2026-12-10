@@ -54,9 +54,10 @@ runs:
             --prepare-preview "$work/replay" \
             --preview-url "$preview_origin$route"
         fi
-        mkdir -p "$work/publisher${route%/*}"
+        mkdir -p "$work/publisher${route%/*}" "$work/wrangler"
         mv "$work/replay/publisher" "$work/publisher$route"
         printf 'branch=%s\nroute=%s\nsite=%s\n' "$branch" "$route" "$work/publisher" >> "$GITHUB_OUTPUT"
+        printf 'wrangler-directory=%s\n' "$work/wrangler" >> "$GITHUB_OUTPUT"
 
     - name: Verify the qualification branch is a Pages preview
       shell: bash
@@ -74,6 +75,7 @@ runs:
       with:
         apiToken: ${{ inputs.api-token }}
         accountId: ${{ inputs.account-id }}
+        workingDirectory: ${{ steps.prepare.outputs.wrangler-directory }}
         command: pages deploy ${{ steps.prepare.outputs.site }} --project-name=release --branch=${{ steps.prepare.outputs.branch }}
 
     - name: Verify the deployed pairing
