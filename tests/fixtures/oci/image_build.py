@@ -10,11 +10,11 @@ from pathlib import Path
 from .pinned_image import ROOT, _publish, verify
 
 
-def build(image, selected: str | None = None, *, base_image: str | None = None, validate=None) -> str:
+def build(image, selected: str | None = None, *, base_oci_context: str | None = None, validate=None) -> str:
     """Build into the digest stage and load the configured owned local Docker tag.
 
-    An image built FROM a base (`base_context`) gets that base built first
-    and passed as its BASE argument, as the image workflow does.
+    Standalone child builds load their own base. Native candidates use the
+    verified original OCI layout as a digest-qualified build context.
     """
     settings = image.settings()
     platform = image.platform_name(selected)
@@ -29,7 +29,9 @@ def build(image, selected: str | None = None, *, base_image: str | None = None, 
         "--provenance=false",
         "--sbom=false",
     ]
-    if settings.base_context and base_image is None:
+    if base_oci_context is not None:
+        common += ["--build-context", f"capsem-native-base={base_oci_context}", "--build-arg", "BASE=capsem-native-base"]
+    elif settings.base_context:
         base = f"{settings.local_name}-base:{arch}"
         subprocess.run(
             [*common, "--load", "--tag", base, str(ROOT / settings.base_context)],
@@ -37,8 +39,6 @@ def build(image, selected: str | None = None, *, base_image: str | None = None, 
             timeout=3600,
         )
         common += ["--build-arg", f"BASE={base}"]
-    elif base_image is not None:
-        common += ["--build-arg", f"BASE={base_image}"]
     context = str(ROOT / settings.context)
     image.stage().mkdir(parents=True, exist_ok=True)
     from images.ci.rootfs import main as build_rootfs

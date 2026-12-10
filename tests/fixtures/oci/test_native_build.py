@@ -95,8 +95,9 @@ def base_fixture(monkeypatch, tmp_path):
 
 def test_shared_base_is_built_once_verified_and_leased_through_consumer(monkeypatch, tmp_path):
     config, stage, subject, _, _, calls = base_fixture(monkeypatch, tmp_path)
-    with native_build.shared_base(config, "linux/amd64") as (immutable, binding):
-        assert immutable == subject and binding.subject == subject
+    with native_build.shared_base(config, "linux/amd64") as (layout, binding):
+        assert layout == stage / ("native-base-amd64-" + "a" * 64) / "layout"
+        assert binding.subject == subject
         assert active_path(stage / (".native-base-amd64-" + "a" * 64 + ".lock"))
     assert not active_path(stage / (".native-base-amd64-" + "a" * 64 + ".lock"))
     with native_build.shared_base(config, "linux/amd64") as (_, reused):
@@ -164,8 +165,10 @@ def test_canonical_product_callback_and_source_lease_span_receipt_consumer(
 
     monkeypatch.setattr(native_build, "_retained_image", inspect)
 
-    def producer(image, platform, *, base_image, validate):
-        assert base_image == base and platform == "linux/amd64"
+    def producer(image, platform, *, base_oci_context, validate):
+        base_layout = stage / ("native-base-amd64-" + "a" * 64) / "layout"
+        assert base_oci_context == f"oci-layout://{base_layout}@{base}"
+        assert platform == "linux/amd64"
         if fault != "skip-validation":
             validate(child, digest, platform, "capsem-native-codex-cli:amd64")
         shutil.copytree(child, image.layout_path(digest))
