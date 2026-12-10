@@ -23,7 +23,6 @@ version = 1
 
 [files]
 ".github/workflows/ci.yaml" = "5694f8894cef5dfd40d8eb5d14989202d1a471627c4f7d99289568c2bac2b074"
-".github/workflows/release-assets.yaml" = "a7098eecfeb8d866340f00fab541c467712d705788bb74a80bb9f23c985e7fb4"
 ".gitignore" = "f307f403383c2c91ad3b7cda999f2c1ccf8044571e75308f2b5762b23a1f9e16"
 "AGENTS.md" = "88cb252895a15df2adb7d1693614cfa0ed4e7cb5710875f3e4502c0b2595996f"
 "CHANGELOG.md" = "65c84aafff2b9cc50e419dcde0f40508ba3e726776551fe300dad70b973808cf"

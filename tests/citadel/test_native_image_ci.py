@@ -83,7 +83,9 @@ def validate(workflow, settings):
     steps = job["steps"]
     indexed = {step.get("id"): step for step in steps if step.get("id")}
     builder = indexed["native_oci_builder"]
-    assert builder["uses"] == "docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c", RATIONALE
+    action, _, revision = builder["uses"].partition("@")
+    assert action.split("/") == ["docker", "setup-buildx-action"], RATIONALE
+    assert revision == "bb05f3f5519dd87d3ba754cc423b652a5edd6d2c", RATIONALE
     assert builder["with"] == {"driver": "docker-container", "use": False}, RATIONALE
     configure = indexed["native_transfer_limits"]
     assert configure["run"] == UV + MODULE + " configure", RATIONALE
