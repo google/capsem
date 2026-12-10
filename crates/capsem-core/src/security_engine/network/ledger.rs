@@ -71,7 +71,11 @@ impl NetworkSecurity {
             emit_matching_security_rules_with_decision(&self.db, id, event.event_type, &rules, &event, timestamp)
                 .await
                 .map_err(SecurityActionError::new)?;
-        decision.ask_id = emission.enforcement.ask_id;
+        decision.ask_id = if matches!(decision.action, crate::security_engine::SecurityEnforcementAction::Ask) {
+            emission.enforcement.ask_id
+        } else {
+            None
+        };
         Ok(decision)
     }
 }

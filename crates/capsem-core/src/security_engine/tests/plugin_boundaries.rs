@@ -431,6 +431,185 @@ async fn plugin_aware_emitter_leaves_an_allowing_plugin_alone() {
     writer.shutdown_blocking();
 }
 
+#[test]
+fn apply_event_decision_to_enforcement_clears_rule_metadata_only_on_escalation() {
+    use SecurityDecisionKind as D;
+    use SecurityEnforcementAction::{Allow, Ask, Block};
+
+    let (keep, ask_msg, blk_msg) = (
+        "rule reason",
+        "http.request requires plugin approval",
+        "http.request blocked by plugin",
+    );
+    let cases = [
+        (Allow, D::Allow, Allow, false, keep),
+        (Allow, D::Ask, Ask, true, ask_msg),
+        (Allow, D::Block, Block, true, blk_msg),
+        (Ask, D::Allow, Ask, false, keep),
+        (Ask, D::Ask, Ask, false, keep),
+        (Ask, D::Block, Block, true, blk_msg),
+        (Block, D::Allow, Block, false, keep),
+        (Block, D::Ask, Block, false, keep),
+        (Block, D::Block, Block, false, keep),
+    ];
+
+    for (initial, decision, expected_action, escalated, expected_reason) in cases {
+        let ask_id = SecurityEventId::new_uuid4();
+        let mut enforcement = SecurityEnforcementDecision {
+            action: initial,
+            rule_id: Some("profiles.rules.example".into()),
+            rule_name: Some("example".into()),
+            reason: Some(keep.into()),
+            ask_id: matches!(initial, Ask).then(|| ask_id.clone()),
+        };
+        let mut event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest);
+        event.decision.effective = decision;
+
+        apply_event_decision_to_enforcement(&event, &mut enforcement);
+
+        assert_eq!(enforcement.action, expected_action, "({initial:?}, {decision:?})");
+        assert_eq!(enforcement.reason.as_deref(), Some(expected_reason));
+        if escalated {
+            assert!(enforcement.rule_id.is_none() && enforcement.rule_name.is_none() && enforcement.ask_id.is_none());
+        } else {
+            assert_eq!(enforcement.rule_id.as_deref(), Some("profiles.rules.example"));
+            assert_eq!(enforcement.rule_name.as_deref(), Some("example"));
+            if matches!(initial, Ask) {
+                assert_eq!(enforcement.ask_id.as_ref(), Some(&ask_id));
+            }
+        }
+    }
+}
+
+#[test]
+fn evaluate_security_boundary_clears_rule_metadata_on_plugin_escalation_and_preserves_block_rule() {
+    use SecurityEnforcementAction::Block;
+    use SecurityPluginMode as Mode;
+
+    let blk = "file.export blocked by plugin";
+    let cases = [
+        ("allow", "dummy_pre_eicar", Mode::Block, "EICAR", true, blk),
+        ("ask", "dummy_post_allow", Mode::Block, "plain", true, blk),
+        (
+            "block",
+            "dummy_post_allow",
+            Mode::Block,
+            "plain",
+            false,
+            "rule policy reason",
+        ),
+    ];
+
+    for (rule_action, plugin_id, mode, content, escalated, expected_reason) in cases {
+        let rules = security_rule_set(&format!(
+            "[profiles.rules.file_rule]\nname = \"file_rule\"\naction = \"{rule_action}\"\npriority = 10\nreason = \"rule policy reason\"\nmatch = \"has(file.export.path)\"\n"
+        ));
+        let plugins = BTreeMap::from([(plugin_id.into(), plugin_config(mode, DetectionLevel::High))]);
+        let event = SecurityEvent::new(RuntimeSecurityEventType::FileExport).with_file(FileSecurityEvent {
+            export_path: Some("/workspace/x.txt".into()),
+            export_content: Some(content.into()),
+            ..Default::default()
+        });
+        let evaluation = evaluate_security_boundary(&rules, plugins, event).expect("boundary evaluates");
+        assert_eq!(evaluation.enforcement.action, Block);
+        assert_eq!(evaluation.enforcement.reason.as_deref(), Some(expected_reason));
+        if escalated {
+            assert!(evaluation.enforcement.rule_id.is_none() && evaluation.enforcement.rule_name.is_none());
+            assert!(evaluation.enforcement.ask_id.is_none());
+        } else {
+            assert_eq!(
+                evaluation.enforcement.rule_id.as_deref(),
+                Some("profiles.rules.file_rule")
+            );
+            assert_eq!(evaluation.enforcement.rule_name.as_deref(), Some("file_rule"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn process_exec_boundary_clears_rule_metadata_on_escalation_and_preserves_block_rule() {
+    use SecurityEnforcementAction::{Ask, Block};
+    use SecurityPluginMode as Mode;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let writer = capsem_logger::DbWriter::open(&tmp.path().join("session.db"), 32).unwrap();
+    let (blk, ask, keep) = (
+        "process exec blocked by plugin",
+        "process exec requires plugin approval",
+        "curl is not allowed in this profile",
+    );
+    let cases = [
+        (20, "allow", Mode::Block, Block, true, blk),
+        (21, "allow", Mode::Ask, Ask, true, ask),
+        (22, "ask", Mode::Block, Block, true, blk),
+        (23, "block", Mode::Block, Block, false, keep),
+    ];
+
+    for (exec_id, rule_action, mode, expected_action, escalated, expected_reason) in cases {
+        let plugins = BTreeMap::from([("dummy_post_allow".into(), plugin_config(mode, DetectionLevel::Critical))]);
+        let emission = emit_process_exec_security_boundary(
+            &writer,
+            &exec_boundary_rules(rule_action),
+            plugins,
+            exec_event(exec_id, "curl https://example.test"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(emission.enforcement.action, expected_action);
+        assert_eq!(emission.enforcement.reason.as_deref(), Some(expected_reason));
+        if escalated {
+            assert!(emission.enforcement.rule_id.is_none() && emission.enforcement.rule_name.is_none());
+            assert!(emission.enforcement.ask_id.is_none());
+        } else {
+            assert_eq!(
+                emission.enforcement.rule_id.as_deref(),
+                Some("profiles.rules.guard_curl")
+            );
+            assert_eq!(emission.enforcement.rule_name.as_deref(), Some("guard_curl"));
+        }
+    }
+    writer.shutdown_blocking();
+}
+
+#[tokio::test]
+async fn plugin_allow_to_ask_fails_closed_in_resolve_proxy() {
+    let writer = DbWriter::open_in_memory(16).unwrap();
+    let rules = security_rule_set(
+        r#"
+[profiles.rules.allow_proxy]
+name = "allow_proxy"
+action = "allow"
+match = 'http.host == "proxy.example"'
+"#,
+    );
+    let plugins = BTreeMap::from([(
+        "dummy_post_allow".into(),
+        plugin_config(SecurityPluginMode::Ask, DetectionLevel::High),
+    )]);
+    let event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(HttpSecurityEvent {
+        host: Some("proxy.example".into()),
+        ..Default::default()
+    });
+    let mut evaluation = evaluate_security_boundary(&rules, plugins, event).expect("boundary evaluates");
+    assert_eq!(evaluation.enforcement.action, SecurityEnforcementAction::Ask);
+    assert!(evaluation.enforcement.rule_id.is_none());
+
+    let err = crate::security_engine::approval::enforcement::resolve_proxy(
+        &writer,
+        None,
+        &rules,
+        &mut evaluation,
+        0,
+        None,
+        None,
+    )
+    .await
+    .expect_err("plugin-initiated Allow -> Ask must fail closed without a matched Ask rule");
+    assert_eq!(err, "approval does not identify a matched rule");
+    writer.shutdown_blocking();
+}
+
 /// The published field table is what a rule author reads before writing a rule,
 /// and the compiler now rejects anything outside it. A table that drifts from
 /// the contract sends authors to rules that will not compile -- it listed a

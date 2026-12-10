@@ -496,3 +496,81 @@ async fn an_exposure_row_is_recorded_without_a_network_or_connection() {
         "an exposure whose audit cannot be admitted is refused"
     );
 }
+
+#[tokio::test]
+async fn network_ledger_plugin_escalation_clears_stale_rule_metadata_and_preserves_block_rule() {
+    use SecurityEnforcementAction::{Ask, Block};
+    use SecurityPluginMode as Mode;
+
+    let (blk, ask, deny) = (
+        "network.connect blocked by plugin",
+        "network.connect requires plugin approval",
+        "network operation requires an explicit allow rule",
+    );
+    let cases = [
+        (
+            Some(("allow_redis", "allow", "Explicitly allowed")),
+            Mode::Block,
+            Block,
+            false,
+            blk,
+        ),
+        (
+            Some(("allow_redis", "allow", "Explicitly allowed")),
+            Mode::Ask,
+            Ask,
+            false,
+            ask,
+        ),
+        (
+            Some(("ask_redis", "ask", "Requires confirmation")),
+            Mode::Block,
+            Block,
+            false,
+            blk,
+        ),
+        (
+            Some(("block_redis", "block", "Redis blocked by policy")),
+            Mode::Block,
+            Block,
+            true,
+            "Redis blocked by policy",
+        ),
+        (None, Mode::Block, Block, false, deny),
+    ];
+
+    for (rule, mode, expected_action, keep_rule, expected_reason) in cases {
+        let toml = rule.map_or_else(String::new, |(name, action, reason)| {
+            format!(
+                "[profiles.rules.{name}]\nname = \"{name}\"\naction = \"{action}\"\npriority = 10\nreason = \"{reason}\"\nmatch = 'network.mode == \"private\" && network.destination.port == \"6379\"'\n"
+            )
+        });
+        let sec = ledger::NetworkSecurity {
+            db: std::sync::Arc::new(capsem_logger::DbWriter::open_in_memory(32).unwrap()),
+            rules: std::sync::Arc::new(std::sync::RwLock::new(std::sync::Arc::new(rules(&toml)))),
+            plugins: std::sync::Arc::new(std::sync::RwLock::new(
+                BTreeMap::from([(
+                    "dummy_post_allow".into(),
+                    SecurityPluginConfig {
+                        mode,
+                        detection_level: DetectionLevel::High,
+                        content: Default::default(),
+                    },
+                )])
+                .into(),
+            )),
+        };
+        let event = SecurityEvent::new(RuntimeSecurityEventType::NetworkConnect)
+            .with_network(NetworkSecurityEvent::Flow(private_flow()));
+        let decision = sec.evaluate_and_record(event).await.unwrap();
+        assert_eq!(decision.action, expected_action);
+        assert_eq!(
+            decision.rule_id.as_deref(),
+            keep_rule.then_some("profiles.rules.block_redis")
+        );
+        assert_eq!(decision.rule_name.as_deref(), keep_rule.then_some("block_redis"));
+        assert!(decision.ask_id.is_none());
+        assert_eq!(decision.reason.as_deref(), Some(expected_reason));
+        sec.db.shutdown_blocking();
+    }
+}
