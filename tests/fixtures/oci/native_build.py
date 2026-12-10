@@ -104,13 +104,6 @@ def shared_base(config, platform):
         binding = BaseBinding.capture(
             layout, entry["digest"], platform, key, maximum=settings.receipt_max_bytes
         )
-        manifest, selected = binding.decoded(platform)
-        tag = spec.local_name + ":" + platform.split("/")[1]
-        dockercurrent.record(
-            paths, tag=tag, checkout=config.root, slot="native-base-" + platform.split("/")[1]
-        )
-        subprocess.run([*common, "--load", "--tag", tag, context], check=True, timeout=3600)
-        loaded(tag, platform, manifest, selected, subject=binding.subject)
         yield layout, binding
     finally:
         release_path(lease)

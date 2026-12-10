@@ -102,22 +102,19 @@ def test_shared_base_is_built_once_verified_and_leased_through_consumer(monkeypa
     assert not active_path(stage / (".native-base-amd64-" + "a" * 64 + ".lock"))
     with native_build.shared_base(config, "linux/amd64") as (_, reused):
         assert reused == binding
-    assert sum("--output" in args for args in calls) == 1
-    assert all(args[:3] == ["docker", "buildx", "build"] for args in calls)
+    (build,) = calls
+    assert build[:3] == ["docker", "buildx", "build"]
+    assert "--output" in build and "--load" not in build
 
 
 @pytest.mark.parametrize("fault", ["config", "layers", "platform"])
-def test_shared_base_refuses_actual_docker_or_platform_mismatch(monkeypatch, tmp_path, fault):
-    config, _, subject, manifest, selected, _ = base_fixture(monkeypatch, tmp_path)
-    monkeypatch.setattr(
-        native_build,
-        "_retained_image",
-        lambda *a, **k: (
-            subject,
-            "sha256:" + "f" * 64 if fault == "config" else manifest["config"]["digest"],
-            ["sha256:" + "f" * 64] if fault == "layers" else selected["rootfs"]["diff_ids"],
-        ),
-    )
+def test_shared_base_refuses_corrupt_layout_or_wrong_platform(monkeypatch, tmp_path, fault):
+    config, _, _, manifest, _, _ = base_fixture(monkeypatch, tmp_path)
+    if fault != "platform":
+        with native_build.shared_base(config, "linux/amd64") as (layout, _):
+            descriptor = manifest["config"] if fault == "config" else manifest["layers"][0]
+            blob = layout / "blobs/sha256" / descriptor["digest"].removeprefix("sha256:")
+            blob.write_bytes(b"corrupt")
     with (
         pytest.raises(ValueError),
         native_build.shared_base(config, "linux/arm64" if fault == "platform" else "linux/amd64"),
