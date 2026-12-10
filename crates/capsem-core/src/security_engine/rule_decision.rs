@@ -33,31 +33,32 @@ pub(super) fn selected_enforcement_rule<'a>(
 /// Raise `enforcement` when a plugin stage escalates strictly above the rule's
 /// current action on the escalate-only rail (`Allow < Ask < Block`).
 ///
-/// On an actual escalation, stale rule attribution (`rule_id`, `rule_name`,
-/// `ask_id`) is cleared and `reason` is replaced with a plugin-attributed
-/// explanation for `boundary`. Non-escalating calls leave existing rule
-/// metadata untouched.
+/// Escalations to `Block` (`Allow -> Block`, `Ask -> Block`) clear stale rule
+/// attribution (`rule_id`, `rule_name`, `ask_id`). `Allow -> Ask` clears any
+/// `ask_id` while retaining `rule_id` and `rule_name` so proxy and MCP
+/// approval enforcement can still resolve the matched rule and raise a prompt.
+/// Both transitions set a plugin-attributed `reason` for `boundary`, and
+/// non-escalating calls leave existing rule metadata untouched.
 pub(super) fn escalate_enforcement_for_plugin(
     decision: SecurityDecisionKind,
     boundary: &str,
     enforcement: &mut SecurityEnforcementDecision,
 ) {
-    let (action, reason) = match (enforcement.action, decision) {
-        (SecurityEnforcementAction::Allow, SecurityDecisionKind::Ask) => (
-            SecurityEnforcementAction::Ask,
-            format!("{boundary} requires plugin approval"),
-        ),
-        (SecurityEnforcementAction::Allow | SecurityEnforcementAction::Ask, SecurityDecisionKind::Block) => (
-            SecurityEnforcementAction::Block,
-            format!("{boundary} blocked by plugin"),
-        ),
-        _ => return,
-    };
-    enforcement.action = action;
-    enforcement.rule_id = None;
-    enforcement.rule_name = None;
-    enforcement.ask_id = None;
-    enforcement.reason = Some(reason);
+    match (enforcement.action, decision) {
+        (SecurityEnforcementAction::Allow, SecurityDecisionKind::Ask) => {
+            enforcement.action = SecurityEnforcementAction::Ask;
+            enforcement.ask_id = None;
+            enforcement.reason = Some(format!("{boundary} requires plugin approval"));
+        }
+        (SecurityEnforcementAction::Allow | SecurityEnforcementAction::Ask, SecurityDecisionKind::Block) => {
+            enforcement.action = SecurityEnforcementAction::Block;
+            enforcement.rule_id = None;
+            enforcement.rule_name = None;
+            enforcement.ask_id = None;
+            enforcement.reason = Some(format!("{boundary} blocked by plugin"));
+        }
+        _ => {}
+    }
 }
 
 /// Escalate `enforcement` to match the event's merged decision state.

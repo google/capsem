@@ -442,25 +442,25 @@ fn apply_event_decision_to_enforcement_clears_rule_metadata_only_on_escalation()
         "http.request blocked by plugin",
     );
     let cases = [
-        (Allow, D::Allow, Allow, false, keep),
-        (Allow, D::Ask, Ask, true, ask_msg),
-        (Allow, D::Block, Block, true, blk_msg),
-        (Ask, D::Allow, Ask, false, keep),
-        (Ask, D::Ask, Ask, false, keep),
-        (Ask, D::Block, Block, true, blk_msg),
-        (Block, D::Allow, Block, false, keep),
-        (Block, D::Ask, Block, false, keep),
-        (Block, D::Block, Block, false, keep),
+        (Allow, D::Allow, Allow, false, false, keep),
+        (Allow, D::Ask, Ask, true, false, ask_msg),
+        (Allow, D::Block, Block, true, true, blk_msg),
+        (Ask, D::Allow, Ask, false, false, keep),
+        (Ask, D::Ask, Ask, false, false, keep),
+        (Ask, D::Block, Block, true, true, blk_msg),
+        (Block, D::Allow, Block, false, false, keep),
+        (Block, D::Ask, Block, false, false, keep),
+        (Block, D::Block, Block, false, false, keep),
     ];
 
-    for (initial, decision, expected_action, escalated, expected_reason) in cases {
+    for (initial, decision, expected_action, escalated, clears_rule, expected_reason) in cases {
         let ask_id = SecurityEventId::new_uuid4();
         let mut enforcement = SecurityEnforcementDecision {
             action: initial,
             rule_id: Some("profiles.rules.example".into()),
             rule_name: Some("example".into()),
             reason: Some(keep.into()),
-            ask_id: matches!(initial, Ask).then(|| ask_id.clone()),
+            ask_id: (matches!(initial, Ask) || (escalated && matches!(initial, Allow))).then(|| ask_id.clone()),
         };
         let mut event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest);
         event.decision.effective = decision;
@@ -469,14 +469,16 @@ fn apply_event_decision_to_enforcement_clears_rule_metadata_only_on_escalation()
 
         assert_eq!(enforcement.action, expected_action, "({initial:?}, {decision:?})");
         assert_eq!(enforcement.reason.as_deref(), Some(expected_reason));
-        if escalated {
-            assert!(enforcement.rule_id.is_none() && enforcement.rule_name.is_none() && enforcement.ask_id.is_none());
+        if clears_rule {
+            assert!(enforcement.rule_id.is_none() && enforcement.rule_name.is_none());
         } else {
             assert_eq!(enforcement.rule_id.as_deref(), Some("profiles.rules.example"));
             assert_eq!(enforcement.rule_name.as_deref(), Some("example"));
-            if matches!(initial, Ask) {
-                assert_eq!(enforcement.ask_id.as_ref(), Some(&ask_id));
-            }
+        }
+        if escalated {
+            assert!(enforcement.ask_id.is_none());
+        } else if matches!(initial, Ask) {
+            assert_eq!(enforcement.ask_id.as_ref(), Some(&ask_id));
         }
     }
 }
@@ -540,12 +542,12 @@ async fn process_exec_boundary_clears_rule_metadata_on_escalation_and_preserves_
     );
     let cases = [
         (20, "allow", Mode::Block, Block, true, blk),
-        (21, "allow", Mode::Ask, Ask, true, ask),
+        (21, "allow", Mode::Ask, Ask, false, ask),
         (22, "ask", Mode::Block, Block, true, blk),
         (23, "block", Mode::Block, Block, false, keep),
     ];
 
-    for (exec_id, rule_action, mode, expected_action, escalated, expected_reason) in cases {
+    for (exec_id, rule_action, mode, expected_action, clears_rule, expected_reason) in cases {
         let plugins = BTreeMap::from([("dummy_post_allow".into(), plugin_config(mode, DetectionLevel::Critical))]);
         let emission = emit_process_exec_security_boundary(
             &writer,
@@ -558,9 +560,9 @@ async fn process_exec_boundary_clears_rule_metadata_on_escalation_and_preserves_
         .unwrap();
         assert_eq!(emission.enforcement.action, expected_action);
         assert_eq!(emission.enforcement.reason.as_deref(), Some(expected_reason));
-        if escalated {
+        assert!(emission.enforcement.ask_id.is_none());
+        if clears_rule {
             assert!(emission.enforcement.rule_id.is_none() && emission.enforcement.rule_name.is_none());
-            assert!(emission.enforcement.ask_id.is_none());
         } else {
             assert_eq!(
                 emission.enforcement.rule_id.as_deref(),
@@ -573,41 +575,110 @@ async fn process_exec_boundary_clears_rule_metadata_on_escalation_and_preserves_
 }
 
 #[tokio::test]
-async fn plugin_allow_to_ask_fails_closed_in_resolve_proxy() {
-    let writer = DbWriter::open_in_memory(16).unwrap();
-    let rules = security_rule_set(
-        r#"
-[profiles.rules.allow_proxy]
-name = "allow_proxy"
-action = "allow"
-match = 'http.host == "proxy.example"'
-"#,
-    );
-    let plugins = BTreeMap::from([(
-        "dummy_post_allow".into(),
-        plugin_config(SecurityPluginMode::Ask, DetectionLevel::High),
-    )]);
-    let event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(HttpSecurityEvent {
-        host: Some("proxy.example".into()),
-        ..Default::default()
-    });
-    let mut evaluation = evaluate_security_boundary(&rules, plugins, event).expect("boundary evaluates");
-    assert_eq!(evaluation.enforcement.action, SecurityEnforcementAction::Ask);
-    assert!(evaluation.enforcement.rule_id.is_none());
+async fn plugin_allow_to_ask_prompts_in_resolve_proxy_for_http_and_mcp() {
+    use crate::security_engine::approval::client::{frame_limit, ApprovalCapability, ApprovalClient};
+    use capsem_proto::approval::{ApprovalClientMessage, ApprovalOutcome, ApprovalServerMessage};
 
-    let err = crate::security_engine::approval::enforcement::resolve_proxy(
-        &writer,
-        None,
-        &rules,
-        &mut evaluation,
-        0,
-        None,
-        None,
-    )
-    .await
-    .expect_err("plugin-initiated Allow -> Ask must fail closed without a matched Ask rule");
-    assert_eq!(err, "approval does not identify a matched rule");
-    writer.shutdown_blocking();
+    let cases = [
+        (
+            "allow_proxy",
+            "profiles.rules.allow_proxy",
+            "http.host == \"proxy.example\"",
+            "http.request",
+            "http.request requires plugin approval",
+            SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(HttpSecurityEvent {
+                host: Some("proxy.example".into()),
+                method: Some("GET".into()),
+                ..Default::default()
+            }),
+        ),
+        (
+            "allow_mcp",
+            "profiles.rules.allow_mcp",
+            "mcp.method == \"tools/call\"",
+            "mcp.tool_call",
+            "mcp.tool_call requires plugin approval",
+            SecurityEvent::new(RuntimeSecurityEventType::McpToolCall).with_mcp(McpSecurityEvent {
+                server_name: Some("local".into()),
+                method: Some("tools/call".into()),
+                tool_call_name: Some("local__read".into()),
+                ..Default::default()
+            }),
+        ),
+    ];
+
+    for (rule_name, rule_id, expr, event_type, expected_reason, event) in cases {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("session.db");
+        let writer = DbWriter::open(&path, 16).unwrap();
+        let rules = security_rule_set(&format!(
+            "[profiles.rules.{rule_name}]\nname = \"{rule_name}\"\naction = \"allow\"\nreason = \"Explicitly allowed\"\nmatch = '{expr}'\n"
+        ));
+        let plugins = BTreeMap::from([(
+            "dummy_post_allow".into(),
+            plugin_config(SecurityPluginMode::Ask, DetectionLevel::High),
+        )]);
+        let mut evaluation = evaluate_security_boundary(&rules, plugins, event).expect("boundary evaluates");
+        assert_eq!(evaluation.enforcement.action, SecurityEnforcementAction::Ask);
+        assert_eq!(evaluation.enforcement.rule_id.as_deref(), Some(rule_id));
+        assert_eq!(evaluation.enforcement.rule_name.as_deref(), Some(rule_name));
+        assert_eq!(evaluation.enforcement.reason.as_deref(), Some(expected_reason));
+
+        let (worker, service) = std::os::unix::net::UnixStream::pair().unwrap();
+        let capability = ApprovalCapability::connected(ApprovalClient::from_stream(worker).unwrap());
+        let (sender, receiver) = capsem_foundation::ipc_channel::channel_from_std_with_limit::<
+            ApprovalServerMessage,
+            ApprovalClientMessage,
+        >(service, frame_limit())
+        .unwrap();
+
+        let (resolved, prompt) = tokio::join!(
+            crate::security_engine::approval::enforcement::resolve_proxy(
+                &writer,
+                Some(&capability),
+                &rules,
+                &mut evaluation,
+                0,
+                None,
+                None,
+            ),
+            async {
+                let msg = tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv())
+                    .await
+                    .expect("approval prompt should arrive")
+                    .expect("approval channel open");
+                let ApprovalClientMessage::Begin { request_id, request } = msg else {
+                    panic!("expected Begin approval message");
+                };
+                sender
+                    .send(ApprovalServerMessage::Resolved {
+                        request_id,
+                        outcome: ApprovalOutcome::Approved,
+                    })
+                    .await
+                    .unwrap();
+                request
+            }
+        );
+
+        resolved.expect("plugin-initiated Allow -> Ask must prompt when matched rule is kept");
+        assert_eq!(prompt.event_type, event_type);
+        assert_eq!(prompt.rule_id, rule_id);
+        assert_eq!(prompt.rule_name, rule_name);
+        assert_eq!(evaluation.enforcement.action, SecurityEnforcementAction::Allow);
+        let ask_id = evaluation.enforcement.ask_id.expect("pending ask id assigned");
+        assert_eq!(prompt.ask_id, ask_id.as_str());
+        writer.shutdown_blocking();
+
+        let rows = capsem_logger::DbReader::open(&path)
+            .unwrap()
+            .recent_security_ask_events(10)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].ask_id, ask_id.as_str());
+        assert_eq!(rows[0].rule_id, rule_id);
+        assert_eq!(rows[0].status, capsem_logger::SecurityAskStatus::Pending);
+    }
 }
 
 /// The published field table is what a rule author reads before writing a rule,
