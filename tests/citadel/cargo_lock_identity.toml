@@ -1,2 +1,2 @@
-sha256 = "46a15ade24a65644fecc9aa0c44daca9010242fd8fca0ce3497df3559d80be76"
-reason = "Select pin-project-lite 0.2.19 because the previously locked 0.2.17 was yanked."
+sha256 = "51e36ac84b78b769b59be2d49952c72043a7e95abfbfe9f3ccfd22adecab354f"
+reason = "Update serde, serde_core, and serde_derive to 1.0.230 after 1.0.229 was yanked, and serde_json to 1.0.157 to satisfy the dependency audit."

@@ -1,8 +1,8 @@
 {
   "upstream_package_sha256": "b5949e504d5ab9944a168259afc0c39ac0230627b6ec5367ace194c59bcbe163",
-  "reason": "Replace rmcp 3.10's unmaintained chrono dependency with jiff while preserving RFC 3339 annotation and task timestamp wire values, request-state epoch milliseconds, and timeout diagnostics. Drop schemars' unused chrono04 feature so chrono is absent from the active product graph. Upstream rmcp 3.11.0 retains the same chrono dependency; remove this patch when a stable upstream release ships maintained timestamps. Preserve the reviewed standalone URL 2.5.9 and form_urlencoded 1.2.3 lock update. Use pin-project-lite 0.2.19 in the standalone lock after 0.2.17 was yanked.",
+  "reason": "Replace rmcp 3.10's unmaintained chrono dependency with jiff while preserving RFC 3339 annotation and task timestamp wire values, request-state epoch milliseconds, and timeout diagnostics. Drop schemars' unused chrono04 feature so chrono is absent from the active product graph. Upstream rmcp 3.11.0 retains the same chrono dependency; remove this patch when a stable upstream release ships maintained timestamps. Preserve the reviewed standalone URL 2.5.9 and form_urlencoded 1.2.3 lock update. Use pin-project-lite 0.2.19 in the standalone lock after 0.2.17 was yanked. Update the standalone lock to serde_json 1.0.157 and replace yanked Serde 1.0.229 pins with 1.0.230.",
   "files": {
-    "Cargo.lock": "98bd1bf074c5d4bff550afc849487b2f08f51c02829c3e5c775a19ba81bebec1",
+    "Cargo.lock": "3ad84da9539985f03a431e16c3fc1e35407c597bddb0d37fa4bb530479868629",
     "Cargo.toml": "34f03095e8e521d34831d41324ebf838b6fad7a5914f5104b0c9bd85ce61b481",
     "Cargo.toml.orig": "eccc8ecc0c16958fbdd55bc9ebd2b250b616001f68528c682d5e4b442628e58a",
     "src/model/annotated.rs": "d0e9cd2c4ef28fb516816a3c7390714c7d6496c5e55bb1a61681b2f08aed79ad",
