@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from contextlib import contextmanager
 
@@ -105,6 +106,9 @@ def shared_base(config, platform):
             layout, entry["digest"], platform, key, maximum=settings.receipt_max_bytes
         )
         yield layout, binding
+        # Cache retention uses the generation's access time. Refresh it before
+        # dropping the build lease so post-build pruning sees the base's use.
+        os.utime(target, follow_symlinks=False)
     finally:
         release_path(lease)
 
