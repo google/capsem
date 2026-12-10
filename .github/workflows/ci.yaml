@@ -1024,6 +1024,9 @@ jobs:
           NATIVE_TRANSFER_SETTLE_SECONDS: ${{ steps.native_transfer_limits.outputs.settle_seconds }}
         run: uv run --project build_system --frozen python build_system/scripts/ci/run-bounded-command.py --timeout-seconds "${NATIVE_TRANSFER_SETTLE_SECONDS}" -- uv run --project build_system --frozen python -m tests.fixtures.oci.native_handoff abort agy --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
 
+      - name: Install browser for graphical image qualification
+        run: uv run --project build_system --frozen --group docs python -m playwright install --with-deps chromium
+
       - name: Build native antigravity-desktop candidate
         id: build_antigravity_desktop_candidate
         env:

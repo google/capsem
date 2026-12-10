@@ -256,6 +256,9 @@ jobs:
           for workspace in web/app sdk/typescript mcp/typescript build_system/release_site; do
             pnpm --dir "$workspace" install --frozen-lockfile
           done
+      - name: Install browser for graphical image qualification
+        if: steps.published.outputs.build == 'true' && (matrix.image == 'antigravity-desktop' || matrix.image == 'claude-desktop')
+        run: uv run --project build_system --frozen --group docs python -m playwright install --with-deps chromium
       - name: Build the image
         if: steps.published.outputs.build == 'true'
         run: |
