@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Start Antigravity Desktop in fresh workspaces where no previous scratch directory exists.
+
 - Fixed: Restore authenticated browser previews and Xpra session startup through the gateway.
 
 - Fixed: Configure installed updater HTTPS replay and clean up its private relay through the release gate.

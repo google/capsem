@@ -68,6 +68,19 @@ def test_real_launcher_applies_only_the_recipe_owned_alias_after_home_volume(lau
     assert alias["source"] == str(launcher.WORKSPACE_VIEW)
 
 
+def test_fresh_workspace_records_scratch_import_without_creating_source_directories(tmp_path):
+    workspace = tmp_path / "workspace"
+    home = workspace / "capsem"
+    home.mkdir(parents=True)
+    receipts = tmp_path / "private"
+    receipts.mkdir()
+
+    module()["import_scratch"](home, workspace, receipts)
+
+    assert list(home.iterdir()) == []
+    assert (receipts / "antigravity-scratch-v1").read_bytes() == b"v1\n"
+
+
 def test_scratch_import_preserves_originals_conflicts_and_credential_siblings(tmp_path):
     home = tmp_path / "home"
     scratch = home / ".gemini/antigravity/scratch"
