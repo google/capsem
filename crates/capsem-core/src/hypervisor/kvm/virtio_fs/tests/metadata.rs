@@ -105,3 +105,92 @@ fn setattr_timestamps_never_fall_back_to_owner_authority() {
     assert_eq!(response_error(&resp), -libc::EPERM);
     assert_eq!(std::fs::metadata(path).unwrap().modified().unwrap(), before);
 }
+
+fn query_statfs(proc: &mut FuseProcessor, unique: u64) -> (Vec<u8>, FuseKStatfs) {
+    let header = make_header(FUSE_STATFS, 1, unique);
+    let resp = proc.handle_request(&build_request(&header, &[]));
+    assert_eq!(response_error(&resp), 0);
+    let kstatfs: FuseKStatfs = fuse::read_struct(&resp[std::mem::size_of::<FuseOutHeader>()..]).unwrap();
+    (resp, kstatfs)
+}
+
+fn assert_statfs_invariants(kstatfs: &FuseKStatfs) {
+    assert!(kstatfs.blocks > 0);
+    assert!(kstatfs.files > 0);
+    assert!(kstatfs.bavail <= kstatfs.bfree);
+    assert!(kstatfs.bfree <= kstatfs.blocks);
+    assert!(kstatfs.ffree <= kstatfs.files);
+    assert_eq!(kstatfs.bsize, ops_meta::VIRTUAL_STATFS_BLOCK_SIZE);
+    assert_eq!(kstatfs.frsize, ops_meta::VIRTUAL_STATFS_BLOCK_SIZE);
+    assert_eq!(kstatfs.namelen, ops_meta::VIRTUAL_STATFS_NAME_MAX);
+    assert_eq!(kstatfs.padding, 0);
+    assert_eq!(kstatfs.spare, [0; 6]);
+}
+
+#[test]
+fn statfs_reports_virtual_capacity_and_invariants() {
+    let dir = temp_share("statfs-virtual-invariants");
+    let mut proc = test_processor(&dir);
+
+    let (_, kstatfs) = query_statfs(&mut proc, 10);
+    assert_statfs_invariants(&kstatfs);
+    assert_eq!(kstatfs.blocks, ops_meta::VIRTUAL_STATFS_BLOCKS);
+    assert_eq!(kstatfs.bfree, ops_meta::VIRTUAL_STATFS_BLOCKS);
+    assert_eq!(kstatfs.bavail, ops_meta::VIRTUAL_STATFS_BLOCKS);
+    assert_eq!(kstatfs.files, ops_meta::VIRTUAL_STATFS_FILES);
+    assert_eq!(kstatfs.ffree, ops_meta::VIRTUAL_STATFS_FILES);
+}
+
+#[test]
+fn statfs_read_only_share_reports_zero_free_capacity() {
+    let dir = temp_share("statfs-read-only");
+    let mut device = VirtioFsDevice::new("capsem-image", &dir, true, None, -1, Arc::new(AtomicU32::new(0))).unwrap();
+    let mut proc = device.processor.take().unwrap();
+
+    let (_, kstatfs) = query_statfs(&mut proc, 20);
+    assert_statfs_invariants(&kstatfs);
+    assert_eq!(kstatfs.blocks, ops_meta::VIRTUAL_STATFS_BLOCKS);
+    assert_eq!(kstatfs.files, ops_meta::VIRTUAL_STATFS_FILES);
+    assert_eq!(kstatfs.bfree, 0);
+    assert_eq!(kstatfs.bavail, 0);
+    assert_eq!(kstatfs.ffree, 0);
+}
+
+#[test]
+fn statfs_is_invariant_under_sibling_share_allocations() {
+    use std::io::Write as _;
+
+    let share_a = temp_share("statfs-iso-a");
+    let share_b = temp_share("statfs-iso-b");
+    let ro_dir = temp_share("statfs-iso-ro");
+
+    let mut proc_a = test_processor(&share_a);
+    let mut ro_device =
+        VirtioFsDevice::new("capsem-image", &ro_dir, true, None, -1, Arc::new(AtomicU32::new(0))).unwrap();
+    let mut proc_ro = ro_device.processor.take().unwrap();
+
+    let (rw_before_bytes, rw_before) = query_statfs(&mut proc_a, 30);
+    let (ro_before_bytes, ro_before) = query_statfs(&mut proc_ro, 30);
+
+    // Allocate real blocks and inodes in a sibling VM share on the same host filesystem.
+    let mut payload = std::fs::File::create(share_b.join("churn.bin")).unwrap();
+    payload.write_all(&vec![0xA5u8; 8 * 1024 * 1024]).unwrap();
+    payload.sync_all().unwrap();
+    for idx in 0..64 {
+        std::fs::write(share_b.join(format!("inode-{idx}")), b"x").unwrap();
+    }
+
+    let (rw_after_bytes, rw_after) = query_statfs(&mut proc_a, 30);
+    let (ro_after_bytes, ro_after) = query_statfs(&mut proc_ro, 30);
+
+    let _ = std::fs::remove_dir_all(&share_b);
+
+    assert_eq!(
+        rw_before_bytes, rw_after_bytes,
+        "writable VirtioFS statfs leaked sibling host allocation: before={rw_before:?}, after={rw_after:?}"
+    );
+    assert_eq!(
+        ro_before_bytes, ro_after_bytes,
+        "read-only VirtioFS statfs leaked sibling host allocation: before={ro_before:?}, after={ro_after:?}"
+    );
+}
