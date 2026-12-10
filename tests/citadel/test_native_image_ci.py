@@ -82,6 +82,9 @@ def validate(workflow, settings):
     assert settings["transfer"]["base_outer_seconds"] <= job["timeout-minutes"] * 60, RATIONALE
     steps = job["steps"]
     indexed = {step.get("id"): step for step in steps if step.get("id")}
+    builder = indexed["native_oci_builder"]
+    assert builder["uses"] == "docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c", RATIONALE
+    assert builder["with"] == {"driver": "docker-container", "use": False}, RATIONALE
     configure = indexed["native_transfer_limits"]
     assert configure["run"] == UV + MODULE + " configure", RATIONALE
     assert not configure.get("if") and not configure.get("continue-on-error"), RATIONALE
@@ -91,7 +94,7 @@ def validate(workflow, settings):
         if step.get("name") in ("Run install e2e tests", "Prove live sibling VM isolation")
     ]
     assert len(originals) == 2 and all(
-        steps.index(step) < steps.index(configure) for step in originals
+        steps.index(step) < steps.index(builder) < steps.index(configure) for step in originals
     ), RATIONALE
     positions = [steps.index(configure)]
     for label, section, image in CANDIDATES:
@@ -116,6 +119,8 @@ def validate(workflow, settings):
         for operation, command in expected.items():
             step = indexed[operation + "_" + label + "_candidate"]
             assert not step.get("if") and not step.get("continue-on-error"), RATIONALE
+            if operation == "build":
+                assert step["env"]["BUILDX_BUILDER"] == "${{ steps.native_oci_builder.outputs.name }}", RATIONALE
             assert shlex.split(resolved_run(step)) == [*UV.split(), *command], RATIONALE
             positions.append(steps.index(step))
         if image == "dev":

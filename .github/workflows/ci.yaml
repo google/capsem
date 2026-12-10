@@ -673,12 +673,21 @@ jobs:
       # One original native subject at a time. The same finite handoff owner
       # retains source/base and both copies until official action return and
       # independent original-evidence verification. No registry publication.
+      - name: Set up the native OCI exporter
+        id: native_oci_builder
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c
+        with:
+          driver: docker-container
+          use: false
+
       - name: Read bounded native transfer configuration
         id: native_transfer_limits
         run: uv run --project build_system --frozen python -m tests.fixtures.oci.native_handoff configure
 
       - name: Build native capsem-debug candidate
         id: build_debug_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate debug-image --candidate-receipt
 
       - name: Select exact capsem-debug candidate receipt
@@ -743,6 +752,8 @@ jobs:
 
       - name: Build native dev candidate
         id: build_dev_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image dev
 
       - name: Retain original native shared base
@@ -817,6 +828,8 @@ jobs:
 
       - name: Build native codex-cli candidate
         id: build_codex_cli_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image codex-cli
 
       - name: Select exact codex-cli candidate receipt
@@ -881,6 +894,8 @@ jobs:
 
       - name: Build native claude-code candidate
         id: build_claude_code_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image claude-code
 
       - name: Select exact claude-code candidate receipt
@@ -945,6 +960,8 @@ jobs:
 
       - name: Build native agy candidate
         id: build_agy_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image agy
 
       - name: Select exact agy candidate receipt
@@ -1009,6 +1026,8 @@ jobs:
 
       - name: Build native antigravity-desktop candidate
         id: build_antigravity_desktop_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image antigravity-desktop
 
       - name: Select exact antigravity-desktop candidate receipt
