@@ -1,16 +1,8 @@
-"""The Linux builder image, and the parity lane that runs inside it.
+"""Build the Linux host image and run its parity checks on Linux and macOS.
 
-Native Linux exercises the `cfg(target_os = "linux")` branches directly. A Mac
-host has to run the same checked-in script in Docker, or Linux-only
-regressions stay out of the local gate entirely and surface first in the
-release job that owns them.
-
-The foreign-UID probe is the interesting part. On Linux CI the checkout's owner
-is not the image's user, so git rejects `/src` as dubious ownership -- and
-`build.rs` answers that by embedding `unknown` rather than failing, which is
-how a binary with no source identity reaches the provenance check. Forcing a
-foreign UID reproduces it here, and works on macOS too because git compares
-`st_uid` to `euid` in userspace rather than trusting the mount.
+The foreign-UID probe checks that Git can identify the mounted checkout when
+its owner differs from the container user. Without a valid Git revision,
+build.rs embeds unknown as the binary's source revision.
 """
 
 from __future__ import annotations
