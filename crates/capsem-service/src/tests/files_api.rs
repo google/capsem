@@ -1,4 +1,5 @@
 use super::*;
+use crate::tests::OperatorRequestExt;
 use capsem_foundation::unix::contained::ContainedOpenOptions;
 use capsem_service::fs_utils::{sanitize_file_path, FileContentQuery, FileListQuery};
 use std::io::{Read as _, Write as _};
@@ -23,7 +24,7 @@ async fn stopped_workspace_uses_canonical_id_without_bypassing_file_security() {
     };
     let listed = app
         .clone()
-        .oneshot(request(
+        .operator_request(request(
             axum::http::Method::GET,
             format!("/vms/{id}/files/list"),
             Body::empty(),
@@ -40,7 +41,7 @@ async fn stopped_workspace_uses_canonical_id_without_bypassing_file_security() {
     ] {
         let response = app
             .clone()
-            .oneshot(request(
+            .operator_request(request(
                 method,
                 format!("/vms/{id}/files/content?path={path}"),
                 Body::from("new bytes"),
@@ -53,7 +54,7 @@ async fn stopped_workspace_uses_canonical_id_without_bypassing_file_security() {
     }
     assert!(!workspace.join("new.txt").exists());
     let missing = app
-        .oneshot(request(
+        .operator_request(request(
             axum::http::Method::GET,
             "/vms/unknown-id/files/list".into(),
             Body::empty(),
@@ -83,6 +84,7 @@ pub(super) fn setup_vm_with_workspace_and_uds(
     state.instances.lock().unwrap().insert(
         vm_id.into(),
         InstanceInfo {
+            environment: None,
             terminal: None,
             browser_request: None,
             browser_revision: 0,
@@ -130,6 +132,7 @@ async fn exec_response_preserves_non_utf8_output() {
     setup_vm_with_workspace_and_uds(&state, dir.path(), "binary-exec-vm", uds_path);
 
     let response = handle_exec(
+        crate::tests::operator_actor(),
         State(state),
         Path("binary-exec-vm".to_string()),
         Json(ExecRequest {
@@ -180,6 +183,7 @@ async fn upload_logs_file_import_before_writing_workspace_file() {
     setup_vm_with_workspace_and_uds(&state, dir.path(), "up-ledger-vm", uds_path);
 
     let result = handle_upload_file(
+        crate::tests::operator_actor(),
         State(state),
         Path("up-ledger-vm".to_string()),
         Query(FileContentQuery {
@@ -308,7 +312,7 @@ async fn mounted_file_import_export_routes_log_boundary_events() {
 
     let upload_response = app
         .clone()
-        .oneshot(
+        .operator_request(
             axum::http::Request::builder()
                 .method(axum::http::Method::POST)
                 .uri("/vms/file-route-vm/files/content?path=new.txt")
@@ -327,7 +331,7 @@ async fn mounted_file_import_export_routes_log_boundary_events() {
     );
 
     let response = app
-        .oneshot(
+        .operator_request(
             axum::http::Request::builder()
                 .method(axum::http::Method::GET)
                 .uri("/vms/file-route-vm/files/content?path=new.txt")
@@ -416,6 +420,7 @@ async fn upload_does_not_write_workspace_file_when_import_ledger_fails() {
     setup_vm_with_workspace_and_uds(&state, dir.path(), "deny-ledger-vm", uds_path);
 
     let err = handle_upload_file(
+        crate::tests::operator_actor(),
         State(state),
         Path("deny-ledger-vm".to_string()),
         Query(FileContentQuery {
@@ -600,6 +605,7 @@ async fn upload_refuses_a_dangling_symlink_target() {
     std::os::unix::fs::symlink(&planted, tree.workspace().join("notes.txt")).unwrap();
 
     let err = handle_upload_file(
+        crate::tests::operator_actor(),
         State(state),
         Path("up-dangling-vm".to_string()),
         Query(FileContentQuery {
@@ -623,6 +629,7 @@ async fn upload_refuses_a_symlinked_parent_even_when_the_leaf_directory_is_missi
     std::os::unix::fs::symlink(&tree.outside, tree.workspace().join("link")).unwrap();
 
     let err = handle_upload_file(
+        crate::tests::operator_actor(),
         State(state),
         Path("up-parent-vm".to_string()),
         Query(FileContentQuery {
@@ -710,7 +717,7 @@ async fn upload_above_axum_default_body_limit() {
     let payload = vec![b'z'; 3 * 1024 * 1024];
 
     let response = app
-        .oneshot(
+        .operator_request(
             axum::http::Request::builder()
                 .method(axum::http::Method::POST)
                 .uri("/vms/large-upload-vm/files/content?path=large.bin")
@@ -738,7 +745,7 @@ async fn upload_above_the_api_body_limit_is_refused() {
     let (state, _state_dir) = make_test_state_with_tempdir();
     let app = build_service_router(state);
     let response = app
-        .oneshot(
+        .operator_request(
             axum::http::Request::builder()
                 .method(axum::http::Method::POST)
                 .uri("/vms/any-vm/files/content?path=huge.bin")
@@ -793,6 +800,7 @@ async fn handle_provision_attaches_labels_and_list_fingerprint_tracks_label_chan
     ]);
     let created: ProvisionResponse = decode_response_json(
         handle_provision(
+            crate::tests::operator_actor(),
             State(Arc::clone(&state)),
             Ok(Json(ProvisionRequest {
                 name: Some("labeled-vm".into()),
@@ -881,7 +889,7 @@ async fn handle_provision_attaches_labels_and_list_fingerprint_tracks_label_chan
     }
     let resumed_id = created.id.clone();
     let resumed = state
-        .off_worker(move |state| state.resume_sandbox(&resumed_id, None, None))
+        .off_worker(move |state| state.resume_sandbox(&resumed_id, None, None, None))
         .await
         .unwrap()
         .unwrap();
@@ -900,6 +908,7 @@ async fn handle_provision_attaches_labels_and_list_fingerprint_tracks_label_chan
 
     let empty_created: ProvisionResponse = decode_response_json(
         handle_provision(
+            crate::tests::operator_actor(),
             State(Arc::clone(&state)),
             Ok(Json(ProvisionRequest {
                 name: Some("empty-labels-vm".into()),
@@ -946,6 +955,7 @@ async fn handle_provision_rejects_invalid_labels_with_bad_request() {
     ];
     for bad_labels in invalid_cases {
         let resp = handle_provision(
+            crate::tests::operator_actor(),
             State(Arc::clone(&state)),
             Ok(Json(ProvisionRequest {
                 labels: Some(bad_labels.clone()),

@@ -17,22 +17,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import cachelayout, installplan, platforminputs, platformproof, referenceimage
+from . import cachelayout, platformproof, referenceimage
 from . import config as gate_config
 from .actions import Call
 from .cachecontrol import CacheControl
-from .command import GateCommand
-from .content import InstallContent, LocalInstallContent, RuntimeContent, SelectedInstallContent
+from .content import InstallContent, SelectedInstallContent
 from .docker import Docker
 from .dockermount import container_path
 from .errors import GateError
 from .execution import Kind, Needs, Speed, step
 from .fileactions import make_dir, remove
 from .installcontainer import InstallContainer
+from .installfixture import PreviewInstallFixture, transition_preview
 from .installpairing import NativePairing
 from .installproof import InstallProof, macos_report
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
-from .plan import Plan
+from .pairedpreview import preview_pairing_inputs
 from .proc import Runner
 from .releasegraph import ReleaseGraph
 from .sourcecommit import SourceCommit, source_commit_for_checkout
@@ -50,6 +50,7 @@ class InstallGate:
         macos_glowup_report: str | None = None,
         source_commit: SourceCommit,
         glowup_pairing: NativePairing | None = None,
+        preview: PreviewInstallFixture | None = None,
     ) -> None:
         self._runner = runner
         self._config = gate_config.for_root(runner.root)
@@ -57,6 +58,8 @@ class InstallGate:
         self._layout = self._settings.layout
         self._cache = CacheControl(runner)
         self._content = content
+        self._preview = preview
+        paths, self._preview_pairing = preview_pairing_inputs(self._config) if preview else ((), {})
         # The installed proof boots the reference image from its verified
         # layout, mounted read-only at its own path.
         self._container = InstallContainer(
@@ -65,6 +68,7 @@ class InstallGate:
             inputs=(
                 *referenceimage.inputs(self._config),
                 *(glowup_pairing.mounts if glowup_pairing else ()),
+                *paths,
             ),
         )
         self._proof = InstallProof(
@@ -100,6 +104,7 @@ class InstallGate:
         platformproof.prove(self._runner, self._config, self.package)
         self._require_content()
         options = self._container.runtime_options()
+        self._container.require_release_fixture(preview=self._preview)
 
         # The rails this used to release -- `deferred-install-target` and both
         # `completed-package-*` -- are steps in the phase that composes this,
@@ -197,13 +202,20 @@ class InstallGate:
         # Recheck owned usage after package installation, before VM fixtures.
         self._cache.enforce("docker", "install")
 
-        self._proof.run_install_suite()
+        fixture_environment = self._container.release_fixture_environment()
+        suite_environment = self._preview.install_suite_environment() if self._preview else fixture_environment
+        self._proof.run_install_suite(fixture_environment=suite_environment)
         if not self._container.boots_a_guest:
             self._proof.validate_macos_glowup(
                 self._macos_report,
                 cargo_toml=self._config.path(self._config.versions.cargo_manifest),
             )
-        self._proof.prove_glowup(package, boots_a_guest=self._container.boots_a_guest)
+        self._proof.prove_glowup(
+            package,
+            boots_a_guest=self._container.boots_a_guest,
+            fixture_environment={**self._preview_pairing, **fixture_environment},
+            preview_arguments=self._preview.arguments() if self._preview and self._container.boots_a_guest else (),
+        )
 
     def _stage(self) -> None:
         """Stage the paired cohort and prepare its checked local graph root."""
@@ -246,44 +258,13 @@ def install_step(config, *, content: InstallContent):
     )
 
 
-class InstallCommand(
-    GateCommand,
-    name="install",
-    help="install the exact release package and prove it works",
-):
-    exclusive = True
-
-    @classmethod
-    def add_arguments(cls, parser) -> None:
-        parser.add_argument(
-            "--selected-content-root",
-            help="content root already selected from a release manifest",
-        )
-
-    def plan(self) -> Plan:
-        plan = Plan(self.name)
-        # Own the sealed image prerequisite. In the complete plan this shares
-        # the static preflight step; standalone install builds it once here.
-        image = installplan.fragment(plan, self._config)
-        platforms = plan.shared(platforminputs.prepare_step(self._config))
-        selected = getattr(self._args, "selected_content_root", None)
-        if selected:
-            root = Path(selected)
-            root = root if root.is_absolute() else self._config.path(str(root))
-            content: InstallContent = SelectedInstallContent(
-                RuntimeContent.isolated(self._config, root)
-            )
-        else:
-            content = LocalInstallContent(RuntimeContent.standalone(self._config))
-        plan.add(install_step(self._config, content=content), after=(image, platforms))
-        return plan
-
-
 def _install(context, *, content: InstallContent) -> None:
     config = context.config
-    InstallGate(
-        context.runner,
-        content=content,
-        macos_glowup_report=macos_report(config),
-        source_commit=source_commit_for_checkout(config.root),
-    ).run()
+    with transition_preview(config.install, config.root, install_suite=True) as preview:
+        InstallGate(
+            context.runner,
+            content=content,
+            macos_glowup_report=macos_report(config),
+            source_commit=source_commit_for_checkout(config.root),
+            preview=preview,
+        ).run()

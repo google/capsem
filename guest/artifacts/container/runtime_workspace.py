@@ -272,14 +272,17 @@ def import_scratch(home, workspace, receipts, owner=None, max_bytes=256 * 1024 *
                 return
             finally:
                 os.close(marker)
-        with directory(None, home) as root, contextlib.ExitStack() as stack:
-            source = root
-            for name in SCRATCH.split("/"):
-                source = stack.enter_context(
-                    directory(source, name, owner, create=True)
-                )
-            with directory(None, workspace) as destination:
-                copy_as_owner(source, destination, max_bytes, owner, id_map)
+        with contextlib.ExitStack() as stack:
+            try:
+                source = stack.enter_context(directory(None, home))
+                for name in SCRATCH.split("/"):
+                    source = stack.enter_context(directory(source, name))
+            except FileNotFoundError:
+                # A fresh home has no scratch data to import.
+                pass
+            else:
+                with directory(None, workspace) as destination:
+                    copy_as_owner(source, destination, max_bytes, owner, id_map)
         marker = os.open(
             POLICY,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,

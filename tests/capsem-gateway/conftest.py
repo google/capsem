@@ -319,6 +319,7 @@ class MockServiceServer:
         if self._server:
             self._server.shutdown()
             self._server.server_close()
+            self._server = None
         if os.path.exists(self.socket_path):
             os.unlink(self.socket_path)
 
@@ -333,6 +334,17 @@ def mock_service():
     svc.start()
     yield svc
     svc.stop()
+
+
+@pytest.fixture
+def isolated_mock_service():
+    """Give service outage tests their own restartable endpoint."""
+    svc = MockServiceServer()
+    svc.start()
+    try:
+        yield svc
+    finally:
+        svc.stop()
 
 
 @pytest.fixture

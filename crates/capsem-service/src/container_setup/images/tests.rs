@@ -3,7 +3,9 @@ use crate::tests::route_request;
 use capsem_assets::asset_manager::PackageArchitecture;
 use capsem_core::net::policy_config::{CatalogSetting, ImagePolicyConfig, SettingsFile};
 use serde_json::{json, Value};
+mod environment_pins;
 mod inventory;
+mod transport;
 
 #[tokio::test]
 async fn cache_observation_requires_the_same_filesystem_as_launch() {
@@ -847,7 +849,10 @@ async fn a_catalog_read_from_another_source_is_never_served() {
         ca: None,
     };
     *fx.catalog.lock().unwrap() = None;
-    assert!(cache.get(source, &moved, parent.path(), false).await.is_none());
+    assert!(cache
+        .get(source, &moved, parent.path(), CatalogRead::Cached)
+        .await
+        .is_none());
 }
 
 #[tokio::test]

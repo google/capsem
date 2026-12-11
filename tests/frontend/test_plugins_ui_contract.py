@@ -76,13 +76,11 @@ def test_api_exposes_only_service_wide_plugin_routes() -> None:
     assert "PluginScope" not in source
 
 
-def test_api_exposes_only_service_wide_mcp_routes() -> None:
+def test_desktop_mcp_calls_use_scoped_sdk_operations() -> None:
     source = read(API)
 
-    assert "_get('/mcp/servers/list')" in source
-    assert "_get('/mcp/default/info')" in source
-    assert "_patch('/mcp/default/edit', { action })" in source
-    assert "`/mcp/servers/${encodeURIComponent(serverId)}/tools/list`" in source
-    assert "`/mcp/servers/${encodeURIComponent(serverId)}/refresh`" in source
-    assert "`/mcp/servers/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(toolId)}/edit`" in source
-    assert "`/mcp/servers/${encodeURIComponent(serverId)}/tools/${encodeURIComponent(toolId)}/call`" in source
+    assert "gateway.listVmMcps(transport, { id }" in source
+    assert "gateway.listVmMcpTools(transport, { id, server_id: server }" in source
+    assert "environments.change(base.environment_id, { ...body, base_revision_id: base.revision_id })" in source
+    assert "'/mcp/" not in source
+    assert "`/mcp/" not in source

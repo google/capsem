@@ -93,25 +93,24 @@ def _process_facts(proc: psutil.Process) -> dict | None:
 def _owned_roots(root: Path) -> list[Path]:
     """`root`, plus wherever its own shared Cargo links actually point.
 
-    Compiler output is shared between runs at one absolute path, so a prefix
-    reaches it through `cache/target/cargo/debug` and `cache/target/release` symlinks. Resolving
-    an exe therefore lands outside the tree that launched it, and a check that
-    only compared against `root` stopped recognizing this run's own service --
-    which is the failure direction that matters: an unrecognized process is not
-    reaped, so a leaked VM or gateway survives the run that started it.
+    Compiler output is shared between runs. A checkout may link the Cargo
+    directory, its parent `cache/target`, or individual build profiles.
+    Resolving an exe can therefore land outside the checkout that launched it.
+    When the parent is linked, own only the resolved Cargo directory.
 
-    Derived from the tree rather than from config, because a link is the fact.
-    A profile directory that is a real directory contributes nothing, since
-    `root` already covers it. Safe against another run's leftovers for the same
-    reason the sharing is safe at all: one gate runs per machine under `flock`.
+    The checkout's links determine ownership. Real profile directories are
+    already covered by the checkout or Cargo directory. The machine gate lock
+    keeps concurrent qualification runs from sharing process ownership.
     """
     roots = [root.resolve()]
     cargo = root / "cache" / "target" / "cargo"
     try:
-        if cargo.is_symlink():
-            roots.append(cargo.resolve())
-    except OSError:
+        resolved_cargo = cargo.resolve(strict=True)
+    except (OSError, RuntimeError):
         pass
+    else:
+        if not resolved_cargo.is_relative_to(roots[0]):
+            roots.append(resolved_cargo)
     for link in sorted(cargo.glob("*")):
         try:
             if link.is_symlink():

@@ -59,3 +59,17 @@ def test_both_configured_fixture_local_names_are_owned_and_product_names_are_unc
         settings = getattr(config.functional, section)
         assert settings.name == name
         assert any(settings.local_name.startswith(prefix) for prefix in prefixes)
+
+
+def test_native_candidate_uses_exact_local_base_for_both_build_outputs(monkeypatch, tmp_path):
+    image, digest, calls, _ = setup(monkeypatch, tmp_path)
+    image.settings().base_context = "images/base"
+    context = f"oci-layout://{tmp_path / 'base'}@sha256:{'a' * 64}"
+
+    assert image_build.build(image, base_oci_context=context) == digest
+
+    builds = [call for call in calls if call[0] == "docker"]
+    assert len(builds) == 2 and "--output" in builds[0] and "--load" in builds[1]
+    for call in builds:
+        assert call[call.index("--build-context") + 1] == f"capsem-native-base={context}"
+        assert call[call.index("--build-arg") + 1] == "BASE=capsem-native-base"

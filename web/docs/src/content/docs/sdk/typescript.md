@@ -13,10 +13,13 @@ Start with [Getting started with the SDK](/sdk/); see [Errors and recovery](/sdk
 ```ts
 export declare class Hypervisor extends Client {
     readonly networks: Networks;
-    /** The MCP servers every VM runs, from settings and corp config. */
-    readonly mcp: Mcp;
     readonly debug: Debug;
     readonly images: Images;
+    readonly environments: Environments;
+    readonly skills: Skills;
+    readonly rules: Rules;
+    readonly mcps: Mcps;
+    readonly requests: Requests;
     readonly credentials: Credentials;
     readonly connections: Connections;
     constructor(url?: string, token?: string, options?: TransportOptions);
@@ -50,6 +53,24 @@ export declare class VM extends Client {
     get id(): string | undefined;
     get name(): string | undefined;
     info(options?: CallOptions): Promise<models.SandboxInfo>;
+    /** List the MCP servers reported by the running VM. */
+    mcps(options?: CallOptions): Promise<models.VmMcpServersResponse>;
+    /** List definitions reported by one of the running VM's MCP servers. */
+    mcpTools(serverId: string, { signal, timeoutMs, ...query }?: CallOptions & {
+        search?: string;
+    }): Promise<models.VmMcpToolsResponse>;
+    /** Refresh discovery for one of this sandbox's applied MCP servers. */
+    refreshMcpServer(serverId: string, options?: CallOptions): Promise<models.VmMcpRefreshResponse>;
+    /** Call a tool by its original name using this sandbox's MCP policy. */
+    callMcpTool(serverId: string, toolId: string, args: models.Value, options?: CallOptions): Promise<models.Value>;
+    /** List selections applied to the running VM's boot revision. */
+    skills({ revisionId, signal, timeoutMs, ...query }?: EnvironmentListOptions & {
+        revisionId?: string;
+    }): Promise<models.VmSkillListResponse>;
+    /** Read the complete pinned skill dictionary for the running VM. */
+    skill(skillId: string, { revisionId, ...options }?: CallOptions & {
+        revisionId?: string;
+    }): Promise<models.VmSkillDetailResponse>;
     exec(command: string, options?: CallOptions & {
         timeout_secs?: number;
         target?: models.ExecTarget | null;
@@ -109,9 +130,17 @@ export interface ImageListOptions extends CallOptions {
 
 export interface ImagePullOptions extends CallOptions {
     registry?: Registry;
+    refresh?: boolean;
 }
 
 export interface CreateOptions extends CallOptions {
+    environment?: EnvironmentRevisionReference;
+    /** Follow the current saved environment's approved automatic image policy. */
+    follow_image_updates?: boolean;
+    /** ID or name of a persistent VM to clone before launching the destination. */
+    from?: string;
+    /** Stage the saved image for an attached container stream, without revising its content. */
+    attach?: boolean;
     name?: string;
     cpus?: number;
     memory?: number;
@@ -124,11 +153,13 @@ export interface CreateOptions extends CallOptions {
 }
 
 /** Managed ownership is always unnamed and ephemeral. */
-export type ManagedCreateOptions = Omit<CreateOptions, 'name'> & {
+export type ManagedCreateOptions = Omit<CreateOptions, 'name' | 'follow_image_updates'> & {
     name?: never;
 };
 
 export interface RunOptions extends CallOptions {
+    /** Exact saved revision for a plain VM. Excludes inline variables. */
+    environment?: EnvironmentRevisionReference;
     timeout_secs?: number;
     cpus?: number;
     memory?: number;
@@ -248,27 +279,39 @@ export declare class VmNetworks extends Resource {
     attach(network: models.NetworkInfo, options?: CallOptions): Promise<models.NetworkInfo>;
     detach(network: models.NetworkInfo, options?: CallOptions): Promise<models.NetworkInfo>;
 }
+```
 
-export declare class McpTools {
-    constructor(transport: Transport, serverId: string);
-    list(options?: CallOptions): Promise<models.McpToolsListResponse>;
-    call(name: string, arguments_: models.Value, options?: CallOptions): Promise<models.Value>;
+## catalogs
+
+```ts
+export interface CatalogListOptions extends CallOptions {
+    search?: string;
+    after?: string;
+    limit?: number;
 }
 
-export declare class McpServer {
-    readonly info: models.McpServerInfoResponse;
-    readonly tools: McpTools;
-    constructor(transport: Transport, info: models.McpServerInfoResponse);
-    refresh(options?: CallOptions): Promise<models.McpRefreshResponse>;
-}
-
-/** The MCP servers every VM runs: settings.toml `[mcp]` with corp's laid over it. */
-export declare class Mcp {
+/** Published skill versions from the currently configured catalog. */
+export declare class Skills {
     constructor(transport: Transport);
-    info(options?: CallOptions): Promise<models.McpInfoResponse>;
-    servers(options?: CallOptions): Promise<models.McpServersListResponse>;
-    defaultPermission(options?: CallOptions): Promise<models.McpDefaultPermissionResponse>;
-    get(name: string, options?: CallOptions): Promise<McpServer>;
+    list({ signal, timeoutMs, ...query }?: CatalogListOptions): Promise<models.SkillCatalogListResponse>;
+    /** Read the complete files for an exact version and listed snapshot. */
+    get(skillId: string, version: string, catalog: models.CatalogSnapshot, options?: CallOptions): Promise<models.SkillCatalogDetailResponse>;
+}
+
+/** Published access and detection rules from the configured catalog. */
+export declare class Rules {
+    constructor(transport: Transport);
+    list({ signal, timeoutMs, ...query }?: CatalogListOptions): Promise<models.RuleCatalogListResponse>;
+    /** Read the typed definition and parameters of a listed rule version. */
+    get(ruleId: string, version: string, catalog: models.CatalogSnapshot, options?: CallOptions): Promise<models.RuleCatalogDetailResponse>;
+}
+
+/** Published MCP templates from the configured catalog. */
+export declare class Mcps {
+    constructor(transport: Transport);
+    list({ signal, timeoutMs, ...query }?: CatalogListOptions): Promise<models.McpCatalogListResponse>;
+    /** Read published configuration requirements and tool metadata for one version. */
+    get(mcpId: string, version: string, catalog: models.CatalogSnapshot, options?: CallOptions): Promise<models.McpCatalogDetailResponse>;
 }
 ```
 
@@ -313,6 +356,18 @@ export declare class Credentials {
 }
 ```
 
+## deadline
+
+```ts
+export declare function checkedTimeout(timeout: number): number;
+
+/** One owned timer and cancellation links, all released when the request ends. */
+export declare function requestDeadline(timeoutMs: number, signals: readonly AbortSignal[]): {
+    signal: AbortSignal;
+    dispose: () => void;
+};
+```
+
 ## debug
 
 ```ts
@@ -323,11 +378,64 @@ export declare class Debug {
 }
 ```
 
+## environments
+
+```ts
+export interface EnvironmentListOptions extends CallOptions {
+    search?: string;
+    after?: string;
+    limit?: number;
+}
+
+export interface EnvironmentRevisionListOptions extends CallOptions {
+    before?: number;
+    limit?: number;
+}
+
+/** Canonical blueprints; requests retain caller-chosen reconciliation IDs. */
+export declare class Environments {
+    constructor(transport: Transport);
+    /** Review live and next-start changes for the exact selected generations. */
+    previewApplication(id: string, request: models.EnvironmentApplyPreviewRequest, options?: CallOptions): Promise<models.EnvironmentApplyPreviewResponse>;
+    /** Apply the exact reviewed revision to the selected sandbox generations. */
+    apply(id: string, request: models.EnvironmentApplyRequest, options?: CallOptions): Promise<models.EnvironmentMutationResponse>;
+    /** List visible environments. Follow next_cursor even after an empty search page. */
+    list({ signal, timeoutMs, ...query }?: EnvironmentListOptions): Promise<models.EnvironmentListResponse>;
+    /** Approval can precede application. Reconcile explicitly after interruption. */
+    create(request: models.EnvironmentCreateRequest, options?: CallOptions): Promise<models.EnvironmentMutationResponse>;
+    change(id: string, request: models.EnvironmentChangeIntent, options?: CallOptions): Promise<models.EnvironmentMutationResponse>;
+    info(id: string, options?: CallOptions): Promise<models.EnvironmentCurrentResponse>;
+    /** Promote an exact fork into its parent for future sandboxes. */
+    promote(id: string, request: models.EnvironmentPromotionRequest, options?: CallOptions): Promise<models.EnvironmentMutationResponse>;
+    listRevisions(id: string, { signal, timeoutMs, ...query }?: EnvironmentRevisionListOptions): Promise<models.EnvironmentRevisionListResponse>;
+    revision(reference: models.EnvironmentRevisionReference, options?: CallOptions): Promise<models.EnvironmentRevisionDetailResponse>;
+    /** Read plugins for an exact current revision, or defaults for creation. */
+    plugins(reference?: models.EnvironmentRevisionReference | null, options?: CallOptions): Promise<models.EnvironmentPluginListResponse>;
+    validateToml(base: models.EnvironmentRevisionReference, toml: string, options?: CallOptions): Promise<models.EnvironmentTomlValidationResponse>;
+    /** Read the rules compiled for an exact current environment revision. */
+    rules(reference: models.EnvironmentRevisionReference, options?: CallOptions): Promise<models.EnvironmentRuleListResponse>;
+    /** List selected skill pins and their admission status for an exact saved revision. */
+    skills(reference: models.EnvironmentRevisionReference, { signal, timeoutMs, ...query }?: EnvironmentListOptions): Promise<models.EnvironmentSkillListResponse>;
+    /** Read the complete UTF-8 dictionary for a selected skill. */
+    skill(reference: models.EnvironmentRevisionReference, skillId: string, options?: CallOptions): Promise<models.EnvironmentSkillDetailResponse>;
+}
+```
+
 ## execution
 
 ```ts
 /** Decode one stdout or stderr value to its exact bytes. */
 export declare function decodeExecOutput(output: ExecOutput): Uint8Array;
+```
+
+## identity
+
+```ts
+/** The existing managed ownership identity rule, shared by lease and agent clients. */
+export declare const UUID_V4: RegExp;
+
+/** Construct an explicit delegated header value; never discover operator credentials. */
+export declare function delegatedBearer(accessId: string, capability: string): string;
 ```
 
 ## images
@@ -360,11 +468,69 @@ export declare function localConnection(): [
 ];
 ```
 
+## readiness
+
+```ts
+export declare function lifecycleReadiness(transport: Transport, id: string, intent: VmLifecycleIntent, options: CallOptions, expected?: VmLifecycleSelection | null): Promise<VmReadinessResponse>;
+
+export declare function prepareStart(transport: Transport, id: string, options: CallOptions): Promise<{
+    body: VmStartRequest;
+    timeoutMs: number;
+}>;
+
+export declare function creationDeadlineMs(transport: Transport, request: ProvisionRequest, options?: CallOptions): Promise<number>;
+```
+
 ## registry
 
 ```ts
 /** Preserve the caller's access intent; never turn a non-object into anonymous access. */
 export declare function registryAccess(registry: Registry | undefined): Registry | undefined;
+```
+
+## requests
+
+```ts
+export interface RequestListOptions extends CallOptions {
+    after?: number;
+    limit?: number;
+    pendingOnly?: boolean;
+}
+
+/** Operator inspection of durable requests and their frozen review inputs. */
+export declare class Requests {
+    constructor(transport: Transport);
+    list(options?: RequestListOptions): Promise<models.RequestListResponse>;
+    info(id: string, options?: CallOptions): Promise<models.RequestDetailResponse>;
+    resolve(id: string, request: models.RequestResolveRequest, options?: CallOptions): Promise<models.EnvironmentMutationResponse>;
+}
+```
+
+## stream
+
+```ts
+export declare const STREAM_SUBPROTOCOL = "capsem.stream.v3";
+
+export declare const MAX_STREAM_FRAME_BYTES: number;
+
+export declare const MAX_STREAM_DATA_BYTES: number;
+
+export type ServerFrame = {
+    kind: 'output';
+    bytes: Uint8Array;
+} | {
+    kind: 'status';
+    status: StreamStatus;
+} | {
+    kind: 'invalid';
+    reason: string;
+};
+
+export declare function encodeStdin(bytes: Uint8Array): Uint8Array;
+
+export declare function encodeControl(value: StreamControl): Uint8Array;
+
+export declare function decodeServerFrame(data: ArrayBuffer | Uint8Array): ServerFrame;
 ```
 
 ## transport
@@ -414,6 +580,30 @@ export declare class Transport {
     close(): void;
     request(method: Method, path: string, options?: RequestOptions): Promise<Uint8Array>;
 }
+```
+
+## validation/AgentAccessScope
+
+```ts
+export declare const AgentAccessScopeSchema: z.ZodType<AgentAccessScope>;
+```
+
+## validation/AgentAccessSummary
+
+```ts
+export declare const AgentAccessSummarySchema: z.ZodType<AgentAccessSummary>;
+```
+
+## validation/AgentOperation
+
+```ts
+export declare const AgentOperationSchema: z.ZodType<AgentOperation>;
+```
+
+## validation/AgentSessionScope
+
+```ts
+export declare const AgentSessionScopeSchema: z.ZodType<AgentSessionScope>;
 ```
 
 ## validation/ArchivedEventBody
@@ -482,6 +672,24 @@ export declare const AuthorizeGoogleResponseSchema: z.ZodType<AuthorizeGoogleRes
 export declare const BodyEncodingSchema: z.ZodType<BodyEncoding>;
 ```
 
+## validation/BrowserAcknowledgeRequest
+
+```ts
+export declare const BrowserAcknowledgeRequestSchema: z.ZodType<BrowserAcknowledgeRequest>;
+```
+
+## validation/BrowserAcknowledgeResponse
+
+```ts
+export declare const BrowserAcknowledgeResponseSchema: z.ZodType<BrowserAcknowledgeResponse>;
+```
+
+## validation/BrowserRequest
+
+```ts
+export declare const BrowserRequestSchema: z.ZodType<BrowserRequest>;
+```
+
 ## validation/CapabilitySummary
 
 ```ts
@@ -506,10 +714,100 @@ export declare const CapturedPayloadSchema: z.ZodType<CapturedPayload>;
 export declare const CaptureStatusSchema: z.ZodType<CaptureStatus>;
 ```
 
+## validation/CatalogAvailability
+
+```ts
+export declare const CatalogAvailabilitySchema: z.ZodType<CatalogAvailability>;
+```
+
+## validation/CatalogCompatibility
+
+```ts
+export declare const CatalogCompatibilitySchema: z.ZodType<CatalogCompatibility>;
+```
+
+## validation/CatalogEntryMetadata
+
+```ts
+export declare const CatalogEntryMetadataSchema: z.ZodType<CatalogEntryMetadata>;
+```
+
+## validation/CatalogEntryStatus
+
+```ts
+export declare const CatalogEntryStatusSchema: z.ZodType<CatalogEntryStatus>;
+```
+
 ## validation/CatalogInfo
 
 ```ts
 export declare const CatalogInfoSchema: z.ZodType<CatalogInfo>;
+```
+
+## validation/CatalogKind
+
+```ts
+export declare const CatalogKindSchema: z.ZodType<CatalogKind>;
+```
+
+## validation/CatalogRefreshError
+
+```ts
+export declare const CatalogRefreshErrorSchema: z.ZodType<CatalogRefreshError>;
+```
+
+## validation/CatalogRuleKind
+
+```ts
+export declare const CatalogRuleKindSchema: z.ZodType<CatalogRuleKind>;
+```
+
+## validation/CatalogRuleParameter
+
+```ts
+export declare const CatalogRuleParameterSchema: z.ZodType<CatalogRuleParameter>;
+```
+
+## validation/CatalogRuleParameterBoolean
+
+```ts
+export declare const CatalogRuleParameterBooleanSchema: z.ZodType<CatalogRuleParameterBoolean>;
+```
+
+## validation/CatalogRuleParameterChoice
+
+```ts
+export declare const CatalogRuleParameterChoiceSchema: z.ZodType<CatalogRuleParameterChoice>;
+```
+
+## validation/CatalogRuleParameterInteger
+
+```ts
+export declare const CatalogRuleParameterIntegerSchema: z.ZodType<CatalogRuleParameterInteger>;
+```
+
+## validation/CatalogRuleParameterText
+
+```ts
+export declare const CatalogRuleParameterTextSchema: z.ZodType<CatalogRuleParameterText>;
+```
+
+## validation/CatalogSnapshot
+
+```ts
+export declare const CatalogSnapshotSchema: z.ZodType<CatalogSnapshot>;
+```
+
+## validation/CatalogSourceOrigin
+
+```ts
+export declare const CatalogSourceOriginSchema: z.ZodType<CatalogSourceOrigin>;
+```
+
+## validation/CatalogStatus
+
+```ts
+export declare const CatalogStatusSchema: z.ZodType<CatalogStatus>;
 ```
 
 ## validation/ConnectionListResponse
@@ -564,6 +862,24 @@ export declare const ContainerSurfaceSchema: z.ZodType<ContainerSurface>;
 
 ```ts
 export declare const ContainerSurfaceKindSchema: z.ZodType<ContainerSurfaceKind>;
+```
+
+## validation/CostCoverage
+
+```ts
+export declare const CostCoverageSchema: z.ZodType<CostCoverage>;
+```
+
+## validation/CreateAgentAccessRequest
+
+```ts
+export declare const CreateAgentAccessRequestSchema: z.ZodType<CreateAgentAccessRequest>;
+```
+
+## validation/CreateAgentAccessResponse
+
+```ts
+export declare const CreateAgentAccessResponseSchema: z.ZodType<CreateAgentAccessResponse>;
 ```
 
 ## validation/CreateNetworkRequest
@@ -638,6 +954,12 @@ export declare const CredentialOutcomeSchema: z.ZodType<CredentialOutcome>;
 export declare const CredentialStorageSchema: z.ZodType<CredentialStorage>;
 ```
 
+## validation/DetectionLevel
+
+```ts
+export declare const DetectionLevelSchema: z.ZodType<DetectionLevel>;
+```
+
 ## validation/DisconnectResponse
 
 ```ts
@@ -654,6 +976,546 @@ export declare const DnsEventSchema: z.ZodType<DnsEvent>;
 
 ```ts
 export declare const EnrollmentKindSchema: z.ZodType<EnrollmentKind>;
+```
+
+## validation/EnvironmentAccessRule
+
+```ts
+export declare const EnvironmentAccessRuleSchema: z.ZodType<EnvironmentAccessRule>;
+```
+
+## validation/EnvironmentApplyIntent
+
+```ts
+export declare const EnvironmentApplyIntentSchema: z.ZodType<EnvironmentApplyIntent>;
+```
+
+## validation/EnvironmentApplyPreviewRequest
+
+```ts
+export declare const EnvironmentApplyPreviewRequestSchema: z.ZodType<EnvironmentApplyPreviewRequest>;
+```
+
+## validation/EnvironmentApplyPreviewResponse
+
+```ts
+export declare const EnvironmentApplyPreviewResponseSchema: z.ZodType<EnvironmentApplyPreviewResponse>;
+```
+
+## validation/EnvironmentApplyRequest
+
+```ts
+export declare const EnvironmentApplyRequestSchema: z.ZodType<EnvironmentApplyRequest>;
+```
+
+## validation/EnvironmentApplyResponse
+
+```ts
+export declare const EnvironmentApplyResponseSchema: z.ZodType<EnvironmentApplyResponse>;
+```
+
+## validation/EnvironmentApplyTarget
+
+```ts
+export declare const EnvironmentApplyTargetSchema: z.ZodType<EnvironmentApplyTarget>;
+```
+
+## validation/EnvironmentApplyTargetPreview
+
+```ts
+export declare const EnvironmentApplyTargetPreviewSchema: z.ZodType<EnvironmentApplyTargetPreview>;
+```
+
+## validation/EnvironmentArchiveAction
+
+```ts
+export declare const EnvironmentArchiveActionSchema: z.ZodType<EnvironmentArchiveAction>;
+```
+
+## validation/EnvironmentArchiveRequest
+
+```ts
+export declare const EnvironmentArchiveRequestSchema: z.ZodType<EnvironmentArchiveRequest>;
+```
+
+## validation/EnvironmentCapabilityDecision
+
+```ts
+export declare const EnvironmentCapabilityDecisionSchema: z.ZodType<EnvironmentCapabilityDecision>;
+```
+
+## validation/EnvironmentCatalogExpectation
+
+```ts
+export declare const EnvironmentCatalogExpectationSchema: z.ZodType<EnvironmentCatalogExpectation>;
+```
+
+## validation/EnvironmentCatalogPin
+
+```ts
+export declare const EnvironmentCatalogPinSchema: z.ZodType<EnvironmentCatalogPin>;
+```
+
+## validation/EnvironmentCatalogSelections_EnvironmentCatalogPin
+
+```ts
+export declare const EnvironmentCatalogSelections_EnvironmentCatalogPinSchema: z.ZodType<EnvironmentCatalogSelections_EnvironmentCatalogPin>;
+```
+
+## validation/EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem
+
+```ts
+export declare const EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItemSchema: z.ZodType<EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem>;
+```
+
+## validation/EnvironmentCatalogSelections_EnvironmentCatalogSelection
+
+```ts
+export declare const EnvironmentCatalogSelections_EnvironmentCatalogSelectionSchema: z.ZodType<EnvironmentCatalogSelections_EnvironmentCatalogSelection>;
+```
+
+## validation/EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem
+
+```ts
+export declare const EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItemSchema: z.ZodType<EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem>;
+```
+
+## validation/EnvironmentChangeIntent
+
+```ts
+export declare const EnvironmentChangeIntentSchema: z.ZodType<EnvironmentChangeIntent>;
+```
+
+## validation/EnvironmentChangeRequest
+
+```ts
+export declare const EnvironmentChangeRequestSchema: z.ZodType<EnvironmentChangeRequest>;
+```
+
+## validation/EnvironmentCreateRequest
+
+```ts
+export declare const EnvironmentCreateRequestSchema: z.ZodType<EnvironmentCreateRequest>;
+```
+
+## validation/EnvironmentCurrentResponse
+
+```ts
+export declare const EnvironmentCurrentResponseSchema: z.ZodType<EnvironmentCurrentResponse>;
+```
+
+## validation/EnvironmentDetectionRule
+
+```ts
+export declare const EnvironmentDetectionRuleSchema: z.ZodType<EnvironmentDetectionRule>;
+```
+
+## validation/EnvironmentDocument
+
+```ts
+export declare const EnvironmentDocumentSchema: z.ZodType<EnvironmentDocument>;
+```
+
+## validation/EnvironmentEffectiveAccessRule
+
+```ts
+export declare const EnvironmentEffectiveAccessRuleSchema: z.ZodType<EnvironmentEffectiveAccessRule>;
+```
+
+## validation/EnvironmentEffectiveDetectionRule
+
+```ts
+export declare const EnvironmentEffectiveDetectionRuleSchema: z.ZodType<EnvironmentEffectiveDetectionRule>;
+```
+
+## validation/EnvironmentIdentity
+
+```ts
+export declare const EnvironmentIdentitySchema: z.ZodType<EnvironmentIdentity>;
+```
+
+## validation/EnvironmentImage
+
+```ts
+export declare const EnvironmentImageSchema: z.ZodType<EnvironmentImage>;
+```
+
+## validation/EnvironmentImageUpdateAction
+
+```ts
+export declare const EnvironmentImageUpdateActionSchema: z.ZodType<EnvironmentImageUpdateAction>;
+```
+
+## validation/EnvironmentImageUpdateConstraint
+
+```ts
+export declare const EnvironmentImageUpdateConstraintSchema: z.ZodType<EnvironmentImageUpdateConstraint>;
+```
+
+## validation/EnvironmentImageUpdatePolicy
+
+```ts
+export declare const EnvironmentImageUpdatePolicySchema: z.ZodType<EnvironmentImageUpdatePolicy>;
+```
+
+## validation/EnvironmentImageUpdateRequest
+
+```ts
+export declare const EnvironmentImageUpdateRequestSchema: z.ZodType<EnvironmentImageUpdateRequest>;
+```
+
+## validation/EnvironmentListItem
+
+```ts
+export declare const EnvironmentListItemSchema: z.ZodType<EnvironmentListItem>;
+```
+
+## validation/EnvironmentListResponse
+
+```ts
+export declare const EnvironmentListResponseSchema: z.ZodType<EnvironmentListResponse>;
+```
+
+## validation/EnvironmentListSummary
+
+```ts
+export declare const EnvironmentListSummarySchema: z.ZodType<EnvironmentListSummary>;
+```
+
+## validation/EnvironmentMcpDefinition
+
+```ts
+export declare const EnvironmentMcpDefinitionSchema: z.ZodType<EnvironmentMcpDefinition>;
+```
+
+## validation/EnvironmentMcpDefinitionRemote
+
+```ts
+export declare const EnvironmentMcpDefinitionRemoteSchema: z.ZodType<EnvironmentMcpDefinitionRemote>;
+```
+
+## validation/EnvironmentMcpDefinitionSandbox
+
+```ts
+export declare const EnvironmentMcpDefinitionSandboxSchema: z.ZodType<EnvironmentMcpDefinitionSandbox>;
+```
+
+## validation/EnvironmentMcpPermissions
+
+```ts
+export declare const EnvironmentMcpPermissionsSchema: z.ZodType<EnvironmentMcpPermissions>;
+```
+
+## validation/EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition
+
+```ts
+export declare const EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionSchema: z.ZodType<EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition>;
+```
+
+## validation/EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0
+
+```ts
+export declare const EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0Schema: z.ZodType<EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0>;
+```
+
+## validation/EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1
+
+```ts
+export declare const EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1Schema: z.ZodType<EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1>;
+```
+
+## validation/EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+
+```ts
+export declare const EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputSchema: z.ZodType<EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput>;
+```
+
+## validation/EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue
+
+```ts
+export declare const EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValueSchema: z.ZodType<EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue>;
+```
+
+## validation/EnvironmentMutationResponse
+
+```ts
+export declare const EnvironmentMutationResponseSchema: z.ZodType<EnvironmentMutationResponse>;
+```
+
+## validation/EnvironmentPackages
+
+```ts
+export declare const EnvironmentPackagesSchema: z.ZodType<EnvironmentPackages>;
+```
+
+## validation/EnvironmentPluginDescriptor
+
+```ts
+export declare const EnvironmentPluginDescriptorSchema: z.ZodType<EnvironmentPluginDescriptor>;
+```
+
+## validation/EnvironmentPluginDirectionState
+
+```ts
+export declare const EnvironmentPluginDirectionStateSchema: z.ZodType<EnvironmentPluginDirectionState>;
+```
+
+## validation/EnvironmentPluginEntry
+
+```ts
+export declare const EnvironmentPluginEntrySchema: z.ZodType<EnvironmentPluginEntry>;
+```
+
+## validation/EnvironmentPluginField
+
+```ts
+export declare const EnvironmentPluginFieldSchema: z.ZodType<EnvironmentPluginField>;
+```
+
+## validation/EnvironmentPluginFieldDependency
+
+```ts
+export declare const EnvironmentPluginFieldDependencySchema: z.ZodType<EnvironmentPluginFieldDependency>;
+```
+
+## validation/EnvironmentPluginFieldValue
+
+```ts
+export declare const EnvironmentPluginFieldValueSchema: z.ZodType<EnvironmentPluginFieldValue>;
+```
+
+## validation/EnvironmentPluginListResponse
+
+```ts
+export declare const EnvironmentPluginListResponseSchema: z.ZodType<EnvironmentPluginListResponse>;
+```
+
+## validation/EnvironmentPlugins
+
+```ts
+export declare const EnvironmentPluginsSchema: z.ZodType<EnvironmentPlugins>;
+```
+
+## validation/EnvironmentPluginSource
+
+```ts
+export declare const EnvironmentPluginSourceSchema: z.ZodType<EnvironmentPluginSource>;
+```
+
+## validation/EnvironmentPromotionRequest
+
+```ts
+export declare const EnvironmentPromotionRequestSchema: z.ZodType<EnvironmentPromotionRequest>;
+```
+
+## validation/EnvironmentReadinessResponse
+
+```ts
+export declare const EnvironmentReadinessResponseSchema: z.ZodType<EnvironmentReadinessResponse>;
+```
+
+## validation/EnvironmentReviewContent
+
+```ts
+export declare const EnvironmentReviewContentSchema: z.ZodType<EnvironmentReviewContent>;
+```
+
+## validation/EnvironmentRevisionDetailResponse
+
+```ts
+export declare const EnvironmentRevisionDetailResponseSchema: z.ZodType<EnvironmentRevisionDetailResponse>;
+```
+
+## validation/EnvironmentRevisionListResponse
+
+```ts
+export declare const EnvironmentRevisionListResponseSchema: z.ZodType<EnvironmentRevisionListResponse>;
+```
+
+## validation/EnvironmentRevisionReference
+
+```ts
+export declare const EnvironmentRevisionReferenceSchema: z.ZodType<EnvironmentRevisionReference>;
+```
+
+## validation/EnvironmentRevisionSummary
+
+```ts
+export declare const EnvironmentRevisionSummarySchema: z.ZodType<EnvironmentRevisionSummary>;
+```
+
+## validation/EnvironmentRuleListResponse
+
+```ts
+export declare const EnvironmentRuleListResponseSchema: z.ZodType<EnvironmentRuleListResponse>;
+```
+
+## validation/EnvironmentRuleParameter
+
+```ts
+export declare const EnvironmentRuleParameterSchema: z.ZodType<EnvironmentRuleParameter>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValueSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValueSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValueSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule>;
+```
+
+## validation/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue
+
+```ts
+export declare const EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValueSchema: z.ZodType<EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue>;
+```
+
+## validation/EnvironmentRuleSource
+
+```ts
+export declare const EnvironmentRuleSourceSchema: z.ZodType<EnvironmentRuleSource>;
+```
+
+## validation/EnvironmentSandboxTarget
+
+```ts
+export declare const EnvironmentSandboxTargetSchema: z.ZodType<EnvironmentSandboxTarget>;
+```
+
+## validation/EnvironmentSavedChangeTiming
+
+```ts
+export declare const EnvironmentSavedChangeTimingSchema: z.ZodType<EnvironmentSavedChangeTiming>;
+```
+
+## validation/EnvironmentSavedDiff
+
+```ts
+export declare const EnvironmentSavedDiffSchema: z.ZodType<EnvironmentSavedDiff>;
+```
+
+## validation/EnvironmentSavedSettingChange
+
+```ts
+export declare const EnvironmentSavedSettingChangeSchema: z.ZodType<EnvironmentSavedSettingChange>;
+```
+
+## validation/EnvironmentSecretBinding
+
+```ts
+export declare const EnvironmentSecretBindingSchema: z.ZodType<EnvironmentSecretBinding>;
+```
+
+## validation/EnvironmentSkillAvailability
+
+```ts
+export declare const EnvironmentSkillAvailabilitySchema: z.ZodType<EnvironmentSkillAvailability>;
+```
+
+## validation/EnvironmentSkillDetailResponse
+
+```ts
+export declare const EnvironmentSkillDetailResponseSchema: z.ZodType<EnvironmentSkillDetailResponse>;
+```
+
+## validation/EnvironmentSkillListResponse
+
+```ts
+export declare const EnvironmentSkillListResponseSchema: z.ZodType<EnvironmentSkillListResponse>;
+```
+
+## validation/EnvironmentSkillSummary
+
+```ts
+export declare const EnvironmentSkillSummarySchema: z.ZodType<EnvironmentSkillSummary>;
+```
+
+## validation/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition
+
+```ts
+export declare const EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionSchema: z.ZodType<EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition>;
+```
+
+## validation/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage
+
+```ts
+export declare const EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImageSchema: z.ZodType<EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage>;
+```
+
+## validation/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem
+
+```ts
+export declare const EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItemSchema: z.ZodType<EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem>;
+```
+
+## validation/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+
+```ts
+export declare const EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputSchema: z.ZodType<EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput>;
+```
+
+## validation/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage
+
+```ts
+export declare const EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImageSchema: z.ZodType<EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage>;
+```
+
+## validation/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem
+
+```ts
+export declare const EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItemSchema: z.ZodType<EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem>;
+```
+
+## validation/EnvironmentStartup
+
+```ts
+export declare const EnvironmentStartupSchema: z.ZodType<EnvironmentStartup>;
+```
+
+## validation/EnvironmentTomlValidationRequest
+
+```ts
+export declare const EnvironmentTomlValidationRequestSchema: z.ZodType<EnvironmentTomlValidationRequest>;
+```
+
+## validation/EnvironmentTomlValidationResponse
+
+```ts
+export declare const EnvironmentTomlValidationResponseSchema: z.ZodType<EnvironmentTomlValidationResponse>;
 ```
 
 ## validation/ErrorCode
@@ -872,10 +1734,40 @@ export declare const HttpEventSchema: z.ZodType<HttpEvent>;
 export declare const HypervisorInfoSchema: z.ZodType<HypervisorInfo>;
 ```
 
+## validation/ImageApp
+
+```ts
+export declare const ImageAppSchema: z.ZodType<ImageApp>;
+```
+
 ## validation/ImageCacheState
 
 ```ts
 export declare const ImageCacheStateSchema: z.ZodType<ImageCacheState>;
+```
+
+## validation/ImageDownloadPhase
+
+```ts
+export declare const ImageDownloadPhaseSchema: z.ZodType<ImageDownloadPhase>;
+```
+
+## validation/ImageDownloadProgress
+
+```ts
+export declare const ImageDownloadProgressSchema: z.ZodType<ImageDownloadProgress>;
+```
+
+## validation/ImageEvidence
+
+```ts
+export declare const ImageEvidenceSchema: z.ZodType<ImageEvidence>;
+```
+
+## validation/ImageEvidenceKind
+
+```ts
+export declare const ImageEvidenceKindSchema: z.ZodType<ImageEvidenceKind>;
 ```
 
 ## validation/ImageInfo
@@ -884,10 +1776,34 @@ export declare const ImageCacheStateSchema: z.ZodType<ImageCacheState>;
 export declare const ImageInfoSchema: z.ZodType<ImageInfo>;
 ```
 
+## validation/ImageInterface
+
+```ts
+export declare const ImageInterfaceSchema: z.ZodType<ImageInterface>;
+```
+
+## validation/ImageInventoryResponse
+
+```ts
+export declare const ImageInventoryResponseSchema: z.ZodType<ImageInventoryResponse>;
+```
+
 ## validation/ImageListResponse
 
 ```ts
 export declare const ImageListResponseSchema: z.ZodType<ImageListResponse>;
+```
+
+## validation/ImagePackage
+
+```ts
+export declare const ImagePackageSchema: z.ZodType<ImagePackage>;
+```
+
+## validation/ImagePackageInventory
+
+```ts
+export declare const ImagePackageInventorySchema: z.ZodType<ImagePackageInventory>;
 ```
 
 ## validation/ImagePullRequest
@@ -900,6 +1816,18 @@ export declare const ImagePullRequestSchema: z.ZodType<ImagePullRequest>;
 
 ```ts
 export declare const ImagePullResponseSchema: z.ZodType<ImagePullResponse>;
+```
+
+## validation/ImageSurface
+
+```ts
+export declare const ImageSurfaceSchema: z.ZodType<ImageSurface>;
+```
+
+## validation/ImageTool
+
+```ts
+export declare const ImageToolSchema: z.ZodType<ImageTool>;
 ```
 
 ## validation/Interaction
@@ -1094,52 +2022,58 @@ export declare const ManagedSessionStateSchema: z.ZodType<ManagedSessionState>;
 export declare const MaterialClassSchema: z.ZodType<MaterialClass>;
 ```
 
-## validation/McpDefaultPermissionResponse
+## validation/McpCatalogDefinition
 
 ```ts
-export declare const McpDefaultPermissionResponseSchema: z.ZodType<McpDefaultPermissionResponse>;
+export declare const McpCatalogDefinitionSchema: z.ZodType<McpCatalogDefinition>;
 ```
 
-## validation/McpInfoResponse
+## validation/McpCatalogDefinitionRemote
 
 ```ts
-export declare const McpInfoResponseSchema: z.ZodType<McpInfoResponse>;
+export declare const McpCatalogDefinitionRemoteSchema: z.ZodType<McpCatalogDefinitionRemote>;
 ```
 
-## validation/McpPermissionAction
+## validation/McpCatalogDefinitionSandbox
 
 ```ts
-export declare const McpPermissionActionSchema: z.ZodType<McpPermissionAction>;
+export declare const McpCatalogDefinitionSandboxSchema: z.ZodType<McpCatalogDefinitionSandbox>;
 ```
 
-## validation/McpRefreshResponse
+## validation/McpCatalogDetailResponse
 
 ```ts
-export declare const McpRefreshResponseSchema: z.ZodType<McpRefreshResponse>;
+export declare const McpCatalogDetailResponseSchema: z.ZodType<McpCatalogDetailResponse>;
 ```
 
-## validation/McpServerInfoResponse
+## validation/McpCatalogKind
 
 ```ts
-export declare const McpServerInfoResponseSchema: z.ZodType<McpServerInfoResponse>;
+export declare const McpCatalogKindSchema: z.ZodType<McpCatalogKind>;
 ```
 
-## validation/McpServersListResponse
+## validation/McpCatalogListResponse
 
 ```ts
-export declare const McpServersListResponseSchema: z.ZodType<McpServersListResponse>;
+export declare const McpCatalogListResponseSchema: z.ZodType<McpCatalogListResponse>;
 ```
 
-## validation/McpToolInfoResponse
+## validation/McpCatalogRequirement
 
 ```ts
-export declare const McpToolInfoResponseSchema: z.ZodType<McpToolInfoResponse>;
+export declare const McpCatalogRequirementSchema: z.ZodType<McpCatalogRequirement>;
 ```
 
-## validation/McpToolsListResponse
+## validation/McpCatalogSummary
 
 ```ts
-export declare const McpToolsListResponseSchema: z.ZodType<McpToolsListResponse>;
+export declare const McpCatalogSummarySchema: z.ZodType<McpCatalogSummary>;
+```
+
+## validation/McpPublishedTool
+
+```ts
+export declare const McpPublishedToolSchema: z.ZodType<McpPublishedTool>;
 ```
 
 ## validation/McpUsage
@@ -1232,6 +2166,162 @@ export declare const PersistRequestSchema: z.ZodType<PersistRequest>;
 export declare const PersistResponseSchema: z.ZodType<PersistResponse>;
 ```
 
+## validation/PiiFilterConfiguration
+
+```ts
+export declare const PiiFilterConfigurationSchema: z.ZodType<PiiFilterConfiguration>;
+```
+
+## validation/PluginConfiguration_CredentialBrokerOptions
+
+```ts
+export declare const PluginConfiguration_CredentialBrokerOptionsSchema: z.ZodType<PluginConfiguration_CredentialBrokerOptions>;
+```
+
+## validation/PluginConfiguration_CredentialBrokerOptionsOptions
+
+```ts
+export declare const PluginConfiguration_CredentialBrokerOptionsOptionsSchema: z.ZodType<PluginConfiguration_CredentialBrokerOptionsOptions>;
+```
+
+## validation/PluginConfiguration_DummyPostAllowOptions
+
+```ts
+export declare const PluginConfiguration_DummyPostAllowOptionsSchema: z.ZodType<PluginConfiguration_DummyPostAllowOptions>;
+```
+
+## validation/PluginConfiguration_DummyPostAllowOptionsMode
+
+```ts
+export declare const PluginConfiguration_DummyPostAllowOptionsModeSchema: z.ZodType<PluginConfiguration_DummyPostAllowOptionsMode>;
+```
+
+## validation/PluginConfiguration_DummyPostAllowOptionsOptions
+
+```ts
+export declare const PluginConfiguration_DummyPostAllowOptionsOptionsSchema: z.ZodType<PluginConfiguration_DummyPostAllowOptionsOptions>;
+```
+
+## validation/PluginConfiguration_DummyPreEicarOptions
+
+```ts
+export declare const PluginConfiguration_DummyPreEicarOptionsSchema: z.ZodType<PluginConfiguration_DummyPreEicarOptions>;
+```
+
+## validation/PluginConfiguration_DummyPreEicarOptionsMode
+
+```ts
+export declare const PluginConfiguration_DummyPreEicarOptionsModeSchema: z.ZodType<PluginConfiguration_DummyPreEicarOptionsMode>;
+```
+
+## validation/PluginConfiguration_DummyPreEicarOptionsOptions
+
+```ts
+export declare const PluginConfiguration_DummyPreEicarOptionsOptionsSchema: z.ZodType<PluginConfiguration_DummyPreEicarOptionsOptions>;
+```
+
+## validation/PluginConfiguration_LogSanitizerOptions
+
+```ts
+export declare const PluginConfiguration_LogSanitizerOptionsSchema: z.ZodType<PluginConfiguration_LogSanitizerOptions>;
+```
+
+## validation/PluginConfiguration_LogSanitizerOptionsOptions
+
+```ts
+export declare const PluginConfiguration_LogSanitizerOptionsOptionsSchema: z.ZodType<PluginConfiguration_LogSanitizerOptionsOptions>;
+```
+
+## validation/PluginConfiguration_PiiFilterOptions
+
+```ts
+export declare const PluginConfiguration_PiiFilterOptionsSchema: z.ZodType<PluginConfiguration_PiiFilterOptions>;
+```
+
+## validation/PluginConfiguration_PiiFilterOptionsMode
+
+```ts
+export declare const PluginConfiguration_PiiFilterOptionsModeSchema: z.ZodType<PluginConfiguration_PiiFilterOptionsMode>;
+```
+
+## validation/PluginConfiguration_PiiFilterOptionsOptions
+
+```ts
+export declare const PluginConfiguration_PiiFilterOptionsOptionsSchema: z.ZodType<PluginConfiguration_PiiFilterOptionsOptions>;
+```
+
+## validation/PluginConfiguration_SecretExfiltrationOptions
+
+```ts
+export declare const PluginConfiguration_SecretExfiltrationOptionsSchema: z.ZodType<PluginConfiguration_SecretExfiltrationOptions>;
+```
+
+## validation/PluginConfiguration_SecretExfiltrationOptionsMode
+
+```ts
+export declare const PluginConfiguration_SecretExfiltrationOptionsModeSchema: z.ZodType<PluginConfiguration_SecretExfiltrationOptionsMode>;
+```
+
+## validation/PluginConfiguration_SecretExfiltrationOptionsOptions
+
+```ts
+export declare const PluginConfiguration_SecretExfiltrationOptionsOptionsSchema: z.ZodType<PluginConfiguration_SecretExfiltrationOptionsOptions>;
+```
+
+## validation/PluginConfiguration_Utf8GuardOptions
+
+```ts
+export declare const PluginConfiguration_Utf8GuardOptionsSchema: z.ZodType<PluginConfiguration_Utf8GuardOptions>;
+```
+
+## validation/PluginConfiguration_Utf8GuardOptionsMode
+
+```ts
+export declare const PluginConfiguration_Utf8GuardOptionsModeSchema: z.ZodType<PluginConfiguration_Utf8GuardOptionsMode>;
+```
+
+## validation/PluginConfiguration_Utf8GuardOptionsOptions
+
+```ts
+export declare const PluginConfiguration_Utf8GuardOptionsOptionsSchema: z.ZodType<PluginConfiguration_Utf8GuardOptionsOptions>;
+```
+
+## validation/PluginControlGroup
+
+```ts
+export declare const PluginControlGroupSchema: z.ZodType<PluginControlGroup>;
+```
+
+## validation/PluginDetailCapability
+
+```ts
+export declare const PluginDetailCapabilitySchema: z.ZodType<PluginDetailCapability>;
+```
+
+## validation/PluginDirection
+
+```ts
+export declare const PluginDirectionSchema: z.ZodType<PluginDirection>;
+```
+
+## validation/PluginEventFamily
+
+```ts
+export declare const PluginEventFamilySchema: z.ZodType<PluginEventFamily>;
+```
+
+## validation/PluginId
+
+```ts
+export declare const PluginIdSchema: z.ZodType<PluginId>;
+```
+
+## validation/PluginStage
+
+```ts
+export declare const PluginStageSchema: z.ZodType<PluginStage>;
+```
+
 ## validation/PreviewSessionResponse
 
 ```ts
@@ -1316,6 +2406,78 @@ export declare const RawContentReasonSchema: z.ZodType<RawContentReason>;
 export declare const RegistryAccessSchema: z.ZodType<RegistryAccess>;
 ```
 
+## validation/RequestApplicationComposition
+
+```ts
+export declare const RequestApplicationCompositionSchema: z.ZodType<RequestApplicationComposition>;
+```
+
+## validation/RequestApplicationState
+
+```ts
+export declare const RequestApplicationStateSchema: z.ZodType<RequestApplicationState>;
+```
+
+## validation/RequestDecision
+
+```ts
+export declare const RequestDecisionSchema: z.ZodType<RequestDecision>;
+```
+
+## validation/RequestDecisionDetails
+
+```ts
+export declare const RequestDecisionDetailsSchema: z.ZodType<RequestDecisionDetails>;
+```
+
+## validation/RequestDetailResponse
+
+```ts
+export declare const RequestDetailResponseSchema: z.ZodType<RequestDetailResponse>;
+```
+
+## validation/RequestKind
+
+```ts
+export declare const RequestKindSchema: z.ZodType<RequestKind>;
+```
+
+## validation/RequestListResponse
+
+```ts
+export declare const RequestListResponseSchema: z.ZodType<RequestListResponse>;
+```
+
+## validation/RequestResolveRequest
+
+```ts
+export declare const RequestResolveRequestSchema: z.ZodType<RequestResolveRequest>;
+```
+
+## validation/RequestReviewAvailability
+
+```ts
+export declare const RequestReviewAvailabilitySchema: z.ZodType<RequestReviewAvailability>;
+```
+
+## validation/RequestState
+
+```ts
+export declare const RequestStateSchema: z.ZodType<RequestState>;
+```
+
+## validation/RequestSummary
+
+```ts
+export declare const RequestSummarySchema: z.ZodType<RequestSummary>;
+```
+
+## validation/RequestTargetApplication
+
+```ts
+export declare const RequestTargetApplicationSchema: z.ZodType<RequestTargetApplication>;
+```
+
 ## validation/ResourceSummary
 
 ```ts
@@ -1352,10 +2514,52 @@ export declare const RevokedCredentialAuthoritySchema: z.ZodType<RevokedCredenti
 export declare const RevokeSessionGrantResponseSchema: z.ZodType<RevokeSessionGrantResponse>;
 ```
 
+## validation/RuleCatalogDefinition
+
+```ts
+export declare const RuleCatalogDefinitionSchema: z.ZodType<RuleCatalogDefinition>;
+```
+
+## validation/RuleCatalogDefinitionAccess
+
+```ts
+export declare const RuleCatalogDefinitionAccessSchema: z.ZodType<RuleCatalogDefinitionAccess>;
+```
+
+## validation/RuleCatalogDefinitionDetection
+
+```ts
+export declare const RuleCatalogDefinitionDetectionSchema: z.ZodType<RuleCatalogDefinitionDetection>;
+```
+
+## validation/RuleCatalogDetailResponse
+
+```ts
+export declare const RuleCatalogDetailResponseSchema: z.ZodType<RuleCatalogDetailResponse>;
+```
+
+## validation/RuleCatalogListResponse
+
+```ts
+export declare const RuleCatalogListResponseSchema: z.ZodType<RuleCatalogListResponse>;
+```
+
+## validation/RuleCatalogSummary
+
+```ts
+export declare const RuleCatalogSummarySchema: z.ZodType<RuleCatalogSummary>;
+```
+
 ## validation/RunRequest
 
 ```ts
 export declare const RunRequestSchema: z.ZodType<RunRequest>;
+```
+
+## validation/SandboxEnvironment
+
+```ts
+export declare const SandboxEnvironmentSchema: z.ZodType<SandboxEnvironment>;
 ```
 
 ## validation/SandboxInfo
@@ -1368,6 +2572,48 @@ export declare const SandboxInfoSchema: z.ZodType<SandboxInfo>;
 
 ```ts
 export declare const ScopeProfileSummarySchema: z.ZodType<ScopeProfileSummary>;
+```
+
+## validation/SecurityAskDecision
+
+```ts
+export declare const SecurityAskDecisionSchema: z.ZodType<SecurityAskDecision>;
+```
+
+## validation/SecurityAskListResponse
+
+```ts
+export declare const SecurityAskListResponseSchema: z.ZodType<SecurityAskListResponse>;
+```
+
+## validation/SecurityAskRequest
+
+```ts
+export declare const SecurityAskRequestSchema: z.ZodType<SecurityAskRequest>;
+```
+
+## validation/SecurityAskResolveRequest
+
+```ts
+export declare const SecurityAskResolveRequestSchema: z.ZodType<SecurityAskResolveRequest>;
+```
+
+## validation/SecurityAskStatus
+
+```ts
+export declare const SecurityAskStatusSchema: z.ZodType<SecurityAskStatus>;
+```
+
+## validation/SecurityPluginMode
+
+```ts
+export declare const SecurityPluginModeSchema: z.ZodType<SecurityPluginMode>;
+```
+
+## validation/SecurityRuleAction
+
+```ts
+export declare const SecurityRuleActionSchema: z.ZodType<SecurityRuleAction>;
 ```
 
 ## validation/ServiceAvailability
@@ -1400,6 +2646,18 @@ export declare const SessionGrantListResponseSchema: z.ZodType<SessionGrantListR
 export declare const SessionGrantSummarySchema: z.ZodType<SessionGrantSummary>;
 ```
 
+## validation/SkillCatalogDetailResponse
+
+```ts
+export declare const SkillCatalogDetailResponseSchema: z.ZodType<SkillCatalogDetailResponse>;
+```
+
+## validation/SkillCatalogListResponse
+
+```ts
+export declare const SkillCatalogListResponseSchema: z.ZodType<SkillCatalogListResponse>;
+```
+
 ## validation/SlowOpEvent
 
 ```ts
@@ -1424,6 +2682,72 @@ export declare const StopResponseSchema: z.ZodType<StopResponse>;
 export declare const StorageDiagnosticsSchema: z.ZodType<StorageDiagnostics>;
 ```
 
+## validation/StreamControl
+
+```ts
+export declare const StreamControlSchema: z.ZodType<StreamControl>;
+```
+
+## validation/StreamControlCloseStdin
+
+```ts
+export declare const StreamControlCloseStdinSchema: z.ZodType<StreamControlCloseStdin>;
+```
+
+## validation/StreamControlFocus
+
+```ts
+export declare const StreamControlFocusSchema: z.ZodType<StreamControlFocus>;
+```
+
+## validation/StreamControlResize
+
+```ts
+export declare const StreamControlResizeSchema: z.ZodType<StreamControlResize>;
+```
+
+## validation/StreamControlStart
+
+```ts
+export declare const StreamControlStartSchema: z.ZodType<StreamControlStart>;
+```
+
+## validation/StreamKind
+
+```ts
+export declare const StreamKindSchema: z.ZodType<StreamKind>;
+```
+
+## validation/StreamStatus
+
+```ts
+export declare const StreamStatusSchema: z.ZodType<StreamStatus>;
+```
+
+## validation/StreamStatusError
+
+```ts
+export declare const StreamStatusErrorSchema: z.ZodType<StreamStatusError>;
+```
+
+## validation/StreamStatusExit
+
+```ts
+export declare const StreamStatusExitSchema: z.ZodType<StreamStatusExit>;
+```
+
+## validation/StreamStatusStarted
+
+```ts
+export declare const StreamStatusStartedSchema: z.ZodType<StreamStatusStarted>;
+```
+
+## validation/StreamStatusTerminal
+
+```ts
+export declare const StreamStatusTerminalSchema: z.ZodType<StreamStatusTerminal>;
+```
+
 ## validation/SupplyChainChannelEvidence
 
 ```ts
@@ -1446,6 +2770,48 @@ export declare const SupplyChainManifestEvidenceSchema: z.ZodType<SupplyChainMan
 
 ```ts
 export declare const SupplyChainReferenceSchema: z.ZodType<SupplyChainReference>;
+```
+
+## validation/TerminalCursor
+
+```ts
+export declare const TerminalCursorSchema: z.ZodType<TerminalCursor>;
+```
+
+## validation/TerminalEvent
+
+```ts
+export declare const TerminalEventSchema: z.ZodType<TerminalEvent>;
+```
+
+## validation/TerminalEventKind
+
+```ts
+export declare const TerminalEventKindSchema: z.ZodType<TerminalEventKind>;
+```
+
+## validation/TerminalModes
+
+```ts
+export declare const TerminalModesSchema: z.ZodType<TerminalModes>;
+```
+
+## validation/TerminalNotification
+
+```ts
+export declare const TerminalNotificationSchema: z.ZodType<TerminalNotification>;
+```
+
+## validation/TerminalState
+
+```ts
+export declare const TerminalStateSchema: z.ZodType<TerminalState>;
+```
+
+## validation/TerminalSummary
+
+```ts
+export declare const TerminalSummarySchema: z.ZodType<TerminalSummary>;
 ```
 
 ## validation/TextContent
@@ -1538,6 +2904,12 @@ export declare const UpdateActionStatusSchema: z.ZodType<UpdateActionStatus>;
 export declare const UpdateApplyRequestSchema: z.ZodType<UpdateApplyRequest>;
 ```
 
+## validation/UpdateCheckRequest
+
+```ts
+export declare const UpdateCheckRequestSchema: z.ZodType<UpdateCheckRequest>;
+```
+
 ## validation/UpdateCommandPlan
 
 ```ts
@@ -1610,16 +2982,88 @@ export declare const VmAiInfoSchema: z.ZodType<VmAiInfo>;
 export declare const VmFilesInfoSchema: z.ZodType<VmFilesInfo>;
 ```
 
+## validation/VmLifecycleIntent
+
+```ts
+export declare const VmLifecycleIntentSchema: z.ZodType<VmLifecycleIntent>;
+```
+
+## validation/VmLifecycleSelection
+
+```ts
+export declare const VmLifecycleSelectionSchema: z.ZodType<VmLifecycleSelection>;
+```
+
 ## validation/VmLifecycleState
 
 ```ts
 export declare const VmLifecycleStateSchema: z.ZodType<VmLifecycleState>;
 ```
 
+## validation/VmMcpRefreshResponse
+
+```ts
+export declare const VmMcpRefreshResponseSchema: z.ZodType<VmMcpRefreshResponse>;
+```
+
+## validation/VmMcpServer
+
+```ts
+export declare const VmMcpServerSchema: z.ZodType<VmMcpServer>;
+```
+
+## validation/VmMcpServerKind
+
+```ts
+export declare const VmMcpServerKindSchema: z.ZodType<VmMcpServerKind>;
+```
+
+## validation/VmMcpServersResponse
+
+```ts
+export declare const VmMcpServersResponseSchema: z.ZodType<VmMcpServersResponse>;
+```
+
+## validation/VmMcpTool
+
+```ts
+export declare const VmMcpToolSchema: z.ZodType<VmMcpTool>;
+```
+
+## validation/VmMcpToolsResponse
+
+```ts
+export declare const VmMcpToolsResponseSchema: z.ZodType<VmMcpToolsResponse>;
+```
+
 ## validation/VmNetworkInfo
 
 ```ts
 export declare const VmNetworkInfoSchema: z.ZodType<VmNetworkInfo>;
+```
+
+## validation/VmReadinessResponse
+
+```ts
+export declare const VmReadinessResponseSchema: z.ZodType<VmReadinessResponse>;
+```
+
+## validation/VmSkillDetailResponse
+
+```ts
+export declare const VmSkillDetailResponseSchema: z.ZodType<VmSkillDetailResponse>;
+```
+
+## validation/VmSkillListResponse
+
+```ts
+export declare const VmSkillListResponseSchema: z.ZodType<VmSkillListResponse>;
+```
+
+## validation/VmStartRequest
+
+```ts
+export declare const VmStartRequestSchema: z.ZodType<VmStartRequest>;
 ```
 
 ## validation/VmStatsDetailResponse
@@ -1644,6 +3088,55 @@ export declare const VmStatusResponseSchema: z.ZodType<VmStatusResponse>;
 
 ```ts
 export declare const VmSummarySchema: z.ZodType<VmSummary>;
+```
+
+## validation/Widget
+
+```ts
+export declare const WidgetSchema: z.ZodType<Widget>;
+```
+
+## models/AgentAccessScope
+
+```ts
+export interface AgentAccessScope {
+    "environment_ids": Array<string>;
+    "operations": Array<AgentOperation>;
+    "sessions": Array<AgentSessionScope>;
+}
+```
+
+## models/AgentAccessSummary
+
+```ts
+export interface AgentAccessSummary {
+    "expires_at": string;
+    "id": string;
+    "scope": AgentAccessScope;
+}
+```
+
+## models/AgentOperation
+
+```ts
+export declare enum AgentOperation {
+    DISCOVER = "discover",
+    INSPECT = "inspect",
+    PROPOSE = "propose",
+    CANCEL_OWN = "cancel_own",
+    EXECUTE = "execute",
+    LAUNCH = "launch",
+    MANAGE_OWNED_SESSIONS = "manage_owned_sessions"
+}
+```
+
+## models/AgentSessionScope
+
+```ts
+export interface AgentSessionScope {
+    "owner_generation": string;
+    "session_id": string;
+}
 ```
 
 ## models/ArchivedEventBody
@@ -1809,6 +3302,35 @@ export declare enum BodyEncoding {
 }
 ```
 
+## models/BrowserAcknowledgeRequest
+
+```ts
+export interface BrowserAcknowledgeRequest {
+    "owner_generation": string;
+    "request_id": number;
+}
+```
+
+## models/BrowserAcknowledgeResponse
+
+```ts
+export interface BrowserAcknowledgeResponse {
+    "owner_generation": string;
+    "request_id": number;
+    "vm_id": string;
+}
+```
+
+## models/BrowserRequest
+
+```ts
+export interface BrowserRequest {
+    "id": number;
+    "owner_generation"?: string | null;
+    "url": string;
+}
+```
+
 ## models/CapabilitySummary
 
 ```ts
@@ -1846,6 +3368,53 @@ export declare enum CaptureStatus {
 }
 ```
 
+## models/CatalogAvailability
+
+```ts
+export declare enum CatalogAvailability {
+    UNVERIFIED = "unverified",
+    AVAILABLE = "available",
+    STALE = "stale",
+    UNAVAILABLE = "unavailable"
+}
+```
+
+## models/CatalogCompatibility
+
+```ts
+export interface CatalogCompatibility {
+    "min_runtime_contract": number;
+}
+```
+
+## models/CatalogEntryMetadata
+
+```ts
+export interface CatalogEntryMetadata {
+    "compatibility": CatalogCompatibility;
+    "description"?: string;
+    "id": string;
+    "license": string;
+    "name": string;
+    "provenance": string;
+    "publisher": string;
+    "status": CatalogEntryStatus;
+    "status_reason"?: string | null;
+    "tags"?: Array<string>;
+    "version": string;
+}
+```
+
+## models/CatalogEntryStatus
+
+```ts
+export declare enum CatalogEntryStatus {
+    ACTIVE = "active",
+    DEPRECATED = "deprecated",
+    REVOKED = "revoked"
+}
+```
+
 ## models/CatalogInfo
 
 ```ts
@@ -1854,6 +3423,119 @@ export interface CatalogInfo {
     "digest": string;
     "generated_at"?: string | null;
     "reference": string;
+}
+```
+
+## models/CatalogKind
+
+```ts
+export declare enum CatalogKind {
+    SKILLS = "skills",
+    RULES = "rules",
+    MCP = "mcp"
+}
+```
+
+## models/CatalogRefreshError
+
+```ts
+export declare enum CatalogRefreshError {
+    MISSING_SOURCE = "missing_source",
+    INVALID_SOURCE = "invalid_source",
+    POLICY_UNAVAILABLE = "policy_unavailable",
+    REGISTRY_UNAVAILABLE = "registry_unavailable",
+    VERIFICATION_FAILED = "verification_failed",
+    LOCAL_UNAVAILABLE = "local_unavailable",
+    UNSUPPORTED = "unsupported"
+}
+```
+
+## models/CatalogRuleKind
+
+```ts
+export declare enum CatalogRuleKind {
+    ACCESS = "access",
+    DETECTION = "detection"
+}
+```
+
+## models/CatalogRuleParameter
+
+```ts
+export type CatalogRuleParameter = CatalogRuleParameterBoolean | CatalogRuleParameterInteger | CatalogRuleParameterText | CatalogRuleParameterChoice;
+```
+
+## models/CatalogRuleParameterBoolean
+
+```ts
+export interface CatalogRuleParameterBoolean {
+    "default": boolean;
+    "type": "boolean";
+}
+```
+
+## models/CatalogRuleParameterChoice
+
+```ts
+export interface CatalogRuleParameterChoice {
+    "choices": Array<string>;
+    "default": string;
+    "type": "choice";
+}
+```
+
+## models/CatalogRuleParameterInteger
+
+```ts
+export interface CatalogRuleParameterInteger {
+    "default": number;
+    "max": number;
+    "min": number;
+    "type": "integer";
+}
+```
+
+## models/CatalogRuleParameterText
+
+```ts
+export interface CatalogRuleParameterText {
+    "allow_empty"?: boolean;
+    "default": string;
+    "max_bytes": number;
+    "type": "text";
+}
+```
+
+## models/CatalogSnapshot
+
+```ts
+export interface CatalogSnapshot {
+    "digest": string;
+    "reference": string;
+    "snapshot": string;
+}
+```
+
+## models/CatalogSourceOrigin
+
+```ts
+export declare enum CatalogSourceOrigin {
+    MANIFEST = "manifest",
+    CORPORATE = "corporate"
+}
+```
+
+## models/CatalogStatus
+
+```ts
+export interface CatalogStatus {
+    "availability": CatalogAvailability;
+    "digest": string | null;
+    "error": null | CatalogRefreshError;
+    "kind": CatalogKind;
+    "last_successful_refresh": number | null;
+    "origin": null | CatalogSourceOrigin;
+    "reference": string | null;
 }
 ```
 
@@ -1927,6 +3609,7 @@ export declare enum ContainerState {
     STAGING = "staging",
     STAGED = "staged",
     STARTING = "starting",
+    PREPARING = "preparing",
     RUNNING = "running",
     EXITED = "exited",
     FAILED = "failed"
@@ -1962,6 +3645,35 @@ export interface ContainerSurface {
 ```ts
 export declare enum ContainerSurfaceKind {
     XPRA = "xpra"
+}
+```
+
+## models/CostCoverage
+
+```ts
+export interface CostCoverage {
+    "priced_calls": number;
+    "unknown_calls": number;
+    "unpriced_calls": number;
+}
+```
+
+## models/CreateAgentAccessRequest
+
+```ts
+export interface CreateAgentAccessRequest {
+    "lease_seconds": number;
+    "ownership_token": string;
+    "request_id": string;
+    "scope": AgentAccessScope;
+}
+```
+
+## models/CreateAgentAccessResponse
+
+```ts
+export interface CreateAgentAccessResponse {
+    "access": AgentAccessSummary;
 }
 ```
 
@@ -2126,6 +3838,18 @@ export declare enum CredentialStorage {
 }
 ```
 
+## models/DetectionLevel
+
+```ts
+export declare enum DetectionLevel {
+    INFORMATIONAL = "informational",
+    LOW = "low",
+    MEDIUM = "medium",
+    HIGH = "high",
+    CRITICAL = "critical"
+}
+```
+
 ## models/DisconnectResponse
 
 ```ts
@@ -2163,6 +3887,971 @@ export interface DnsEvent {
 export declare enum EnrollmentKind {
     OWNED_OAUTH_CLIENT = "owned_oauth_client",
     NATIVE_CONSUMER_SIGN_IN = "native_consumer_sign_in"
+}
+```
+
+## models/EnvironmentAccessRule
+
+```ts
+export interface EnvironmentAccessRule {
+    "action": EnvironmentCapabilityDecision;
+    "enabled"?: boolean;
+    "match": string;
+    "name": string;
+    "priority"?: number | null;
+}
+```
+
+## models/EnvironmentApplyIntent
+
+```ts
+export type EnvironmentApplyIntent = EnvironmentApplyRequest | EnvironmentApplyPreviewRequest;
+```
+
+## models/EnvironmentApplyPreviewRequest
+
+```ts
+export interface EnvironmentApplyPreviewRequest {
+    "base_revision_id": string;
+    "revision_id": string;
+    "targets": Array<EnvironmentApplyTarget>;
+}
+```
+
+## models/EnvironmentApplyPreviewResponse
+
+```ts
+export interface EnvironmentApplyPreviewResponse {
+    "targets": Array<EnvironmentApplyTargetPreview>;
+}
+```
+
+## models/EnvironmentApplyRequest
+
+```ts
+export interface EnvironmentApplyRequest {
+    "base_revision_id": string;
+    "reason": string;
+    "request_id": string;
+    "revision_id": string;
+    "targets": Array<EnvironmentApplyTarget>;
+}
+```
+
+## models/EnvironmentApplyResponse
+
+```ts
+export type EnvironmentApplyResponse = EnvironmentMutationResponse | EnvironmentApplyPreviewResponse;
+```
+
+## models/EnvironmentApplyTarget
+
+```ts
+export interface EnvironmentApplyTarget {
+    "base": EnvironmentRevisionReference;
+    "generation": string;
+    "session_id": string;
+}
+```
+
+## models/EnvironmentApplyTargetPreview
+
+```ts
+export interface EnvironmentApplyTargetPreview {
+    "boot": EnvironmentRevisionReference;
+    "live_changes": Array<string>;
+    "live_policy": EnvironmentRevisionReference;
+    "next_start_changes": Array<string>;
+    "target": EnvironmentApplyTarget;
+}
+```
+
+## models/EnvironmentArchiveAction
+
+```ts
+export declare enum EnvironmentArchiveAction {
+    ARCHIVE = "archive"
+}
+```
+
+## models/EnvironmentArchiveRequest
+
+```ts
+export interface EnvironmentArchiveRequest {
+    "action": EnvironmentArchiveAction;
+    "base_revision_id": string;
+    "reason": string;
+    "request_id": string;
+}
+```
+
+## models/EnvironmentCapabilityDecision
+
+```ts
+export declare enum EnvironmentCapabilityDecision {
+    ALLOW = "allow",
+    ASK = "ask",
+    BLOCK = "block"
+}
+```
+
+## models/EnvironmentCatalogExpectation
+
+```ts
+export interface EnvironmentCatalogExpectation {
+    "digest": string;
+    "reference": string;
+}
+```
+
+## models/EnvironmentCatalogPin
+
+```ts
+export interface EnvironmentCatalogPin {
+    "catalog_reference": string;
+    "id": string;
+    "resolved_digest": string;
+    "version": string;
+}
+```
+
+## models/EnvironmentCatalogSelections_EnvironmentCatalogPin
+
+```ts
+export interface EnvironmentCatalogSelections_EnvironmentCatalogPin {
+    "selected"?: Array<EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem>;
+}
+```
+
+## models/EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem
+
+```ts
+export interface EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem {
+    "catalog_reference": string;
+    "id": string;
+    "resolved_digest": string;
+    "version": string;
+}
+```
+
+## models/EnvironmentCatalogSelections_EnvironmentCatalogSelection
+
+```ts
+export interface EnvironmentCatalogSelections_EnvironmentCatalogSelection {
+    "selected"?: Array<EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem>;
+}
+```
+
+## models/EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem
+
+```ts
+export interface EnvironmentCatalogSelections_EnvironmentCatalogSelectionSelectedItem {
+    "expected_catalog"?: null | EnvironmentCatalogExpectation;
+    "id": string;
+    "version": string;
+}
+```
+
+## models/EnvironmentChangeIntent
+
+```ts
+export type EnvironmentChangeIntent = EnvironmentChangeRequest | EnvironmentArchiveRequest | EnvironmentImageUpdateRequest;
+```
+
+## models/EnvironmentChangeRequest
+
+```ts
+export interface EnvironmentChangeRequest {
+    "base_revision_id": string;
+    "reason": string;
+    "request_id": string;
+    "requesting_sandbox"?: null | EnvironmentSandboxTarget;
+    "specification": EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput;
+}
+```
+
+## models/EnvironmentCreateRequest
+
+```ts
+export interface EnvironmentCreateRequest {
+    "reason": string;
+    "request_id": string;
+    "requesting_sandbox"?: null | EnvironmentSandboxTarget;
+    "specification": EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput;
+}
+```
+
+## models/EnvironmentCurrentResponse
+
+```ts
+export interface EnvironmentCurrentResponse {
+    "actor": string;
+    "archived": boolean;
+    "document": EnvironmentDocument;
+    "reason": string;
+    "request_id"?: string | null;
+    "timestamp_unix_ms": number;
+}
+```
+
+## models/EnvironmentDetectionRule
+
+```ts
+export interface EnvironmentDetectionRule {
+    "enabled"?: boolean;
+    "level": DetectionLevel;
+    "match": string;
+    "name": string;
+}
+```
+
+## models/EnvironmentDocument
+
+```ts
+export interface EnvironmentDocument {
+    "identity": EnvironmentIdentity;
+    "specification": EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition;
+}
+```
+
+## models/EnvironmentEffectiveAccessRule
+
+```ts
+export interface EnvironmentEffectiveAccessRule {
+    "action": SecurityRuleAction;
+    "condition": string;
+    "detection_level": null | DetectionLevel;
+    "editable_key": string | null;
+    "enabled": boolean;
+    "id": string;
+    "locked": boolean;
+    "name": string;
+    "priority": number;
+    "source": EnvironmentRuleSource;
+}
+```
+
+## models/EnvironmentEffectiveDetectionRule
+
+```ts
+export interface EnvironmentEffectiveDetectionRule {
+    "condition": string;
+    "editable_key": string | null;
+    "enabled": boolean;
+    "id": string;
+    "level": DetectionLevel;
+    "name": string;
+    "source": EnvironmentRuleSource;
+}
+```
+
+## models/EnvironmentIdentity
+
+```ts
+export interface EnvironmentIdentity {
+    "id": string;
+    "parent_environment_id"?: string | null;
+    "parent_revision_id"?: string | null;
+    "revision_id": string;
+    "schema_version": number;
+}
+```
+
+## models/EnvironmentImage
+
+```ts
+export interface EnvironmentImage {
+    "auto_update"?: null | EnvironmentImageUpdateConstraint;
+    "reference": string;
+    "resolved_digest": string;
+    "resolved_version"?: string | null;
+    "update_policy"?: EnvironmentImageUpdatePolicy;
+}
+```
+
+## models/EnvironmentImageUpdateAction
+
+```ts
+export declare enum EnvironmentImageUpdateAction {
+    UPDATE_IMAGE = "update_image"
+}
+```
+
+## models/EnvironmentImageUpdateConstraint
+
+```ts
+export interface EnvironmentImageUpdateConstraint {
+    "max_version": string;
+    "repository": string;
+}
+```
+
+## models/EnvironmentImageUpdatePolicy
+
+```ts
+export declare enum EnvironmentImageUpdatePolicy {
+    PINNED = "pinned",
+    MANUAL = "manual",
+    ASK = "ask",
+    AUTO = "auto"
+}
+```
+
+## models/EnvironmentImageUpdateRequest
+
+```ts
+export interface EnvironmentImageUpdateRequest {
+    "action": EnvironmentImageUpdateAction;
+    "base_revision_id": string;
+    "expected_digest": string;
+    "expected_version"?: string | null;
+    "reason": string;
+    "request_id": string;
+}
+```
+
+## models/EnvironmentListItem
+
+```ts
+export interface EnvironmentListItem {
+    "archived": boolean;
+    "environment": EnvironmentRevisionReference;
+    "instance_count"?: number | null;
+    "summary"?: null | EnvironmentListSummary;
+}
+```
+
+## models/EnvironmentListResponse
+
+```ts
+export interface EnvironmentListResponse {
+    "environments": Array<EnvironmentListItem>;
+    "next_cursor"?: string | null;
+}
+```
+
+## models/EnvironmentListSummary
+
+```ts
+export interface EnvironmentListSummary {
+    "description": string;
+    "image"?: null | EnvironmentImage;
+    "name": string;
+    "timestamp_unix_ms": number;
+}
+```
+
+## models/EnvironmentMcpDefinition
+
+```ts
+export type EnvironmentMcpDefinition = EnvironmentMcpDefinitionRemote | EnvironmentMcpDefinitionSandbox;
+```
+
+## models/EnvironmentMcpDefinitionRemote
+
+```ts
+export interface EnvironmentMcpDefinitionRemote {
+    "binding_id"?: string | null;
+    "headers"?: Record<string, string>;
+    "kind": "remote";
+    "url": string;
+}
+```
+
+## models/EnvironmentMcpDefinitionSandbox
+
+```ts
+export interface EnvironmentMcpDefinitionSandbox {
+    "args"?: Array<string>;
+    "executable": string;
+    "kind": "sandbox";
+    "secrets"?: Record<string, EnvironmentSecretBinding>;
+    "variables"?: Record<string, string>;
+    "workdir"?: string | null;
+}
+```
+
+## models/EnvironmentMcpPermissions
+
+```ts
+export interface EnvironmentMcpPermissions {
+    "default"?: EnvironmentCapabilityDecision;
+    "enabled"?: boolean;
+    "tools"?: Record<string, EnvironmentCapabilityDecision>;
+}
+```
+
+## models/EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition
+
+```ts
+export interface EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition {
+    "catalog"?: EnvironmentCatalogSelections_EnvironmentCatalogPin;
+    "catalog_configuration"?: Record<string, EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0 | EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1> | null;
+    "permissions"?: Record<string, EnvironmentMcpPermissions>;
+    "servers"?: Record<string, EnvironmentMcpDefinition>;
+}
+```
+
+## models/EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0
+
+```ts
+export interface EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative0 {
+    "binding_id"?: string | null;
+    "headers"?: Record<string, string>;
+    "kind": "remote";
+    "url": string;
+}
+```
+
+## models/EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1
+
+```ts
+export interface EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinitionValueAlternative1 {
+    "args"?: Array<string>;
+    "executable": string;
+    "kind": "sandbox";
+    "secrets"?: Record<string, EnvironmentSecretBinding>;
+    "variables"?: Record<string, string>;
+    "workdir"?: string | null;
+}
+```
+
+## models/EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+
+```ts
+export interface EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput {
+    "catalog"?: EnvironmentCatalogSelections_EnvironmentCatalogSelection;
+    "catalog_configuration"?: Record<string, EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue> | null;
+    "permissions"?: Record<string, EnvironmentMcpPermissions>;
+    "servers"?: Record<string, EnvironmentMcpDefinition>;
+}
+```
+
+## models/EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue
+
+```ts
+export interface EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputValue {
+    "binding_id"?: string | null;
+    "secrets"?: Record<string, EnvironmentSecretBinding>;
+    "values"?: Record<string, string>;
+}
+```
+
+## models/EnvironmentMutationResponse
+
+```ts
+export interface EnvironmentMutationResponse {
+    "application": RequestApplicationState;
+    "application_error"?: string | null;
+    "decision": RequestState;
+    "environment_id": string;
+    "observed_revision"?: string | null;
+    "request_id": string;
+    "result"?: null | EnvironmentRevisionReference;
+    "saved_diff"?: null | EnvironmentSavedDiff;
+}
+```
+
+## models/EnvironmentPackages
+
+```ts
+export interface EnvironmentPackages {
+    "allows_package_manager"?: boolean;
+    "registries"?: Array<string>;
+}
+```
+
+## models/EnvironmentPluginDescriptor
+
+```ts
+export interface EnvironmentPluginDescriptor {
+    "description": string;
+    "detail_capabilities": Array<PluginDetailCapability>;
+    "diagnostic": boolean;
+    "directions": Array<PluginDirection>;
+    "event_families": Array<PluginEventFamily>;
+    "fields": Array<EnvironmentPluginField>;
+    "groups": Array<PluginControlGroup>;
+    "id": PluginId;
+    "limitations": Array<string>;
+    "modes": Array<SecurityPluginMode>;
+    "name": string;
+    "required": boolean;
+    "stage": PluginStage;
+    "version": number;
+}
+```
+
+## models/EnvironmentPluginDirectionState
+
+```ts
+export interface EnvironmentPluginDirectionState {
+    "detection_level": null | DetectionLevel;
+    "direction": PluginDirection;
+    "mode": SecurityPluginMode;
+}
+```
+
+## models/EnvironmentPluginEntry
+
+```ts
+export interface EnvironmentPluginEntry {
+    "configured": Record<string, EnvironmentPluginFieldValue>;
+    "descriptor": EnvironmentPluginDescriptor;
+    "directions": Array<EnvironmentPluginDirectionState>;
+    "effective": Record<string, EnvironmentPluginFieldValue>;
+    "locked": boolean;
+    "source": EnvironmentPluginSource;
+}
+```
+
+## models/EnvironmentPluginField
+
+```ts
+export interface EnvironmentPluginField {
+    "category": string;
+    "choices": Array<string>;
+    "default_value": EnvironmentPluginFieldValue;
+    "dependencies": Array<EnvironmentPluginFieldDependency>;
+    "description": string;
+    "id": string;
+    "name": string;
+    "widget"?: null | Widget;
+}
+```
+
+## models/EnvironmentPluginFieldDependency
+
+```ts
+export interface EnvironmentPluginFieldDependency {
+    "field": string;
+    "not_equals": EnvironmentPluginFieldValue;
+}
+```
+
+## models/EnvironmentPluginFieldValue
+
+```ts
+export type EnvironmentPluginFieldValue = boolean | string;
+```
+
+## models/EnvironmentPluginListResponse
+
+```ts
+export interface EnvironmentPluginListResponse {
+    "plugins": Array<EnvironmentPluginEntry>;
+    "revision": null | EnvironmentRevisionReference;
+}
+```
+
+## models/EnvironmentPlugins
+
+```ts
+export interface EnvironmentPlugins {
+    "credential_broker"?: null | PluginConfiguration_CredentialBrokerOptions;
+    "dummy_post_allow"?: null | PluginConfiguration_DummyPostAllowOptions;
+    "dummy_pre_eicar"?: null | PluginConfiguration_DummyPreEicarOptions;
+    "log_sanitizer"?: null | PluginConfiguration_LogSanitizerOptions;
+    "pii_filter"?: null | PiiFilterConfiguration;
+    "secret_exfiltration"?: null | PluginConfiguration_SecretExfiltrationOptions;
+    "utf8_guard"?: null | PluginConfiguration_Utf8GuardOptions;
+}
+```
+
+## models/EnvironmentPluginSource
+
+```ts
+export declare enum EnvironmentPluginSource {
+    BUILTIN = "builtin",
+    ENVIRONMENT = "environment",
+    CORPORATE = "corporate"
+}
+```
+
+## models/EnvironmentPromotionRequest
+
+```ts
+export interface EnvironmentPromotionRequest {
+    "base_revision_id": string;
+    "reason": string;
+    "request_id": string;
+    "source": EnvironmentRevisionReference;
+}
+```
+
+## models/EnvironmentReadinessResponse
+
+```ts
+export interface EnvironmentReadinessResponse {
+    "environment": EnvironmentRevisionReference;
+    "startup_timeout_seconds": number;
+}
+```
+
+## models/EnvironmentReviewContent
+
+```ts
+export interface EnvironmentReviewContent {
+    "availability": RequestReviewAvailability;
+    "purged_variables": Array<string>;
+    "specification"?: null | EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition;
+}
+```
+
+## models/EnvironmentRevisionDetailResponse
+
+```ts
+export interface EnvironmentRevisionDetailResponse {
+    "availability": RequestReviewAvailability;
+    "canonical_toml"?: string | null;
+    "partial_specification"?: null | EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition;
+    "purged_variables": Array<string>;
+    "summary": EnvironmentRevisionSummary;
+}
+```
+
+## models/EnvironmentRevisionListResponse
+
+```ts
+export interface EnvironmentRevisionListResponse {
+    "next_cursor"?: number | null;
+    "revisions": Array<EnvironmentRevisionSummary>;
+}
+```
+
+## models/EnvironmentRevisionReference
+
+```ts
+export interface EnvironmentRevisionReference {
+    "environment_id": string;
+    "revision_id": string;
+}
+```
+
+## models/EnvironmentRevisionSummary
+
+```ts
+export interface EnvironmentRevisionSummary {
+    "actor": string;
+    "environment": EnvironmentRevisionReference;
+    "fork_parent"?: null | EnvironmentRevisionReference;
+    "previous_revision_id"?: string | null;
+    "reason": string;
+    "replayable": boolean;
+    "request_id"?: string | null;
+    "timestamp_unix_ms": number;
+}
+```
+
+## models/EnvironmentRuleListResponse
+
+```ts
+export interface EnvironmentRuleListResponse {
+    "access": Array<EnvironmentEffectiveAccessRule>;
+    "detection": Array<EnvironmentEffectiveDetectionRule>;
+    "revision": EnvironmentRevisionReference;
+}
+```
+
+## models/EnvironmentRuleParameter
+
+```ts
+export type EnvironmentRuleParameter = boolean | number | string | Array<string>;
+```
+
+## models/EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule {
+    "catalog"?: EnvironmentCatalogSelections_EnvironmentCatalogPin;
+    "custom"?: Record<string, EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue>;
+    "parameters"?: Record<string, Record<string, EnvironmentRuleParameter>>;
+}
+```
+
+## models/EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRuleCustomValue {
+    "action": EnvironmentCapabilityDecision;
+    "enabled"?: boolean;
+    "match": string;
+    "name": string;
+    "priority"?: number | null;
+}
+```
+
+## models/EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule {
+    "catalog"?: EnvironmentCatalogSelections_EnvironmentCatalogPin;
+    "custom"?: Record<string, EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue>;
+    "parameters"?: Record<string, Record<string, EnvironmentRuleParameter>>;
+}
+```
+
+## models/EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue {
+    "enabled"?: boolean;
+    "level": DetectionLevel;
+    "match": string;
+    "name": string;
+}
+```
+
+## models/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule {
+    "catalog"?: EnvironmentCatalogSelections_EnvironmentCatalogSelection;
+    "custom"?: Record<string, EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue>;
+    "parameters"?: Record<string, Record<string, EnvironmentRuleParameter>>;
+}
+```
+
+## models/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRuleCustomValue {
+    "action": EnvironmentCapabilityDecision;
+    "enabled"?: boolean;
+    "match": string;
+    "name": string;
+    "priority"?: number | null;
+}
+```
+
+## models/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule {
+    "catalog"?: EnvironmentCatalogSelections_EnvironmentCatalogSelection;
+    "custom"?: Record<string, EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue>;
+    "parameters"?: Record<string, Record<string, EnvironmentRuleParameter>>;
+}
+```
+
+## models/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue
+
+```ts
+export interface EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRuleCustomValue {
+    "enabled"?: boolean;
+    "level": DetectionLevel;
+    "match": string;
+    "name": string;
+}
+```
+
+## models/EnvironmentRuleSource
+
+```ts
+export declare enum EnvironmentRuleSource {
+    BUILTIN = "builtin",
+    CORPORATE = "corporate",
+    ENVIRONMENT = "environment",
+    CATALOG = "catalog",
+    ENVIRONMENT_MCP = "environment_mcp"
+}
+```
+
+## models/EnvironmentSandboxTarget
+
+```ts
+export interface EnvironmentSandboxTarget {
+    "generation": string;
+    "session_id": string;
+}
+```
+
+## models/EnvironmentSavedChangeTiming
+
+```ts
+export declare enum EnvironmentSavedChangeTiming {
+    METADATA = "metadata",
+    LIVE = "live",
+    NEXT_START = "next_start"
+}
+```
+
+## models/EnvironmentSavedDiff
+
+```ts
+export interface EnvironmentSavedDiff {
+    "base": EnvironmentRevisionReference;
+    "changes": Array<EnvironmentSavedSettingChange>;
+}
+```
+
+## models/EnvironmentSavedSettingChange
+
+```ts
+export interface EnvironmentSavedSettingChange {
+    "setting": string;
+    "timing": EnvironmentSavedChangeTiming;
+}
+```
+
+## models/EnvironmentSecretBinding
+
+```ts
+export interface EnvironmentSecretBinding {
+    "binding_id": string;
+    "env_name"?: string | null;
+}
+```
+
+## models/EnvironmentSkillAvailability
+
+```ts
+export declare enum EnvironmentSkillAvailability {
+    AVAILABLE = "available",
+    REVOKED = "revoked",
+    UNAVAILABLE = "unavailable"
+}
+```
+
+## models/EnvironmentSkillDetailResponse
+
+```ts
+export interface EnvironmentSkillDetailResponse {
+    "discovery_fresh": boolean;
+    "files": Record<string, string>;
+    "metadata": CatalogEntryMetadata;
+    "revision": EnvironmentRevisionReference;
+    "selection": EnvironmentCatalogPin;
+}
+```
+
+## models/EnvironmentSkillListResponse
+
+```ts
+export interface EnvironmentSkillListResponse {
+    "discovery_fresh": boolean;
+    "next_cursor"?: string | null;
+    "revision": EnvironmentRevisionReference;
+    "skills": Array<EnvironmentSkillSummary>;
+}
+```
+
+## models/EnvironmentSkillSummary
+
+```ts
+export interface EnvironmentSkillSummary {
+    "availability": EnvironmentSkillAvailability;
+    "metadata"?: null | CatalogEntryMetadata;
+    "selection": EnvironmentCatalogPin;
+}
+```
+
+## models/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition
+
+```ts
+export interface EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition {
+    "access"?: EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule;
+    "description"?: string;
+    "detection"?: EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule;
+    "image"?: EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage;
+    "mcps"?: EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition;
+    "name": string;
+    "packages"?: EnvironmentPackages;
+    "plugins"?: EnvironmentPlugins;
+    "repositories"?: Array<EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem>;
+    "secrets"?: Record<string, EnvironmentSecretBinding>;
+    "skills"?: EnvironmentCatalogSelections_EnvironmentCatalogPin;
+    "startup"?: null | EnvironmentStartup;
+    "variables"?: Record<string, string>;
+}
+```
+
+## models/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage
+
+```ts
+export interface EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionImage {
+    "auto_update"?: null | EnvironmentImageUpdateConstraint;
+    "reference": string;
+    "resolved_digest": string;
+    "resolved_version"?: string | null;
+    "update_policy"?: EnvironmentImageUpdatePolicy;
+}
+```
+
+## models/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem
+
+```ts
+export interface EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinitionRepositoriesItem {
+    "destination": string;
+    "ref": string;
+    "resolved_commit": string;
+    "url": string;
+}
+```
+
+## models/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput
+
+```ts
+export interface EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput {
+    "access"?: EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule;
+    "description"?: string;
+    "detection"?: EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule;
+    "image"?: EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage;
+    "mcps"?: EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput;
+    "name": string;
+    "packages"?: EnvironmentPackages;
+    "plugins"?: EnvironmentPlugins;
+    "repositories"?: Array<EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem>;
+    "secrets"?: Record<string, EnvironmentSecretBinding>;
+    "skills"?: EnvironmentCatalogSelections_EnvironmentCatalogSelection;
+    "startup"?: null | EnvironmentStartup;
+    "variables"?: Record<string, string>;
+}
+```
+
+## models/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage
+
+```ts
+export interface EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage {
+    "auto_update"?: null | EnvironmentImageUpdateConstraint;
+    "reference": string;
+    "update_policy"?: EnvironmentImageUpdatePolicy;
+}
+```
+
+## models/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem
+
+```ts
+export interface EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem {
+    "destination": string;
+    "ref": string;
+    "url": string;
+}
+```
+
+## models/EnvironmentStartup
+
+```ts
+export interface EnvironmentStartup {
+    "script": string;
+    "timeout_seconds": number;
+}
+```
+
+## models/EnvironmentTomlValidationRequest
+
+```ts
+export interface EnvironmentTomlValidationRequest {
+    "toml": string;
+}
+```
+
+## models/EnvironmentTomlValidationResponse
+
+```ts
+export interface EnvironmentTomlValidationResponse {
+    "base": EnvironmentRevisionReference;
+    "specification": EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput;
 }
 ```
 
@@ -2437,6 +5126,7 @@ export interface FileListResponse {
 ```ts
 export interface ForkRequest {
     "description"?: string | null;
+    "expected"?: null | VmLifecycleSelection;
     "labels"?: Record<string, string> | null;
     "name": string;
 }
@@ -2573,12 +5263,31 @@ export interface HttpEvent {
 ```ts
 export interface HypervisorInfo {
     "assets"?: null | AssetStatus;
+    "catalogs"?: Array<CatalogStatus> | null;
     "gateway_version": string;
     "resource_summary"?: null | ResourceSummary;
     "service": ServiceAvailability;
     "updates"?: null | UpdateStatusResponse;
     "vm_count": number;
     "vms": Array<VmSummary>;
+}
+```
+
+## models/ImageApp
+
+```ts
+export interface ImageApp {
+    "architecture": string;
+    "catalog_name": string;
+    "category"?: string | null;
+    "description": string;
+    "display_name": string;
+    "evidence"?: Array<ImageEvidence>;
+    "icon"?: string | null;
+    "image": string;
+    "interfaces"?: Array<ImageInterface>;
+    "publisher"?: string | null;
+    "url"?: string | null;
 }
 ```
 
@@ -2593,15 +5302,82 @@ export declare enum ImageCacheState {
 }
 ```
 
+## models/ImageDownloadPhase
+
+```ts
+export declare enum ImageDownloadPhase {
+    PREPARING = "preparing",
+    DOWNLOADING = "downloading",
+    VERIFYING = "verifying"
+}
+```
+
+## models/ImageDownloadProgress
+
+```ts
+export interface ImageDownloadProgress {
+    "completed_bytes": number;
+    "phase": ImageDownloadPhase;
+    "total_bytes"?: number | null;
+}
+```
+
+## models/ImageEvidence
+
+```ts
+export interface ImageEvidence {
+    "kind": ImageEvidenceKind;
+    "media_type": string;
+    "reference": string;
+}
+```
+
+## models/ImageEvidenceKind
+
+```ts
+export declare enum ImageEvidenceKind {
+    OBOM = "obom",
+    SBOM = "sbom",
+    ABOM = "abom",
+    PACKAGE_INVENTORY = "package_inventory"
+}
+```
+
 ## models/ImageInfo
 
 ```ts
 export interface ImageInfo {
+    "app"?: null | ImageApp;
     "architectures": Array<string>;
     "cached": ImageCacheState;
     "description": string;
     "image"?: string | null;
     "name": string;
+    "previous_image"?: string | null;
+    "progress"?: null | ImageDownloadProgress;
+    "surface"?: null | ImageSurface;
+}
+```
+
+## models/ImageInterface
+
+```ts
+export declare enum ImageInterface {
+    TERMINAL = "terminal",
+    GRAPHICAL = "graphical",
+    WEB = "web",
+    API = "api"
+}
+```
+
+## models/ImageInventoryResponse
+
+```ts
+export interface ImageInventoryResponse {
+    "architecture": string;
+    "artifact_reference"?: string | null;
+    "image": string;
+    "inventory"?: null | ImagePackageInventory;
 }
 ```
 
@@ -2611,6 +5387,28 @@ export interface ImageInfo {
 export interface ImageListResponse {
     "catalog"?: null | CatalogInfo;
     "images": Array<ImageInfo>;
+}
+```
+
+## models/ImagePackage
+
+```ts
+export interface ImagePackage {
+    "architecture": string;
+    "name": string;
+    "version": string;
+}
+```
+
+## models/ImagePackageInventory
+
+```ts
+export interface ImagePackageInventory {
+    "architecture": string;
+    "packages": Array<ImagePackage>;
+    "schema": string;
+    "subject": string;
+    "tools": Array<ImageTool>;
 }
 ```
 
@@ -2630,6 +5428,25 @@ export interface ImagePullResponse {
     "digest": string;
     "image": string;
     "resolved": string;
+    "resolved_version"?: string | null;
+}
+```
+
+## models/ImageSurface
+
+```ts
+export declare enum ImageSurface {
+    TERMINAL = "terminal",
+    XPRA = "xpra"
+}
+```
+
+## models/ImageTool
+
+```ts
+export interface ImageTool {
+    "name": string;
+    "version": string;
 }
 ```
 
@@ -2952,91 +5769,91 @@ export declare enum MaterialClass {
 }
 ```
 
-## models/McpDefaultPermissionResponse
+## models/McpCatalogDefinition
 
 ```ts
-export interface McpDefaultPermissionResponse {
-    "action": McpPermissionAction;
-    "rule_id"?: string | null;
-    "source": string;
-}
+export type McpCatalogDefinition = McpCatalogDefinitionRemote | McpCatalogDefinitionSandbox;
 ```
 
-## models/McpInfoResponse
+## models/McpCatalogDefinitionRemote
 
 ```ts
-export interface McpInfoResponse {
-    "builtin_local_enabled": boolean;
-    "manual_server_count": number;
-    "server_count": number;
-}
-```
-
-## models/McpPermissionAction
-
-```ts
-export declare enum McpPermissionAction {
-    ALLOW = "allow",
-    ASK = "ask",
-    BLOCK = "block",
-    PREPROCESS = "preprocess",
-    REWRITE = "rewrite",
-    POSTPROCESS = "postprocess"
-}
-```
-
-## models/McpRefreshResponse
-
-```ts
-export interface McpRefreshResponse {
-    "instances": number;
-    "server_id": string;
-    "success": boolean;
-}
-```
-
-## models/McpServerInfoResponse
-
-```ts
-export interface McpServerInfoResponse {
-    "custom_header_count": number;
-    "enabled": boolean;
-    "has_auth_credential": boolean;
-    "is_stdio": boolean;
-    "name": string;
-    "running": boolean;
-    "source": string;
-    "tool_count": number;
+export interface McpCatalogDefinitionRemote {
+    "headers"?: Record<string, McpCatalogRequirement>;
+    "kind": "remote";
+    "secret_binding"?: null | McpCatalogRequirement;
     "url": string;
 }
 ```
 
-## models/McpServersListResponse
+## models/McpCatalogDefinitionSandbox
 
 ```ts
-export type McpServersListResponse = Array<McpServerInfoResponse>;
-```
-
-## models/McpToolInfoResponse
-
-```ts
-export interface McpToolInfoResponse {
-    "annotations"?: JSONType;
-    "description"?: string | null;
-    "namespaced_name": string;
-    "original_name": string;
-    "permission_action": McpPermissionAction;
-    "permission_source": string;
-    "pin_changed": boolean;
-    "pin_hash"?: string | null;
-    "server_name": string;
+export interface McpCatalogDefinitionSandbox {
+    "args"?: Array<string>;
+    "executable": string;
+    "kind": "sandbox";
+    "secret_variables"?: Record<string, McpCatalogRequirement>;
+    "variables"?: Record<string, McpCatalogRequirement>;
+    "workdir"?: string | null;
 }
 ```
 
-## models/McpToolsListResponse
+## models/McpCatalogDetailResponse
 
 ```ts
-export type McpToolsListResponse = Array<McpToolInfoResponse>;
+export interface McpCatalogDetailResponse {
+    "definition": McpCatalogDefinition;
+    "metadata": CatalogEntryMetadata;
+    "published_tools"?: Array<McpPublishedTool> | null;
+    "selection": EnvironmentCatalogPin;
+}
+```
+
+## models/McpCatalogKind
+
+```ts
+export declare enum McpCatalogKind {
+    REMOTE = "remote",
+    SANDBOX = "sandbox"
+}
+```
+
+## models/McpCatalogListResponse
+
+```ts
+export interface McpCatalogListResponse {
+    "catalog": CatalogSnapshot;
+    "mcps": Array<McpCatalogSummary>;
+    "next_cursor"?: string | null;
+}
+```
+
+## models/McpCatalogRequirement
+
+```ts
+export interface McpCatalogRequirement {
+    "description": string;
+    "required": boolean;
+}
+```
+
+## models/McpCatalogSummary
+
+```ts
+export interface McpCatalogSummary {
+    "kind": McpCatalogKind;
+    "metadata": CatalogEntryMetadata;
+}
+```
+
+## models/McpPublishedTool
+
+```ts
+export interface McpPublishedTool {
+    "description"?: string;
+    "name": string;
+}
 ```
 
 ## models/McpUsage
@@ -3078,6 +5895,7 @@ export interface ModelEvent {
 ```ts
 export interface ModelUsage {
     "call_count": number;
+    "cost_coverage"?: null | CostCoverage;
     "duration_ms": number;
     "estimated_cost_usd": number;
     "input_tokens": number;
@@ -3210,6 +6028,256 @@ export interface PersistResponse {
 }
 ```
 
+## models/PiiFilterConfiguration
+
+```ts
+export interface PiiFilterConfiguration {
+    "inbound"?: PluginConfiguration_PiiFilterOptions;
+    "outbound"?: PluginConfiguration_PiiFilterOptions;
+}
+```
+
+## models/PluginConfiguration_CredentialBrokerOptions
+
+```ts
+export interface PluginConfiguration_CredentialBrokerOptions {
+    "detection_level"?: DetectionLevel;
+    "mode"?: "rewrite";
+    "options"?: PluginConfiguration_CredentialBrokerOptionsOptions;
+}
+```
+
+## models/PluginConfiguration_CredentialBrokerOptionsOptions
+
+```ts
+export interface PluginConfiguration_CredentialBrokerOptionsOptions {
+    "capture_enabled"?: boolean;
+}
+```
+
+## models/PluginConfiguration_DummyPostAllowOptions
+
+```ts
+export interface PluginConfiguration_DummyPostAllowOptions {
+    "detection_level"?: DetectionLevel;
+    "mode"?: PluginConfiguration_DummyPostAllowOptionsMode;
+    "options"?: PluginConfiguration_DummyPostAllowOptionsOptions;
+}
+```
+
+## models/PluginConfiguration_DummyPostAllowOptionsMode
+
+```ts
+export declare enum PluginConfiguration_DummyPostAllowOptionsMode {
+    DISABLE = "disable",
+    ALLOW = "allow"
+}
+```
+
+## models/PluginConfiguration_DummyPostAllowOptionsOptions
+
+```ts
+export type PluginConfiguration_DummyPostAllowOptionsOptions = Record<string, never>;
+```
+
+## models/PluginConfiguration_DummyPreEicarOptions
+
+```ts
+export interface PluginConfiguration_DummyPreEicarOptions {
+    "detection_level"?: DetectionLevel;
+    "mode"?: PluginConfiguration_DummyPreEicarOptionsMode;
+    "options"?: PluginConfiguration_DummyPreEicarOptionsOptions;
+}
+```
+
+## models/PluginConfiguration_DummyPreEicarOptionsMode
+
+```ts
+export declare enum PluginConfiguration_DummyPreEicarOptionsMode {
+    DISABLE = "disable",
+    BLOCK = "block"
+}
+```
+
+## models/PluginConfiguration_DummyPreEicarOptionsOptions
+
+```ts
+export type PluginConfiguration_DummyPreEicarOptionsOptions = Record<string, never>;
+```
+
+## models/PluginConfiguration_LogSanitizerOptions
+
+```ts
+export interface PluginConfiguration_LogSanitizerOptions {
+    "detection_level"?: DetectionLevel;
+    "mode"?: "rewrite";
+    "options"?: PluginConfiguration_LogSanitizerOptionsOptions;
+}
+```
+
+## models/PluginConfiguration_LogSanitizerOptionsOptions
+
+```ts
+export type PluginConfiguration_LogSanitizerOptionsOptions = Record<string, never>;
+```
+
+## models/PluginConfiguration_PiiFilterOptions
+
+```ts
+export interface PluginConfiguration_PiiFilterOptions {
+    "detection_level"?: DetectionLevel;
+    "mode"?: PluginConfiguration_PiiFilterOptionsMode;
+    "options"?: PluginConfiguration_PiiFilterOptionsOptions;
+}
+```
+
+## models/PluginConfiguration_PiiFilterOptionsMode
+
+```ts
+export declare enum PluginConfiguration_PiiFilterOptionsMode {
+    DISABLE = "disable",
+    ALLOW = "allow",
+    ASK = "ask",
+    BLOCK = "block",
+    REWRITE = "rewrite"
+}
+```
+
+## models/PluginConfiguration_PiiFilterOptionsOptions
+
+```ts
+export interface PluginConfiguration_PiiFilterOptionsOptions {
+    "card"?: boolean;
+    "email"?: boolean;
+    "phone"?: boolean;
+    "ssn"?: boolean;
+}
+```
+
+## models/PluginConfiguration_SecretExfiltrationOptions
+
+```ts
+export interface PluginConfiguration_SecretExfiltrationOptions {
+    "detection_level"?: DetectionLevel;
+    "mode"?: PluginConfiguration_SecretExfiltrationOptionsMode;
+    "options"?: PluginConfiguration_SecretExfiltrationOptionsOptions;
+}
+```
+
+## models/PluginConfiguration_SecretExfiltrationOptionsMode
+
+```ts
+export declare enum PluginConfiguration_SecretExfiltrationOptionsMode {
+    DISABLE = "disable",
+    ALLOW = "allow",
+    ASK = "ask",
+    BLOCK = "block",
+    REWRITE = "rewrite"
+}
+```
+
+## models/PluginConfiguration_SecretExfiltrationOptionsOptions
+
+```ts
+export type PluginConfiguration_SecretExfiltrationOptionsOptions = Record<string, never>;
+```
+
+## models/PluginConfiguration_Utf8GuardOptions
+
+```ts
+export interface PluginConfiguration_Utf8GuardOptions {
+    "detection_level"?: DetectionLevel;
+    "mode"?: PluginConfiguration_Utf8GuardOptionsMode;
+    "options"?: PluginConfiguration_Utf8GuardOptionsOptions;
+}
+```
+
+## models/PluginConfiguration_Utf8GuardOptionsMode
+
+```ts
+export declare enum PluginConfiguration_Utf8GuardOptionsMode {
+    DISABLE = "disable",
+    ALLOW = "allow",
+    ASK = "ask",
+    BLOCK = "block"
+}
+```
+
+## models/PluginConfiguration_Utf8GuardOptionsOptions
+
+```ts
+export interface PluginConfiguration_Utf8GuardOptionsOptions {
+    "inbound"?: boolean;
+    "outbound"?: boolean;
+}
+```
+
+## models/PluginControlGroup
+
+```ts
+export interface PluginControlGroup {
+    "name": string;
+    "path": string;
+}
+```
+
+## models/PluginDetailCapability
+
+```ts
+export declare enum PluginDetailCapability {
+    CREDENTIAL_INVENTORY = "credential_inventory"
+}
+```
+
+## models/PluginDirection
+
+```ts
+export declare enum PluginDirection {
+    INBOUND = "inbound",
+    OUTBOUND = "outbound"
+}
+```
+
+## models/PluginEventFamily
+
+```ts
+export declare enum PluginEventFamily {
+    HTTP = "http",
+    MODEL = "model",
+    MCP = "mcp",
+    FILE = "file",
+    CREDENTIAL = "credential",
+    NETWORK = "network",
+    DNS = "dns",
+    PROCESS = "process",
+    SECURITY = "security"
+}
+```
+
+## models/PluginId
+
+```ts
+export declare enum PluginId {
+    PII_FILTER = "pii_filter",
+    SECRET_EXFILTRATION = "secret_exfiltration",
+    UTF8_GUARD = "utf8_guard",
+    CREDENTIAL_BROKER = "credential_broker",
+    LOG_SANITIZER = "log_sanitizer",
+    DUMMY_PRE_EICAR = "dummy_pre_eicar",
+    DUMMY_POST_ALLOW = "dummy_post_allow"
+}
+```
+
+## models/PluginStage
+
+```ts
+export declare enum PluginStage {
+    PREPROCESS = "preprocess",
+    POSTPROCESS = "postprocess",
+    LOGGING = "logging"
+}
+```
+
 ## models/PreviewSessionResponse
 
 ```ts
@@ -3263,9 +6331,13 @@ export declare enum ProviderRevocationState {
 
 ```ts
 export interface ProvisionRequest {
+    "attach"?: boolean;
     "container"?: null | ContainerSpec;
     "cpus"?: number | null;
     "env"?: Record<string, string> | null;
+    "environment"?: null | EnvironmentRevisionReference;
+    "expected_source"?: null | VmLifecycleSelection;
+    "follow_image_updates"?: boolean;
     "from"?: string | null;
     "labels"?: Record<string, string> | null;
     "managed"?: null | ManagedSessionCreate;
@@ -3363,6 +6435,150 @@ export interface RegistryAccess {
 }
 ```
 
+## models/RequestApplicationComposition
+
+```ts
+export interface RequestApplicationComposition {
+    "boot": EnvironmentRevisionReference;
+    "corporate_policy_id": string;
+    "desired": EnvironmentRevisionReference;
+    "live_policy": EnvironmentRevisionReference;
+    "pending_restart": boolean;
+}
+```
+
+## models/RequestApplicationState
+
+```ts
+export declare enum RequestApplicationState {
+    PENDING = "pending",
+    APPLYING = "applying",
+    APPLIED = "applied",
+    FAILED = "failed"
+}
+```
+
+## models/RequestDecision
+
+```ts
+export declare enum RequestDecision {
+    APPROVE = "approve",
+    DENY = "deny",
+    CANCEL = "cancel"
+}
+```
+
+## models/RequestDecisionDetails
+
+```ts
+export interface RequestDecisionDetails {
+    "actor": string;
+    "reason": string;
+    "timestamp_unix_ms": number;
+}
+```
+
+## models/RequestDetailResponse
+
+```ts
+export interface RequestDetailResponse {
+    "applications"?: Array<RequestTargetApplication>;
+    "base"?: null | EnvironmentReviewContent;
+    "disposition"?: null | RequestDecisionDetails;
+    "observed_revision": string;
+    "proposed": EnvironmentReviewContent;
+    "restart_required"?: boolean | null;
+    "summary": RequestSummary;
+    "targets": Array<EnvironmentSandboxTarget>;
+}
+```
+
+## models/RequestKind
+
+```ts
+export declare enum RequestKind {
+    ENVIRONMENT_CHANGE = "environment_change",
+    ENVIRONMENT_ARCHIVE = "environment_archive",
+    ENVIRONMENT_IMAGE_UPDATE = "environment_image_update",
+    ENVIRONMENT_PROMOTION = "environment_promotion",
+    ENVIRONMENT_APPLY = "environment_apply"
+}
+```
+
+## models/RequestListResponse
+
+```ts
+export interface RequestListResponse {
+    "next_cursor"?: number | null;
+    "requests": Array<RequestSummary>;
+}
+```
+
+## models/RequestResolveRequest
+
+```ts
+export interface RequestResolveRequest {
+    "decision": RequestDecision;
+    "observed_revision": string;
+    "reason": string;
+}
+```
+
+## models/RequestReviewAvailability
+
+```ts
+export declare enum RequestReviewAvailability {
+    COMPLETE = "complete",
+    PURGED = "purged",
+    UNAVAILABLE = "unavailable"
+}
+```
+
+## models/RequestState
+
+```ts
+export declare enum RequestState {
+    PENDING = "pending",
+    APPROVED = "approved",
+    DENIED = "denied",
+    CANCELLED = "cancelled",
+    EXPIRED = "expired",
+    STALE = "stale"
+}
+```
+
+## models/RequestSummary
+
+```ts
+export interface RequestSummary {
+    "actor": string;
+    "application": RequestApplicationState;
+    "base"?: null | EnvironmentRevisionReference;
+    "decision": RequestState;
+    "environment_id": string;
+    "expires_at_unix_ms": number;
+    "kind": RequestKind;
+    "reason": string;
+    "request_id": string;
+    "requester"?: null | EnvironmentSandboxTarget;
+    "result"?: null | EnvironmentRevisionReference;
+    "source"?: null | EnvironmentRevisionReference;
+    "timestamp_unix_ms": number;
+}
+```
+
+## models/RequestTargetApplication
+
+```ts
+export interface RequestTargetApplication {
+    "composition"?: null | RequestApplicationComposition;
+    "failure_reason"?: string | null;
+    "state": RequestApplicationState;
+    "target": EnvironmentSandboxTarget;
+    "timestamp_unix_ms"?: number | null;
+}
+```
+
 ## models/ResourceSummary
 
 ```ts
@@ -3418,6 +6634,60 @@ export interface RevokeSessionGrantResponse {
 }
 ```
 
+## models/RuleCatalogDefinition
+
+```ts
+export type RuleCatalogDefinition = RuleCatalogDefinitionAccess | RuleCatalogDefinitionDetection;
+```
+
+## models/RuleCatalogDefinitionAccess
+
+```ts
+export interface RuleCatalogDefinitionAccess {
+    "kind": "access";
+    "rule": EnvironmentAccessRule;
+}
+```
+
+## models/RuleCatalogDefinitionDetection
+
+```ts
+export interface RuleCatalogDefinitionDetection {
+    "kind": "detection";
+    "rule": EnvironmentDetectionRule;
+}
+```
+
+## models/RuleCatalogDetailResponse
+
+```ts
+export interface RuleCatalogDetailResponse {
+    "definition": RuleCatalogDefinition;
+    "metadata": CatalogEntryMetadata;
+    "parameters": Record<string, CatalogRuleParameter>;
+    "selection": EnvironmentCatalogPin;
+}
+```
+
+## models/RuleCatalogListResponse
+
+```ts
+export interface RuleCatalogListResponse {
+    "catalog": CatalogSnapshot;
+    "next_cursor"?: string | null;
+    "rules": Array<RuleCatalogSummary>;
+}
+```
+
+## models/RuleCatalogSummary
+
+```ts
+export interface RuleCatalogSummary {
+    "kind": CatalogRuleKind;
+    "metadata": CatalogEntryMetadata;
+}
+```
+
 ## models/RunRequest
 
 ```ts
@@ -3425,8 +6695,22 @@ export interface RunRequest {
     "command": string;
     "cpus"?: number | null;
     "env"?: Record<string, string> | null;
+    "environment"?: null | EnvironmentRevisionReference;
     "ram_mb"?: number | null;
     "timeout_secs"?: number | null;
+}
+```
+
+## models/SandboxEnvironment
+
+```ts
+export interface SandboxEnvironment {
+    "boot"?: null | EnvironmentRevisionReference;
+    "desired": EnvironmentRevisionReference;
+    "live_policy"?: null | EnvironmentRevisionReference;
+    "owner_generation"?: string | null;
+    "pending_restart"?: boolean | null;
+    "policy_digest"?: string | null;
 }
 ```
 
@@ -3436,12 +6720,16 @@ export interface RunRequest {
 export interface SandboxInfo {
     "ai"?: null | VmAiInfo;
     "allowed_requests"?: number | null;
+    "app"?: null | ImageApp;
     "available_actions": Array<VmAction>;
+    "browser_request"?: null | BrowserRequest;
     "can_resume"?: boolean;
+    "cost_coverage"?: null | CostCoverage;
     "cpus"?: number | null;
     "created_at"?: string | null;
     "denied_requests"?: number | null;
     "description"?: string | null;
+    "environment"?: null | SandboxEnvironment;
     "files"?: null | VmFilesInfo;
     "forked_from"?: string | null;
     "id": string;
@@ -3450,6 +6738,7 @@ export interface SandboxInfo {
     "model_call_count"?: number | null;
     "name"?: string | null;
     "network"?: null | VmNetworkInfo;
+    "pending_approval_count"?: number;
     "persistent"?: boolean;
     "pid": number;
     "ram_mb"?: number | null;
@@ -3458,6 +6747,7 @@ export interface SandboxInfo {
     "size_bytes"?: number | null;
     "status": VmLifecycleState;
     "storage"?: null | StorageDiagnostics;
+    "terminal"?: null | TerminalSummary;
     "total_estimated_cost"?: number | null;
     "total_file_events"?: number | null;
     "total_input_tokens"?: number | null;
@@ -3481,6 +6771,90 @@ export interface ScopeProfileSummary {
     "id": string;
     "label": string;
     "requested_scopes": Array<string>;
+}
+```
+
+## models/SecurityAskDecision
+
+```ts
+export declare enum SecurityAskDecision {
+    APPROVE = "approve",
+    DENY = "deny"
+}
+```
+
+## models/SecurityAskListResponse
+
+```ts
+export interface SecurityAskListResponse {
+    "generation": string;
+    "pending_count": number;
+    "requests": Array<SecurityAskRequest>;
+    "vm_id": string;
+}
+```
+
+## models/SecurityAskRequest
+
+```ts
+export interface SecurityAskRequest {
+    "ask_id": string;
+    "created_at_unix_ms": number;
+    "event_id": string;
+    "event_type": string;
+    "expires_at_unix_ms": number;
+    "resolution_reason"?: string | null;
+    "resolved_at_unix_ms"?: number | null;
+    "rule_id": string;
+    "rule_name": string;
+    "status": SecurityAskStatus;
+    "summary": string;
+}
+```
+
+## models/SecurityAskResolveRequest
+
+```ts
+export interface SecurityAskResolveRequest {
+    "decision": SecurityAskDecision;
+    "generation": string;
+}
+```
+
+## models/SecurityAskStatus
+
+```ts
+export declare enum SecurityAskStatus {
+    PENDING = "pending",
+    APPROVED = "approved",
+    DENIED = "denied",
+    EXPIRED = "expired",
+    CANCELLED = "cancelled"
+}
+```
+
+## models/SecurityPluginMode
+
+```ts
+export declare enum SecurityPluginMode {
+    DISABLE = "disable",
+    ALLOW = "allow",
+    ASK = "ask",
+    BLOCK = "block",
+    REWRITE = "rewrite"
+}
+```
+
+## models/SecurityRuleAction
+
+```ts
+export declare enum SecurityRuleAction {
+    ALLOW = "allow",
+    ASK = "ask",
+    BLOCK = "block",
+    PREPROCESS = "preprocess",
+    REWRITE = "rewrite",
+    POSTPROCESS = "postprocess"
 }
 ```
 
@@ -3540,6 +6914,26 @@ export interface SessionGrantSummary {
 }
 ```
 
+## models/SkillCatalogDetailResponse
+
+```ts
+export interface SkillCatalogDetailResponse {
+    "files": Record<string, string>;
+    "metadata": CatalogEntryMetadata;
+    "selection": EnvironmentCatalogPin;
+}
+```
+
+## models/SkillCatalogListResponse
+
+```ts
+export interface SkillCatalogListResponse {
+    "catalog": CatalogSnapshot;
+    "next_cursor"?: string | null;
+    "skills": Array<CatalogEntryMetadata>;
+}
+```
+
 ## models/SlowOpEvent
 
 ```ts
@@ -3581,6 +6975,102 @@ export interface StorageDiagnostics {
     "rootfs_image_logical_bytes": number;
     "rootfs_image_path": string;
     "rootfs_image_physical_bytes": number;
+}
+```
+
+## models/StreamControl
+
+```ts
+export type StreamControl = StreamControlStart | StreamControlResize | StreamControlFocus | StreamControlCloseStdin;
+```
+
+## models/StreamControlCloseStdin
+
+```ts
+export interface StreamControlCloseStdin {
+    "type": "close_stdin";
+}
+```
+
+## models/StreamControlFocus
+
+```ts
+export interface StreamControlFocus {
+    "cols": number;
+    "rows": number;
+    "type": "focus";
+}
+```
+
+## models/StreamControlResize
+
+```ts
+export interface StreamControlResize {
+    "cols": number;
+    "rows": number;
+    "type": "resize";
+}
+```
+
+## models/StreamControlStart
+
+```ts
+export interface StreamControlStart {
+    "command"?: string | null;
+    "kind": StreamKind;
+    "type": "start";
+}
+```
+
+## models/StreamKind
+
+```ts
+export declare enum StreamKind {
+    TERMINAL = "terminal",
+    EXEC = "exec",
+    CONTAINER = "container"
+}
+```
+
+## models/StreamStatus
+
+```ts
+export type StreamStatus = StreamStatusStarted | StreamStatusTerminal | StreamStatusExit | StreamStatusError;
+```
+
+## models/StreamStatusError
+
+```ts
+export interface StreamStatusError {
+    "message": string;
+    "type": "error";
+}
+```
+
+## models/StreamStatusExit
+
+```ts
+export interface StreamStatusExit {
+    "code": number;
+    "truncated": boolean;
+    "type": "exit";
+}
+```
+
+## models/StreamStatusStarted
+
+```ts
+export interface StreamStatusStarted {
+    "type": "started";
+}
+```
+
+## models/StreamStatusTerminal
+
+```ts
+export interface StreamStatusTerminal {
+    "state": TerminalState;
+    "type": "terminal";
 }
 ```
 
@@ -3627,6 +7117,87 @@ export interface SupplyChainReference {
     "route"?: string | null;
     "scope"?: string | null;
     "workflow"?: string | null;
+}
+```
+
+## models/TerminalCursor
+
+```ts
+export interface TerminalCursor {
+    "col": number;
+    "hidden": boolean;
+    "row": number;
+}
+```
+
+## models/TerminalEvent
+
+```ts
+export interface TerminalEvent {
+    "kind": TerminalEventKind;
+    "notification"?: null | TerminalNotification;
+    "visual": boolean;
+}
+```
+
+## models/TerminalEventKind
+
+```ts
+export declare enum TerminalEventKind {
+    BELL = "bell",
+    NOTIFICATION = "notification"
+}
+```
+
+## models/TerminalModes
+
+```ts
+export interface TerminalModes {
+    "alternate_screen": boolean;
+    "application_cursor": boolean;
+    "application_keypad": boolean;
+    "bracketed_paste": boolean;
+    "mouse_encoding": string;
+    "mouse_protocol": string;
+}
+```
+
+## models/TerminalNotification
+
+```ts
+export interface TerminalNotification {
+    "body": string;
+    "id": string;
+    "title": string;
+}
+```
+
+## models/TerminalState
+
+```ts
+export interface TerminalState {
+    "bell_count": number;
+    "cols": number;
+    "cursor": TerminalCursor;
+    "events": Array<TerminalEvent>;
+    "icon_name": string;
+    "last_notification"?: null | TerminalNotification;
+    "modes": TerminalModes;
+    "reset": boolean;
+    "revision": number;
+    "rows": number;
+    "title": string;
+}
+```
+
+## models/TerminalSummary
+
+```ts
+export interface TerminalSummary {
+    "bell_count": number;
+    "last_notification"?: null | TerminalNotification;
+    "revision": number;
+    "title": string;
 }
 ```
 
@@ -3798,6 +7369,14 @@ export interface UpdateApplyRequest {
 }
 ```
 
+## models/UpdateCheckRequest
+
+```ts
+export interface UpdateCheckRequest {
+    "dry_run"?: boolean;
+}
+```
+
 ## models/UpdateCommandPlan
 
 ```ts
@@ -3912,6 +7491,7 @@ export interface VmActionResponse {
 
 ```ts
 export interface VmAiInfo {
+    "cost_coverage"?: null | CostCoverage;
     "mcp": Array<McpUsage>;
     "model_call_count": number;
     "models": Array<ModelUsage>;
@@ -3932,6 +7512,27 @@ export interface VmFilesInfo {
 }
 ```
 
+## models/VmLifecycleIntent
+
+```ts
+export declare enum VmLifecycleIntent {
+    START = "start",
+    FORK = "fork",
+    CLONE = "clone"
+}
+```
+
+## models/VmLifecycleSelection
+
+```ts
+export interface VmLifecycleSelection {
+    "environment"?: null | EnvironmentRevisionReference;
+    "generation"?: string | null;
+    "id": string;
+    "running": boolean;
+}
+```
+
 ## models/VmLifecycleState
 
 ```ts
@@ -3941,6 +7542,72 @@ export declare enum VmLifecycleState {
     SUSPENDED = "Suspended",
     DEFUNCT = "Defunct",
     INCOMPATIBLE = "Incompatible"
+}
+```
+
+## models/VmMcpRefreshResponse
+
+```ts
+export interface VmMcpRefreshResponse {
+    "owner_generation": string;
+    "server_id": string;
+    "vm_id": string;
+}
+```
+
+## models/VmMcpServer
+
+```ts
+export interface VmMcpServer {
+    "connected": boolean;
+    "enabled": boolean;
+    "kind": VmMcpServerKind;
+    "name": string;
+    "tool_count": number;
+}
+```
+
+## models/VmMcpServerKind
+
+```ts
+export declare enum VmMcpServerKind {
+    BUILTIN = "builtin",
+    REMOTE = "remote",
+    SANDBOX = "sandbox"
+}
+```
+
+## models/VmMcpServersResponse
+
+```ts
+export interface VmMcpServersResponse {
+    "owner_generation": string;
+    "servers": Array<VmMcpServer>;
+    "vm_id": string;
+}
+```
+
+## models/VmMcpTool
+
+```ts
+export interface VmMcpTool {
+    "annotations"?: JSONType;
+    "definition_digest": string;
+    "description"?: string | null;
+    "input_schema": JSONType;
+    "namespaced_name": string;
+    "original_name": string;
+}
+```
+
+## models/VmMcpToolsResponse
+
+```ts
+export interface VmMcpToolsResponse {
+    "owner_generation": string;
+    "server_id": string;
+    "tools": Array<VmMcpTool>;
+    "vm_id": string;
 }
 ```
 
@@ -3954,6 +7621,46 @@ export interface VmNetworkInfo {
     "denied_requests": number;
     "errors": number;
     "total_requests": number;
+}
+```
+
+## models/VmReadinessResponse
+
+```ts
+export interface VmReadinessResponse {
+    "selection": VmLifecycleSelection;
+    "startup_timeout_seconds": number;
+}
+```
+
+## models/VmSkillDetailResponse
+
+```ts
+export interface VmSkillDetailResponse {
+    "owner_generation": string;
+    "skill": EnvironmentSkillDetailResponse;
+    "vm_id": string;
+}
+```
+
+## models/VmSkillListResponse
+
+```ts
+export interface VmSkillListResponse {
+    "discovery_fresh": boolean;
+    "next_cursor"?: string | null;
+    "owner_generation": string;
+    "revision"?: null | EnvironmentRevisionReference;
+    "skills": Array<EnvironmentSkillSummary>;
+    "vm_id": string;
+}
+```
+
+## models/VmStartRequest
+
+```ts
+export interface VmStartRequest {
+    "expected"?: null | VmLifecycleSelection;
 }
 ```
 
@@ -3980,6 +7687,7 @@ export interface VmStatsDetailResponse {
 ```ts
 export interface VmStatsSummaryResponse {
     "allowed_requests": number;
+    "cost_coverage"?: null | CostCoverage;
     "denied_requests": number;
     "total_estimated_cost": number;
     "total_input_tokens": number;
@@ -4000,6 +7708,7 @@ export interface VmStatusResponse {
     "id": string;
     "last_error"?: string | null;
     "name": string;
+    "pending_approval_count"?: number;
     "persistent"?: boolean;
     "pid"?: number | null;
     "resume_blocked_reason"?: string | null;
@@ -4014,16 +7723,21 @@ export interface VmStatusResponse {
 ```ts
 export interface VmSummary {
     "allowed_requests"?: number | null;
+    "app"?: null | ImageApp;
     "available_actions": Array<VmAction>;
+    "browser_request"?: null | BrowserRequest;
     "can_resume"?: boolean;
+    "cost_coverage"?: null | CostCoverage;
     "denied_requests"?: number | null;
     "id": string;
     "last_error"?: string | null;
     "model_call_count"?: number | null;
     "name"?: string | null;
+    "pending_approval_count"?: number;
     "persistent": boolean;
     "resume_blocked_reason"?: string | null;
     "status": VmLifecycleState;
+    "terminal"?: null | TerminalSummary;
     "total_estimated_cost"?: number | null;
     "total_file_events"?: number | null;
     "total_input_tokens"?: number | null;
@@ -4032,6 +7746,42 @@ export interface VmSummary {
     "total_tool_calls"?: number | null;
     "uptime_secs"?: number | null;
 }
+```
+
+## models/Widget
+
+```ts
+export declare enum Widget {
+    TOGGLE = "toggle",
+    TEXT_INPUT = "text_input",
+    NUMBER_INPUT = "number_input",
+    PASSWORD_INPUT = "password_input",
+    SELECT = "select",
+    FILE_EDITOR = "file_editor",
+    DOMAIN_CHIPS = "domain_chips",
+    STRING_CHIPS = "string_chips",
+    SLIDER = "slider",
+    KV_EDITOR = "kv_editor"
+}
+```
+
+## operations/acknowledgeBrowserRequest
+
+```ts
+export declare function acknowledgeBrowserRequest(transport: Transport, parameters: {
+    "id": string;
+    "body": BrowserAcknowledgeRequest;
+}, options?: CallOptions): Promise<BrowserAcknowledgeResponse>;
+```
+
+## operations/applyEnvironment
+
+```ts
+export declare function applyEnvironment(transport: Transport, parameters: {
+    "id": string;
+    "preview"?: boolean;
+    "body": EnvironmentApplyIntent;
+}, options?: CallOptions): Promise<EnvironmentApplyResponse>;
 ```
 
 ## operations/attachNetworkMember
@@ -4051,10 +7801,11 @@ export declare function authorizeGoogleConnection(transport: Transport, paramete
 }, options?: CallOptions): Promise<AuthorizeGoogleResponse>;
 ```
 
-## operations/callMcpTool
+## operations/callVmMcpTool
 
 ```ts
-export declare function callMcpTool(transport: Transport, parameters: {
+export declare function callVmMcpTool(transport: Transport, parameters: {
+    "id": string;
     "server_id": string;
     "tool_id": string;
     "body": Value;
@@ -4067,6 +7818,23 @@ export declare function callMcpTool(transport: Transport, parameters: {
 export declare function cancelConnectionAuthorization(transport: Transport, parameters: {
     "transaction_id": string;
 }, options?: CallOptions): Promise<AuthorizationTransaction>;
+```
+
+## operations/changeEnvironment
+
+```ts
+export declare function changeEnvironment(transport: Transport, parameters: {
+    "id": string;
+    "body": EnvironmentChangeIntent;
+}, options?: CallOptions): Promise<EnvironmentMutationResponse>;
+```
+
+## operations/checkHypervisorUpdate
+
+```ts
+export declare function checkHypervisorUpdate(transport: Transport, parameters: {
+    "body": UpdateCheckRequest;
+}, options?: CallOptions): Promise<UpdateActionResponse>;
 ```
 
 ## operations/claimManagedSession
@@ -4085,6 +7853,22 @@ export declare function closeManagedSession(transport: Transport, parameters: {
     "request_id": string;
     "body": ManagedSessionCloseRequest;
 }, options?: CallOptions): Promise<ManagedSessionCloseResponse>;
+```
+
+## operations/createAgentAccess
+
+```ts
+export declare function createAgentAccess(transport: Transport, parameters: {
+    "body": CreateAgentAccessRequest;
+}, options?: CallOptions): Promise<CreateAgentAccessResponse>;
+```
+
+## operations/createEnvironment
+
+```ts
+export declare function createEnvironment(transport: Transport, parameters: {
+    "body": EnvironmentCreateRequest;
+}, options?: CallOptions): Promise<EnvironmentMutationResponse>;
 ```
 
 ## operations/createNetwork
@@ -4222,6 +8006,36 @@ export declare function forkVm(transport: Transport, parameters: {
 export declare function getAssetStatus(transport: Transport, options?: CallOptions): Promise<AssetStatus>;
 ```
 
+## operations/getCatalogMcp
+
+```ts
+export declare function getCatalogMcp(transport: Transport, parameters: {
+    "mcp_id": string;
+    "version": string;
+    "snapshot": string;
+}, options?: CallOptions): Promise<McpCatalogDetailResponse>;
+```
+
+## operations/getCatalogRule
+
+```ts
+export declare function getCatalogRule(transport: Transport, parameters: {
+    "rule_id": string;
+    "version": string;
+    "snapshot": string;
+}, options?: CallOptions): Promise<RuleCatalogDetailResponse>;
+```
+
+## operations/getCatalogSkill
+
+```ts
+export declare function getCatalogSkill(transport: Transport, parameters: {
+    "skill_id": string;
+    "version": string;
+    "snapshot": string;
+}, options?: CallOptions): Promise<SkillCatalogDetailResponse>;
+```
+
 ## operations/getConnection
 
 ```ts
@@ -4236,6 +8050,42 @@ export declare function getConnection(transport: Transport, parameters: {
 export declare function getConnectionAuthorization(transport: Transport, parameters: {
     "transaction_id": string;
 }, options?: CallOptions): Promise<AuthorizationTransaction>;
+```
+
+## operations/getEnvironmentInfo
+
+```ts
+export declare function getEnvironmentInfo(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<EnvironmentCurrentResponse>;
+```
+
+## operations/getEnvironmentReadiness
+
+```ts
+export declare function getEnvironmentReadiness(transport: Transport, parameters: {
+    "id": string;
+    "revision_id": string;
+}, options?: CallOptions): Promise<EnvironmentReadinessResponse>;
+```
+
+## operations/getEnvironmentRevision
+
+```ts
+export declare function getEnvironmentRevision(transport: Transport, parameters: {
+    "id": string;
+    "revision_id": string;
+}, options?: CallOptions): Promise<EnvironmentRevisionDetailResponse>;
+```
+
+## operations/getEnvironmentSkill
+
+```ts
+export declare function getEnvironmentSkill(transport: Transport, parameters: {
+    "id": string;
+    "skill_id": string;
+    "revision_id"?: string | null;
+}, options?: CallOptions): Promise<EnvironmentSkillDetailResponse>;
 ```
 
 ## operations/getHypervisorInfo
@@ -4255,16 +8105,13 @@ export declare function getHypervisorLogs(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<HostLogsResponse>;
 ```
 
-## operations/getMcpDefault
+## operations/getImageInventory
 
 ```ts
-export declare function getMcpDefault(transport: Transport, options?: CallOptions): Promise<McpDefaultPermissionResponse>;
-```
-
-## operations/getMcpInfo
-
-```ts
-export declare function getMcpInfo(transport: Transport, options?: CallOptions): Promise<McpInfoResponse>;
+export declare function getImageInventory(transport: Transport, parameters: {
+    "name": string;
+    "image": string;
+}, options?: CallOptions): Promise<ImageInventoryResponse>;
 ```
 
 ## operations/getNetwork
@@ -4299,6 +8146,14 @@ export declare function getPanics(transport: Transport, parameters?: {
     "limit"?: number | null;
     "id"?: string | null;
 }, options?: CallOptions): Promise<PanicsResponse>;
+```
+
+## operations/getRequestInfo
+
+```ts
+export declare function getRequestInfo(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<RequestDetailResponse>;
 ```
 
 ## operations/getTriage
@@ -4366,6 +8221,25 @@ export declare function getVmLogs(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<LogsResponse>;
 ```
 
+## operations/getVmReadiness
+
+```ts
+export declare function getVmReadiness(transport: Transport, parameters: {
+    "id": string;
+    "intent": VmLifecycleIntent;
+}, options?: CallOptions): Promise<VmReadinessResponse>;
+```
+
+## operations/getVmSkill
+
+```ts
+export declare function getVmSkill(transport: Transport, parameters: {
+    "id": string;
+    "skill_id": string;
+    "revision_id"?: string | null;
+}, options?: CallOptions): Promise<VmSkillDetailResponse>;
+```
+
 ## operations/getVmStatsDetail
 
 ```ts
@@ -4419,6 +8293,36 @@ export declare function injectCredential(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<CredentialInjectResponse>;
 ```
 
+## operations/listCatalogMcps
+
+```ts
+export declare function listCatalogMcps(transport: Transport, parameters?: {
+    "search"?: string;
+    "after"?: string;
+    "limit"?: number;
+}, options?: CallOptions): Promise<McpCatalogListResponse>;
+```
+
+## operations/listCatalogRules
+
+```ts
+export declare function listCatalogRules(transport: Transport, parameters?: {
+    "search"?: string;
+    "after"?: string;
+    "limit"?: number;
+}, options?: CallOptions): Promise<RuleCatalogListResponse>;
+```
+
+## operations/listCatalogSkills
+
+```ts
+export declare function listCatalogSkills(transport: Transport, parameters?: {
+    "search"?: string;
+    "after"?: string;
+    "limit"?: number;
+}, options?: CallOptions): Promise<SkillCatalogListResponse>;
+```
+
 ## operations/listConnections
 
 ```ts
@@ -4426,6 +8330,56 @@ export declare function listConnections(transport: Transport, parameters?: {
     "limit"?: number;
     "cursor"?: string;
 }, options?: CallOptions): Promise<ConnectionListResponse>;
+```
+
+## operations/listEnvironmentPlugins
+
+```ts
+export declare function listEnvironmentPlugins(transport: Transport, parameters: {
+    "id": string;
+    "revision_id"?: string | null;
+}, options?: CallOptions): Promise<EnvironmentPluginListResponse>;
+```
+
+## operations/listEnvironmentRevisions
+
+```ts
+export declare function listEnvironmentRevisions(transport: Transport, parameters: {
+    "id": string;
+    "before"?: number;
+    "limit"?: number;
+}, options?: CallOptions): Promise<EnvironmentRevisionListResponse>;
+```
+
+## operations/listEnvironmentRules
+
+```ts
+export declare function listEnvironmentRules(transport: Transport, parameters: {
+    "id": string;
+    "revision_id"?: string | null;
+}, options?: CallOptions): Promise<EnvironmentRuleListResponse>;
+```
+
+## operations/listEnvironments
+
+```ts
+export declare function listEnvironments(transport: Transport, parameters?: {
+    "search"?: string;
+    "after"?: string;
+    "limit"?: number;
+}, options?: CallOptions): Promise<EnvironmentListResponse>;
+```
+
+## operations/listEnvironmentSkills
+
+```ts
+export declare function listEnvironmentSkills(transport: Transport, parameters: {
+    "id": string;
+    "revision_id"?: string;
+    "search"?: string;
+    "after"?: string;
+    "limit"?: number;
+}, options?: CallOptions): Promise<EnvironmentSkillListResponse>;
 ```
 
 ## operations/listImages
@@ -4436,24 +8390,35 @@ export declare function listImages(transport: Transport, parameters?: {
 }, options?: CallOptions): Promise<ImageListResponse>;
 ```
 
-## operations/listMcpServers
-
-```ts
-export declare function listMcpServers(transport: Transport, options?: CallOptions): Promise<McpServersListResponse>;
-```
-
-## operations/listMcpTools
-
-```ts
-export declare function listMcpTools(transport: Transport, parameters: {
-    "server_id": string;
-}, options?: CallOptions): Promise<McpToolsListResponse>;
-```
-
 ## operations/listNetworks
 
 ```ts
 export declare function listNetworks(transport: Transport, options?: CallOptions): Promise<NetworkListResponse>;
+```
+
+## operations/listNewEnvironmentPlugins
+
+```ts
+export declare function listNewEnvironmentPlugins(transport: Transport, options?: CallOptions): Promise<EnvironmentPluginListResponse>;
+```
+
+## operations/listRequests
+
+```ts
+export declare function listRequests(transport: Transport, parameters?: {
+    "after"?: number;
+    "limit"?: number;
+    "pending_only"?: boolean;
+}, options?: CallOptions): Promise<RequestListResponse>;
+```
+
+## operations/listSecurityAsks
+
+```ts
+export declare function listSecurityAsks(transport: Transport, parameters: {
+    "id": string;
+    "limit"?: number;
+}, options?: CallOptions): Promise<SecurityAskListResponse>;
 ```
 
 ## operations/listSessionCredentialGrants
@@ -4483,10 +8448,40 @@ export declare function listVmFiles(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<FileListResponse>;
 ```
 
+## operations/listVmMcps
+
+```ts
+export declare function listVmMcps(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<VmMcpServersResponse>;
+```
+
+## operations/listVmMcpTools
+
+```ts
+export declare function listVmMcpTools(transport: Transport, parameters: {
+    "id": string;
+    "server_id": string;
+    "search"?: string;
+}, options?: CallOptions): Promise<VmMcpToolsResponse>;
+```
+
 ## operations/listVms
 
 ```ts
 export declare function listVms(transport: Transport, options?: CallOptions): Promise<ListResponse>;
+```
+
+## operations/listVmSkills
+
+```ts
+export declare function listVmSkills(transport: Transport, parameters: {
+    "id": string;
+    "revision_id"?: string;
+    "search"?: string;
+    "after"?: string;
+    "limit"?: number;
+}, options?: CallOptions): Promise<VmSkillListResponse>;
 ```
 
 ## operations/pauseVm
@@ -4506,10 +8501,20 @@ export declare function persistVm(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<PersistResponse>;
 ```
 
+## operations/promoteEnvironment
+
+```ts
+export declare function promoteEnvironment(transport: Transport, parameters: {
+    "id": string;
+    "body": EnvironmentPromotionRequest;
+}, options?: CallOptions): Promise<EnvironmentMutationResponse>;
+```
+
 ## operations/pullImage
 
 ```ts
 export declare function pullImage(transport: Transport, parameters: {
+    "refresh"?: boolean;
     "body": ImagePullRequest;
 }, options?: CallOptions): Promise<ImagePullResponse>;
 ```
@@ -4522,12 +8527,32 @@ export declare function purgeVms(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<PurgeResponse>;
 ```
 
-## operations/refreshMcpServer
+## operations/refreshVmMcpServer
 
 ```ts
-export declare function refreshMcpServer(transport: Transport, parameters: {
+export declare function refreshVmMcpServer(transport: Transport, parameters: {
+    "id": string;
     "server_id": string;
-}, options?: CallOptions): Promise<McpRefreshResponse>;
+}, options?: CallOptions): Promise<VmMcpRefreshResponse>;
+```
+
+## operations/resolveRequest
+
+```ts
+export declare function resolveRequest(transport: Transport, parameters: {
+    "id": string;
+    "body": RequestResolveRequest;
+}, options?: CallOptions): Promise<EnvironmentMutationResponse>;
+```
+
+## operations/resolveSecurityAsk
+
+```ts
+export declare function resolveSecurityAsk(transport: Transport, parameters: {
+    "id": string;
+    "ask_id": string;
+    "body": SecurityAskResolveRequest;
+}, options?: CallOptions): Promise<SecurityAskRequest>;
 ```
 
 ## operations/restartHypervisor
@@ -4541,7 +8566,16 @@ export declare function restartHypervisor(transport: Transport, options?: CallOp
 ```ts
 export declare function resumeVm(transport: Transport, parameters: {
     "id": string;
+    "body"?: VmStartRequest;
 }, options?: CallOptions): Promise<ProvisionResponse>;
+```
+
+## operations/revokeAgentAccess
+
+```ts
+export declare function revokeAgentAccess(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<VmActionResponse>;
 ```
 
 ## operations/revokeSessionCredentialGrant
@@ -4575,6 +8609,7 @@ export declare function runVm(transport: Transport, parameters: {
 ```ts
 export declare function startVm(transport: Transport, parameters: {
     "id": string;
+    "body"?: VmStartRequest;
 }, options?: CallOptions): Promise<ProvisionResponse>;
 ```
 
@@ -4612,4 +8647,14 @@ export declare function uploadVmFile(transport: Transport, parameters: {
     "exact"?: boolean;
     "body": Uint8Array;
 }, options?: CallOptions): Promise<UploadResponse>;
+```
+
+## operations/validateEnvironmentToml
+
+```ts
+export declare function validateEnvironmentToml(transport: Transport, parameters: {
+    "id": string;
+    "revision_id": string;
+    "body": EnvironmentTomlValidationRequest;
+}, options?: CallOptions): Promise<EnvironmentTomlValidationResponse>;
 ```

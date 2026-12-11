@@ -10,12 +10,10 @@ it('bounds glob preprocessing in installed lint tooling (GHSA-g3hv-75wg-m249)', 
       match(path: string): boolean;
     };
   };
-  // The vulnerable implementation expands this to 256 patterns despite the
-  // explicit limit. Check the bound itself, without a machine-speed deadline.
-  const bounded = new Minimatch(Array<string>(8).fill('**/../a/b').join('/'), {
+  // The matcher rejects patterns that exceed its preprocessing limit.
+  expect(() => new Minimatch(Array<string>(8).fill('**/../a/b').join('/'), {
     optimizationLevel: 2, braceExpandMax: 64,
-  });
-  expect(bounded.set).toHaveLength(64);
+  })).toThrow(RangeError);
   const ordinary = new Minimatch('**/../a/b/**/../c/d', {optimizationLevel: 2});
   expect(ordinary.set).toHaveLength(4);
   expect(ordinary.match('../a/b/../c/d')).toBe(true);

@@ -41,6 +41,18 @@ pub fn validate_name(kind: &str, value: &str) -> Result<(), String> {
 #[serde(deny_unknown_fields)]
 pub struct ProvisionRequest {
     pub name: Option<String>,
+    /// Exact approved environment revision. Inline workload overrides are refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<crate::environments::EnvironmentRevisionReference>,
+    /// Allow the current saved environment's approved automatic image policy
+    /// to advance the selected revision before a fresh unmanaged creation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_image_updates: bool,
+    /// Start the selected environment's image when a `container` stream attaches.
+    /// This invocation-only transport choice does not modify the approved revision.
+    /// Requires a saved environment with an image; detached execution is the default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attach: bool,
     /// RAM in megabytes. If absent, the service's default (12 GiB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ram_mb: Option<u64>,
@@ -57,6 +69,9 @@ pub struct ProvisionRequest {
     /// be cloned from this existing persistent sandbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// Expected original clone-source selection. This is a precondition, never authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_source: Option<crate::VmLifecycleSelection>,
     /// Existing named networks joined atomically during provisioning.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub networks: Vec<String>,
@@ -71,14 +86,51 @@ pub struct ProvisionRequest {
     pub labels: Option<HashMap<String, String>>,
 }
 
+impl ProvisionRequest {
+    pub fn validate_environment(&self) -> Result<(), &'static str> {
+        if self.follow_image_updates && (self.environment.is_none() || self.from.is_some() || self.managed.is_some()) {
+            return Err("following image updates requires a fresh unmanaged creation from a saved environment");
+        }
+        if let Some(expected) = &self.expected_source {
+            if self.from.is_none() {
+                return Err("expected source selection requires a clone source");
+            }
+            expected.validate()?;
+        }
+        if self.attach && self.environment.is_none() {
+            return Err("attached environment execution requires a saved environment");
+        }
+        if let Some(environment) = &self.environment {
+            environment.validate()?;
+            if self.env.is_some() || self.container.is_some() {
+                return Err("a saved environment cannot be combined with inline variables or container overrides");
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ForkRequest {
     pub name: String,
+    /// Expected original source selection; the service compares it before copying.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<crate::VmLifecycleSelection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Key-value metadata labels for the forked sandbox. If absent, inherits the source's labels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<HashMap<String, String>>,
+}
+
+impl ForkRequest {
+    pub fn validate_expected(&self, id: &str) -> Result<(), &'static str> {
+        if let Some(expected) = &self.expected {
+            expected.validate_target(id)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
@@ -203,8 +255,23 @@ pub struct SessionDbStatus {
     pub error: Option<String>,
 }
 
+/// Environment-qualified application facts for the actual live owner. Missing
+/// boot/live values are unacknowledged, never inferred from a desired selection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SandboxEnvironment {
+    pub boot: Option<crate::environments::EnvironmentRevisionReference>,
+    pub live_policy: Option<crate::environments::EnvironmentRevisionReference>,
+    pub desired: crate::environments::EnvironmentRevisionReference,
+    pub owner_generation: Option<String>,
+    pub policy_digest: Option<String>,
+    pub pending_restart: Option<bool>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 pub struct SandboxInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<SandboxEnvironment>,
     /// Source app metadata captured for this session's immutable image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<crate::ImageApp>,
@@ -306,6 +373,7 @@ impl SandboxInfo {
     pub fn new(id: String, pid: u32, status: VmLifecycleState, persistent: bool) -> Self {
         let available_actions = status.available_actions(false);
         Self {
+            environment: None,
             app: None,
             terminal: None,
             pending_approval_count: 0,

@@ -145,9 +145,10 @@ pub enum ServiceToProcess {
     McpListTools {
         id: u64,
     },
-    /// Tell MCP aggregator to reconnect all servers with fresh config.
-    McpRefreshTools {
+    /// Refresh one server from the sandbox's applied MCP definitions.
+    McpRefreshServer {
         id: u64,
+        server_id: String,
     },
     /// Call an MCP tool via the aggregator subprocess.
     ///
@@ -158,6 +159,9 @@ pub enum ServiceToProcess {
         id: u64,
         namespaced_name: String,
         arguments_json: String,
+        /// Ledger identity established by the authenticated service.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caller: Option<String>,
     },
     /// Execute with bounded live stdout/stderr, followed by ExecResult.
     ExecStream {
@@ -395,6 +399,10 @@ pub enum ProcessToService {
         id: u64,
         servers: Vec<McpServerStatus>,
     },
+    /// Server discovery failed; an empty successful inventory means no servers.
+    McpServersFailed {
+        id: u64,
+    },
     /// Response to McpListTools.
     McpToolsResult {
         id: u64,
@@ -405,12 +413,9 @@ pub enum ProcessToService {
         id: u64,
         error: String,
     },
-    /// Response to McpRefreshTools.
-    McpRefreshResult {
+    McpServerRefreshResult {
         id: u64,
-        success: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
+        outcome: crate::mcp_aggregator::McpServerRefreshOutcome,
     },
     /// Response to McpCallTool. `result_json` preserves the MCP JSON value.
     McpCallToolResult {
@@ -561,7 +566,7 @@ impl ServiceToProcess {
             | Self::CloneState { id }
             | Self::McpListServers { id }
             | Self::McpListTools { id }
-            | Self::McpRefreshTools { id }
+            | Self::McpRefreshServer { id, .. }
             | Self::McpCallTool { id, .. }
             | Self::PublishPort { id, .. }
             | Self::DeclarePreview { id, .. }
@@ -596,9 +601,10 @@ impl ProcessToService {
             | Self::LogFileBoundaryResult { id, .. }
             | Self::CloneStateResult { id, .. }
             | Self::McpServersResult { id, .. }
+            | Self::McpServersFailed { id }
             | Self::McpToolsResult { id, .. }
             | Self::McpToolsFailed { id, .. }
-            | Self::McpRefreshResult { id, .. }
+            | Self::McpServerRefreshResult { id, .. }
             | Self::McpCallToolResult { id, .. }
             | Self::PortPublished { id, .. }
             | Self::ExposureRevoked { id, .. }
@@ -655,6 +661,20 @@ pub struct McpToolStatus {
     /// Typed so SDK and UI consumers get one stable annotation contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations: Option<crate::mcp_contracts::ToolAnnotations>,
+}
+
+impl From<McpToolStatus> for crate::mcp_contracts::McpToolDef {
+    fn from(tool: McpToolStatus) -> Self {
+        Self {
+            namespaced_name: tool.namespaced_name,
+            original_name: tool.original_name,
+            description: tool.description,
+            input_schema: tool.input_schema,
+            server_name: tool.server_name,
+            annotations: tool.annotations,
+            timeout_secs: None,
+        }
+    }
 }
 
 #[cfg(test)]

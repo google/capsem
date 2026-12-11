@@ -360,9 +360,9 @@ fn bundle_includes_runtime_boundary_debug_contract() {
         "/plugins/list",
         "/plugins/{plugin_id}/info",
         "/plugins/credential_broker/credentials/info",
-        "/mcp/info",
-        "/mcp/default/info",
-        "/mcp/servers/list",
+        "/mcps/list",
+        "/vms/{id}/mcps",
+        "/vms/{id}/mcps/{server_id}/tools",
     ] {
         assert!(
             routes.iter().any(|candidate| candidate == route),
@@ -400,10 +400,9 @@ fn bundle_config_diagnostics_count_settings_policy_without_contents() {
     write(
         &home.path().join("settings.toml"),
         br#"
-[profiles.rules.block_secret_host]
-name = "block_secret_host"
-action = "block"
-match = 'http.host == "secret.example.invalid"'
+[[mcp.servers]]
+name = "example"
+url = "https://secret.example.invalid/mcp"
 
 [plugins.dummy_pre_eicar]
 mode = "block"
@@ -418,13 +417,30 @@ mode = "block"
         .expect("config diagnostics should be in bundle");
     let diagnostics: serde_json::Value = serde_json::from_slice(&diagnostics_entry.1).unwrap();
     assert_eq!(diagnostics["settings"]["ok"], true, "{diagnostics}");
-    assert_eq!(diagnostics["settings"]["user_rule_count"], 1);
+    assert_eq!(diagnostics["settings"]["mcp_server_count"], 1);
     assert_eq!(diagnostics["settings"]["plugin_count"], 1);
     assert!(diagnostics.get("profiles").is_none(), "{diagnostics}");
     assert!(
         !String::from_utf8_lossy(&diagnostics_entry.1).contains("secret.example.invalid"),
-        "diagnostics carry counts, never rule contents"
+        "diagnostics carry counts, never server URLs"
     );
+
+    write(
+        &home.path().join("settings.toml"),
+        br#"
+[profiles.rules.block_secret_host]
+name = "block_secret_host"
+action = "block"
+match = 'http.host == "secret.example.invalid"'
+"#,
+    );
+    let legacy = super::config_diagnostics(home.path());
+    assert_eq!(legacy["settings"]["ok"], false);
+    assert!(legacy["settings"]["error"]
+        .as_str()
+        .unwrap()
+        .contains("Settings → Environments"));
+    assert!(!legacy.to_string().contains("secret.example.invalid"));
 }
 
 // ── Redaction over guest-influenced log bytes ──────────────────────

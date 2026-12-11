@@ -8,6 +8,10 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from argparse import Namespace
+from dataclasses import replace
+from email.message import Message
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -20,6 +24,7 @@ from capsem_builder.release.tools import (
     release_first_release,
     release_glowup,
     release_transition,
+    staging_fixture_tunnel,
     verify_installed_release,
 )
 
@@ -1148,11 +1153,15 @@ def test_local_glowup_exports_bounded_started_evidence_before_failure(
     module = _load_local_glowup()
     evidence = tmp_path / "evidence"
     package = tmp_path / "Capsem_0.6.0_amd64.deb"
+    monkeypatch.delenv("CAPSEM_RELEASE_BEFORE_MANIFEST", raising=False)
     monkeypatch.setattr(
         sys,
         "argv",
         [
             str(LOCAL_GLOWUP_PATH),
+            "--skip-install",
+            "--release-channel",
+            "stable",
             "--input-deb",
             str(package),
             "--source-commit",
@@ -1168,12 +1177,7 @@ def test_local_glowup_exports_bounded_started_evidence_before_failure(
         ],
     )
 
-    def fail(_args) -> None:
-        raise SystemExit("forced failure")
-
-    monkeypatch.setattr(module, "validate_exact_release_pairing", fail)
-
-    with pytest.raises(SystemExit, match="forced failure"):
+    with pytest.raises(SystemExit, match=r"exact pairing requires.*missing=.*before_manifest"):
         module.main()
 
     assert json.loads((evidence / "started.json").read_text()) == {
@@ -1375,6 +1379,91 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
     assert candidates.tampered_manifest.read_bytes() != transport.after_manifest.read_bytes()
     assert candidates.incompatible_manifest.read_bytes() != transport.after_manifest.read_bytes()
 
+    preview = tmp_path / "preview"
+    url = f"https://{staging_fixture_tunnel.PREVIEW_HOST}/qualification/test-fixture"
+    module.stage_exact_release_preview(
+        pairing, output=preview, architecture="arm64", preview_url=url
+    )
+    publisher = preview / "publisher"
+    expected = {
+        "baseline": transport.before_manifest,
+        "candidate": transport.after_manifest,
+        "integrity-rejection": candidates.tampered_manifest,
+        "compatibility-rejection": candidates.incompatible_manifest,
+    }
+    published = set()
+    for name, original in expected.items():
+        snapshot = publisher / name
+        catalog_path = snapshot / "channels.json"
+        manifest_path = snapshot / "assets" / "nightly" / "manifest.json"
+        contents = manifest_path.read_bytes()
+        assert contents == original.read_bytes().replace(
+            b"http://127.0.0.1:8765", module.PREVIEW_ARTIFACT_BASE.encode()
+        )
+        channel = json.loads(catalog_path.read_bytes())["channels"]["nightly"]
+        channel_record = channel["manifests"][0]
+        assert (
+            channel_record["url"]
+            == f"/qualification/test-fixture/{name}/assets/nightly/manifest.json"
+        )
+        assert channel_record["digest"] == {
+            "sha256": hashlib.sha256(contents).hexdigest(),
+            "blake3": module.file_blake3(manifest_path),
+        }
+        published.update((catalog_path, manifest_path))
+    mismatch = publisher / "manifest-digest-rejection"
+    mismatch_catalog = mismatch / "channels.json"
+    mismatch_manifest = mismatch / "assets" / "nightly" / "manifest.json"
+    mismatch_record = json.loads(mismatch_catalog.read_bytes())["channels"]["nightly"]["manifests"][0]
+    assert mismatch_record["url"] == (
+        "/qualification/test-fixture/manifest-digest-rejection/assets/nightly/manifest.json"
+    )
+    assert mismatch_manifest.read_bytes() == (
+        publisher / "compatibility-rejection/assets/nightly/manifest.json"
+    ).read_bytes()
+    assert mismatch_record["digest"] == {
+        "sha256": hashlib.sha256((publisher / "candidate/assets/nightly/manifest.json").read_bytes()).hexdigest(),
+        "blake3": module.file_blake3(publisher / "candidate/assets/nightly/manifest.json"),
+    }
+    assert mismatch_record["digest"]["sha256"] != hashlib.sha256(mismatch_manifest.read_bytes()).hexdigest()
+    published.update((mismatch_catalog, mismatch_manifest))
+    assert {path for path in publisher.rglob("*") if path.is_file()} == published
+    assert (
+        preview / "artifacts/transitions/after/package" / after_package.name
+    ).read_bytes() == after_package.read_bytes()
+    assert after_manifest.read_bytes() == after_authority_bytes
+    with pytest.raises(SystemExit, match="preview output already exists"):
+        module.stage_exact_release_preview(
+            pairing, output=preview, architecture="arm64", preview_url=url
+        )
+    with pytest.raises(SystemExit, match="immutable"):
+        module.replay_exact_release_preview(Namespace(preview_url=url), pairing)
+    served = {f"{url}/{path.relative_to(publisher)}": path.read_bytes() for path in published}
+
+    transient = {f"{url}/candidate/channels.json"}
+    backoff: list[int] = []
+
+    def open_fixture(request: urllib.request.Request, *, timeout: int) -> BytesIO:
+        assert request.get_header("User-agent") == "capsem"
+        assert timeout > 0
+        if request.full_url in transient:
+            transient.remove(request.full_url)
+            raise urllib.error.HTTPError(request.full_url, 500, "fixture unavailable", Message(), None)
+        return BytesIO(served[request.full_url])
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda _handler: SimpleNamespace(open=open_fixture)
+    )
+    monkeypatch.setattr(module.time, "sleep", backoff.append)
+    module.verify_exact_release_preview(publisher, url)
+    assert backoff == [1]
+    served[f"{url}/candidate/channels.json"] += b"unexpected bytes"
+    with pytest.raises(SystemExit, match=r"differs from exact candidate/channels\.json"):
+        module.verify_exact_release_preview(publisher, url)
+    assert backoff == [1]
+    with pytest.raises(SystemExit, match="must use https://"):
+        module.verify_exact_release_preview(publisher, f"{url}?query=1")
+
 
 @pytest.mark.parametrize(
     "fail_call",
@@ -1383,10 +1472,12 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
         pytest.param(2, id="failure"),
     ),
 )
+@pytest.mark.parametrize("preview", [False, True])
 def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fail_call: int | None,
+    preview: bool,
 ) -> None:
     module = _load_local_glowup()
     before_package = tmp_path / "Capsem_1.5.99_amd64.deb"
@@ -1496,6 +1587,15 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
         before_package=before_package,
         after_package=after_package,
     )
+    origin = f"https://{staging_fixture_tunnel.PREVIEW_HOST}/qualification/test-fixture"
+    if preview:
+        transport = replace(
+            transport,
+            preview=origin,
+            before_manifest_url=f"{origin}/baseline/assets/nightly/manifest.json",
+            current_manifest_url=f"{origin}/candidate/assets/nightly/manifest.json",
+            channel_catalog_url=f"{origin}/candidate/channels.json",
+        )
     calls: list[list[str]] = []
 
     def capture(command: list[str], **_kwargs) -> None:
@@ -1505,6 +1605,15 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
 
     monkeypatch.setattr(module, "run", capture)
     monkeypatch.setattr(module.installed_apply, "complete", lambda *args, **kwargs: None)
+    digest_rejections: list[dict[str, str]] = []
+
+    def reject_digest(**probe: str) -> dict[str, str]:
+        digest_rejections.append(probe)
+        return {"verdict": "rejected"}
+
+    monkeypatch.setattr(
+        module.installed_probe, "prove_installed_manifest_digest_rejection", reject_digest
+    )
     arguments = {
         "pairing": pairing,
         "transport": transport,
@@ -1521,6 +1630,32 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
 
     evidence = module.run_exact_installed_glowup(**arguments)
 
+    if preview:
+        scripts = [call[-1] for call in calls[:-1]]
+        for script in scripts:
+            subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+        assert f"{origin}/baseline/channels.json" in scripts[0]
+        assert transport.before_manifest_url in scripts[0]
+        assert transport.current_manifest_url in scripts[1]
+        assert f"{origin}/integrity-rejection/assets/nightly/manifest.json" in scripts[3]
+        assert "observe_update_transition tampered_artifact rejected" in scripts[4]
+        assert transport.current_manifest_url in scripts[5]
+        assert f"{origin}/compatibility-rejection/assets/nightly/manifest.json" in scripts[6]
+        assert "observe_update_transition incompatible_runtime rejected" in scripts[7]
+        assert transport.current_manifest_url in scripts[8]
+        assert "probe_installed_transition rejection-preserved" in scripts[9]
+        assert current_manifest.read_bytes() == before_manifest.read_bytes()
+        assert evidence.manifest_digest_rejection == {"verdict": "rejected"}
+        assert len(digest_rejections) == 1
+        rejection = digest_rejections[0]
+        assert rejection["channel"] == "nightly"
+        assert rejection["catalog_url"] == f"{origin}/manifest-digest-rejection/channels.json"
+        assert rejection["declared_digest"] == hashlib.sha256(after_manifest.read_bytes()).hexdigest()
+        assert rejection["declared_digest"] != rejection["served_digest"]
+        assert calls[-1] == AUTOMATIC_UPDATE_POLL_CLEANUP
+        return
+
+    assert digest_rejections == []
     assert len(calls) == 7
     assert calls[-1] == AUTOMATIC_UPDATE_POLL_CLEANUP
     before_script = calls[0][-1]
@@ -1539,6 +1674,10 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
     ):
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     assert "CAPSEM_MANIFEST_URL=" in before_script
+    assert "UMask=0077" in before_script
+    assert before_script.index("systemctl --user daemon-reload") < before_script.index(
+        "curl -fsSL http://127.0.0.1:8765/install.sh"
+    )
     assert "update --assets --channel" in before_script
     assert "systemctl --user set-environment" in before_script
     assert "CAPSEM_AUTOMATIC_UPDATE_INITIAL_DELAY_SECS=2" in before_script
@@ -1804,10 +1943,13 @@ def test_exact_installed_transition_rows_require_real_probe_reports(tmp_path: Pa
     before_manifest.write_text('{"state":"before"}')
     after_manifest.write_text('{"state":"after"}')
     source = "https://release.test/assets/nightly/manifest.json"
+    before_source = "https://release.test/baseline/assets/nightly/manifest.json"
     transport = SimpleNamespace(
         before_manifest=before_manifest,
         after_manifest=after_manifest,
         current_manifest_url=source,
+        before_manifest_url=before_source,
+        rejection_source=lambda _scenario: source,
     )
     evidence = module.ExactInstalledGlowupEvidence(
         fresh_transition=tmp_path / "fresh-transition.json",
@@ -1861,7 +2003,7 @@ def test_exact_installed_transition_rows_require_real_probe_reports(tmp_path: Pa
             _transition_verdict(
                 kind="fresh_install",
                 result="activated",
-                source=source,
+                source=before_source,
                 candidate_sha256=before_sha256,
                 installed_sha256=before_sha256,
             )

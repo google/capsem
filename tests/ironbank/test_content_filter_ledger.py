@@ -193,13 +193,14 @@ def test_utf8_guard_rejects_truncation_but_preserves_unicode_and_binary(
             "status": 200,
             "body": base64.b64encode(binary).decode(),
         }
-        rejected = env.python(request_script(b"truncated:\xe2\x82", chunked=True))
+        rejected_prefix = b"capsem_utf8_guard_truncation_fixture:"
+        rejected = env.python(request_script(rejected_prefix + b"\xe2\x82", chunked=True))
         assert rejected["status"] == 403, rejected
         upstream = [row for row in env.upstream() if row["path"] == "/content/echo"]
         assert len(upstream) == (3 if direction == "inbound" else 2), upstream
         assert upstream[0]["request_body"] == unicode.decode()
         assert_private_ledger(
-            env, "utf8_guard", forbidden=(b"truncated:",), detections=1
+            env, "utf8_guard", forbidden=(rejected_prefix,), detections=1
         )
 
 

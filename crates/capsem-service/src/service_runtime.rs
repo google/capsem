@@ -252,6 +252,16 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
     // directory placed elsewhere (a short socket path under /tmp) once put
     // every such service on one shared ledger.
     let host_ledger = host_ledger::open_host_ledger(&capsem_foundation::paths::capsem_sessions_dir())?;
+    let environment_directory = capsem_foundation::paths::capsem_home().join("environments");
+    let environment_files = tokio::task::spawn_blocking(move || {
+        capsem_service::environment_files::EnvironmentFiles::open(&environment_directory)
+    })
+    .await
+    .context("open environment files worker")??;
+    let environments = Arc::new(capsem_service::environment_revisions::EnvironmentRevisions::new(
+        Arc::new(environment_files),
+        Arc::clone(&host_ledger),
+    ));
     let managed = managed_routes::Runtime::open(
         &run_dir,
         capsem_core::net::policy_config::load_managed_session_policy().map_err(anyhow::Error::msg)?,
@@ -283,13 +293,14 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
         switches: switches::Switches::confined(),
         job_counter: AtomicU64::new(1),
         manifest: RwLock::new(manifest),
+        catalog_status: Default::default(),
         current_version,
         asset_reconcile: Mutex::new(asset_reconcile),
         asset_reconcile_inflight: AtomicBool::new(false),
         asset_status_path,
-        mcp_tool_cache: Mutex::new(capsem_core::mcp::load_tool_cache()),
         plugin_policy_cache: GenerationCache::new("service.plugin_policy"),
         host_ledger,
+        environments,
         host_stats: Mutex::new(Default::default()),
         last_defunct_reconcile_ms: AtomicU64::new(0),
         containers: Default::default(),
@@ -307,11 +318,36 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
         shutdown_lock: tokio::sync::Mutex::new(()),
         update_lock: Arc::new(tokio::sync::Mutex::new(())),
         policy_mutation: policy_mutation::PolicyMutationLock::default(),
+        caller_authority: Arc::new(caller_auth::Authority::default()),
         update_restart: tokio::sync::Notify::new(),
         #[cfg(test)]
         _test_tempdir: None,
     });
 
+    environment_routes::refresh_catalog_sources(&state).await;
+    // Refresh the local view when the host administrator replaces corporate
+    // files directly. Overview requests copy the last observation from memory.
+    let catalog_state = Arc::downgrade(&state);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let Some(state) = catalog_state.upgrade() else { break };
+            environment_routes::refresh_catalog_sources(&state).await;
+        }
+    });
+
+    let recovery = state
+        .environments
+        .reconcile_pending(policy_mutation::unix_timestamp_ms())
+        .wait()
+        .await?;
+    info!(
+        committed = recovery.committed,
+        recovered_unapplied = recovery.recovered_unapplied,
+        receipts_bound = recovery.receipts_bound,
+        failed = recovery.failed,
+        "environment startup reconciliation finished"
+    );
     state.hydrate_session_db_handles().await;
     state.hydrate_host_stats().await?;
     state
@@ -664,6 +700,30 @@ pub(super) fn companion_stdio(log_path: &std::path::Path) -> (std::process::Stdi
     }
 }
 
+/// Directory for companion process logs (gateway.log, tray.log).
+///
+/// Tests set CAPSEM_RUN_DIR for isolation; when it is set, keep logs under
+/// that run_dir so parallel test workers do not trample each other's
+/// gateway.log in the shared per-user location.
+pub(super) fn companion_log_dir(run_dir: &std::path::Path, isolated_run_dir: bool) -> PathBuf {
+    if isolated_run_dir {
+        return run_dir.join("logs");
+    }
+    // ~/Library/Logs is where macOS keeps per-user logs and where the
+    // LaunchAgent writes service.log. Elsewhere it is not a convention, so
+    // the companions log beside the rest of Capsem's per-user state.
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var("HOME")
+            .map(|h| std::path::PathBuf::from(h).join("Library/Logs/capsem"))
+            .unwrap_or_else(|_| run_dir.join("logs"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        capsem_foundation::paths::capsem_logs_dir()
+    }
+}
+
 /// Spawn the gateway and tray as child processes of the service.
 pub(super) async fn spawn_companions(
     state: Arc<ServiceState>,
@@ -673,25 +733,15 @@ pub(super) async fn spawn_companions(
     gateway_port: Option<u16>,
     tray_bin: Option<PathBuf>,
 ) -> Vec<tokio::process::Child> {
-    // tray_bin is only consumed by the macOS-gated tray-spawn block below.
-    // On Linux there's no system tray, so the parameter is intentionally
-    // unused -- silence the unused-variable warning without breaking the
-    // platform-agnostic signature.
-    #[cfg(not(target_os = "macos"))]
+    // tray_bin is only consumed by the tray-spawn block below, which exists
+    // on macOS and Linux. Elsewhere the parameter is intentionally unused --
+    // silence the warning without breaking the platform-agnostic signature.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = tray_bin;
 
     let mut children = Vec::new();
 
-    // Log files for companion processes. Tests set CAPSEM_RUN_DIR for isolation;
-    // when it is set, keep logs under that run_dir so parallel test workers do
-    // not trample each other's gateway.log in ~/Library/Logs/capsem.
-    let log_dir = if std::env::var("CAPSEM_RUN_DIR").is_ok() {
-        run_dir.join("logs")
-    } else {
-        std::env::var("HOME")
-            .map(|h| std::path::PathBuf::from(h).join("Library/Logs/capsem"))
-            .unwrap_or_else(|_| run_dir.join("logs"))
-    };
+    let log_dir = companion_log_dir(run_dir, std::env::var_os("CAPSEM_RUN_DIR").is_some());
     let _ = std::fs::create_dir_all(&log_dir);
 
     // 1. Spawn capsem-gateway (TCP reverse proxy -> UDS)
@@ -773,8 +823,10 @@ pub(super) async fn spawn_companions(
                 gateway_span.record("status", "error");
             }
 
-            // 2. Spawn capsem-tray (menu bar) -- only on macOS, only after gateway ready
-            #[cfg(target_os = "macos")]
+            // 2. Spawn capsem-tray (macOS menu bar, Linux system tray) -- only
+            // after gateway ready. On a Linux host with no graphical session
+            // the tray exits 0 by itself.
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             if token_path.exists() {
                 let tray_bin = tray_bin.unwrap_or_else(|| find_sibling_binary("capsem-tray"));
                 let (tray_out, tray_err) = companion_stdio(&log_dir.join("tray.log"));

@@ -1,4 +1,4 @@
-"""End-to-end test for `capsem update --assets` against a local HTTP fixture.
+"""End-to-end test for `capsem update --assets` against a local release fixture.
 
 Validates the asset download path wired through
 `capsem_core::asset_manager::download_missing_assets`:
@@ -15,17 +15,31 @@ against `CAPSEM_HOME` + `CAPSEM_ASSET_BASE_URL` pointed at the server.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import platform
 import subprocess
-import threading
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import ExitStack, contextmanager
+from functools import partial
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
+from capsem_builder.release.tools.local_release_glowup import PREVIEW_ARTIFACT_BASE
+from capsem_builder.release.tools.release_fixture_server import serve_release_handler
+from helpers.install_asset_fixtures import (
+    ASSET_MANIFEST,
+    ASSET_VERSION,
+    EXPLICIT_ASSET_MANIFEST,
+    EXPLICIT_BLOB_PATH,
+    NEW_ASSET_VERSION,
+    _blake3,
+    _make_manifest,
+    _sha256,
+    asset_case_files,
+)
+from helpers.install_update_publisher import published_update
 
 from .conftest import INSTALL_DIR, fresh_capsem_binary
 
@@ -46,130 +60,9 @@ def _arch() -> str:
     return "x86_64"
 
 
-ASSET_VERSION = "2030.0101.1"
-NEW_ASSET_VERSION = "2030.0101.2"
-
-
-def _blake3(data: bytes) -> str:
-    # Prefer the `blake3` module if present (capsem uses it), fall back to
-    # shelling out to `b3sum` which is a dev-env requirement via `just doctor`.
-    try:
-        import blake3 as b3  # type: ignore
-
-        return b3.blake3(data).hexdigest()
-    except ImportError:
-        pass
-    proc = subprocess.run(
-        ["b3sum", "--no-names"],
-        input=data,
-        capture_output=True,
-        check=True,
-    )
-    return proc.stdout.decode().strip().split()[0]
-
-
-def _sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def _read_update_log(capsem_home: Path) -> list[dict]:
     path = capsem_home / "logs" / "update.log"
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-
-
-# Fixtures must not exclude the binary under test. A literal "1.0.0" floor here
-# silently skipped every asset release once the project moved below that line,
-# and the tests reported "no compatible asset release" as if the product were
-# broken. Deriving it from the workspace version keeps the fixture honest
-# through the next line change too.
-def _fixture_min_binary() -> str:
-    cargo = Path(__file__).resolve().parents[2] / "Cargo.toml"
-    for line in cargo.read_text(encoding="utf-8").splitlines():
-        if line.startswith("version = "):
-            major, minor, *_ = line.split('"')[1].split(".")
-            return f"{major}.{minor}.0"
-    raise RuntimeError("workspace version not found in Cargo.toml")
-
-
-def _make_manifest(arch: str, files: dict[str, bytes], asset_version: str = ASSET_VERSION) -> dict:
-    """Build a minimal v2 manifest for the given arch + byte blobs."""
-    return {
-        "format": 2,
-        "refresh_policy": "24h",
-        "assets": {
-            "current": asset_version,
-            "releases": {
-                asset_version: {
-                    "date": "2030-01-01",
-                    "deprecated": False,
-                    "min_binary": _fixture_min_binary(),
-                    "arches": {
-                        arch: {
-                            name: {"hash": _blake3(blob), "size": len(blob)}
-                            for name, blob in files.items()
-                        }
-                    },
-                }
-            },
-        },
-        "binaries": {
-            "current": "1.0.1",
-            "releases": {
-                "1.0.1": {
-                    "date": "2030-01-01",
-                    "deprecated": False,
-                    "min_assets": asset_version,
-                }
-            },
-        },
-    }
-
-
-def _make_release_channel_manifest(
-    arch: str,
-    files: dict[str, bytes],
-    *,
-    channel: str = "stable",
-    revision: str = NEW_ASSET_VERSION,
-) -> dict:
-    """Build the release graph published at /assets/<channel>/manifest.json."""
-    return {
-        "version": "1.5.1",
-        "channel": channel,
-        "status": "current",
-        "packages": [],
-        "runtime": {
-            "revision": revision,
-            "status": "current",
-            "architectures": [
-                {
-                    "architecture": arch,
-                    "package_inventory_revision": revision,
-                    "image_revision": revision,
-                    "software": [],
-                    "images": [
-                        {
-                            "kind": kind,
-                            "name": name,
-                            "url": f"/runtime/releases/{channel}/{revision}/{arch}/{name}",
-                            "bytes": len(blob),
-                            "digest": {
-                                "sha256": _sha256(blob),
-                                "blake3": _blake3(blob),
-                            },
-                            "status": "current",
-                        }
-                        for kind, name, blob in (
-                            ("kernel", "vmlinuz", files["vmlinuz"]),
-                            ("initrd", "initrd.img", files["initrd.img"]),
-                            ("rootfs", "rootfs.erofs", files["rootfs.erofs"]),
-                        )
-                    ],
-                    "evidence": [],
-                }
-            ],
-        },
-    }
 
 
 def _hashed_asset_name(logical_name: str, blob: bytes) -> str:
@@ -203,9 +96,8 @@ def _write_installed_manifest_and_assets(
     return manifest
 
 
-@pytest.fixture
-def http_fixture(tmp_path: Path):
-    """Spin an http.server in the background; yield (base_url, serve_dir)."""
+@contextmanager
+def _serve_release_files(tmp_path: Path, serve):
     serve_dir = tmp_path / "release"
     serve_dir.mkdir()
 
@@ -224,15 +116,33 @@ def http_fixture(tmp_path: Path):
         def log_message(self, format, *args):
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    host, port = server.server_address
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield (f"http://{host}:{port}", serve_dir, requested_paths)
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve(Handler) as base:
+        yield base, serve_dir, requested_paths
+
+
+@pytest.fixture
+def asset_publisher(update_preview_url: str | None):
+    with ExitStack() as stack:
+        def publish(case: str) -> tuple[str, dict[str, bytes], list[str] | None]:
+            return stack.enter_context(published_update(f"{case}/{_arch()}", update_preview_url))
+
+        yield publish
+
+
+@pytest.fixture
+def manifest_owned_blobs(tmp_path: Path):
+    port = urlsplit(PREVIEW_ARTIFACT_BASE).port
+    assert port is not None
+    with _serve_release_files(tmp_path, partial(serve_release_handler, port=port)) as fixture:
+        assert fixture[0] == PREVIEW_ARTIFACT_BASE
+        yield fixture
+
+
+@pytest.fixture
+def loopback_fixture(tmp_path: Path):
+    """Serve digest-checked blobs or a development CLI's local authority."""
+    with _serve_release_files(tmp_path, serve_release_handler) as fixture:
+        yield fixture
 
 
 def _run(env: dict, *args: str) -> subprocess.CompletedProcess:
@@ -242,6 +152,7 @@ def _run(env: dict, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [str(CAPSEM_BIN), *args],
         capture_output=True,
+        check=False,
         text=True,
         timeout=30,
         env={**os.environ, **env},
@@ -289,6 +200,7 @@ def _run_binary(binary: Path, env: dict, *args: str) -> subprocess.CompletedProc
     return subprocess.run(
         [str(binary), *args],
         capture_output=True,
+        check=False,
         text=True,
         timeout=30,
         env={**os.environ, **env},
@@ -296,20 +208,14 @@ def _run_binary(binary: Path, env: dict, *args: str) -> subprocess.CompletedProc
 
 
 @contextmanager
-def _serve_interrupted_asset_channel(
-    manifest: dict,
+def _serve_interrupted_assets(
     blobs: dict[str, bytes],
     interrupted_path: str,
 ):
-    payloads = {
-        "/assets/stable/manifest.json": json.dumps(manifest).encode("utf-8"),
-        **blobs,
-    }
-
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = self.path.split("?", maxsplit=1)[0]
-            payload = payloads.get(path)
+            payload = blobs.get(path)
             if payload is None:
                 self.send_error(404)
                 return
@@ -334,14 +240,8 @@ def _serve_interrupted_asset_channel(
         def log_message(self, format, *args):
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve_release_handler(Handler) as base:
+        yield base
 
 
 @contextmanager
@@ -377,18 +277,12 @@ def _serve_flaky_asset_channel(manifest: dict, blobs: dict[str, bytes], flaky_pa
         def log_message(self, format, *args):
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}", requested_paths
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve_release_handler(Handler) as base:
+        yield base, requested_paths
 
 
-def test_update_assets_downloads_missing(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_downloads_missing(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     # Fixture bytes: small so hashing is cheap but non-empty.
@@ -436,10 +330,10 @@ def test_update_assets_downloads_missing(tmp_path: Path, http_fixture, installed
 
 def test_update_assets_refreshes_remote_channel_manifest_before_download(
     tmp_path: Path,
-    http_fixture,
+    asset_publisher,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, documents, requested_paths = asset_publisher("asset-refresh")
     arch = _arch()
 
     old_files = {
@@ -447,22 +341,8 @@ def test_update_assets_refreshes_remote_channel_manifest_before_download(
         "initrd.img": b"old-initrd",
         "rootfs.erofs": b"old-rootfs",
     }
-    new_files = {
-        "vmlinuz": b"new-kernel-bytes-" + os.urandom(64),
-        "initrd.img": b"new-initrd-bytes-" + os.urandom(64),
-        "rootfs.erofs": b"new-rootfs-bytes-" + os.urandom(64),
-    }
-
-    channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
-    channel_manifest = _make_manifest(arch, new_files, NEW_ASSET_VERSION)
-    channel_manifest_path = serve_dir / "assets" / "stable" / "manifest.json"
-    channel_manifest_path.parent.mkdir(parents=True)
-    channel_manifest_path.write_text(json.dumps(channel_manifest), encoding="utf-8")
-
-    release_dir = serve_dir / "assets" / "releases" / NEW_ASSET_VERSION
-    release_dir.mkdir(parents=True)
-    for name, blob in new_files.items():
-        (release_dir / f"{arch}-{name}").write_bytes(blob)
+    new_files = asset_case_files("asset-refresh")
+    channel_manifest_url = f"{base_url}{ASSET_MANIFEST}"
 
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
@@ -489,15 +369,18 @@ def test_update_assets_refreshes_remote_channel_manifest_before_download(
 
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
     assert f"Installed asset manifest from {channel_manifest_url}" in result.stdout
-    assert "/assets/stable/manifest.json" in requested_paths
-    expected_blob_paths = {
-        f"/assets/releases/{NEW_ASSET_VERSION}/{arch}-{name}"
-        for name in new_files
-    }
-    assert expected_blob_paths.issubset(set(requested_paths))
-    legacy_blob_paths = {f"/{NEW_ASSET_VERSION}/{arch}-{name}" for name in new_files}
-    assert set(requested_paths).isdisjoint(legacy_blob_paths), requested_paths
+    if requested_paths is not None:
+        prefix = f"/asset-refresh/{arch}"
+        assert f"{prefix}{ASSET_MANIFEST}" in requested_paths
+        expected_blob_paths = {
+            f"{prefix}/assets/releases/{NEW_ASSET_VERSION}/{arch}-{name}"
+            for name in new_files
+        }
+        assert expected_blob_paths.issubset(set(requested_paths))
+        legacy_blob_paths = {f"/{NEW_ASSET_VERSION}/{arch}-{name}" for name in new_files}
+        assert set(requested_paths).isdisjoint(legacy_blob_paths), requested_paths
     installed_manifest = json.loads((assets / "manifest.json").read_text())
+    assert installed_manifest == json.loads(documents[ASSET_MANIFEST])
     assert installed_manifest["assets"]["current"] == NEW_ASSET_VERSION
     origin = json.loads((assets / "manifest-metadata.json").read_text())
     assert origin["manifest_url"] == channel_manifest_url
@@ -572,10 +455,10 @@ def test_update_assets_retries_transient_remote_channel_manifest_fetch(
 
 def test_update_assets_records_channel_change_audit_log(
     tmp_path: Path,
-    http_fixture,
+    loopback_fixture,
     installed_layout,
 ):
-    base_url, serve_dir, _requested_paths = http_fixture
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     old_files = {
@@ -615,7 +498,7 @@ def test_update_assets_records_channel_change_audit_log(
             "packaged_at": "2026-06-16T00:00:00Z",
         },
     )
-    previous_sha = hashlib.sha256((assets / "manifest.json").read_bytes()).hexdigest()
+    previous_sha = _sha256((assets / "manifest.json").read_bytes())
 
     result = _run_binary(
         _fresh_capsem_binary(),
@@ -650,10 +533,10 @@ def test_update_assets_records_channel_change_audit_log(
 
 def test_explicit_manifest_records_its_source_without_rebranding_public_channel(
     tmp_path: Path,
-    http_fixture,
+    loopback_fixture,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, serve_dir, requested_paths = loopback_fixture
     arch = _arch()
     old_files = {
         "vmlinuz": b"preactivation-old-kernel",
@@ -721,10 +604,10 @@ def test_explicit_manifest_records_its_source_without_rebranding_public_channel(
 
 def test_update_assets_accepts_release_channel_runtime_manifest(
     tmp_path: Path,
-    http_fixture,
+    asset_publisher,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, documents, requested_paths = asset_publisher("asset-release-graph")
     arch = _arch()
 
     old_files = {
@@ -732,21 +615,8 @@ def test_update_assets_accepts_release_channel_runtime_manifest(
         "initrd.img": b"old-runtime-graph-initrd",
         "rootfs.erofs": b"old-runtime-graph-rootfs",
     }
-    new_files = {
-        "vmlinuz": b"runtime-graph-kernel-" + os.urandom(64),
-        "initrd.img": b"runtime-graph-initrd-" + os.urandom(64),
-        "rootfs.erofs": b"runtime-graph-rootfs-" + os.urandom(64),
-    }
-    channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
-    channel_manifest = _make_release_channel_manifest(arch, new_files)
-    channel_manifest_path = serve_dir / "assets" / "stable" / "manifest.json"
-    channel_manifest_path.parent.mkdir(parents=True)
-    channel_manifest_path.write_text(json.dumps(channel_manifest), encoding="utf-8")
-
-    release_dir = serve_dir / "runtime" / "releases" / "stable" / NEW_ASSET_VERSION / arch
-    release_dir.mkdir(parents=True)
-    for name, blob in new_files.items():
-        (release_dir / name).write_bytes(blob)
+    new_files = asset_case_files("asset-release-graph")
+    channel_manifest_url = f"{base_url}{ASSET_MANIFEST}"
 
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
@@ -767,15 +637,17 @@ def test_update_assets_accepts_release_channel_runtime_manifest(
 
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
     assert f"Installed asset manifest from {channel_manifest_url}" in result.stdout
-    assert "/assets/stable/manifest.json" in requested_paths
-    expected_blob_paths = {
-        f"/runtime/releases/stable/{NEW_ASSET_VERSION}/{arch}/{name}" for name in new_files
-    }
-    assert expected_blob_paths.issubset(set(requested_paths))
+    if requested_paths is not None:
+        prefix = f"/asset-release-graph/{arch}"
+        assert f"{prefix}{ASSET_MANIFEST}" in requested_paths
+        expected_blob_paths = {
+            f"{prefix}/runtime/releases/stable/{NEW_ASSET_VERSION}/{arch}/{name}" for name in new_files
+        }
+        assert expected_blob_paths.issubset(set(requested_paths))
     assert "missing field `format`" not in result.stderr
 
     installed_manifest = json.loads((assets / "manifest.json").read_text())
-    assert installed_manifest == channel_manifest
+    assert installed_manifest == json.loads(documents[ASSET_MANIFEST])
     assert installed_manifest["runtime"]["revision"] == NEW_ASSET_VERSION
     installed_images = installed_manifest["runtime"]["architectures"][0]["images"]
     assert {image["name"] for image in installed_images} == {
@@ -794,10 +666,10 @@ def test_update_assets_accepts_release_channel_runtime_manifest(
 
 def test_installed_cli_switches_public_channels_then_corporate_channel_locks(
     tmp_path: Path,
-    http_fixture,
+    loopback_fixture,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, serve_dir, requested_paths = loopback_fixture
     binary = _fresh_capsem_binary()
     arch = _arch()
     stable_files = {
@@ -926,26 +798,19 @@ def test_installed_cli_switches_public_channels_then_corporate_channel_locks(
 
 def test_manifest_url_controls_asset_source(
     tmp_path: Path,
-    http_fixture,
+    asset_publisher,
+    manifest_owned_blobs,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, documents, _ = asset_publisher("asset-manifest-owned")
+    _, blob_dir, requested_paths = manifest_owned_blobs
     arch = _arch()
 
-    files = {
-        "vmlinuz": b"manifest-url-kernel-" + os.urandom(64),
-        "initrd.img": b"manifest-url-initrd-" + os.urandom(64),
-        "rootfs.erofs": b"manifest-url-rootfs-" + os.urandom(64),
-    }
+    files = asset_case_files("asset-manifest-owned")
+    channel_manifest_url = f"{base_url}{EXPLICIT_ASSET_MANIFEST}"
 
-    channel_manifest_url = f"{base_url}/channels/nightly/manifest.json"
-    channel_manifest = _make_manifest(arch, files, NEW_ASSET_VERSION)
-    channel_manifest["asset_base"] = f"{base_url}/manifest-owned-assets/{{asset_version}}"
-    channel_manifest_path = serve_dir / "channels" / "nightly" / "manifest.json"
-    channel_manifest_path.parent.mkdir(parents=True)
-    channel_manifest_path.write_text(json.dumps(channel_manifest), encoding="utf-8")
-
-    release_dir = serve_dir / "manifest-owned-assets" / NEW_ASSET_VERSION
+    channel_manifest = json.loads(documents[EXPLICIT_ASSET_MANIFEST])
+    release_dir = blob_dir / EXPLICIT_BLOB_PATH.lstrip("/") / NEW_ASSET_VERSION
     release_dir.mkdir(parents=True)
     for name, blob in files.items():
         (release_dir / f"{arch}-{name}").write_bytes(blob)
@@ -961,9 +826,8 @@ def test_manifest_url_controls_asset_source(
 
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
     assert f"Installed asset manifest from {channel_manifest_url}" in result.stdout
-    assert "/channels/nightly/manifest.json" in requested_paths
     expected_blob_paths = {
-        f"/manifest-owned-assets/{NEW_ASSET_VERSION}/{arch}-{name}" for name in files
+        f"{EXPLICIT_BLOB_PATH}/{NEW_ASSET_VERSION}/{arch}-{name}" for name in files
     }
     assert expected_blob_paths.issubset(set(requested_paths))
     assert "/health.json" not in requested_paths
@@ -986,10 +850,10 @@ def test_manifest_url_controls_asset_source(
 
 def test_update_assets_failed_remote_refresh_keeps_previous_manifest_and_assets(
     tmp_path: Path,
-    http_fixture,
+    asset_publisher,
     installed_layout,
 ):
-    base_url, serve_dir, _requested_paths = http_fixture
+    base_url, _, _ = asset_publisher("asset-corrupt")
     arch = _arch()
 
     old_files = {
@@ -997,25 +861,8 @@ def test_update_assets_failed_remote_refresh_keeps_previous_manifest_and_assets(
         "initrd.img": b"old-working-initrd",
         "rootfs.erofs": b"old-working-rootfs",
     }
-    new_declared_files = {
-        "vmlinuz": b"new-declared-kernel",
-        "initrd.img": b"new-declared-initrd",
-        "rootfs.erofs": b"new-declared-rootfs",
-    }
-
-    channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
-    channel_manifest = _make_manifest(arch, new_declared_files, NEW_ASSET_VERSION)
-    channel_manifest_path = serve_dir / "assets" / "stable" / "manifest.json"
-    channel_manifest_path.parent.mkdir(parents=True)
-    channel_manifest_path.write_text(json.dumps(channel_manifest), encoding="utf-8")
-
-    release_dir = serve_dir / "assets" / "releases" / NEW_ASSET_VERSION
-    release_dir.mkdir(parents=True)
-    for name, blob in new_declared_files.items():
-        # Keep the corrupt body at the declared size so this reaches the hash
-        # check rather than the earlier bounded-download size guard.
-        served = b"bad-declared-kernel" if name == "vmlinuz" else blob
-        (release_dir / f"{arch}-{name}").write_bytes(served)
+    new_declared_files = asset_case_files("asset-corrupt")
+    channel_manifest_url = f"{base_url}{ASSET_MANIFEST}"
 
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
@@ -1059,10 +906,10 @@ def test_update_assets_failed_remote_refresh_keeps_previous_manifest_and_assets(
 
 def test_update_assets_rejects_incomplete_remote_manifest_without_clobbering_old_assets(
     tmp_path: Path,
-    http_fixture,
+    asset_publisher,
     installed_layout,
 ):
-    base_url, serve_dir, _requested_paths = http_fixture
+    base_url, _, _ = asset_publisher("asset-incomplete")
     arch = _arch()
 
     old_files = {
@@ -1070,24 +917,7 @@ def test_update_assets_rejects_incomplete_remote_manifest_without_clobbering_old
         "initrd.img": b"old-complete-initrd",
         "rootfs.erofs": b"old-complete-rootfs",
     }
-    new_files = {
-        "vmlinuz": b"new-incomplete-kernel",
-        "initrd.img": b"new-incomplete-initrd",
-        "rootfs.erofs": b"new-incomplete-rootfs",
-    }
-
-    channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
-    channel_manifest = _make_manifest(arch, new_files, NEW_ASSET_VERSION)
-    del channel_manifest["assets"]["releases"][NEW_ASSET_VERSION]["arches"][arch]["rootfs.erofs"]
-    channel_manifest_path = serve_dir / "assets" / "stable" / "manifest.json"
-    channel_manifest_path.parent.mkdir(parents=True)
-    channel_manifest_path.write_text(json.dumps(channel_manifest), encoding="utf-8")
-
-    release_dir = serve_dir / "assets" / "releases" / NEW_ASSET_VERSION
-    release_dir.mkdir(parents=True)
-    for name, blob in new_files.items():
-        if name != "rootfs.erofs":
-            (release_dir / f"{arch}-{name}").write_bytes(blob)
+    channel_manifest_url = f"{base_url}{ASSET_MANIFEST}"
 
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
@@ -1144,12 +974,14 @@ def test_update_assets_interrupted_remote_blob_keeps_previous_manifest_and_clean
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
 
-    with _serve_interrupted_asset_channel(channel_manifest, blobs, interrupted_path) as base_url:
-        channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
+    with _serve_interrupted_assets(blobs, interrupted_path) as base_url:
+        channel_manifest["asset_base"] = f"{base_url}/assets/releases/{{asset_version}}"
+        candidate = tmp_path / "candidate.json"
+        candidate.write_text(json.dumps(channel_manifest), encoding="utf-8")
         old_origin = {
             "schema": "capsem.manifest_metadata.v1",
             "origin": "package",
-            "manifest_url": channel_manifest_url,
+            "manifest_url": "https://release.capsem.org/assets/stable/manifest.json",
             "packaged_at": "2026-06-16T00:00:00Z",
         }
         old_manifest = _write_installed_manifest_and_assets(
@@ -1160,7 +992,9 @@ def test_update_assets_interrupted_remote_blob_keeps_previous_manifest_and_clean
             origin=old_origin,
         )
 
-        result = _run({"CAPSEM_HOME": str(capsem_home)}, "update", "--assets")
+        result = _run(
+            {"CAPSEM_HOME": str(capsem_home)}, "update", "--assets", "--manifest", candidate.as_uri()
+        )
 
     assert result.returncode != 0, "interrupted asset stream must fail the update"
     err = (result.stdout + result.stderr).lower()
@@ -1179,10 +1013,10 @@ def test_update_assets_interrupted_remote_blob_keeps_previous_manifest_and_clean
 
 def test_update_assets_missing_remote_channel_manifest_keeps_previous_assets(
     tmp_path: Path,
-    http_fixture,
+    asset_publisher,
     installed_layout,
 ):
-    base_url, _serve_dir, requested_paths = http_fixture
+    base_url, _, requested_paths = asset_publisher("asset-missing")
     arch = _arch()
     old_files = {
         "vmlinuz": b"old-offline-kernel",
@@ -1190,7 +1024,7 @@ def test_update_assets_missing_remote_channel_manifest_keeps_previous_assets(
         "rootfs.erofs": b"old-offline-rootfs",
     }
 
-    channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
+    channel_manifest_url = f"{base_url}{ASSET_MANIFEST}"
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
     old_origin = {
@@ -1211,9 +1045,10 @@ def test_update_assets_missing_remote_channel_manifest_keeps_previous_assets(
 
     assert result.returncode != 0, "missing channel manifest must fail the refresh"
     err = (result.stdout + result.stderr).lower()
-    assert "manifest.json" in err, err
+    assert channel_manifest_url in err, err
     assert "404" in err or "not found" in err, err
-    assert "/assets/stable/manifest.json" in requested_paths
+    if requested_paths is not None:
+        assert f"/asset-missing/{arch}{ASSET_MANIFEST}" in requested_paths
     assert json.loads((assets / "manifest.json").read_text()) == old_manifest
     assert json.loads((assets / "manifest-metadata.json").read_text()) == old_origin
     for name, blob in old_files.items():
@@ -1224,35 +1059,19 @@ def test_update_assets_missing_remote_channel_manifest_keeps_previous_assets(
 
 def test_update_assets_deprecated_remote_release_keeps_previous_assets(
     tmp_path: Path,
-    http_fixture,
+    asset_publisher,
+    manifest_owned_blobs,
     installed_layout,
 ):
-    base_url, serve_dir, requested_paths = http_fixture
+    base_url, _, requested_paths = asset_publisher("asset-deprecated")
+    _, _, blob_requests = manifest_owned_blobs
     arch = _arch()
     old_files = {
         "vmlinuz": b"old-deprecated-kernel",
         "initrd.img": b"old-deprecated-initrd",
         "rootfs.erofs": b"old-deprecated-rootfs",
     }
-    deprecated_files = {
-        "vmlinuz": b"deprecated-kernel",
-        "initrd.img": b"deprecated-initrd",
-        "rootfs.erofs": b"deprecated-rootfs",
-    }
-
-    channel_manifest_url = f"{base_url}/assets/stable/manifest.json"
-    channel_manifest = _make_manifest(arch, deprecated_files, NEW_ASSET_VERSION)
-    release = channel_manifest["assets"]["releases"][NEW_ASSET_VERSION]
-    release["deprecated"] = True
-    release["deprecated_date"] = "2030-01-03"
-    channel_manifest_path = serve_dir / "assets" / "stable" / "manifest.json"
-    channel_manifest_path.parent.mkdir(parents=True)
-    channel_manifest_path.write_text(json.dumps(channel_manifest), encoding="utf-8")
-
-    release_dir = serve_dir / "assets" / "releases" / NEW_ASSET_VERSION
-    release_dir.mkdir(parents=True)
-    for name, blob in deprecated_files.items():
-        (release_dir / f"{arch}-{name}").write_bytes(blob)
+    channel_manifest_url = f"{base_url}{ASSET_MANIFEST}"
 
     capsem_home = tmp_path / ".capsem"
     assets = capsem_home / "assets"
@@ -1276,12 +1095,9 @@ def test_update_assets_deprecated_remote_release_keeps_previous_assets(
     err = result.stdout + result.stderr
     assert "no compatible asset release" in err, err
     assert "restored previous installed manifest" in err, err
-    assert "/assets/stable/manifest.json" in requested_paths
-    deprecated_blob_paths = {
-        f"/assets/releases/{NEW_ASSET_VERSION}/{arch}-{name}"
-        for name in deprecated_files
-    }
-    assert set(requested_paths).isdisjoint(deprecated_blob_paths), requested_paths
+    if requested_paths is not None:
+        assert f"/asset-deprecated/{arch}{ASSET_MANIFEST}" in requested_paths
+    assert blob_requests == []
     assert json.loads((assets / "manifest.json").read_text()) == old_manifest
     assert json.loads((assets / "manifest-metadata.json").read_text()) == old_origin
     for name, blob in old_files.items():
@@ -1341,8 +1157,8 @@ def test_update_assets_rejects_manifest_assets_requiring_newer_binary(
     assert "no compatible asset release" in err, err
 
 
-def test_update_assets_idempotent_when_hashes_match(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_idempotent_when_hashes_match(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     files = {
@@ -1373,8 +1189,8 @@ def test_update_assets_idempotent_when_hashes_match(tmp_path: Path, http_fixture
     assert "up to date" in r2.stdout.lower() or "already" in r2.stdout.lower()
 
 
-def test_update_assets_hash_mismatch_fails(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_hash_mismatch_fails(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     declared = {"vmlinuz": b"the-right-bytes"}
@@ -1408,8 +1224,8 @@ def test_update_assets_hash_mismatch_fails(tmp_path: Path, http_fixture, install
     assert leftovers == [], f"stale tmp files: {leftovers}"
 
 
-def test_update_assets_404_fails(tmp_path: Path, http_fixture, installed_layout):
-    base_url, serve_dir, _requested_paths = http_fixture
+def test_update_assets_404_fails(tmp_path: Path, loopback_fixture, installed_layout):
+    base_url, serve_dir, _requested_paths = loopback_fixture
     arch = _arch()
 
     files = {

@@ -53,6 +53,7 @@ jobs:
           test "$GITHUB_REF_TYPE" = tag
           test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"
           test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
 
   runtime-preflight:
     needs: source-identity
@@ -388,6 +389,14 @@ jobs:
           RELEASE_BASELINE_CHANNEL: ${{ needs.resolve-current-binary.outputs.baseline_channel }}
           ACTIVATION_READY: ${{ needs.author-runtime-release.outputs.activation_ready }}
         run: bash build_system/scripts/release/stage-runtime-pairing.sh
+
+      - name: Publish verified preview metadata for the runtime pairing
+        if: ${{ needs.author-runtime-release.outputs.activation_ready == 'true' }}
+        uses: ./.github/actions/release-pairing-preview
+        with:
+          source-commit: ${{ inputs.source_commit }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       # A channel with no package cohort yet proves the runtime alone. Which
       # shape that is belongs to the lane, so the flag is passed rather than

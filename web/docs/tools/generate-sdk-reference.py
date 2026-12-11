@@ -66,6 +66,8 @@ def python_reference() -> str:
                         targets = [member.target] if isinstance(member, ast.AnnAssign) else member.targets
                         if any(isinstance(target, ast.Name) and not target.id.startswith('_') and target.id != 'model_config' for target in targets):
                             lines.append('    ' + ast.unparse(member))
+                if len(lines) == 1:
+                    lines.append('    pass')
                 declarations.append('\n'.join(lines))
         if declarations:
             label = ', '.join(('models.' if module.startswith('models.') else '') + node.name for node in tree.body if isinstance(node, ast.ClassDef) and not node.name.startswith('_') and node.name not in ('Resource', 'Transport', 'Method', 'MediaType'))

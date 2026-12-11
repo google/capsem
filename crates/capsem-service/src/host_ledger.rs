@@ -3,7 +3,7 @@
 //!
 //! Each session's ledger records what happened inside its VM; this one, in
 //! the home's `sessions/host.db`, records what happened to it -- created,
-//! stopped and how -- as hash-chained events. A stopped event carries the
+//! stopped and how -- in SQLite insertion order. A stopped event carries the
 //! session's final counter snapshot, so `/stats` is a fold held in memory:
 //! finished snapshots replayed from this ledger at startup, plus every
 //! running session's live counters. The old `main.db` is never opened.
@@ -13,6 +13,7 @@ use capsem_logger::{HostEvent, HostEventKind, WriteOp};
 use capsem_proto::host_session::HostSessionDetail;
 use capsem_proto::ledger_counters::LedgerCounters;
 use std::collections::VecDeque;
+use std::os::unix::fs::DirBuilderExt;
 
 /// Finished sessions `/stats` lists, newest first; totals cover every one.
 const LISTED_FINISHED_SESSIONS: usize = 100;
@@ -24,6 +25,11 @@ pub(super) fn host_ledger_path_in(sessions_dir: &StdPath) -> PathBuf {
 }
 
 pub(super) fn open_host_ledger(sessions_dir: &StdPath) -> anyhow::Result<Arc<capsem_logger::DbHandle>> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(sessions_dir)
+        .with_context(|| format!("create host ledger directory {}", sessions_dir.display()))?;
     let db_path = host_ledger_path_in(sessions_dir);
     let handle = capsem_logger::DbHandle::open(&db_path)
         .with_context(|| format!("failed to open the host ledger: {}", db_path.display()))?;
@@ -50,6 +56,12 @@ pub(crate) struct HostStats {
 
 impl HostStats {
     pub(crate) fn apply(&mut self, event: &HostEvent) {
+        if !matches!(
+            event.kind,
+            HostEventKind::SessionCreated | HostEventKind::SessionStopped
+        ) {
+            return;
+        }
         let Some(id) = event.session_id.clone() else {
             return;
         };
@@ -122,7 +134,7 @@ impl ServiceState {
     /// Record an event and put it on disk before returning: host events are
     /// rare, and a forensic record that waits for the next periodic flush can
     /// lose a session's stop to a crash.
-    async fn record_host_event(&self, event: HostEvent) -> anyhow::Result<()> {
+    pub(crate) async fn record_host_event(&self, event: HostEvent) -> anyhow::Result<()> {
         self.host_stats.lock().unwrap().apply(&event);
         let kind = event.kind.as_str();
         self.host_ledger

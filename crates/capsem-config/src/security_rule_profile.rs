@@ -6,6 +6,9 @@ use crate::condition::{evaluate_condition_with, validate_condition_with, Compile
 use crate::types::{default_true, PolicySubject};
 use crate::validation::{validate_identifier, validate_non_empty, validate_policy_target};
 
+mod environment;
+pub use environment::{compile_environment_mcp_permissions, CompiledEnvironmentDetectionRule};
+mod rule_set;
 mod sigma;
 use sigma::SigmaRule;
 
@@ -17,6 +20,11 @@ pub const CORP_PRIORITY_MAX: i32 = -10;
 pub const USER_PRIORITY_MIN: i32 = 10;
 pub const USER_PRIORITY_MAX: i32 = 1000;
 pub const DEFAULT_RULE_PRIORITY: i32 = USER_PRIORITY_MAX + 1;
+/// Where a settings-managed permission ranks unless the user ranked it higher:
+/// behind every rule the user wrote, ahead of the built-in defaults. At the
+/// defaults' own priority the tie went to `default_mcp` by rule id, and the
+/// permission never enforced.
+pub const MANAGED_PERMISSION_PRIORITY: i32 = USER_PRIORITY_MAX;
 
 pub const SECURITY_EVENT_CEL_ROOTS: &[&str] = &[
     "http",
@@ -187,6 +195,25 @@ impl SecurityRuleManagedTarget {
         }
     }
 
+    /// The condition a managed rule enforces, when its target fixes one.
+    ///
+    /// The target, not the stored `match` text, is what the user chose, so the
+    /// compiler derives the condition from it. A tool call carries the
+    /// namespaced name (`server__tool`); settings files written before this
+    /// existed stored the bare tool name and matched nothing. Invocation
+    /// permission never asks again for the call's returned response; separately
+    /// authored response rules keep their own enforcement.
+    pub fn enforced_condition(&self) -> Option<String> {
+        match self {
+            Self::McpTool { server, tool, .. } => Some(format!(
+                "mcp.response.valid == \"false\" && mcp.server.name == {} && mcp.tool_call.name == {}",
+                condition_string(server),
+                condition_string(&capsem_proto::mcp_contracts::namespace_name(server, tool)),
+            )),
+            Self::McpServer { .. } | Self::Plugin { .. } | Self::Skill { .. } => None,
+        }
+    }
+
     fn validate(&self, rule_id: &str) -> Result<(), String> {
         match self {
             Self::McpServer { server, .. } => validate_policy_target("mcp server", server),
@@ -209,6 +236,7 @@ impl SecurityRuleManagedOperation {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SecurityRuleAction {
@@ -260,6 +288,7 @@ pub enum SecurityRulePriorityName {
     Default,
 }
 
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SecurityPluginMode {
@@ -319,6 +348,7 @@ const fn default_plugin_detection_level() -> DetectionLevel {
     DetectionLevel::Informational
 }
 
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DetectionLevel {
@@ -383,11 +413,13 @@ pub struct CompiledSecurityRule {
 #[derive(Debug, Clone)]
 pub struct SecurityRuleSet {
     rules: Vec<CompiledSecurityRule>,
+    observations: Vec<CompiledEnvironmentDetectionRule>,
 }
 
 #[derive(Debug, Clone)]
 pub struct SecurityRuleEvaluation<'a> {
     matched_rules: Vec<&'a CompiledSecurityRule>,
+    observations: Vec<&'a CompiledEnvironmentDetectionRule>,
 }
 
 impl SecurityRuleProfile {
@@ -572,8 +604,16 @@ impl SecurityRuleProfile {
         compiled: &mut Vec<CompiledSecurityRule>,
     ) -> Result<(), String> {
         for (rule_key, rule) in &group.rules {
-            let priority = rule.effective_priority(source)?;
-            let compiled_condition = rule.compile_match()?;
+            let mut priority = rule.effective_priority(source)?;
+            let managed_condition = rule
+                .managed
+                .as_ref()
+                .and_then(SecurityRuleManagedTarget::enforced_condition);
+            if managed_condition.is_some() {
+                priority = priority.min(MANAGED_PERMISSION_PRIORITY);
+            }
+            let condition = managed_condition.unwrap_or_else(|| rule.condition.clone());
+            let compiled_condition = compile_security_event_match(&condition)?;
             compiled.push(CompiledSecurityRule {
                 rule_id: format!("{namespace}.rules.{rule_key}"),
                 provider: provider.to_string(),
@@ -583,7 +623,7 @@ impl SecurityRuleProfile {
                 enabled: rule.enabled,
                 name: rule.name.clone(),
                 action: rule.action,
-                condition: rule.condition.clone(),
+                condition,
                 compiled_condition,
                 detection_level: rule.detection_level,
                 priority,
@@ -593,93 +633,6 @@ impl SecurityRuleProfile {
             });
         }
         Ok(())
-    }
-}
-
-impl SecurityRuleSet {
-    pub fn new(mut rules: Vec<CompiledSecurityRule>) -> Self {
-        rules.sort_by(|left, right| {
-            left.priority
-                .cmp(&right.priority)
-                .then_with(|| left.rule_id.cmp(&right.rule_id))
-        });
-        Self { rules }
-    }
-
-    pub fn compile_profile(profile: &SecurityRuleProfile, source: SecurityRuleSource) -> Result<Self, String> {
-        profile.compile(source).map(Self::new)
-    }
-
-    pub fn rules(&self) -> &[CompiledSecurityRule] {
-        &self.rules
-    }
-
-    pub fn evaluate<S>(&self, subject: &S) -> Result<SecurityRuleEvaluation<'_>, String>
-    where
-        S: PolicySubject + ?Sized,
-    {
-        let mut matched_rules = Vec::new();
-        for rule in &self.rules {
-            if !rule.enabled {
-                continue;
-            }
-            if rule.matches_security_event(subject)? {
-                matched_rules.push(rule);
-            }
-        }
-        Ok(SecurityRuleEvaluation { matched_rules })
-    }
-}
-
-impl<'a> SecurityRuleEvaluation<'a> {
-    pub fn matched_rules(&self) -> &[&'a CompiledSecurityRule] {
-        &self.matched_rules
-    }
-
-    pub fn detections(&self) -> Vec<&'a CompiledSecurityRule> {
-        self.matched_rules
-            .iter()
-            .copied()
-            .filter(|rule| rule.detection_level.is_some())
-            .collect()
-    }
-
-    pub fn rules_for_action(&self, action: SecurityRuleAction) -> Vec<&'a CompiledSecurityRule> {
-        self.matched_rules
-            .iter()
-            .copied()
-            .filter(|rule| rule.action == action)
-            .collect()
-    }
-
-    pub fn preprocess_rules(&self) -> Vec<&'a CompiledSecurityRule> {
-        self.matched_rules
-            .iter()
-            .copied()
-            .filter(|rule| {
-                matches!(
-                    rule.action,
-                    SecurityRuleAction::Preprocess | SecurityRuleAction::Rewrite
-                )
-            })
-            .collect()
-    }
-
-    pub fn postprocess_rules(&self) -> Vec<&'a CompiledSecurityRule> {
-        self.rules_for_action(SecurityRuleAction::Postprocess)
-    }
-
-    pub fn enforcement_rules(&self) -> Vec<&'a CompiledSecurityRule> {
-        self.matched_rules
-            .iter()
-            .copied()
-            .filter(|rule| {
-                matches!(
-                    rule.action,
-                    SecurityRuleAction::Allow | SecurityRuleAction::Ask | SecurityRuleAction::Block
-                )
-            })
-            .collect::<Vec<_>>()
     }
 }
 
@@ -888,6 +841,11 @@ fn track_managed_target(
 
 pub fn validate_security_event_match(condition: &str) -> Result<(), String> {
     validate_condition_with(condition, validate_security_event_field)
+}
+
+/// JSON string escaping is the literal syntax of our persisted CEL conditions.
+pub fn condition_string(value: &str) -> String {
+    serde_json::to_string(value).expect("string serialization cannot fail")
 }
 
 pub fn compile_security_event_match(condition: &str) -> Result<CompiledCondition, String> {

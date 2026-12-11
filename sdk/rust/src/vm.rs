@@ -3,8 +3,9 @@ use std::time::Duration;
 
 use tokio::sync::OnceCell;
 
-use crate::client::Client;
+use crate::client::{prepare_fork, prepare_start, Client};
 use crate::resources::{Container, Files, Ports, Stats, VmNetworks};
+use crate::transport::CallOptions;
 use crate::{models, operations as api, Error, Result, VmSelector};
 
 mod queries;
@@ -153,6 +154,116 @@ impl VM {
         .await
     }
 
+    /// List the MCP servers reported by the running VM.
+    pub async fn mcps(&self) -> Result<models::VmMcpServersResponse> {
+        let input = api::ListVmMcpsParams {
+            id: self.resolve().await?,
+        };
+        let result = api::list_vm_mcps(&self.client.transport, &input, self.client.options).await?;
+        if result.vm_id != input.id {
+            return Err(Error::InvalidResponse("sandbox MCP inventory identity changed"));
+        }
+        Ok(result)
+    }
+
+    /// List definitions reported by one of the running VM's MCP servers.
+    pub async fn mcp_tools(&self, server_id: &str) -> Result<models::VmMcpToolsResponse> {
+        self.list_mcp_tools(server_id, None).await
+    }
+
+    /// Find live tool definitions by name or description in one MCP server.
+    pub async fn search_mcp_tools(&self, server_id: &str, search: &str) -> Result<models::VmMcpToolsResponse> {
+        self.list_mcp_tools(server_id, Some(search)).await
+    }
+
+    async fn list_mcp_tools(&self, server_id: &str, search: Option<&str>) -> Result<models::VmMcpToolsResponse> {
+        let input = api::ListVmMcpToolsParams {
+            id: self.resolve().await?,
+            server_id: server_id.to_owned(),
+            search: search.map(str::to_owned),
+        };
+        let result = api::list_vm_mcp_tools(&self.client.transport, &input, self.client.options).await?;
+        if result.vm_id != input.id || result.server_id != input.server_id {
+            return Err(Error::InvalidResponse("sandbox MCP inventory identity changed"));
+        }
+        Ok(result)
+    }
+
+    /// Refresh discovery for one of this sandbox's applied MCP servers.
+    pub async fn refresh_mcp_server(&self, server_id: &str) -> Result<models::VmMcpRefreshResponse> {
+        let input = api::RefreshVmMcpServerParams {
+            id: self.resolve().await?,
+            server_id: server_id.to_owned(),
+        };
+        let result = api::refresh_vm_mcp_server(&self.client.transport, &input, self.client.options).await?;
+        if result.vm_id != input.id || result.server_id != input.server_id {
+            return Err(Error::InvalidResponse("sandbox MCP refresh identity changed"));
+        }
+        Ok(result)
+    }
+
+    /// Call a tool by its original name using this sandbox's MCP policy.
+    pub async fn call_mcp_tool(
+        &self,
+        server_id: &str,
+        tool_id: &str,
+        arguments: models::Value,
+    ) -> Result<models::Value> {
+        let input = api::CallVmMcpToolParams {
+            id: self.resolve().await?,
+            server_id: server_id.to_owned(),
+            tool_id: tool_id.to_owned(),
+            body: arguments,
+        };
+        api::call_vm_mcp_tool(&self.client.transport, &input, self.client.options).await
+    }
+
+    /// List skills from the acknowledged boot revision of the running VM.
+    pub async fn skills(
+        &self,
+        query: models::environments::EnvironmentSkillListQuery,
+    ) -> Result<models::VmSkillListResponse> {
+        let input = api::ListVmSkillsParams {
+            id: self.resolve().await?,
+            revision_id: query.revision_id,
+            search: query.search,
+            after: query.after,
+            limit: query.limit.map(u32::from),
+        };
+        let result = api::list_vm_skills(&self.client.transport, &input, self.client.options).await?;
+        if result.vm_id != input.id
+            || input.revision_id.as_ref().is_some_and(|expected| {
+                result
+                    .revision
+                    .as_ref()
+                    .is_none_or(|revision| revision.revision_id != *expected)
+            })
+        {
+            return Err(Error::InvalidResponse("sandbox skill revision identity changed"));
+        }
+        Ok(result)
+    }
+
+    /// Read the complete pinned file dictionary for a skill in the running VM.
+    pub async fn skill(&self, skill_id: &str, revision_id: Option<&str>) -> Result<models::VmSkillDetailResponse> {
+        let input = api::GetVmSkillParams {
+            id: self.resolve().await?,
+            skill_id: skill_id.into(),
+            revision_id: revision_id.map(str::to_owned),
+        };
+        let result = api::get_vm_skill(&self.client.transport, &input, self.client.options).await?;
+        let skill = &result.skill;
+        if result.vm_id != input.id
+            || revision_id.is_some_and(|expected| skill.revision.revision_id != expected)
+            || skill.selection.id != skill_id
+            || skill.metadata.id != skill_id
+            || skill.selection.version != skill.metadata.version
+        {
+            return Err(Error::InvalidResponse("sandbox skill identity changed"));
+        }
+        Ok(result)
+    }
+
     pub async fn exec(&self, command: &str, timeout_secs: Option<u64>) -> Result<models::ExecResponse> {
         let params = api::ExecVmParams {
             id: self.resolve().await?,
@@ -170,13 +281,19 @@ impl VM {
         .await
     }
 
+    async fn start_plan(&self) -> Result<(String, models::VmStartRequest, CallOptions)> {
+        let id = self.resolve().await?;
+        let mut body = models::VmStartRequest::default();
+        let options = prepare_start(&self.client.transport, &id, &mut body, self.client.options).await?;
+        Ok((id, body, options))
+    }
+
     pub async fn start(&self) -> Result<models::ProvisionResponse> {
+        let (id, body, options) = self.start_plan().await?;
         api::start_vm(
             &self.client.transport,
-            &api::StartVmParams {
-                id: self.resolve().await?,
-            },
-            self.client.create_options(),
+            &api::StartVmParams { id, body: Some(body) },
+            options,
         )
         .await
     }
@@ -204,12 +321,11 @@ impl VM {
     }
 
     pub async fn resume(&self) -> Result<models::ProvisionResponse> {
+        let (id, body, options) = self.start_plan().await?;
         api::resume_vm(
             &self.client.transport,
-            &api::ResumeVmParams {
-                id: self.resolve().await?,
-            },
-            self.client.create_options(),
+            &api::ResumeVmParams { id, body: Some(body) },
+            options,
         )
         .await
     }
@@ -231,24 +347,29 @@ impl VM {
         description: Option<String>,
         labels: Option<std::collections::HashMap<String, String>>,
     ) -> Result<Self> {
-        let params = api::ForkVmParams {
-            id: self.resolve().await?,
-            body: models::ForkRequest {
-                name: name.into(),
-                description,
-                labels,
-            },
+        let id = self.resolve().await?;
+        let mut body = models::ForkRequest {
+            name: name.into(),
+            description,
+            labels,
+            expected: None,
         };
-        let result = api::fork_vm(&self.client.transport, &params, self.client.options).await?;
-        Self::created(
-            self.client.clone(),
-            result.id,
-            result.name,
+        prepare_fork(&self.client.transport, &id, &mut body, self.client.options).await?;
+        let has_container = if body
+            .expected
+            .as_ref()
+            .is_some_and(|selected| selected.environment.is_some())
+        {
+            None
+        } else {
             self.identity
                 .port_target
                 .get()
-                .map(|target| *target == models::ExposureTarget::Container),
-        )
+                .map(|target| *target == models::ExposureTarget::Container)
+        };
+        let params = api::ForkVmParams { id, body };
+        let result = api::fork_vm(&self.client.transport, &params, self.client.options).await?;
+        Self::created(self.client.clone(), result.id, result.name, has_container)
     }
 
     pub async fn persist(&self, name: &str) -> Result<models::PersistResponse> {

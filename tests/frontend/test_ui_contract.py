@@ -33,13 +33,15 @@ def test_frontend_uses_current_route_vocabulary_not_retired_policy_vm_terms() ->
     assert "build {__BUILD_TS__}" not in combined
 
 
-def test_settings_page_hosts_service_wide_plugins_and_mcp() -> None:
+def test_settings_page_opens_environment_scoped_mcp_configuration() -> None:
     source = read("lib/components/shell/SettingsPage.svelte")
 
     assert "{ key: 'plugins', label: 'Plugins'" in source
-    assert "{ key: 'mcp', label: 'MCP'" in source
+    assert "{ key: 'environments', label: 'Environments'" in source
     assert "<PluginSection />" in source
-    assert "<McpSection />" in source
+    assert "<EnvironmentPicker" in source
+    assert "<EnvironmentEditor" in source
+    assert "McpSection" not in source
 
 
 def test_detail_panes_render_one_canonical_payload_view_without_preview_duplicates() -> None:
@@ -63,7 +65,8 @@ def test_ui_chrome_uses_semantic_tokens_not_raw_status_colors() -> None:
         read("lib/components/shell/Toolbar.svelte"),
         read("lib/components/shell/NewTabPage.svelte"),
         read("lib/components/settings/PluginSection.svelte"),
-        read("lib/components/settings/McpSection.svelte"),
+        read("lib/components/shell/EnvironmentMcpPermissions.svelte"),
+        read("lib/components/views/SandboxMcpView.svelte"),
         read("lib/components/views/StatsView.svelte"),
     ]
     combined = "\n".join(source_files)

@@ -1,5 +1,6 @@
 """Shared service startup helper for integration tests."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -25,8 +26,8 @@ from .constants import (
     host_bin_root,
 )
 from .http_transport import Transport
+from .operator_client import OperatorServiceClient
 from .sign import sign_binary
-from .uds_client import UdsHttpClient
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SERVICE_BINARY = BIN_DIR / "capsem-service"
@@ -483,8 +484,11 @@ class ServiceInstance:
                 # Socket file exists -- verify server is actually accepting connections
                 probe = Transport(socket_path=str(self.uds_path))
                 try:
-                    probe.request("GET", "/vms/list", timeout=2)
-                    return
+                    status, _, body = probe.request("GET", "/version", timeout=2)
+                    version = json.loads(body)
+                    if (status == 200 and isinstance(version, dict) and set(version) == {"version"}
+                            and isinstance(version["version"], str) and version["version"]):
+                        return
                 except Exception:
                     pass
                 finally:
@@ -502,8 +506,8 @@ class ServiceInstance:
         raise RuntimeError(f"capsem-service failed to accept connections within 15s{state}")
 
     def client(self):
-        return UdsHttpClient(
-            self.uds_path,
+        return OperatorServiceClient(
+            self.tmp_dir,
             before_vm_delete=self._preserve_failure_evidence_before_delete,
         )
 

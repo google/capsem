@@ -74,8 +74,8 @@ def test_cli_gateway_authentication_never_falls_back_to_live_service() -> None:
             missing = command(service, "list", "--quiet")
             assert missing.returncode != 0
             assert b"gateway token unavailable" in missing.stderr, missing.stderr
-            # The same service remains reachable: an empty success would be a fallback.
-            assert service.client().get("/vms/list")["sandboxes"] == []
+            # The original authenticated client can still reach the same gateway.
+            assert client.get("/vms/list")["sandboxes"] == []
         finally:
             token_path.touch(mode=0o600)
             token_path.write_bytes(token_bytes)

@@ -108,7 +108,7 @@ def test_debian_package_owns_immediate_vm_device_access() -> None:
     rules = (LINUX / "99-capsem-vm-devices.rules").read_text(encoding="utf-8")
 
     assert 'embed_pkg_script install-vm-device-access "$WORK_DIR/deb/DEBIAN/postinst"' in repack
-    assert 'for dependency in libxdo3 acl kmod udev; do' in repack
+    assert 'for dependency in libxdo3 acl kmod udev libayatana-appindicator3-1; do' in repack
     assert 'capsem_install_vm_device_access "$TARGET_USER"' in postinstall
     assert 'MODE="0666"' not in helper
     assert 'target_uid=$(id -u "$target_user")' in helper

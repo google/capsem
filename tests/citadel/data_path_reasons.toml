@@ -1,6 +1,8 @@
 # Exact reviewed source uses. Additions/growth require a concrete documented contract.
 # Retired event hashes, internal JSON cache keys and duplicate client body hashing are not approved.
 [reasons]
+environment-catalog = "Independently published skill, rule and MCP catalogs are external OCI JSON documents; the Core content owner bounds bytes before directly decoding their typed schema."
+hash-skill-content = "Published skill file manifests declare SHA-256 over exact UTF-8 content. The Core integrity owner verifies every file for consistency; this is not independent publisher authentication or a runtime event fingerprint."
 oci-and-owned-cache = "OCI platform/config documents require external JSON. The same cache owner streams current persisted JSON metadata into bounded XXH3 checks without a temporary document; neither path converts runtime binary envelopes to JSON."
 hash-mixed-oci-cache = "Fetched OCI content retains protocol-required SHA-256 verification. Repository namespace lookup uses full XXH3-128 and never authorizes cached bytes; exact lowercase current name shapes determine ownership."
 http = "The public OpenAPI HTTP API and its generated SDK use JSON request/response documents; conversion belongs at this boundary, never in binary forwarding."
@@ -12,6 +14,8 @@ benchmark = "The benchmark collector subprocess contract and persisted benchmark
 config = "User and corporate configuration tooling exposes schema, lint, metadata and settings documents as JSON for its public configuration interfaces."
 durable = "Existing persisted management records, receipt files and replay inputs use JSON; changing them requires an explicit current format and regeneration of owned fixtures, not an internal transport shortcut."
 credentials = "OAuth/OIDC endpoint responses and existing durable credential metadata use JSON; token verification/storage compatibility requires preserving their specified shapes."
+launch-controls = "The host-owned, bounded options.json document is the persisted Python workload-launcher contract. It carries approved startup, pinned HTTPS repositories, OCI options and qualified environment/session/generation metadata. Cold rebind validates the retained revision and rebuilds those controls."
+sandbox-mcp-launcher = "The existing guest workload launcher consumes one bounded length-prefixed JSON setup record on stdin before starting an approved OCI workload MCP executable. The host encodes it once for the boot definition. Subsequent MCP stdio bytes pass through framed exec unchanged."
 container = "OCI runtime configuration and seccomp profile documents consumed by runc are JSON; this is the external container-runtime format."
 forensic = "Security rule definitions and forensic records have existing JSON export/storage contracts; archive transport stays binary and must not hash or size their JSON envelope."
 db-json = "Existing columnar query results, externally exposed forensic records and SQL-query tools use JSON. The DB-to-ledger query adapter still parses that historical result format; this is existing representation debt, not approval for new internal JSON round trips. Query cache keys are typed, and DB freshness stays DB-owned."
@@ -22,7 +26,8 @@ hash-oci = "OCI blob, manifest and configuration identities are SHA-256 content 
 hash-archive = "Storage owners use XXH3-128 for current archive corruption checks, body-index span identities, deduplication and WARC block digests. Obsolete formats are refused, owned fixtures are regenerated, and no producer event commitment is justified by this storage contract."
 hash-oauth = "OAuth PKCE S256 challenges and OIDC identity validation require SHA-256 by the external authentication protocol."
 hash-identity = "A stable bounded name or protocol identity is derived from existing path/configuration bytes for reuse across processes and restarts; this is compatibility, not event tamper proof."
-hash-capability = "The managed-session capability digest is compared with a presented secret capability at the service boundary; retaining only its digest avoids storing that secret as authority."
+hash-ledger-predecessor = "Preinstall and the ledger writer compare the SQLite declarations to the published 0.7.2 schema before taking the in-place transition. The digest covers schema only and is never computed per event."
+hash-capability = "Managed-session and delegated-agent capability digests are compared with a presented secret at the service boundary. Each binds the public identity and a distinct trusted purpose domain; retaining only the digest avoids retaining the secret as authority. The managed-session durable preimage remains unchanged."
 hash-credential-ref = "A credential correlation identifier must be stable without exposing the raw credential to logs and telemetry; its digest is a redacted identity, not proof of event integrity."
 hash-tool-definition = "Approved MCP tool definitions are pinned with persisted BLAKE3 digests. Discovery compares them to reject changed descriptions/input schemas under the same tool name; this is a trusted security-policy reference, not a non-security cache key."
 hash-policy = "Policy snapshots and provisioned corporate config expose persistent content identities so reload, audit and version decisions refer to exact configured bytes."
@@ -38,10 +43,11 @@ mcp-memory = "The external MCP JSON-RPC contract already owns serde_json::Value 
 forensic-mcp = "The security engine serializes existing durable rule/event forensic records and parses external MCP request/response previews into typed CEL facts. It does not encode internal binary forwarding or compute JSON envelope sizes."
 forensic-oracle = "The logger counter oracle reads persisted provider usage and forensic JSON records through its DB owner to independently compare committed counters; it is not an event transport or an encoded-size admission check."
 metric-fixture = "The opt-in mock collector exposes a bounded normalized summary as its test HTTP JSON response. Original OTLP ingestion remains protobuf through the production admission owner; raw payloads and headers are never converted to JSON."
+plugin-settings = "The authenticated plugin settings HTTP view projects fields from typed, descriptor-approved configuration onto its bounded public JSON response; it does not serialize VM event payloads or determine enforcement."
 mock-readiness = "The doctor launcher reads the mock-server subprocess's existing stdout JSON readiness record to verify its service identity and obtain its listening URL. This preserves the diagnostic subprocess format."
 
 [sources."crates/capsem/src/client/gateway.rs"]
-json = { count = 5, reason = "http" }
+json = { count = 11, reason = "http" }
 
 [sources."crates/capsem/src/client.rs"]
 json = { count = 3, reason = "http" }
@@ -56,7 +62,7 @@ json = { count = 4, reason = "mock-readiness" }
 json = { count = 1, reason = "http" }
 
 [sources."crates/capsem/src/main.rs"]
-json = { count = 43, reason = "http" }
+json = { count = 29, reason = "http" }
 
 [sources."crates/capsem/src/network_commands.rs"]
 json = { count = 1, reason = "http" }
@@ -84,7 +90,7 @@ json = { count = 25, reason = "release" }
 hash = { count = 6, reason = "hash-asset" }
 
 [sources."crates/capsem-admin/src/assets_channel_render.rs"]
-json = { count = 66, reason = "release" }
+json = { count = 64, reason = "release" }
 hash = { count = 4, reason = "hash-asset" }
 
 [sources."crates/capsem-admin/src/assets_channel_validation.rs"]
@@ -101,10 +107,17 @@ hash = { count = 1, reason = "hash-policy" }
 json = { count = 4, reason = "release" }
 
 [sources."crates/capsem-admin/src/main.rs"]
-json = { count = 77, reason = "release" }
+json = { count = 76, reason = "release" }
 hash = { count = 1, reason = "hash-asset" }
 
+# Validate the complete release graph and preserve untouched package and runtime
+# records, including optional fields, during catalog edits.
+[sources."crates/capsem-admin/src/manifest_command.rs"]
+json = { count = 9, reason = "release" }
+
 [sources."crates/capsem-admin/src/package_inspection.rs"]
+# Decode the published host SPDX document to bind packaged paths to checksums.
+json = { count = 2, reason = "release" }
 hash = { count = 7, reason = "hash-mixed-package" }
 
 [sources."crates/capsem-admin/src/release_graph.rs"]
@@ -114,7 +127,19 @@ hash = { count = 4, reason = "hash-asset" }
 json = { count = 1, reason = "logging" }
 
 [sources."crates/capsem-agent/src/mcp_server.rs"]
+# Borrow external ID tokens without materializing params; emit local JSON-RPC
+# refusal errors before forwarding, and preserve IDs in disconnect responses.
+json = { count = 11, reason = "mcp" }
+
+[sources."crates/capsem-proto/src/mcp_contracts/json_rpc_wire.rs"]
+# External JSON-RPC: borrow only correlation for byte admission, serialize
+# application content once, and append the validated ID in its own allowance.
 json = { count = 5, reason = "mcp" }
+
+[sources."crates/capsem-mcp-aggregator/src/server_manager/http_response.rs"]
+# A standard MCP error identifies a locally generated transport refusal;
+# no result envelope or success-body transformation is introduced.
+json = { count = 2, reason = "mcp" }
 
 [sources."crates/capsem-api/src/diagnostics.rs"]
 json = { count = 1, reason = "http" }
@@ -126,7 +151,8 @@ json = { count = 2, reason = "http" }
 json = { count = 3, reason = "http" }
 
 [sources."crates/capsem-api/src/mcp.rs"]
-json = { count = 2, reason = "http" }
+# The HTTP inventory carries each MCP tool's native schema and annotations for inspection.
+json = { count = 3, reason = "http" }
 
 [sources."crates/capsem-api/src/networks.rs"]
 json = { count = 1, reason = "http" }
@@ -154,10 +180,13 @@ json = { count = 2, reason = "release" }
 hash = { count = 1, reason = "hash-asset" }
 
 [sources."crates/capsem-assets/src/asset_manager.rs"]
-json = { count = 49, reason = "release" }
+json = { count = 5, reason = "release" }
 hash = { count = 1, reason = "hash-asset" }
 
 [sources."crates/capsem-assets/src/manifest_compat.rs"]
+json = { count = 1, reason = "release" }
+
+[sources."crates/capsem-assets/src/catalogs.rs"]
 json = { count = 1, reason = "release" }
 
 [sources."crates/capsem-assets/src/oci/cache/removal/journal.rs"]
@@ -168,7 +197,8 @@ hash = { count = 2, reason = "hash-removal-journal" }
 hash = { count = 2, reason = "hash-mixed-oci-cache" }
 
 [sources."crates/capsem-assets/src/oci/catalog.rs"]
-json = { count = 1, reason = "oci" }
+# Decode catalog content and the OCI image software version metadata.
+json = { count = 2, reason = "oci" }
 
 [sources."crates/capsem-assets/src/oci/identity.rs"]
 hash = { count = 1, reason = "hash-identity" }
@@ -195,7 +225,7 @@ json = { count = 1, reason = "benchmark" }
 json = { count = 1, reason = "benchmark" }
 
 [sources."crates/capsem-bench/src/main.rs"]
-json = { count = 10, reason = "benchmark" }
+json = { count = 11, reason = "benchmark" }
 
 [sources."crates/capsem-bench/src/ping.rs"]
 json = { count = 8, reason = "benchmark" }
@@ -240,10 +270,10 @@ json = { count = 3, reason = "durable" }
 json = { count = 8, reason = "container" }
 
 [sources."crates/capsem-core/src/container/stage.rs"]
-json = { count = 16, reason = "container" }
+json = { count = 20, reason = "launch-controls" }
 
 [sources."crates/capsem-core/src/container/workspace_owner.rs"]
-json = { count = 4, reason = "container" }
+json = { count = 5, reason = "launch-controls" }
 
 [sources."crates/capsem-core/src/container.rs"]
 json = { count = 2, reason = "container" }
@@ -259,7 +289,7 @@ hash = { count = 1, reason = "hash-capability" }
 
 [sources."crates/capsem-core/src/managed_sessions.rs"]
 json = { count = 2, reason = "durable" }
-hash = { count = 3, reason = "hash-capability" }
+hash = { count = 5, reason = "hash-capability" }
 
 [sources."crates/capsem-core/src/mcp/builtin_tools/upstream.rs"]
 json = { count = 1, reason = "mcp" }
@@ -268,7 +298,7 @@ json = { count = 1, reason = "mcp" }
 json = { count = 13, reason = "mcp" }
 
 [sources."crates/capsem-core/src/mcp/mod.rs"]
-json = { count = 4, reason = "mcp" }
+json = { count = 2, reason = "mcp" }
 hash = { count = 1, reason = "hash-tool-definition" }
 
 [sources."crates/capsem-core/src/net/ai_traffic/events.rs"]
@@ -296,13 +326,10 @@ json = { count = 8, reason = "provider" }
 json = { count = 25, reason = "provider" }
 
 [sources."crates/capsem-core/src/net/mitm_proxy/mcp_frame/wire.rs"]
-json = { count = 7, reason = "mcp" }
+json = { count = 5, reason = "mcp" }
 
 [sources."crates/capsem-core/src/net/mitm_proxy/mcp_frame.rs"]
 json = { count = 14, reason = "mcp" }
-
-[sources."crates/capsem-core/src/net/mitm_proxy/mcp_http.rs"]
-json = { count = 1, reason = "provider" }
 
 [sources."crates/capsem-core/src/net/mitm_proxy/mcp_observe.rs"]
 json = { count = 11, reason = "mcp" }
@@ -333,14 +360,16 @@ hash = { count = 4, reason = "hash-policy" }
 json = { count = 5, reason = "config" }
 
 [sources."crates/capsem-core/src/net/policy_config/settings_policy.rs"]
-json = { count = 1, reason = "config" }
 hash = { count = 1, reason = "hash-policy" }
 
 [sources."crates/capsem-core/src/security_engine/forensics.rs"]
 json = { count = 14, reason = "forensic" }
 
 [sources."crates/capsem-core/src/security_engine/mod.rs"]
-json = { count = 11, reason = "forensic-mcp" }
+json = { count = 5, reason = "forensic-mcp" }
+
+[sources."crates/capsem-core/src/security_engine/mcp_event.rs"]
+json = { count = 6, reason = "forensic-mcp" }
 
 [sources."crates/capsem-core/src/service_uds.rs"]
 json = { count = 10, reason = "http" }
@@ -404,7 +433,7 @@ hash = { count = 1, reason = "hash-identity" }
 hash = { count = 1, reason = "hash-asset" }
 
 [sources."crates/capsem-gateway/src/auth.rs"]
-json = { count = 6, reason = "http" }
+json = { count = 8, reason = "http" }
 
 [sources."crates/capsem-gateway/src/main.rs"]
 json = { count = 2, reason = "http" }
@@ -441,7 +470,7 @@ json = { count = 1, reason = "db-json" }
 hash = { count = 1, reason = "hash-archive" }
 
 [sources."crates/capsem-logger/src/db/host.rs"]
-json = { count = 3, reason = "db-json" }
+json = { count = 5, reason = "db-json" }
 
 [sources."crates/capsem-logger/src/db/warc_export.rs"]
 json = { count = 2, reason = "db-json" }
@@ -470,8 +499,11 @@ json = { count = 2, reason = "db-json" }
 [sources."crates/capsem-logger/src/schema.rs"]
 hash = { count = 1, reason = "hash-identity" }
 
-[sources."crates/capsem-logger/src/writer/bodies.rs"]
-hash = { count = 1, reason = "hash-archive" }
+[sources."crates/capsem-logger/src/schema/v072.rs"]
+hash = { count = 1, reason = "hash-ledger-predecessor" }
+
+[sources."crates/capsem-logger/src/writer/bodies/staging.rs"]
+hash = { count = 2, reason = "hash-archive" }
 
 [sources."crates/capsem-logger/src/writer/model_rows.rs"]
 json = { count = 1, reason = "db-json" }
@@ -481,7 +513,9 @@ hash = { count = 3, reason = "hash-model-item" }
 json = { count = 3, reason = "mcp" }
 
 [sources."crates/capsem-mcp-aggregator/src/server_manager.rs"]
-json = { count = 18, reason = "mcp" }
+# Parse the admitted external MCP JSON-RPC bytes explicitly, replacing the
+# unbounded reqwest Response::json collector (not an internal JSON envelope).
+json = { count = 13, reason = "mcp" }
 
 [sources."crates/capsem-mcp-builtin/src/main.rs"]
 json = { count = 6, reason = "mcp" }
@@ -496,7 +530,11 @@ json = { count = 9, reason = "benchmark" }
 json = { count = 2, reason = "benchmark" }
 
 [sources."crates/capsem-mock-server/src/main.rs"]
-json = { count = 46, reason = "benchmark" }
+json = { count = 39, reason = "benchmark" }
+
+# Existing external MCP fixture encoding moved from main into its owner.
+[sources."crates/capsem-mock-server/src/mcp.rs"]
+json = { count = 8, reason = "benchmark" }
 
 [sources."crates/capsem-mock-server/src/google.rs"]
 json = { count = 7, reason = "benchmark" }
@@ -534,6 +572,9 @@ json = { count = 5, reason = "forensic" }
 [sources."crates/capsem-proto/src/ipc.rs"]
 json = { count = 2, reason = "mcp" }
 
+[sources."crates/capsem-proto/src/framing.rs"]
+json = { count = 1, reason = "mcp" }
+
 [sources."crates/capsem-proto/src/mcp_aggregator.rs"]
 json = { count = 8, reason = "mcp" }
 
@@ -541,7 +582,7 @@ json = { count = 8, reason = "mcp" }
 json = { count = 4, reason = "mcp" }
 
 [sources."crates/capsem-proto/src/mcp_contracts.rs"]
-json = { count = 14, reason = "mcp" }
+json = { count = 17, reason = "mcp" }
 
 [sources."crates/capsem-service/src/api.rs"]
 json = { count = 3, reason = "http" }
@@ -585,9 +626,6 @@ json = { count = 12, reason = "http" }
 [sources."crates/capsem-service/src/main.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."crates/capsem-service/src/mcp_routes.rs"]
-json = { count = 9, reason = "http" }
-
 [sources."crates/capsem-service/src/network_routes.rs"]
 json = { count = 3, reason = "http" }
 
@@ -610,7 +648,7 @@ json = { count = 2, reason = "http" }
 json = { count = 2, reason = "http" }
 
 [sources."crates/capsem-service/src/settings_routes.rs"]
-json = { count = 17, reason = "http" }
+json = { count = 16, reason = "http" }
 
 [sources."crates/capsem-service/src/startup.rs"]
 json = { count = 2, reason = "http" }
@@ -650,9 +688,6 @@ json = { count = 2, reason = "http" }
 json = { count = 1, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/authorize_google_connection.rs"]
-json = { count = 2, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/call_mcp_tool.rs"]
 json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/cancel_connection_authorization.rs"]
@@ -718,12 +753,6 @@ json = { count = 1, reason = "http" }
 [sources."sdk/rust/src/operations/generated/get_hypervisor_logs.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."sdk/rust/src/operations/generated/get_mcp_default.rs"]
-json = { count = 1, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/get_mcp_info.rs"]
-json = { count = 1, reason = "http" }
-
 [sources."sdk/rust/src/operations/generated/get_network.rs"]
 json = { count = 1, reason = "http" }
 
@@ -778,12 +807,6 @@ json = { count = 1, reason = "http" }
 [sources."sdk/rust/src/operations/generated/list_images.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."sdk/rust/src/operations/generated/list_mcp_servers.rs"]
-json = { count = 1, reason = "http" }
-
-[sources."sdk/rust/src/operations/generated/list_mcp_tools.rs"]
-json = { count = 1, reason = "http" }
-
 [sources."sdk/rust/src/operations/generated/list_networks.rs"]
 json = { count = 1, reason = "http" }
 
@@ -811,14 +834,11 @@ json = { count = 2, reason = "http" }
 [sources."sdk/rust/src/operations/generated/purge_vms.rs"]
 json = { count = 2, reason = "http" }
 
-[sources."sdk/rust/src/operations/generated/refresh_mcp_server.rs"]
-json = { count = 1, reason = "http" }
-
 [sources."sdk/rust/src/operations/generated/restart_hypervisor.rs"]
 json = { count = 1, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/resume_vm.rs"]
-json = { count = 1, reason = "http" }
+json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/revoke_session_credential_grant.rs"]
 json = { count = 1, reason = "http" }
@@ -830,7 +850,7 @@ json = { count = 1, reason = "http" }
 json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/start_vm.rs"]
-json = { count = 1, reason = "http" }
+json = { count = 2, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/stop_proxy.rs"]
 json = { count = 2, reason = "http" }
@@ -896,3 +916,162 @@ json = { count = 1, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/resolve_security_ask.rs"]
 json = { count = 2, reason = "http" }
+
+[sources."crates/capsem-config/src/security_rule_profile.rs"]
+json = { count = 1, reason = "config" }
+
+[sources."sdk/rust/src/operations/generated/create_agent_access.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/revoke_agent_access.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."crates/capsem-logger/src/writer/environment_purges/rewrite/payloads.rs"]
+hash = { count = 1, reason = "hash-archive" }
+
+[sources."crates/capsem-core/src/environment/catalog_contents.rs"]
+json = { count = 1, reason = "environment-catalog" }
+hash = { count = 1, reason = "hash-skill-content" }
+
+[sources."crates/capsem-core/src/environment/mcp_launch.rs"]
+json = { count = 1, reason = "sandbox-mcp-launcher" }
+
+[sources."crates/capsem-mcp-aggregator/src/server_manager/http_pending.rs"]
+# Three borrowed external fields distinguish responses from server requests;
+# one typed decode correlates IDs without allocating a second payload tree.
+json = { count = 4, reason = "mcp" }
+
+[sources."sdk/rust/src/operations/generated/get_environment_info.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_environment_skill.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_environment_skills.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_catalog_rule.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_catalog_rules.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_catalog_mcp.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_catalog_mcps.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_catalog_skill.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_catalog_skills.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_vm_skill.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_vm_skills.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_vm_mcps.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_vm_mcp_tools.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/create_environment.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."crates/capsem-assets/src/asset_manager/release_graph.rs"]
+# Existing public release graph conversion moved intact from asset_manager.
+json = { count = 44, reason = "release" }
+
+[sources."sdk/rust/src/operations/generated/change_environment.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."crates/capsem/src/request_commands.rs"]
+json = { count = 3, reason = "http" }
+
+[sources."crates/capsem-core/src/container/workspace_owner/relaunch.rs"]
+json = { count = 6, reason = "launch-controls" }
+
+[sources."crates/capsem-gateway/src/events.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."crates/capsem-gateway/src/proxy/readiness.rs"]
+json = { count = 9, reason = "http" }
+
+[sources."crates/capsem-service/src/environment_routes/application.rs"]
+json = { count = 2, reason = "hash-policy" }
+hash = { count = 1, reason = "hash-policy" }
+
+[sources."crates/capsem-service/src/environment_routes/plugins.rs"]
+json = { count = 4, reason = "plugin-settings" }
+
+[sources."crates/capsem-service/src/vm_lifecycle/resume.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_environment_readiness.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_environment_revision.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_request_info.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_vm_readiness.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_environment_plugins.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_environment_revisions.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_environment_rules.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_environments.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_new_environment_plugins.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_requests.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/resolve_request.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/validate_environment_toml.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."crates/capsem-mcp-aggregator/src/server_manager/discovery.rs"]
+# Keep the external tool schemas and prompt arguments. Account for each upstream page before publishing a bounded catalog.
+json = { count = 5, reason = "mcp" }
+
+[sources."crates/capsem-mcp-aggregator/src/server_manager/http_client.rs"]
+# Decode the admitted external JSON-RPC message under the MCP transport limit.
+json = { count = 1, reason = "mcp" }
+
+[sources."crates/capsem-service/src/mcp_routes/scoped.rs"]
+# Accept native tool arguments and return the exact upstream JSON-RPC envelope at the HTTP boundary.
+json = { count = 2, reason = "mcp" }
+
+[sources."sdk/rust/src/operations/generated/apply_environment.rs"]
+# Send the typed apply or preview request and decode its matching response.
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/call_vm_mcp_tool.rs"]
+# Encode the tool arguments and decode the sandbox-owned MCP envelope.
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/promote_environment.rs"]
+# Send the typed promotion request and decode its application response.
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/refresh_vm_mcp_server.rs"]
+# Decode the selected sandbox, generation and server identity returned by refresh.
+json = { count = 1, reason = "http" }

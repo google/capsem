@@ -30,7 +30,7 @@
 "crates/capsem-core/src/hypervisor/kvm/virtio_blk/fd_util.rs" = "380483007d81c4751ff3e79c5867ee4688a7e3a5ecdd11ee5be91235a85cd1c2"
 "crates/capsem-core/src/hypervisor/kvm/virtio_console.rs" = "b0a92055b6ed9190b992f25a16b92b2aa0242b3c4be245d474410b0b2fa6cdeb"
 "crates/capsem-core/src/hypervisor/kvm/virtio_fs/mod.rs" = "f3ce99ec68343009ffcab5ba74802fc3527361ee646109157d9ad55f443976be"
-"crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_dir.rs" = "d1609f82667342a7f591030a22432f431c11cf6b5d6d20c065d6950ad2a4701d"
+"crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_dir.rs" = "a6950ff9c9df082771eb48ff25f4af4c4a104ae1cb646fbf96bb82b67bd260ad"
 "crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_file.rs" = "9f99917b8f9e273f2de49df5c515f41e154cb5ba2284c7b8e74f5dd80caf4a20"
 "crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_meta.rs" = "06c982d6cbb275581389236e768d6c1e0f8ae1a6be80fd64d8fe6652a5ddb1bd"
 "crates/capsem-core/src/hypervisor/kvm/virtio_mmio.rs" = "f9797a518c8d6273151bc775f9a176a72f3b0a62e09cd4cd4fb636477b58627b"
@@ -44,6 +44,10 @@
 # Raw libc calls and extern "C" bindings inside capsem-foundation itself.
 # Key: "<path>::<call>". Each names why nix cannot express it; a call nix
 # wraps also states the nix_gap. See test_foundation_raw_calls_*.
+[foundation.raw_calls."crates/capsem-foundation/src/unix/contained.rs::syscall"]
+fingerprint = "3954c90d2705dd68aa15abc44ba9cb513961ecc037d3c9328739773ed9f4dfb5"
+reason = "Atomically publish a child under an unused destination name. nix exposes renameat2 only on GNU Linux, while the static guest uses musl."
+
 [foundation.raw_calls."crates/capsem-foundation/src/proctable.rs::proc_listallpids"]
 fingerprint = "e90559c3fbb6b172e5174c053887cfb555f9cf0c9eccd737be7993c3b6b07c1d"
 reason = "macOS libproc process enumeration; no nix wrapper exists"

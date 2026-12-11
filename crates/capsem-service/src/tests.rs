@@ -39,7 +39,6 @@ use capsem_assets::asset_manager::{
     hash_filename, host_manifest_arch, AssetEntry, AssetRelease, AssetsSection, BinariesSection, ManifestV2,
 };
 use std::sync::atomic::{AtomicU64, AtomicUsize};
-use tower::ServiceExt;
 
 mod asset_status;
 mod asset_wait;
@@ -49,6 +48,38 @@ mod policy_push;
 mod session_housekeeping_tests;
 
 pub(crate) static SETTINGS_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[test]
+fn tempdir_test_states_use_distinct_host_ledgers() {
+    let (first, first_dir) = make_test_state_with_tempdir();
+    let (second, second_dir) = make_test_state_with_tempdir();
+
+    let first_db = first.host_ledger.path().to_path_buf();
+    let second_db = second.host_ledger.path().to_path_buf();
+
+    assert!(
+        first_db.starts_with(first_dir.path()),
+        "first test database escaped its tempdir: {}",
+        first_db.display()
+    );
+    assert!(
+        second_db.starts_with(second_dir.path()),
+        "second test database escaped its tempdir: {}",
+        second_db.display()
+    );
+    assert_ne!(
+        first_db, second_db,
+        "independent test states must not share a host ledger"
+    );
+
+    let first_owned = make_test_state();
+    let second_owned = make_test_state();
+    assert_ne!(
+        first_owned.host_ledger.path().to_path_buf(),
+        second_owned.host_ledger.path().to_path_buf(),
+        "test states that own their tempdirs must not share a host ledger"
+    );
+}
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -95,6 +126,14 @@ pub(crate) fn test_state(
     let managed = managed_routes::Runtime::open(&run_dir, Default::default()).unwrap();
     let connections =
         connection_routes::Runtime::new(run_dir.join("credentials/broker.json"), managed.grant_authority());
+    let host_ledger = test_host_ledger(&run_dir);
+    let environment_files =
+        capsem_service::environment_files::EnvironmentFiles::open(&run_dir.parent().unwrap().join("environments"))
+            .unwrap();
+    let environments = Arc::new(capsem_service::environment_revisions::EnvironmentRevisions::new(
+        Arc::new(environment_files),
+        Arc::clone(&host_ledger),
+    ));
     ServiceState {
         managed,
         connections,
@@ -121,13 +160,14 @@ pub(crate) fn test_state(
         switches: switches::Switches::in_process(),
         job_counter: AtomicU64::new(1),
         manifest: RwLock::new(manifest),
+        catalog_status: Default::default(),
         current_version: "0.0.0".into(),
         asset_reconcile: Mutex::new(AssetReconcileState::default()),
         asset_reconcile_inflight: AtomicBool::new(false),
         asset_status_path: asset_status_path_for_run_dir(&run_dir),
-        mcp_tool_cache: Mutex::new(capsem_core::mcp::load_tool_cache()),
         plugin_policy_cache: GenerationCache::new("service.plugin_policy"),
-        host_ledger: test_host_ledger(&run_dir),
+        host_ledger,
+        environments,
         host_stats: Mutex::new(Default::default()),
         last_defunct_reconcile_ms: AtomicU64::new(0),
         containers: Default::default(),
@@ -145,6 +185,7 @@ pub(crate) fn test_state(
         shutdown_lock: tokio::sync::Mutex::new(()),
         update_lock: Arc::new(tokio::sync::Mutex::new(())),
         policy_mutation: policy_mutation::PolicyMutationLock::default(),
+        caller_authority: caller_auth::fixture_authority(),
         update_restart: tokio::sync::Notify::new(),
         run_dir,
         _test_tempdir: test_tempdir,
@@ -169,25 +210,79 @@ pub(crate) fn make_test_state_owned() -> ServiceState {
     test_state(root.join("run"), root.join("assets"), Some(test_tempdir))
 }
 
+/// Internal handler tests receive proof through actual credential validation.
+pub(crate) fn operator_actor() -> crate::caller_auth::AuthenticatedActor {
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::AUTHORIZATION,
+        axum::http::HeaderValue::from_static("Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+    );
+    crate::caller_auth::fixture_authority()
+        .authenticate_gateway(&headers)
+        .unwrap()
+}
+
+/// Stable transport authority for ordinary unit clients. Control-lifetime
+/// regressions use the real descriptor broker, which owns its own authority.
+pub(crate) fn fixture_gateway_grant() -> crate::instance::WorkerGrant {
+    static CONTROL: std::sync::OnceLock<crate::instance::WorkerAuthority> = std::sync::OnceLock::new();
+    CONTROL.get_or_init(Default::default).grant()
+}
+
+/// Unit clients use the real private HTTP seat and credential validation.
+pub(crate) trait OperatorRequestExt {
+    async fn operator_request(
+        self,
+        request: axum::http::Request<Body>,
+    ) -> Result<axum::response::Response, std::convert::Infallible>;
+}
+
+impl OperatorRequestExt for axum::Router {
+    async fn operator_request(
+        self,
+        mut request: axum::http::Request<Body>,
+    ) -> Result<axum::response::Response, std::convert::Infallible> {
+        request
+            .headers_mut()
+            .entry(axum::http::header::HOST)
+            .or_insert(axum::http::HeaderValue::from_static("localhost"));
+        request
+            .headers_mut()
+            .entry(axum::http::header::AUTHORIZATION)
+            .or_insert(axum::http::HeaderValue::from_static(
+                "Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            ));
+        let socket = gateway_channel::prepare(self, fixture_gateway_grant()).unwrap();
+        let socket = tokio::net::UnixStream::from_std(socket).unwrap();
+        let (mut client, connection) = hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(socket))
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let response = client.send_request(request).await.expect("route should respond");
+        Ok(response.map(Body::new))
+    }
+}
+
 pub(crate) async fn route_request(
     app: axum::Router,
     method: axum::http::Method,
     uri: &str,
     body: Option<serde_json::Value>,
 ) -> (StatusCode, serde_json::Value) {
-    let mut builder = axum::http::Request::builder().method(method).uri(uri);
+    let mut builder = axum::http::Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(axum::http::header::HOST, "localhost")
+        .header(axum::http::header::AUTHORIZATION, format!("Bearer {}", "A".repeat(64)));
     let request_body = if let Some(body) = body {
         builder = builder.header(axum::http::header::CONTENT_TYPE, "application/json");
         Body::from(serde_json::to_vec(&body).unwrap())
     } else {
         Body::empty()
     };
-    let response = app
-        .oneshot(builder.body(request_body).unwrap())
-        .await
-        .expect("route should respond");
+    let response = app.operator_request(builder.body(request_body).unwrap()).await.unwrap();
     let status = response.status();
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let bytes = to_bytes(Body::new(response.into_body()), usize::MAX).await.unwrap();
     let json = if bytes.is_empty() {
         serde_json::Value::Null
     } else {
@@ -203,6 +298,7 @@ pub(super) fn make_asset_state(assets_dir: PathBuf) -> Arc<ServiceState> {
 /// The fields every fake instance shares; a test names only what it varies.
 pub(crate) fn test_instance() -> InstanceInfo {
     InstanceInfo {
+        environment: None,
         terminal: None,
         browser_request: None,
         browser_revision: 0,
@@ -349,8 +445,23 @@ pub(crate) fn only_reloads(received: &[ServiceToProcess], count: usize) -> bool 
 /// A VM owner that freezes, lets the service clone, and then reports thaw.
 pub(crate) fn spawn_fake_fork_owner(
     uds_path: &StdPath,
+    source: PathBuf,
+    refusal: Option<&'static str>,
+) -> tokio::task::JoinHandle<Vec<ServiceToProcess>> {
+    spawn_fake_fork_owner_gated(uds_path, source, refusal, None)
+}
+
+#[derive(Default)]
+pub(crate) struct ForkGate {
+    pub(crate) frozen: tokio::sync::Notify,
+    pub(crate) release: tokio::sync::Notify,
+}
+
+pub(crate) fn spawn_fake_fork_owner_gated(
+    uds_path: &StdPath,
     _source: PathBuf,
     refusal: Option<&'static str>,
+    gate: Option<Arc<ForkGate>>,
 ) -> tokio::task::JoinHandle<Vec<ServiceToProcess>> {
     let _ = std::fs::remove_file(uds_path);
     let listener = tokio::net::UnixListener::bind(uds_path).unwrap();
@@ -386,6 +497,10 @@ pub(crate) fn spawn_fake_fork_owner(
             return messages;
         }
         tx.send(ProcessToService::CloneStateReady { id }).await.unwrap();
+        if let Some(gate) = gate {
+            gate.frozen.notify_one();
+            gate.release.notified().await;
+        }
         let completion = rx.recv().await.unwrap();
         let ServiceToProcess::CloneStateComplete {
             id: completed_id,
@@ -432,6 +547,7 @@ pub(crate) fn insert_fake_instance_with_session_dir(state: &ServiceState, id: &s
     state.instances.lock().unwrap().insert(
         id.to_string(),
         InstanceInfo {
+            environment: None,
             terminal: None,
             browser_request: None,
             browser_revision: 0,
@@ -461,7 +577,7 @@ fn test_asset_hex(body: &[u8]) -> String {
 
 /// A format-2 manifest whose one release, for this host's architecture, is
 /// the test runtime asset set.
-fn test_runtime_manifest() -> ManifestV2 {
+pub(crate) fn test_runtime_manifest() -> ManifestV2 {
     let entries = TEST_RUNTIME_ASSETS
         .iter()
         .map(|(name, body)| {
@@ -477,6 +593,7 @@ fn test_runtime_manifest() -> ManifestV2 {
         .collect();
     ManifestV2 {
         format: 2,
+        catalogs: None,
         refresh_policy: "24h".into(),
         asset_base: None,
         assets: AssetsSection {
@@ -537,6 +654,7 @@ pub(crate) fn install_test_runtime_assets(state: &ServiceState) {
 
 pub(crate) fn test_persistent_entry(name: &str, session_dir: PathBuf) -> PersistentVmEntry {
     PersistentVmEntry {
+        environment: None,
         id: new_persistent_vm_id(),
         name: name.into(),
         legacy_profile_id: None,
@@ -559,6 +677,7 @@ pub(crate) fn test_persistent_entry(name: &str, session_dir: PathBuf) -> Persist
 
 pub(crate) fn test_provision_options<'a>(id: &'a str, name: &'a str) -> ProvisionOptions<'a> {
     ProvisionOptions {
+        environment: None,
         id,
         name,
         ram_mb: 2048,
@@ -669,3 +788,4 @@ fn terminal_metadata_is_in_inventory_and_invalidates_its_runtime_snapshot() {
         .revision += 1;
     assert_ne!(list_response_fingerprint(&state), before);
 }
+mod environment_runtime;

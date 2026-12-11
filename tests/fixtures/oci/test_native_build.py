@@ -15,6 +15,25 @@ from tests.fixtures.oci.test_native_inputs import oci
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def test_loaded_accepts_docker_image_without_optional_descriptor(monkeypatch, tmp_path):
+    subject, manifest, selected = oci(tmp_path / "original")
+    config = manifest["config"]["digest"]
+    metadata = {
+        "Id": config,
+        "Os": "linux",
+        "Architecture": "amd64",
+        "RootFS": {"Type": "layers", "Layers": selected["rootfs"]["diff_ids"]},
+    }
+
+    def inspect(args, **kwargs):
+        # Docker 28 can reject a template that names an omitted Descriptor.
+        assert args == ["docker", "image", "inspect", "--format", "{{json .}}", "candidate:amd64"]
+        return SimpleNamespace(returncode=0, stdout=json.dumps(metadata))
+
+    monkeypatch.setattr(native_build.image_build.subprocess, "run", inspect)
+    assert native_build.loaded("candidate:amd64", "linux/amd64", manifest, selected, subject=subject) == config
+
+
 @pytest.mark.parametrize("fault", [None, "manifest", "config", "layers"])
 def test_loaded_binds_standard_descriptor_to_original_manifest(monkeypatch, tmp_path, fault):
     subject, manifest, selected = oci(tmp_path / "original")
@@ -95,28 +114,26 @@ def base_fixture(monkeypatch, tmp_path):
 
 def test_shared_base_is_built_once_verified_and_leased_through_consumer(monkeypatch, tmp_path):
     config, stage, subject, _, _, calls = base_fixture(monkeypatch, tmp_path)
-    with native_build.shared_base(config, "linux/amd64") as (immutable, binding):
-        assert immutable == subject and binding.subject == subject
+    with native_build.shared_base(config, "linux/amd64") as (layout, binding):
+        assert layout == stage / ("native-base-amd64-" + "a" * 64) / "layout"
+        assert binding.subject == subject
         assert active_path(stage / (".native-base-amd64-" + "a" * 64 + ".lock"))
     assert not active_path(stage / (".native-base-amd64-" + "a" * 64 + ".lock"))
     with native_build.shared_base(config, "linux/amd64") as (_, reused):
         assert reused == binding
-    assert sum("--output" in args for args in calls) == 1
-    assert all(args[:3] == ["docker", "buildx", "build"] for args in calls)
+    (build,) = calls
+    assert build[:3] == ["docker", "buildx", "build"]
+    assert "--output" in build and "--load" not in build
 
 
 @pytest.mark.parametrize("fault", ["config", "layers", "platform"])
-def test_shared_base_refuses_actual_docker_or_platform_mismatch(monkeypatch, tmp_path, fault):
-    config, _, subject, manifest, selected, _ = base_fixture(monkeypatch, tmp_path)
-    monkeypatch.setattr(
-        native_build,
-        "_retained_image",
-        lambda *a, **k: (
-            subject,
-            "sha256:" + "f" * 64 if fault == "config" else manifest["config"]["digest"],
-            ["sha256:" + "f" * 64] if fault == "layers" else selected["rootfs"]["diff_ids"],
-        ),
-    )
+def test_shared_base_refuses_corrupt_layout_or_wrong_platform(monkeypatch, tmp_path, fault):
+    config, _, _, manifest, _, _ = base_fixture(monkeypatch, tmp_path)
+    if fault != "platform":
+        with native_build.shared_base(config, "linux/amd64") as (layout, _):
+            descriptor = manifest["config"] if fault == "config" else manifest["layers"][0]
+            blob = layout / "blobs/sha256" / descriptor["digest"].removeprefix("sha256:")
+            blob.write_bytes(b"corrupt")
     with (
         pytest.raises(ValueError),
         native_build.shared_base(config, "linux/arm64" if fault == "platform" else "linux/amd64"),
@@ -164,8 +181,10 @@ def test_canonical_product_callback_and_source_lease_span_receipt_consumer(
 
     monkeypatch.setattr(native_build, "_retained_image", inspect)
 
-    def producer(image, platform, *, base_image, validate):
-        assert base_image == base and platform == "linux/amd64"
+    def producer(image, platform, *, base_oci_context, validate):
+        base_layout = stage / ("native-base-amd64-" + "a" * 64) / "layout"
+        assert base_oci_context == f"oci-layout://{base_layout}@{base}"
+        assert platform == "linux/amd64"
         if fault != "skip-validation":
             validate(child, digest, platform, "capsem-native-codex-cli:amd64")
         shutil.copytree(child, image.layout_path(digest))

@@ -49,10 +49,17 @@ durability_timeout_seconds = 30
 
 [mcp]
 # Bounds for the native guest-tool workers, not the external npm SDK client.
+# External JSON-RPC content bytes, excluding the independently bounded ID
+# field. Correlation, framing and binary control envelopes have derived
+# allowances; this is not an agent-context budget.
+payload_max_bytes = 1048576
 http_timeout_seconds = 30
 startup_timeout_seconds = 10
 worker_queue_capacity = 64
 builtin_peers_per_session = 1
+# Correlation metadata only: leave room for a bounded error reply even when
+# every ID byte needs six-byte JSON escaping. Tool content has no context budget.
+request_id_max_bytes = 4096
 
 [approval]
 # Human decisions hold the original continuation, never a replayable request.
@@ -107,3 +114,65 @@ render_chunk_bytes = 65536
 checkpoint_kib = 65536
 checkpoint_pending_kib = 2048
 checkpoint_depth = 32
+
+[agent_access]
+# Explicit allowlists bound authentication memory and comparison work.
+max_environment_ids = 128
+max_session_bindings = 128
+max_active = 1024
+# Retain verifier tombstones for idempotency and verified refusal attribution
+# until service restart. Exhaustion refuses new issuance; never evict authority.
+max_issued_per_epoch = 16384
+# Operator-issued credentials are leased; there is no indefinite agent bearer.
+max_lease_seconds = 86400
+
+# Bound delegated issuance JSON before allocating scope arrays.
+max_request_bytes = 65536
+
+# Environment documents are current persisted specifications, not ledger history.
+# These ceilings bound validation before approval; history reuses ledger retention.
+[environment]
+max_name_bytes = 64
+max_description_bytes = 4096
+max_startup_script_bytes = 65536
+# Preserve the existing guest boot variable count.
+max_variables = 128
+max_variable_name_bytes = 128
+max_variable_value_bytes = 16384
+max_variable_total_bytes = 262144
+max_repositories = 64
+# Anonymous HTTPS ref discovery, including admission, headers and streamed body.
+max_repository_resolve_seconds = 30
+# Bound untrusted Git advertisements before parsing; never truncate a result.
+max_repository_advertisement_bytes = 1048576
+max_spec_bytes = 1048576
+# Approved environment configuration only; MCP discovery/results remain transparent.
+max_catalog_selections = 128
+max_catalog_reference_bytes = 1024
+max_rules = 256
+max_rule_bytes = 65536
+max_mcp_servers = 128
+max_mcp_arguments = 128
+max_mcp_tool_overrides = 1024
+max_package_registries = 64
+max_configuration_entries = 256
+max_configuration_text_bytes = 16384
+
+# OCI catalog documents are bounded before decoding. Entry and metadata caps
+# also bound deterministic discovery/search and preset expansion. Skills are
+# published and retrieved as complete UTF-8 file dictionaries; never truncated.
+[catalog]
+max_document_bytes = 1048576
+max_entries = 4096
+max_identifier_bytes = 64
+max_name_bytes = 128
+max_version_bytes = 128
+max_description_bytes = 4096
+max_tags = 32
+max_tag_bytes = 64
+max_provenance_bytes = 1024
+max_rule_parameters = 64
+max_skill_files = 128
+max_skill_path_bytes = 256
+max_skill_file_bytes = 262144
+max_skill_total_bytes = 524288

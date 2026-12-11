@@ -143,6 +143,7 @@ component_management:
       paths:
         - crates/capsem-core/src/net/policy_config/**
         - crates/capsem-core/src/security_engine/**
+        - crates/capsem-core/src/agent_access.rs
         - crates/capsem-core/src/credential_broker.rs
 
     # MCP endpoint, builtin HTTP tools, MCP policy, FS monitor.
@@ -258,6 +259,8 @@ component_management:
         - crates/capsem-core/src/lib.rs
         - crates/capsem-core/src/macros.rs
         - crates/capsem-core/src/ipc_ext.rs
+        - crates/capsem-core/src/environment.rs
+        - crates/capsem-core/src/environment/**
 
     # In-VM agent binaries: PTY agent, net-proxy, MCP server
     # relay, wire protocol.

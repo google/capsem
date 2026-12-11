@@ -97,6 +97,7 @@ async fn gateway_retired_mcp_mutation_routes_are_not_forwarded() {
     let app = service_proxy_app("/tmp/capsem-gateway-must-not-connect.sock");
     for (method, uri) in [
         ("PUT", "/mcp/servers/local/edit"),
+        ("PATCH", "/mcp/servers/local/tools/echo/edit"),
         ("DELETE", "/mcp/servers/local/delete"),
     ] {
         let resp = app
@@ -258,19 +259,17 @@ async fn gateway_security_routes_are_explicitly_forwarded() {
         ("GET", "/assets/status"),
         ("POST", "/assets/ensure"),
         ("GET", "/plugins/list"),
+        ("GET", "/environments/00000000-0000-4000-8000-000000000001/info"),
+        ("POST", "/environments/create"),
         ("POST", "/credentials/inject"),
         ("GET", "/plugins/dummy_pre_eicar/info"),
         ("PATCH", "/plugins/dummy_pre_eicar/edit"),
         ("GET", "/plugins/credential_broker/credentials/info"),
         ("POST", "/plugins/credential_broker/credentials/reload"),
-        ("GET", "/mcp/info"),
-        ("GET", "/mcp/servers/list"),
-        ("GET", "/mcp/default/info"),
-        ("PATCH", "/mcp/default/edit"),
-        ("GET", "/mcp/servers/local/tools/list"),
-        ("POST", "/mcp/servers/local/refresh"),
-        ("PATCH", "/mcp/servers/local/tools/echo/edit"),
-        ("POST", "/mcp/servers/local/tools/echo/call"),
+        ("GET", "/vms/test-vm/mcps"),
+        ("GET", "/vms/test-vm/mcps/local/tools"),
+        ("POST", "/vms/test-vm/mcps/local/refresh"),
+        ("POST", "/vms/test-vm/mcps/local/tools/echo/call"),
         ("PUT", "/corp/edit"),
         ("GET", "/settings/info"),
         ("PATCH", "/settings/edit"),
@@ -308,7 +307,7 @@ async fn credential_injection_forwards_exact_authenticated_material_once() {
         axum::routing::post(move |request: http::Request<Body>| {
             let received = received.clone();
             async move {
-                assert!(!request.headers().contains_key("authorization"));
+                assert_eq!(request.headers().get("authorization").unwrap(), "Bearer test");
                 assert_eq!(axum::body::to_bytes(request.into_body(), 1024).await.unwrap(), body);
                 received.fetch_add(1, Ordering::SeqCst);
                 (
@@ -562,8 +561,15 @@ async fn gateway_does_not_forward_retired_global_reload_route() {
 }
 
 #[tokio::test]
-async fn gateway_does_not_forward_retired_mcp_policy_route() {
+async fn gateway_does_not_forward_retired_global_mcp_routes() {
     for (method, uri) in [
+        ("GET", "/mcp/info"),
+        ("GET", "/mcp/servers/list"),
+        ("GET", "/mcp/default/info"),
+        ("PATCH", "/mcp/default/edit"),
+        ("GET", "/mcp/servers/local/tools/list"),
+        ("POST", "/mcp/servers/local/refresh"),
+        ("POST", "/mcp/servers/local/tools/echo/call"),
         ("GET", "/mcp/policy"),
         ("GET", "/mcp/servers"),
         ("GET", "/mcp/tools"),
@@ -584,4 +590,61 @@ async fn gateway_does_not_forward_retired_mcp_policy_route() {
             .unwrap();
         assert_eq!(resp.status(), http::StatusCode::NOT_FOUND, "{method} {uri}");
     }
+}
+
+#[tokio::test]
+async fn qualified_vm_and_environment_routes_require_authentication_and_forward_the_exact_path() {
+    let root = tempfile::tempdir().unwrap();
+    let socket = root.path().join("readiness.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let service = axum::Router::new().fallback(move |request: http::Request<Body>| {
+        let sent = sent.clone();
+        async move {
+            sent.send((request.uri().to_string(), request.headers()["authorization"].clone()))
+                .unwrap();
+            axum::Json(serde_json::json!({"startup_timeout_seconds": 600}))
+        }
+    });
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    let (_, state) = health_app(socket.to_str().unwrap());
+    let app = service_proxy_routes()
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::auth_middleware,
+        ))
+        .with_state(state);
+    for path in [
+        "/environments/00000000-0000-4000-8000-000000000001/revisions/00000000-0000-4000-8000-000000000002/readiness",
+        "/vms/00000000-0000-4000-8000-000000000003/readiness?intent=fork",
+        "/vms/00000000-0000-4000-8000-000000000003/mcps",
+        "/vms/00000000-0000-4000-8000-000000000003/mcps/fixture/tools",
+    ] {
+        for (method, bearer, status) in [
+            ("GET", None, http::StatusCode::UNAUTHORIZED),
+            ("GET", Some("Bearer wrong"), http::StatusCode::UNAUTHORIZED),
+            ("POST", Some("Bearer test"), http::StatusCode::METHOD_NOT_ALLOWED),
+            ("GET", Some("Bearer test"), http::StatusCode::OK),
+        ] {
+            let mut request = http::Request::builder().method(method).uri(path);
+            if let Some(bearer) = bearer {
+                request = request.header("authorization", bearer);
+            }
+            let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), status, "{method} {path}");
+            if status == http::StatusCode::OK {
+                let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&body).unwrap()["startup_timeout_seconds"],
+                    600
+                );
+                let (forwarded, authorization) = received.try_recv().unwrap();
+                assert_eq!(forwarded, path);
+                assert_eq!(authorization, "Bearer test");
+            }
+            assert!(received.try_recv().is_err());
+        }
+    }
+    server.abort();
+    let _ = server.await;
 }

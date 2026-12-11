@@ -9,14 +9,21 @@ homepage.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[features]
+schema = ["dep:utoipa"]
+
 [dependencies]
-capsem-proto = { path = "../capsem-proto" }
+utoipa = { version = "5.4", optional = true }
+capsem-proto = { path = "../capsem-proto", version = "0.8.0" }
 regex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde-saphyr = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
+
+uuid = "1"
+url = "2"
 
 [lints]
 workspace = true

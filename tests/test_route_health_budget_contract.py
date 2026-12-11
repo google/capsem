@@ -107,19 +107,19 @@ def test_cpu_accounting_delta_rejects_the_next_accounted_tick() -> None:
 
 def test_hot_route_budget_ignores_one_host_scheduler_outlier() -> None:
     timing = RouteTiming(
-        label="service /mcp/servers/local/tools/list",
+        label="service /settings/info",
         samples_ms=[0.2] * (HOT_ROUTE_WINDOW_SAMPLES - 1) + [9.6],
         service_cpu_s=0.01,
         gateway_cpu_s=None,
     )
 
-    _assert_hot_route_budget(timing, path="/mcp/servers/local/tools/list")
+    _assert_hot_route_budget(timing, path="/settings/info")
 
 
 def test_hot_route_budget_rejects_a_sustained_tail_regression() -> None:
     outliers = 5
     timing = RouteTiming(
-        label="service /mcp/servers/local/tools/list",
+        label="service /settings/info",
         samples_ms=[0.2] * (HOT_ROUTE_WINDOW_SAMPLES - outliers) + [9.6] * outliers,
         service_cpu_s=0.01,
         gateway_cpu_s=None,
@@ -127,7 +127,7 @@ def test_hot_route_budget_rejects_a_sustained_tail_regression() -> None:
 
     try:
         _assert_hot_route_budget(
-            timing, path="/mcp/servers/local/tools/list"
+            timing, path="/settings/info"
         )
     except AssertionError:
         return
@@ -152,8 +152,6 @@ def test_asset_readiness_and_plugin_detail_use_their_own_budgets() -> None:
         for path, name in (
             ("/assets/status", "assets_status"),
             ("/plugins/credential_broker/credentials/info", "plugin_info"),
-            ("/mcp/default/info", "mcp_default"),
-            ("/mcp/servers/list", "mcp_servers"),
         ):
             configured = getattr(getattr(SETTINGS.budgets, name), side)
             budget = hot_route_budget(path, gateway=gateway)

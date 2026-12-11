@@ -51,10 +51,19 @@ def test_official_app_proof_requires_exact_existing_producer_selector(
             "build": native_inputs.BuildBinding(input_key="b" * 64, base=base),
         }
     )
-    path = config.path(config.runlog.root) / "build-1" / config.runlog.events
-    rows = [json.loads(line) for line in path.read_text().splitlines()]
-    rows[0]["argv"] += ["--candidate-image", "codex-cli"]
-    rows[1]["argv"] += ["--candidate-image", "codex-cli"]
+    root = config.path(config.runlog.root)
+    reference = root / "build-1" / config.runlog.events
+    rows = [json.loads(line) for line in reference.read_text().splitlines()]
+    for row in rows[:2]:
+        row["argv"] += ["--candidate-image", "dev"]
+    reference.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    path = root / "build-2" / config.runlog.events
+    path.parent.mkdir()
+    for row in rows:
+        row["run_id"] = path.parent.name
+    for row in rows[:2]:
+        row["argv"][-1] = "codex-cli"
     if defect == "wrong-selector":
         rows[0]["argv"][-1] = "agy"
     if defect == "wrong-process":
@@ -69,6 +78,8 @@ def test_official_app_proof_requires_exact_existing_producer_selector(
             native_proof.built(config, receipt)
     else:
         assert native_proof.built(config, receipt) == path
+        with pytest.raises(ValueError):
+            native_proof.built(config, receipt, directory=reference.parent)
 
 
 @pytest.mark.parametrize(

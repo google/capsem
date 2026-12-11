@@ -11,6 +11,7 @@ import json
 import re
 import socket
 import struct
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 from urllib.error import HTTPError
@@ -423,7 +424,7 @@ def record_mock_server(
 
 def replay_fixtures(
     base_url: str,
-    fixture_paths: list[str | Path],
+    fixture_paths: Sequence[str | Path],
     *,
     dns_udp_addr: str | None = None,
 ) -> list[ReplayResult]:

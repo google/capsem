@@ -148,8 +148,9 @@ enforcement = "rules/enforcement.toml"
 sigma = "rules/detection.yaml"
 ```
 
-`profiles.rules` is the user rule table's name; it does not select a VM
-profile.
+`profiles.rules` is a namespace in standalone rule packs and compiled policy.
+Settings files containing an inline `[profiles.rules]` table fail to load.
+Use **Settings → Environments** to author sandbox access and detection rules.
 
 They are not ordinary settings leaves. The Rust loader validates the rule id,
 mandatory `name`, enum-backed `action`, optional `detection_level`, priority

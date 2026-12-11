@@ -5,6 +5,7 @@ use crate::transport::{CallOptions, Request, Transport};
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct PullImageParams {
+    pub refresh: Option<bool>,
     pub body: capsem_api::ImagePullRequest,
 }
 
@@ -20,7 +21,12 @@ pub async fn pull_image(
                 .unwrap_or_else(|| transport.timeout().max(Duration::from_millis(1020000))),
         ),
     };
+    let mut query = vec![];
+    if let Some(value) = &input.refresh {
+        query.push(("refresh", value.to_string()));
+    }
     let request = Request {
+        query: &query,
         body: Some(serde_json::to_vec(&input.body)?),
         options,
         ..Default::default()

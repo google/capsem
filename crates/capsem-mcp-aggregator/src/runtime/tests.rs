@@ -16,7 +16,11 @@ async fn oversized_result_returns_error_then_preserves_next_reply() {
     write_bounded_response(&mut writer, &oversized).await.unwrap();
     let first: AggregatorResponse = read_frame(&mut reader).await.unwrap().unwrap();
     assert_eq!(first.id, 7);
-    assert!(matches!(first.body, AggregatorResult::Error { .. }));
+    let AggregatorResult::Error { error } = first.body else {
+        panic!("oversized result must be an error")
+    };
+    assert!(error.contains("exceeds"));
+    assert!(error.contains("tool may already have run"), "{error}");
     let next = AggregatorResponse {
         id: 8,
         body: AggregatorResult::Ok { ok: true },
@@ -40,6 +44,7 @@ fn http_def(name: &str) -> McpServerDef {
         source: "test".to_string(),
         pool_size: None,
         pool_safe_tools: Vec::new(),
+        sandbox_slot: None,
     }
 }
 
@@ -81,6 +86,67 @@ async fn framing_error_stops_before_following_bytes_are_reinterpreted() {
 
 async fn dispatch(mgr: &Arc<RwLock<McpServerManager>>, id: u64, method: AggregatorMethod) -> AggregatorResponse {
     handle_request(mgr, AggregatorRequest { id, method }).await
+}
+
+#[tokio::test]
+async fn sandbox_catalogs_attempt_only_selected_slots_and_require_a_spawn_capability() {
+    let server = crate::test_support::spawn_recording_mcp_server().await.unwrap();
+    let mut preferred = http_def("selected");
+    preferred.url.clear();
+    preferred.sandbox_slot = Some(0);
+    let mut sibling = preferred.clone();
+    sibling.name = "sibling".into();
+    sibling.sandbox_slot = Some(1);
+    let mut static_server = preferred.clone();
+    static_server.name = "builtin".into();
+    static_server.sandbox_slot = None;
+    static_server.url = server.url.clone();
+    let mut manager = McpServerManager::new(vec![preferred, sibling, static_server], reqwest::Client::new());
+    manager.initialize_static().await.unwrap();
+    assert!(manager.is_running("builtin"));
+    assert!(!manager.is_running("selected"));
+    assert!(!manager.is_running("sibling"));
+
+    let manager = RwLock::new(manager);
+    let gate = tokio::sync::Mutex::new(());
+    let selected = AggregatorMethod::CallTool {
+        name: "selected__echo".into(),
+        arguments: serde_json::json!({"message":"selected only"}),
+        timeout_ms: Some(5_000),
+    };
+    start_sandbox_servers(&manager, &gate, &selected).await;
+    {
+        let current = manager.read().unwrap();
+        assert!(!current.is_running("selected"));
+        assert!(!current.is_running("sibling"));
+        assert!(current.pending_sandbox(Some("selected")).is_none());
+        assert!(current.pending_sandbox(Some("sibling")).is_some());
+        drop(current);
+    }
+
+    start_sandbox_servers(&manager, &gate, &AggregatorMethod::ListTools).await;
+    {
+        let mut current = manager.write().unwrap();
+        assert!(!current.is_running("sibling"));
+        assert!(current.pending_sandbox(Some("sibling")).is_none());
+        assert!(current.update_sandbox_enabled(&[false]).is_err());
+        assert!(current.definitions()[0].enabled);
+        current.update_sandbox_enabled(&[false, true]).unwrap();
+        assert!(!current.is_running("selected"));
+        assert!(current.pending_sandbox(Some("selected")).is_none());
+        let names: Vec<_> = current
+            .tool_catalog()
+            .iter()
+            .map(|tool| tool.namespaced_name.as_str())
+            .collect();
+        assert_eq!(names, ["builtin__echo"]);
+        current.update_sandbox_enabled(&[true, true]).unwrap();
+        assert!(!current.is_running("selected"));
+        assert!(current.pending_sandbox(Some("selected")).is_some());
+        drop(current);
+    }
+    start_sandbox_servers(&manager, &gate, &selected).await;
+    assert!(!manager.read().unwrap().is_running("selected"));
 }
 
 #[tokio::test]
@@ -377,42 +443,34 @@ async fn malformed_namespaced_names_are_rejected_without_panicking() {
 // ── Lifecycle ──────────────────────────────────────────────────────
 
 #[tokio::test]
-async fn refresh_replaces_the_definition_set() {
-    let mgr = manager(vec![http_def("old")]);
+async fn refresh_reports_disabled_and_unconfigured_servers_without_changing_definitions() {
+    let mut disabled = http_def("disabled");
+    disabled.enabled = false;
+    let mgr = manager(vec![http_def("configured"), disabled]);
 
-    // Disabled definitions keep `initialize_all` off the network.
-    let mut replacement = http_def("new");
-    replacement.enabled = false;
-    let resp = dispatch(
-        &mgr,
-        11,
-        AggregatorMethod::Refresh {
-            servers: vec![replacement],
-        },
-    )
-    .await;
-    assert!(matches!(resp.body, AggregatorResult::Ok { ok: true }));
+    for (id, name, expected) in [
+        (11, "disabled", McpServerRefreshOutcome::Disabled),
+        (12, "unconfigured", McpServerRefreshOutcome::NotConfigured),
+    ] {
+        let response = dispatch(&mgr, id, AggregatorMethod::RefreshServer { server_id: name.into() }).await;
+        assert_eq!(response.id, id);
+        assert!(matches!(
+            response.body,
+            AggregatorResult::ServerRefresh { outcome } if outcome == expected
+        ));
+    }
 
-    let listed = dispatch(&mgr, 12, AggregatorMethod::ListServers).await;
+    let listed = dispatch(&mgr, 13, AggregatorMethod::ListServers).await;
     let AggregatorResult::Servers { servers } = listed.body else {
         panic!("expected Servers");
     };
-    assert_eq!(servers.len(), 1);
-    assert_eq!(servers[0].name, "new");
-    assert!(!servers[0].enabled);
-}
-
-#[tokio::test]
-async fn refresh_to_an_empty_set_drops_every_definition() {
-    let mgr = manager(vec![http_def("github"), http_def("gitlab")]);
-    let resp = dispatch(&mgr, 13, AggregatorMethod::Refresh { servers: vec![] }).await;
-    assert!(matches!(resp.body, AggregatorResult::Ok { ok: true }));
-
-    let listed = dispatch(&mgr, 14, AggregatorMethod::ListServers).await;
-    let AggregatorResult::Servers { servers } = listed.body else {
-        panic!("expected Servers");
-    };
-    assert!(servers.is_empty());
+    assert_eq!(servers.len(), 2);
+    assert!(servers
+        .iter()
+        .any(|server| server.name == "configured" && server.enabled));
+    assert!(servers
+        .iter()
+        .any(|server| server.name == "disabled" && !server.enabled));
 }
 
 #[tokio::test]

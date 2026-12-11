@@ -1,4 +1,4 @@
-"""Run one verified OCI image; the session workspace keeps only its options.
+"""Run one verified OCI image from host-owned controls on a read-only share.
 
 The image's blobs come from the host's read-only image share, never from the
 workspace: the guest can write the workspace, and cannot write the share.
@@ -6,6 +6,7 @@ workspace: the guest can write the workspace, and cannot write the share.
 
 import contextlib
 import ctypes
+import errno
 import fcntl
 import hashlib
 import json
@@ -23,9 +24,10 @@ import sys
 import termios
 import time
 import tty
+import uuid
 from pathlib import Path
 
-# The guest-writable stage must not grow an import cache or load stale pyc.
+# Load sibling controller modules directly without a writable import cache.
 _console = runpy.run_path(str(Path(__file__).with_name("runtime_console.py")))
 FrameReader, encode_input, encode_output, encode_resize = (
     _console[name] for name in ("FrameReader", "encode_input", "encode_output", "encode_resize")
@@ -36,6 +38,9 @@ _terminal = runpy.run_path(str(Path(__file__).with_name("runtime_terminal.py")))
 Relay, relay = (_terminal[name] for name in ("Relay", "relay"))
 _workspace = runpy.run_path(str(Path(__file__).with_name("runtime_workspace.py")))
 _home = runpy.run_path(str(Path(__file__).with_name("runtime_home.py")))
+_limits = runpy.run_path(str(Path(__file__).with_name("runtime_limits.py")))
+checked_id_map, shm_bytes, checked_resources = (_limits[name] for name in ("checked_id_map", "shm_bytes", "checked_resources"))
+_preparation = runpy.run_path(str(Path(__file__).with_name("runtime_preparation.py")))
 _safe_mount_point = _workspace["safe_mount_point"]
 
 RUNTIME = Path("/var/tmp/capsem-container")
@@ -65,6 +70,12 @@ DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 # while an image is unpacked.
 IMAGE_SHARE_TAG = "capsem-image"
 IMAGE_SHARE = Path("/run/capsem-image")
+LAUNCH_CONTROL_LIMIT = 16 * 1024 * 1024
+MCP_SETUP_LIMIT = 1024 * 1024
+MCP_START_TIMEOUT = 10
+MCP_STOP_TIMEOUT = 3
+WORKLOAD_CGROUP = "/capsem-container"
+CGROUP_ROOT = Path("/sys/fs/cgroup")
 # A manifest is JSON of a few KiB; never read an unbounded one.
 MANIFEST_LIMIT = 4 * 1024 * 1024
 OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -75,7 +86,6 @@ ROOTFS_LIMIT = 4 * 1024**3
 PUBLISHED_ID_MAP = {"containerID": 0, "hostID": 100000, "size": 65536}
 # Every id the workload maps lies at or above this, clear of the VM's own
 # system and user ids, so container root is no uid the VM trusts.
-LOWEST_MAPPED_ID = 65536
 # An image declares the memory it cannot run without, in MiB.
 MEMORY_LABEL = "org.capsem.memory.min"
 CPU_PERIOD = 100000
@@ -339,7 +349,7 @@ def configure(unpacked, image, options, detached=False):
             ("/run/capsem-browser", "/run/capsem-browser", ["noexec"]),
         )
     )
-    return {
+    configured = {
         "ociVersion": "1.0.2",
         # The image under the session's layer (mount_layer): writable like a
         # container, and the image itself is never written.
@@ -358,7 +368,7 @@ def configure(unpacked, image, options, detached=False):
             ],
             "uidMappings": [id_map],
             "gidMappings": [id_map],
-            "cgroupsPath": "/capsem-container",
+            "cgroupsPath": WORKLOAD_CGROUP,
             "resources": {
                 "memory": {"limit": resources["memory_bytes"], "swap": resources["memory_bytes"]},
                 "pids": {"limit": resources["pids"]},
@@ -379,13 +389,14 @@ def configure(unpacked, image, options, detached=False):
             "seccomp": options["seccomp"],
         },
     }
+    return _preparation["configure"](configured, options.get("startup"), options.get("repositories"), workspace)
 
 
 def _launcher_hook(argument):
     """A runc hook running this launcher with `argument`, in the VM."""
     return {
         "path": "/usr/bin/python3",
-        "args": ["/usr/bin/python3", str(Path(__file__).resolve()), argument],
+        "args": ["/usr/bin/python3", "-I", str(Path(__file__).resolve()), argument],
         "env": ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
         "timeout": 5,
     }
@@ -407,7 +418,7 @@ def workload_started(stage):
 
 def clear_launch_markers(stage):
     """A launch starts from nothing the last one of a named session left."""
-    for marker in (RUNNING, FAILED, EXITED):
+    for marker in (RUNNING, FAILED, EXITED, "preparing"):
         (stage / marker).unlink(missing_ok=True)
 
 
@@ -418,23 +429,8 @@ def launch_ended(stage, code):
     calling it running."""
     if (stage / RUNNING).exists():
         (stage / EXITED).write_text(f"{code}\n")
-    else:
+    elif not (stage / FAILED).exists():
         (stage / FAILED).write_text("1\n")
-
-
-def checked_id_map(id_map):
-    """The host's map, refused unless container root and every id after it
-    land at or above LOWEST_MAPPED_ID."""
-    if (
-        not isinstance(id_map, dict)
-        or set(id_map) != {"containerID", "hostID", "size"}
-        or not all(type(value) is int for value in id_map.values())
-        or id_map["containerID"] != 0
-        or id_map["hostID"] < LOWEST_MAPPED_ID
-        or not 0 < id_map["size"] <= 65536
-    ):
-        raise ValueError(f"refusing id map {id_map!r}: container root must map above the VM's own ids")
-    return id_map
 
 
 def volume_dir(path):
@@ -464,25 +460,6 @@ def prepare_volumes(volumes, rootfs, id_map):
             staging.mkdir(mode=0o755)
             os.chown(staging, id_map["hostID"], id_map["hostID"])
         staging.rename(target)
-
-
-def shm_bytes(resources):
-    """POSIX shared memory for the workload: a quarter of its memory, at
-    least 64 MiB and at most 1 GiB. Chromium renders into it and draws blank
-    windows below about 256 MiB. Its pages are charged to the workload's
-    cgroup like any other memory, so the size widens no limit."""
-    return max(64 * 1024**2, min(1024**3, resources["memory_bytes"] // 4))
-
-
-def checked_resources(resources):
-    """The host's sizing, refused unless every limit is a positive integer."""
-    if (
-        not isinstance(resources, dict)
-        or set(resources) != {"memory_bytes", "cpu_millis", "pids"}
-        or not all(type(value) is int and value > 0 for value in resources.values())
-    ):
-        raise ValueError(f"refusing workload resources {resources!r}")
-    return resources
 
 
 def _syscall_check(result):
@@ -834,6 +811,9 @@ def image_share(run=None):
     read. The launcher runs in its own mount namespace, so the mount is gone
     with it even when it is killed mid-unpack."""
     run = run or command
+    if os.path.ismount(IMAGE_SHARE):
+        yield IMAGE_SHARE
+        return
     IMAGE_SHARE.mkdir(mode=0o700, parents=True, exist_ok=True)
     run("mount", "-t", "virtiofs", "-o", "ro,nosuid,nodev,noexec", IMAGE_SHARE_TAG, str(IMAGE_SHARE))
     try:
@@ -986,6 +966,17 @@ def mount_layer(lower, run=None):
     run("mount", "-t", "overlay", "overlay", "-o", options, str(MERGED))
 
 
+def launch_options():
+    fd = os.open(IMAGE_SHARE / "options.json", os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("launch options are not a regular file")
+        value = source.read(LAUNCH_CONTROL_LIMIT + 1)
+    if len(value) > LAUNCH_CONTROL_LIMIT:
+        raise ValueError("launch options exceed byte limit")
+    return json.loads(value)
+
+
 def run(stage, detached=False):
     # A second workload cannot overwrite live state. Traversable, not listable:
     # runc sets the container up as the mapped root, which must reach the
@@ -997,9 +988,12 @@ def run(stage, detached=False):
     process = None
     code = None
     roots = contextlib.ExitStack()
+    stage.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if stage.is_symlink():
+        raise ValueError("workload runtime markers cannot be a symbolic link")
     clear_launch_markers(stage)
     try:
-        options = json.loads((stage / "options.json").read_text())
+        options = launch_options()
         id_map = checked_id_map(options.get("id_map"))
         if options.get("rootfs") is None:
             bundle, image, unpacked = unpacked_root(manifest_digest(options), id_map)
@@ -1037,9 +1031,16 @@ def run(stage, detached=False):
         (stage / "ready").write_text("1\n")
         pid_file = RUNTIME / "workload.pid"
         argv = [*RUNC, "run", "--no-new-keyring", "--pid-file", str(pid_file), "--bundle", str(bundle)]
+        preparation = None
+        if options.get("startup") is not None or options.get("repositories") is not None:
+            preparation = roots.enter_context(_preparation["Bridge"](
+                stage, options.get("startup"), lambda: command(*RUNC, "kill", "--all", CONTAINER, "KILL", check=False, timeout=5),
+                repositories=options.get("repositories") is not None,
+            ))
+            argv += ["--preserve-fds", "2"]
         if not detached:
-            process = subprocess.Popen([*argv, CONTAINER])
-            code = process.wait()
+            process = (preparation.spawn if preparation else subprocess.Popen)([*argv, CONTAINER])
+            code = preparation.wait(process) if preparation else process.wait()
             return code
         # Detached: nothing is attached, so the workload runs on a terminal
         # this launcher holds for as long as it runs.
@@ -1050,8 +1051,10 @@ def run(stage, detached=False):
             CONSOLE.chmod(0o600)
             listener.listen()
             process = RuntimeConsole()
-            master = process.start(argv, CONTAINER, RUNTIME / "runc-console.sock", pid_file, COMMAND_TIMEOUT)
-            Console(master, listener, replay_limit=REPLAY_LIMIT).serve()
+            start_options = {"spawn": preparation.spawn} if preparation else {}
+            master = process.start(argv, CONTAINER, RUNTIME / "runc-console.sock", pid_file, COMMAND_TIMEOUT, **start_options)
+            console_options = {"preparation": preparation} if preparation else {}
+            Console(master, listener, replay_limit=REPLAY_LIMIT, **console_options).serve()
         code = process.wait()
         return code
     finally:
@@ -1093,12 +1096,17 @@ def exec_request(encoded):
     return argv, tty
 
 
-def exec_process(config, argv, tty):
+def exec_process(config, argv, tty, *, workdir=None, variables=None):
     """The workload's own process with another command: the image's user, cwd
     and env, and the capabilities, rlimits and no-new-privileges `configure`
     gave it. runc exec joins its namespaces, cgroup and seccomp filter."""
     process = json.loads(json.dumps(config["process"]))
     process.update(args=argv, terminal=tty)
+    if workdir is not None:
+        process["cwd"] = workdir
+    if variables:
+        process["env"] = [entry for entry in process["env"] if entry.partition("=")[0] not in variables]
+        process["env"].extend(f"{name}={value}" for name, value in variables.items())
     if tty:
         existing = {entry.split("=", 1)[0] for entry in process["env"]}
         process["env"] += [f"{key}={value}" for key, value in TERMINAL_ENV.items() if key not in existing]
@@ -1116,7 +1124,7 @@ def workload_bundle(run=command):
     unpacked root, and only runc knows which one this workload started from."""
     if not (RUNTIME / "state" / CONTAINER).exists():
         return None
-    state = run(*RUNC, "state", CONTAINER, check=False, capture_output=True, text=True)
+    state = run(*RUNC, "state", CONTAINER, stdin=subprocess.DEVNULL, check=False, capture_output=True, text=True)
     if state.returncode != 0:
         return None
     state = json.loads(state.stdout)
@@ -1130,22 +1138,169 @@ def exec_workload(encoded):
     nothing is left to clean up; runc reads it through /proc/self/fd.
     """
     argv, tty = exec_request(encoded)
+    exec_running_workload(argv, tty)
+
+
+def read_mcp_setup(fd):
+    def read_exact(size):
+        data = bytearray()
+        while len(data) < size:
+            chunk = os.read(fd, size - len(data))
+            if not chunk:
+                raise ValueError("incomplete setup record")
+            data.extend(chunk)
+        return data
+
+    # Read directly from the descriptor so the MCP server inherits every byte
+    # after the setup record, including a request queued in the same write.
+    size, = struct.unpack("!I", read_exact(4))
+    if not 0 < size <= MCP_SETUP_LIMIT:
+        raise ValueError("invalid setup record length")
+    request = json.loads(read_exact(size).decode("utf-8"))
+    if not isinstance(request, dict) or request.keys() - {"argv", "workdir", "variables"}:
+        raise ValueError("invalid process fields")
+    argv = request.get("argv")
+    workdir = request.get("workdir")
+    variables = request.get("variables", {})
+    if (
+        not isinstance(argv, list)
+        or not argv
+        or not argv[0]
+        or not all(isinstance(arg, str) and "\0" not in arg for arg in argv)
+        or (workdir is not None and (
+            not isinstance(workdir, str)
+            or not workdir.startswith("/")
+            or "\0" in workdir
+            or any(part in (".", "..") for part in workdir.split("/"))
+        ))
+        or not isinstance(variables, dict)
+        or not all(
+            re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) and isinstance(value, str) and "\0" not in value
+            for name, value in variables.items()
+        )
+    ):
+        raise ValueError("invalid process arguments, working directory or variables")
+    return argv, workdir, variables
+
+
+def exec_mcp_workload(fd=0):
+    """Consume the scoped process setup, then enter the workload with MCP stdio."""
+    try:
+        argv, workdir, variables = read_mcp_setup(fd)
+    except (OSError, ValueError, RecursionError):
+        raise SystemExit("capsem: invalid sandbox MCP process setup") from None
     bundle = workload_bundle()
     if bundle is None:
         raise SystemExit("capsem: no container workload is running in this session")
-    spec = process_spec(bundle, argv, tty)
+    try:
+        spec = process_spec(bundle, argv, False, workdir=workdir, variables=variables)
+        try:
+            status = supervise_mcp(spec)
+        finally:
+            os.close(spec)
+    except (OSError, subprocess.TimeoutExpired):
+        raise SystemExit("capsem: sandbox MCP process supervision unavailable") from None
+    if status == 255:
+        print("capsem: sandbox MCP launch failed; check the executable and working directory", file=sys.stderr)
+    return status
+
+
+def create_mcp_cgroup():
+    group = CGROUP_ROOT / WORKLOAD_CGROUP.lstrip("/") / f"mcp-{uuid.uuid4().hex}"
+    group.mkdir()
+    if not (group / "cgroup.kill").is_file():
+        group.rmdir()
+        raise OSError("MCP process retirement unavailable")
+    return group
+
+
+def retire_mcp_cgroup(group):
+    deadline = time.monotonic() + MCP_STOP_TIMEOUT
+    while True:
+        try:
+            (group / "cgroup.kill").write_text("1")
+            group.rmdir()
+            return
+        except FileNotFoundError:
+            # A removed cgroup cannot contain a live process.
+            return
+        except OSError as error:
+            if error.errno not in (errno.EBUSY, errno.ENOTEMPTY) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
+def supervise_mcp(spec):
+    """Keep a reaping parent outside the workload cgroup and own its entire leaf."""
+    received = None
+
+    def stop(number, _frame):
+        nonlocal received
+        received = number
+
+    with contextlib.ExitStack() as cleanup:
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            cleanup.callback(signal.signal, number, signal.signal(number, stop))
+        group = create_mcp_cgroup()
+        process = None
+        try:
+            if received is not None:
+                return 128 + received
+            argv = [*RUNC, "exec", "--cgroup", group.name, "--process", f"/proc/self/fd/{spec}", CONTAINER]
+            # Keep the runtime in its own group so canceling the outer guest exec
+            # wakes this supervisor before it can lose the workload's descendants.
+            process = subprocess.Popen(argv, pass_fds=(spec,), stderr=subprocess.DEVNULL, start_new_session=True)
+            started = False
+            deadline = time.monotonic() + MCP_START_TIMEOUT
+            while received is None:
+                code = process.poll()
+                if code is not None:
+                    return code if code >= 0 else 128 - code
+                if not started:
+                    started = "populated 1" in (group / "cgroup.events").read_text().splitlines()
+                    if not started and time.monotonic() >= deadline:
+                        return 124
+                time.sleep(0.05)
+            return 128 + received
+        finally:
+            running = process is not None and process.poll() is None
+            try:
+                if running:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+            finally:
+                try:
+                    # Even a stalled runc wait must not delay stopping the MCP
+                    # descendants or leave an empty cgroup available for a late join.
+                    retire_mcp_cgroup(group)
+                finally:
+                    if running:
+                        process.wait(timeout=MCP_STOP_TIMEOUT)
+
+
+def exec_running_workload(argv, tty, *, workdir=None, variables=None):
+    bundle = workload_bundle()
+    if bundle is None:
+        raise SystemExit("capsem: no container workload is running in this session")
+    spec = process_spec(bundle, argv, tty, workdir=workdir, variables=variables)
     runc = exec_argv(f"/proc/self/fd/{spec}")
     os.execvp(runc[0], runc)
 
 
-def process_spec(bundle, argv, tty):
+def process_spec(bundle, argv, tty, *, workdir=None, variables=None):
     """A descriptor runc inherits holding the exec's process spec, from the
     running workload's `bundle`: a memfd, so nothing is written to disk and
     nothing is left to clean up."""
     config = json.loads((bundle / "config.json").read_text())
+    encoded = json.dumps(exec_process(config, argv, tty, workdir=workdir, variables=variables)).encode()
     spec = os.memfd_create("capsem-exec", 0)
-    os.write(spec, json.dumps(exec_process(config, argv, tty)).encode())
-    os.set_inheritable(spec, True)
+    try:
+        with os.fdopen(spec, "wb", closefd=False) as stream:
+            stream.write(encoded)
+        os.set_inheritable(spec, True)
+    except BaseException:
+        os.close(spec)
+        raise
     return spec
 
 
@@ -1226,21 +1381,27 @@ def attach(bundle_of=workload_bundle, run=subprocess.run, sleep=time.sleep, cons
         sleep(ATTACH_INTERVAL)
 
 
-if __name__ == "__main__":
+def main():
     if sys.argv[1:] == ["--network-ready"]:
         pid = int(json.load(sys.stdin)["pid"])
         if pid <= 1:
             raise ValueError("invalid container network namespace pid")
         network_ready(pid)
     elif sys.argv[1:] == ["--started"]:
-        # The launcher runs from its stage (capsem-core LAUNCH_COMMAND).
-        workload_started(Path(__file__).resolve().parent)
+        workload_started(Path(VM_WORKSPACE) / STAGE)
     elif len(sys.argv) == 3 and sys.argv[1] == "--exec":
         exec_workload(sys.argv[2])
+    elif sys.argv[1:] == ["--mcp-stdio"]:
+        return exec_mcp_workload()
     elif sys.argv[1:] == ["--attach"]:
         attach()
     elif len(sys.argv) == 3 and sys.argv[1] == "--detached":
         # Nothing is attached: the workload runs on a terminal held here.
-        sys.exit(run(Path(sys.argv[2]), detached=True))
+        return run(Path(sys.argv[2]), detached=True)
     else:
-        sys.exit(run(Path(sys.argv[1])))
+        return run(Path(sys.argv[1]))
+    return None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

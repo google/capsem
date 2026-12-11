@@ -447,7 +447,7 @@ fn batch_update_empty_is_noop() {
 #[test]
 fn load_settings_response_returns_all_fields() {
     with_temp_configs(vec![], vec![], |_, _| {
-        let response = loader::load_settings_response();
+        let response = loader::load_settings_response().unwrap();
         assert!(!response.tree.is_empty(), "tree should not be empty");
         assert!(response
             .issues

@@ -4,18 +4,23 @@
 //! dependencies on VM runtime, policy execution, telemetry storage, or MCP
 //! transports.
 
+pub mod catalogs;
 mod condition;
 mod content_filter;
+pub mod environment;
 mod lint;
 mod managed_sessions;
 pub mod mcp;
 pub mod model;
+pub mod plugins;
 pub mod private_pool;
 mod provider_profile;
 mod resolver;
 pub mod router;
 mod security_rule_profile;
 mod settings_metadata;
+#[cfg(test)]
+mod tests;
 mod tree;
 mod types;
 mod validation;
@@ -32,7 +37,7 @@ pub use tree::*;
 pub use types::*;
 #[doc(hidden)]
 pub use validation::{
-    validate_identifier, validate_identifier_shape, validate_non_empty, validate_policy_target,
+    is_sha256_digest_shape, validate_identifier, validate_identifier_shape, validate_non_empty, validate_policy_target,
     validate_setting_value_shape, IdentifierError,
 };
 

@@ -20,7 +20,8 @@
 
 use super::*;
 use capsem_api::{
-    CatalogInfo, ImageCacheState, ImageInfo, ImageListQuery, ImageListResponse, ImagePullRequest, ImagePullResponse,
+    CatalogInfo, ImageCacheState, ImageInfo, ImageListQuery, ImageListResponse, ImagePullQuery, ImagePullRequest,
+    ImagePullResponse,
 };
 use capsem_assets::oci::{is_catalog_name, Catalog, Digest, ImageReference, ResolvedImage, RUNTIME_CONTRACT};
 use capsem_cache::{CacheMetrics, LoadStatus};
@@ -28,6 +29,9 @@ use capsem_core::container::admission::{CatalogSource, ImagePolicy};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tokio::time::{Duration, Instant};
 pub(crate) mod inventory;
+mod saved;
+pub(crate) use saved::{automatic_update, available_update};
+mod transport;
 
 /// How long a catalog read is reused before the next request reads it again.
 pub(crate) const CATALOG_REFRESH: Duration = Duration::from_secs(capsem_proto::CACHE_IMAGE_CATALOG_REFRESH_SECONDS);
@@ -97,6 +101,13 @@ pub(crate) struct CatalogCache {
     metrics: CacheMetrics,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CatalogRead {
+    Cached,
+    Refresh,
+    RequireFresh,
+}
+
 impl Default for CatalogCache {
     fn default() -> Self {
         Self {
@@ -115,7 +126,7 @@ impl CatalogCache {
         images: &dyn ImageSource,
         source: &CatalogSource,
         parent: &StdPath,
-        refresh: bool,
+        read_mode: CatalogRead,
     ) -> Option<LoadedCatalog> {
         let mut slot = self.slot.lock().await;
         let now = Instant::now();
@@ -124,7 +135,7 @@ impl CatalogCache {
             .as_ref()
             .filter(|(loaded, _)| loaded.source == *source)
             .map(|(loaded, read)| (loaded.clone(), *read));
-        if !refresh {
+        if read_mode == CatalogRead::Cached {
             if let Some((loaded, read)) = &last {
                 if now.duration_since(*read) < CATALOG_REFRESH {
                     self.metrics.hit();
@@ -172,7 +183,8 @@ impl CatalogCache {
                 );
                 slot.failed = Some((source.clone(), now));
                 self.metrics.load(load_started.elapsed(), LoadStatus::Error);
-                last.map(|(loaded, _)| loaded)
+                last.filter(|_| read_mode != CatalogRead::RequireFresh)
+                    .map(|(loaded, _)| loaded)
             }
         };
         // Held across the read on purpose: concurrent requests share it.
@@ -269,7 +281,7 @@ impl<'a> Decision<'a> {
     /// service's copy unless `refresh`) and joined to the policy.
     pub(super) async fn app(&mut self, resolved: &ResolvedImage) -> Option<api::ImageApp> {
         let architecture = stage::catalog_architecture().ok()?;
-        let catalog = self.load(false).await?;
+        let catalog = self.load(CatalogRead::Cached).await?;
         let mut matches = catalog.catalog.entries().iter().flat_map(|(name, entry)| {
             entry
                 .versions()
@@ -285,13 +297,13 @@ impl<'a> Decision<'a> {
         matches.next().is_none().then_some(app)
     }
 
-    async fn load(&mut self, refresh: bool) -> Option<&LoadedCatalog> {
-        if refresh || !self.asked {
+    async fn load(&mut self, read_mode: CatalogRead) -> Option<&LoadedCatalog> {
+        if read_mode != CatalogRead::Cached || !self.asked {
             let loaded = match self.policy.catalog_source() {
                 Some(source) => {
                     self.setups
                         .catalog
-                        .get(&*self.setups.source, source, &self.parent, refresh)
+                        .get(&*self.setups.source, source, &self.parent, read_mode)
                         .await
                 }
                 None => None,
@@ -308,7 +320,7 @@ impl<'a> Decision<'a> {
     /// Resolve `image` -- a catalog name or a reference -- to what to pull.
     pub(crate) async fn resolve(&mut self, image: &str) -> Result<Requested, ImageError> {
         if is_catalog_name(image) {
-            if let Some(loaded) = self.load(false).await {
+            if let Some(loaded) = self.load(CatalogRead::Cached).await {
                 if loaded.catalog.entry(image).is_some() {
                     let architecture =
                         stage::catalog_architecture().map_err(|e| ImageError::Invalid(format!("{e:#}")))?;
@@ -338,7 +350,7 @@ impl<'a> Decision<'a> {
     /// first; the catalog is read only when they refuse.
     pub(crate) async fn check_source(&mut self, requested: &Requested) -> Result<(), ImageError> {
         if !self.policy.grants_source(&requested.identity) {
-            self.load(false).await;
+            self.load(CatalogRead::Cached).await;
         }
         self.policy
             .check_source(&requested.identity)
@@ -354,7 +366,7 @@ impl<'a> Decision<'a> {
         if let Ok(resolved) = admit(&self.policy, &requested.identity, image) {
             return Ok(resolved);
         }
-        self.load(false).await;
+        self.load(CatalogRead::Cached).await;
         admit(&self.policy, &requested.identity, image).map_err(ImageError::Refused)
     }
 
@@ -369,7 +381,7 @@ impl<'a> Decision<'a> {
         access: RegistryAccess,
         options: ImageFetchOptions,
     ) -> Result<Option<capsem_assets::oci::RootfsLayout>, ImageError> {
-        let Some(loaded) = self.load(false).await else {
+        let Some(loaded) = self.load(CatalogRead::Cached).await else {
             return Ok(None);
         };
         let architecture = stage::catalog_architecture().map_err(|e| ImageError::Failed(format!("{e:#}")))?;
@@ -481,7 +493,12 @@ pub(crate) async fn handle_list_images(
     Query(query): Query<ImageListQuery>,
 ) -> Result<Json<ImageListResponse>, AppError> {
     let mut decision = Decision::new(&state).await?;
-    let Some(loaded) = decision.load(query.refresh).await.cloned() else {
+    let read_mode = if query.refresh {
+        CatalogRead::Refresh
+    } else {
+        CatalogRead::Cached
+    };
+    let Some(loaded) = decision.load(read_mode).await.cloned() else {
         if let Err(error) = decision.setups.source.observe_cache(&[], &decision.parent) {
             warn!(%error, "cache verification cancellation remains pending");
         }
@@ -643,11 +660,48 @@ pub(crate) async fn handle_list_images(
 /// image cache, admit. A refused source answers 403 before any registry is
 /// contacted.
 pub(crate) async fn handle_pull_image(
+    actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
+    Query(query): Query<ImagePullQuery>,
     Json(request): Json<ImagePullRequest>,
 ) -> Result<Json<ImagePullResponse>, AppError> {
+    let image = request.image.clone();
+    let refresh = query.refresh.unwrap_or_default();
+    let admitted = if refresh {
+        actor.require_operator()?;
+        pull_image_with_catalog(&state, request, CatalogRead::RequireFresh).await?
+    } else {
+        pull_image(&state, request).await?
+    };
+    Ok(Json(ImagePullResponse {
+        image,
+        resolved: admitted.resolved.to_string(),
+        digest: admitted.platform_digest,
+        resolved_version: if refresh { admitted.resolved_version } else { None },
+    }))
+}
+
+/// A verified host result. The resolved digest pins the requested image/index;
+/// the platform digest identifies only the manifest selected for this machine.
+pub(crate) struct AdmittedImage {
+    pub(crate) resolved: ResolvedImage,
+    pub(crate) platform_digest: String,
+    pub(crate) resolved_version: Option<String>,
+}
+
+/// Shared native operation for HTTP prefetch and environment pin resolution.
+/// Callers receive an admitted identity only after filesystem verification.
+pub(crate) async fn pull_image(state: &ServiceState, request: ImagePullRequest) -> Result<AdmittedImage, AppError> {
+    pull_image_with_catalog(state, request, CatalogRead::Cached).await
+}
+
+async fn pull_image_with_catalog(
+    state: &ServiceState,
+    request: ImagePullRequest,
+    read_mode: CatalogRead,
+) -> Result<AdmittedImage, AppError> {
     let budget = capsem_api::IMAGE_PULL_TIMEOUT_SECS;
-    tokio::time::timeout(Duration::from_secs(budget), pull_image(&state, request))
+    tokio::time::timeout(Duration::from_secs(budget), fetch_image(state, request, read_mode))
         .await
         .map_err(|_| {
             AppError::new(
@@ -658,12 +712,45 @@ pub(crate) async fn handle_pull_image(
         })?
 }
 
-async fn pull_image(state: &ServiceState, request: ImagePullRequest) -> Result<Json<ImagePullResponse>, AppError> {
+async fn fetch_image(
+    state: &ServiceState,
+    request: ImagePullRequest,
+    read_mode: CatalogRead,
+) -> Result<AdmittedImage, AppError> {
     let mut decision = Decision::new(state).await?;
+    if read_mode == CatalogRead::RequireFresh
+        && is_catalog_name(&request.image)
+        && decision.load(read_mode).await.is_none()
+    {
+        return Err(ImageError::Failed("current image catalog unavailable".into()).into());
+    }
     let requested = decision.resolve(&request.image).await?;
-    decision.check_source(&requested).await?;
+    let mut admitted = pull_admitted(state, &mut decision, &requested, request.registry.unwrap_or_default()).await?;
+    admitted.resolved_version = decision
+        .catalog
+        .as_ref()
+        .and_then(|loaded| loaded.catalog.entry(&request.image))
+        .and_then(|entry| {
+            entry
+                .versions()
+                .iter()
+                .find(|version| version.image() == &admitted.resolved)
+        })
+        .and_then(|version| version.software_version())
+        .map(str::to_owned);
+    info!(image = %request.image, resolved = %admitted.resolved, "pulled image into the host cache");
+    Ok(admitted)
+}
+
+async fn pull_admitted(
+    state: &ServiceState,
+    decision: &mut Decision<'_>,
+    requested: &Requested,
+    registry: capsem_api::RegistryAccess,
+) -> Result<AdmittedImage, AppError> {
+    decision.check_source(requested).await?;
     let download = state.containers.downloads.begin(&requested.pull);
-    let access = request.registry.unwrap_or_default();
+    let access = decision.registry_access(requested, registry).await?;
     let image = state
         .containers
         .source
@@ -675,22 +762,21 @@ async fn pull_image(state: &ServiceState, request: ImagePullRequest) -> Result<J
         )
         .await
         .map_err(|e| ImageError::Failed(format!("pull {}: {e:#}", requested.pull)))?;
-    let resolved = decision.admit(&requested, &image).await?;
+    let resolved = decision.admit(requested, &image).await?;
     decision
         .published_root(
-            &requested,
+            requested,
             &image,
             &resolved,
             access,
             ImageFetch::Fresh.with_progress(download.observer(true)),
         )
         .await?;
-    info!(image = %request.image, resolved = %resolved, "pulled image into the host cache");
-    Ok(Json(ImagePullResponse {
-        image: request.image,
-        resolved: resolved.to_string(),
-        digest: image.digest.clone(),
-    }))
+    Ok(AdmittedImage {
+        resolved,
+        platform_digest: image.digest.clone(),
+        resolved_version: None,
+    })
 }
 
 #[cfg(test)]

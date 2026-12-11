@@ -13,7 +13,8 @@ fn binary_files_from_deb_records_contained_executable_inventory() {
         release_graph::PackageArchitecture::Arm64,
     );
 
-    let files = binary_files_from_artifacts(&[deb_path]).expect("binary files");
+    let (files, refs) = binary_files_from_artifacts(&[deb_path]).expect("binary files");
+    assert!(refs.is_empty());
 
     assert_eq!(files.len(), 1);
     let package = &files[0];
@@ -28,7 +29,6 @@ fn binary_files_from_deb_records_contained_executable_inventory() {
         binary.blake3,
         capsem_crypto::blake3::hash(executable).to_hex().to_string()
     );
-    assert_eq!(binary.sbom_component_ref, "SPDXRef-File-capsem-app");
 }
 
 #[test]
@@ -64,4 +64,52 @@ fn binary_files_from_deb_rejects_missing_control_architecture() {
     let error = binary_files_from_artifacts(&[deb_path]).expect_err("missing control Architecture rejected");
 
     assert!(format!("{error:#}").contains("missing Architecture"), "{error:#}");
+}
+
+#[test]
+fn host_spdx_requires_sha256_file_checksums() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let sbom_path = temp.path().join("capsem-sbom.spdx.json");
+    let sha1_only = br#"{
+          "spdxVersion": "SPDX-2.3",
+          "files": [
+            {
+              "SPDXID": "SPDXRef-File-capsem-gateway",
+              "fileName": "/usr/bin/capsem-gateway",
+              "checksums": [
+                {
+                  "algorithm": "SHA1",
+                  "checksumValue": "2a2bebeee60f894f3599e06c755c91944f1c3cc8"
+                }
+              ]
+            }
+          ]
+        }"#;
+
+    let error = host_spdx_file_refs(sha1_only, &sbom_path).expect_err("SHA1-only SPDX file checksums rejected");
+
+    assert!(format!("{error:#}").contains("missing SHA256 checksum"), "{error:#}");
+}
+
+#[test]
+fn host_spdx_accepts_sha256_file_checksums() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let sbom_path = temp.path().join("capsem-sbom.spdx.json");
+    let with_sha256 = br#"{
+          "spdxVersion": "SPDX-2.3",
+          "files": [
+            {
+              "SPDXID": "SPDXRef-File-capsem-gateway",
+              "fileName": "/usr/bin/capsem-gateway",
+              "checksums": [
+                {
+                  "algorithm": "SHA256",
+                  "checksumValue": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                }
+              ]
+            }
+          ]
+        }"#;
+
+    host_spdx_file_refs(with_sha256, &sbom_path).expect("SPDX file with SHA256 checksum validates");
 }

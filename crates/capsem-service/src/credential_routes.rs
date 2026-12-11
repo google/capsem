@@ -5,9 +5,11 @@ use capsem_credentials::CredentialPersistence;
 pub(crate) mod startup;
 
 pub(crate) async fn inject(
+    _actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     payload: Result<Json<api::CredentialInjectRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<api::CredentialInjectResponse>, AppError> {
+    _actor.require_operator()?;
     let Json(request) =
         payload.map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid credential injection request".into()))?;
     let storage = request.storage;
@@ -53,6 +55,15 @@ pub(crate) async fn inject(
 /// Called before declaring readiness, including after resume/restart. No
 /// credentials means no IPC work. File-backed material uses the existing store.
 pub(crate) async fn sync_memory(state: &Arc<ServiceState>, socket: &StdPath) -> Result<(), String> {
+    let owner = owner_connection::OwnerConnection::acquire(state, socket)?;
+    sync_owner_memory(state, &owner).await
+}
+
+pub(crate) async fn sync_owner_memory(
+    state: &Arc<ServiceState>,
+    owner: &owner_connection::OwnerConnection,
+) -> Result<(), String> {
+    owner.validate(state, false)?;
     let credentials = CredentialStore::global().memory_credentials()?;
     if credentials.is_empty() {
         return Ok(());
@@ -61,7 +72,7 @@ pub(crate) async fn sync_memory(state: &Arc<ServiceState>, socket: &StdPath) -> 
     let command = ServiceToProcess::InjectCredentials { id, credentials };
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        vm_files::send_ipc_command(state, socket, command, Some(5)),
+        vm_files::send_owner_command(state, owner, command, Some(5)),
     )
     .await;
     match result {

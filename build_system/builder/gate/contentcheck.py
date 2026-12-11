@@ -8,6 +8,7 @@ a step that runs, after whatever produced the content.
 from __future__ import annotations
 
 from .actions import Action
+from .configschema import Arch
 from .content import RuntimeContent
 from .context import Context
 
@@ -15,13 +16,13 @@ from .context import Context
 class ContentComplete(Action, name="content-complete"):
     """Refuse unless the exact pair of assets and configuration is complete."""
 
-    def __init__(self, content: RuntimeContent) -> None:
+    def __init__(self, content: RuntimeContent, *, target: Arch | None = None) -> None:
         self._content = content
+        self._target = target
 
     def render(self) -> str:
         return f"check the runtime content in {self._content.root} is complete"
 
     def perform(self, context: Context) -> None:
-        # Only this host's architecture boots here; a lane qualifying one
-        # architecture must not be refused for the other's absence.
-        self._content.require_complete(context.config, arches=(context.config.host_arch(),))
+        target = self._target or context.config.host_arch()
+        self._content.require_complete(context.config, arches=(target,))

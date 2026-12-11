@@ -67,6 +67,7 @@ impl ManagedLifecycle {
             request.name.is_none() && !request.persistent,
             "managed sessions must be unnamed and ephemeral"
         );
+        request.validate_environment().map_err(anyhow::Error::msg)?;
         crate::validate_vm_labels(request.labels.as_ref())?;
         let binding = VmBinding::new(new_persistent_vm_id(), capsem_crypto::uuid_v4())?;
         let work = Arc::new(Work {
@@ -213,6 +214,7 @@ impl ManagedLifecycle {
             .map_err(app_error)?;
         let binding = self.binding.clone();
         let container = request.container.clone();
+        let attach = request.attach;
         let request = request.clone();
         let _vz = self.state.lifecycle.vz.read().await;
         let _host = vm_lifecycle::acquire_vz_host_lock(startup::VzHostLockMode::Shared)
@@ -234,6 +236,12 @@ impl ManagedLifecycle {
                 let resources = resolve_vm_resources(request.ram_mb, request.cpus);
                 state.provision_sandbox_generation(
                     ProvisionOptions {
+                        environment: request.environment.map(|reference| {
+                            capsem_logger::events::EnvironmentRevisionParent {
+                                environment_id: reference.environment_id,
+                                revision_id: reference.revision_id,
+                            }
+                        }),
                         id: binding.id(),
                         name: binding.id(),
                         ram_mb: resources.ram_mb,
@@ -245,6 +253,8 @@ impl ManagedLifecycle {
                         labels: crate::non_empty_labels(request.labels),
                         from: request.from.map(|source| CloneFrom {
                             source,
+                            expected: request.expected_source,
+                            cancel: Some([caller_cancel, owned_cancel]),
                             replace_image: request.container.is_some(),
                         }),
                         description: None,
@@ -269,7 +279,7 @@ impl ManagedLifecycle {
             () = self.work.cancel.cancelled() => anyhow::bail!("managed creation cancelled"),
         }
         tokio::select! {
-            created = vm_files::complete_create(&self.state, self.binding.id(), &networks, container) => { created.map_err(app_error)?; },
+            created = vm_files::complete_create(&self.state, self.binding.id(), &networks, container, attach) => { created.map_err(app_error)?; },
             () = cancel.cancelled() => anyhow::bail!("managed workload setup cancelled"),
             () = self.work.cancel.cancelled() => anyhow::bail!("managed workload setup cancelled"),
         }

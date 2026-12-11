@@ -371,16 +371,6 @@ fn active_warc_export_process_limit() -> usize {
         MAX_WARC_EXPORTS_PER_PROCESS
     }
 }
-const SOURCE_TABLES: &[&str] = &[
-    "net_events",
-    "model_calls",
-    "tool_calls",
-    "tool_responses",
-    "exec_events",
-    "security_rule_events",
-    "security_decision_events",
-    "security_ask_events",
-];
 
 fn warc_page_sql() -> String {
     format!(
@@ -393,7 +383,7 @@ fn warc_page_sql() -> String {
 }
 
 pub(super) fn capture_warc(
-    conn: &Connection,
+    db_reader: &crate::DbReader,
     db_path: &std::path::Path,
     codecs: &ArchiveCodecs,
 ) -> DbResult<CapturedWarc> {
@@ -404,8 +394,9 @@ pub(super) fn capture_warc(
         (std::time::Instant::now() + Duration::from_secs(5)).min(deadline),
     )
     .map_err(|error| format!("acquire WARC archive capture lock: {error}"))?;
-    let sql_deadline = ArchiveSqlDeadline::install(conn, deadline);
-    let tx = conn
+    let sql_deadline = ArchiveSqlDeadline::install(db_reader, deadline);
+    let tx = db_reader
+        .connection()
         .unchecked_transaction()
         .map_err(|error| format!("begin WARC capture snapshot: {error}"))?;
     let state = crate::schema::archive_state(&tx).map_err(|error| format!("read archive_state: {error}"))?;
@@ -469,83 +460,6 @@ pub(super) fn capture_warc(
         .seek(SeekFrom::Start(0))
         .map_err(|error| format!("rewind WARC metadata spool: {error}"))?;
     Ok(CapturedWarc { reader, spool })
-}
-
-fn source_metadata(
-    conn: &Connection,
-    index: &IndexRow,
-    created_at: &str,
-) -> DbResult<(Option<String>, Option<String>, Option<i64>)> {
-    if !SOURCE_TABLES.contains(&index.source_table.as_str()) {
-        return Err(format!(
-            "archive index has unsupported source table {}",
-            index.source_table
-        ));
-    }
-    let text = |sql: &str| -> DbResult<Option<(String, String)>> {
-        conn.query_row(sql, [&index.event_id], |row| {
-            Ok((bounded_text(row, 0)?, bounded_text(row, 1)?))
-        })
-        .optional()
-        .map_err(|error| error.to_string())
-    };
-    let millis = |sql: &str| -> DbResult<Option<(String, i64)>> {
-        conn.query_row(sql, [&index.event_id], |row| Ok((bounded_text(row, 0)?, row.get(1)?)))
-            .optional()
-            .map_err(|error| error.to_string())
-    };
-    match index.source_table.as_str() {
-        "net_events" => Ok(text(
-            "SELECT 'https://' || domain || COALESCE(path, ''), timestamp
-             FROM net_events WHERE event_id = ?1 ORDER BY id LIMIT 1",
-        )?
-        .map_or((None, None, None), |(uri, date)| (Some(uri), Some(date), None))),
-        "model_calls" => Ok(text(
-            "SELECT 'https://' || provider || path, timestamp
-             FROM model_calls WHERE event_id = ?1 ORDER BY id LIMIT 1",
-        )?
-        .map_or((None, None, None), |(uri, date)| (Some(uri), Some(date), None))),
-        "tool_calls" => Ok(text(
-            "SELECT 'capsem://tool/' || tool_name, timestamp
-             FROM tool_calls WHERE event_id = ?1 ORDER BY id LIMIT 1",
-        )?
-        .map_or((None, None, None), |(uri, date)| (Some(uri), Some(date), None))),
-        "tool_responses" => {
-            let uri = conn
-                .query_row(
-                    "SELECT 'capsem://tool-response/' || call_id
-                     FROM tool_responses WHERE event_id = ?1 ORDER BY id LIMIT 1",
-                    [&index.event_id],
-                    |row| bounded_text(row, 0),
-                )
-                .optional()
-                .map_err(|error| error.to_string())?;
-            Ok((uri, Some(created_at.to_string()), None))
-        }
-        "exec_events" => Ok(text(
-            "SELECT 'capsem://exec/' || exec_id, timestamp
-             FROM exec_events WHERE event_id = ?1 ORDER BY id LIMIT 1",
-        )?
-        .map_or((None, None, None), |(uri, date)| (Some(uri), Some(date), None))),
-        "security_rule_events" => Ok(millis(
-            "SELECT 'capsem://security/' || rule_id, timestamp_unix_ms
-             FROM security_rule_events WHERE event_id = ?1 ORDER BY id LIMIT 1",
-        )?
-        .map_or((None, None, None), |(uri, date)| (Some(uri), None, Some(date)))),
-        "security_decision_events" => Ok(millis(
-            "SELECT 'capsem://security-decision/' || COALESCE(event.actor, run.actor), event.timestamp_unix_ms
-             FROM security_decision_events AS event
-             LEFT JOIN security_decision_runs AS run ON run.id = event.run_id
-             WHERE event.event_id = ?1 ORDER BY event.id LIMIT 1",
-        )?
-        .map_or((None, None, None), |(uri, date)| (Some(uri), None, Some(date)))),
-        "security_ask_events" => Ok(millis(
-            "SELECT 'capsem://security-ask/' || ask_id, timestamp_unix_ms
-             FROM security_ask_events WHERE event_id = ?1 ORDER BY id LIMIT 1",
-        )?
-        .map_or((None, None, None), |(uri, date)| (Some(uri), None, Some(date)))),
-        table => unreachable!("{table} was checked against SOURCE_TABLES"),
-    }
 }
 
 fn bounded_text(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<String> {
@@ -894,7 +808,7 @@ fn write_warcinfo<W: Write>(
 /// verify -- a `1970-01-01` that no clock produced would have been the one
 /// exception, sitting in the record that describes the file.
 fn warc_date_now() -> String {
-    humantime::format_rfc3339_seconds(SystemTime::now()).to_string()
+    capsem_foundation::time::format_rfc3339_seconds(SystemTime::now())
 }
 
 impl ExportRow {
@@ -974,7 +888,7 @@ fn warc_date_from_ledger(stamp: &str) -> Option<String> {
 fn warc_date_from_unix_ms(millis: i64) -> Option<String> {
     let millis = u64::try_from(millis).ok()?;
     let instant = UNIX_EPOCH.checked_add(Duration::from_millis(millis))?;
-    Some(humantime::format_rfc3339_seconds(instant).to_string())
+    Some(capsem_foundation::time::format_rfc3339_seconds(instant))
 }
 
 /// Counts what reaches the writer, so the summary can report bytes without the
@@ -997,3 +911,8 @@ impl<W: Write> Write for CountingWriter<W> {
 }
 #[cfg(test)]
 mod tests;
+
+mod sources;
+use sources::source_metadata;
+#[cfg(test)]
+use sources::SOURCE_TABLES;

@@ -199,13 +199,29 @@ pub(super) fn record_binary_release_metadata(
     // legacy graph is no longer writable because it cannot carry package
     // provenance, but that must not turn a malformed package into a plausible
     // provenance-only failure.
-    let files = binary_files_from_artifacts(artifacts)?;
+    let (mut files, sbom_refs) = binary_files_from_artifacts(artifacts)?;
     validate_binary_release_files(version, &files)?;
     let manifest_content =
         fs::read_to_string(manifest_path).with_context(|| format!("read {}", manifest_path.display()))?;
     let manifest_value: serde_json::Value = serde_json::from_str(&manifest_content)
         .with_context(|| format!("parse manifest {}", manifest_path.display()))?;
     if is_release_graph_manifest_value(&manifest_value) {
+        for file in &mut files {
+            for binary in &mut file.binaries {
+                binary.sbom_component_ref = sbom_refs
+                    .get(&binary.installed_path)
+                    .and_then(|digests| digests.get(&binary.sha256))
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "{} has no host SBOM file for {} with SHA256 {}",
+                            file.name,
+                            binary.installed_path,
+                            binary.sha256
+                        )
+                    })?
+                    .clone();
+            }
+        }
         return record_graph_binary_release_metadata(
             manifest_path,
             manifest_value,

@@ -8,21 +8,22 @@ from typing import Self
 
 from . import _operations as api
 from . import models
+from ._catalogs import Mcps, Rules, Skills
 from ._client import Client
 from ._connections import Connections
 from ._credentials import Credentials
 from ._debug import Debug
+from ._environments import Environments
 from ._images import Images
-from ._mcp import Mcp
 from ._networks import Networks
+from ._requests import Requests
 from .errors import _create_vm_with_timeout, _exec_with_timeout
 from .execution import (
-    CREATE_READY_SECS,
-    GATEWAY_REQUEST_BUDGET_SECS,
     ExecResult,
     command_deadline,
 )
 from .managed import ManagedSession
+from .readiness import prepare_creation
 from .registry import Registry
 from .vm import VM
 
@@ -39,9 +40,27 @@ def _memory_mb(memory: int | None) -> int | None:
 
 def _provision_request(*, name: str = "", cpus: int | None = None,
                        memory: int | None = None, env: dict[str, str] | None = None,
+                       environment: models.EnvironmentRevisionReference | None = None,
+                       from_vm: str | None = None,
+                       follow_image_updates: bool = False,
+                       attach: bool = False,
                        labels: dict[str, str] | None = None,
                        networks: Sequence[models.NetworkInfo] = (), image: str | None = None,
                        command: Sequence[str] = (), registry: Registry | None = None) -> models.ProvisionRequest:
+    if not isinstance(attach, bool):
+        raise TypeError("attach must be a boolean")
+    if not isinstance(follow_image_updates, bool):
+        raise TypeError("follow_image_updates must be a boolean")
+    if follow_image_updates and (environment is None or from_vm is not None):
+        raise ValueError("following image updates requires a fresh creation from a saved environment")
+    if attach and environment is None:
+        raise ValueError("attached execution requires a saved environment")
+    if environment is not None:
+        if not isinstance(environment, models.EnvironmentRevisionReference):
+            raise TypeError("environment must be an EnvironmentRevisionReference")
+        environment = models.EnvironmentRevisionReference.model_validate(environment.model_dump())
+        if env is not None or image is not None:
+            raise ValueError("a saved environment cannot include inline variables or image overrides")
     if cpus is not None and (isinstance(cpus, bool) or not isinstance(cpus, int) or cpus < 1):
         raise ValueError("cpus must be positive")
     if image is None and (command or registry is not None):
@@ -66,6 +85,14 @@ def _provision_request(*, name: str = "", cpus: int | None = None,
         name=name or None, persistent=bool(name), cpus=cpus, ram_mb=_memory_mb(memory),
         env=env if image is None else None, labels=labels, networks=network_names,
     )
+    if environment is not None:
+        request.environment = environment
+    if follow_image_updates:
+        request.follow_image_updates = True
+    if from_vm is not None:
+        request.from_ = from_vm
+    if attach:
+        request.attach = True
     if wire is not None:
         request.container = wire
     return request
@@ -76,9 +103,13 @@ class Hypervisor(Client):
                  run_dir: str | Path | None = None, timeout: float = 30) -> None:
         super().__init__(url, token, run_dir=run_dir, timeout=timeout)
         self.networks = Networks(self._transport)
-        self.mcp = Mcp(self._transport)
         self.debug = Debug(self._transport)
         self.images = Images(self._transport)
+        self.environments = Environments(self._transport)
+        self.skills = Skills(self._transport)
+        self.rules = Rules(self._transport)
+        self.mcps = Mcps(self._transport)
+        self.requests = Requests(self._transport)
         self.credentials = Credentials(self._transport)
         self.connections = Connections(self._transport)
 
@@ -103,6 +134,10 @@ class Hypervisor(Client):
 
     async def create(self, *, name: str = "", cpus: int | None = None,
                      memory: int | None = None, env: dict[str, str] | None = None,
+                     environment: models.EnvironmentRevisionReference | None = None,
+                     from_vm: str | None = None,
+                     follow_image_updates: bool = False,
+                     attach: bool = False,
                      labels: dict[str, str] | None = None,
                      networks: Sequence[models.NetworkInfo] = (), image: str | None = None,
                      command: Sequence[str] = (), registry: Registry | None = None) -> VM:
@@ -113,30 +148,38 @@ class Hypervisor(Client):
             cpus: Optional vCPU count override.
             memory: Optional RAM size in GiB.
             env: Optional environment variables for the VM or container workload.
+            environment: Exact approved environment revision; excludes inline workload overrides.
+            follow_image_updates: Follow the current saved environment's approved automatic image policy.
+            from_vm: ID or name of a persistent VM whose state to clone.
+            attach: Stage the saved environment's image for an attached container stream.
             labels: Optional string labels attached at creation.
             networks: Private networks to attach to the VM at creation.
             image: Optional OCI image reference to run as a container workload.
             command: Optional command argv override for the container workload.
             registry: Optional custom OCI registry configuration for pulling ``image``.
         """
-        request = _provision_request(name=name, cpus=cpus, memory=memory, env=env, labels=labels,
-                                     networks=networks, image=image, command=command, registry=registry)
-        # The service answers only once a container workload is ready, so
-        # wait at least as long as it does before giving up on the create.
-        request_timeout = max(self._transport.timeout, CREATE_READY_SECS + GATEWAY_REQUEST_BUDGET_SECS)
+        request = _provision_request(name=name, cpus=cpus, memory=memory, env=env, environment=environment, from_vm=from_vm, attach=attach, labels=labels,
+                                     networks=networks, image=image, command=command, registry=registry,
+                                     follow_image_updates=follow_image_updates)
+        # Detached readiness includes the exact retained startup deadline.
+        request_timeout = await prepare_creation(self._transport, request)
         return await _create_vm_with_timeout(
             api.create_vm(self._transport, body=request, request_timeout=request_timeout),
             self._transport, bind_vm=VM._bind, name=name,
-            container=image is not None, request_timeout=request_timeout,
+            container=(True if attach or image is not None else None if environment is not None or from_vm is not None else False),
+            request_timeout=request_timeout,
         )
 
     def managed(self, *, cpus: int | None = None, memory: int | None = None,
                 env: dict[str, str] | None = None, labels: dict[str, str] | None = None,
+                environment: models.EnvironmentRevisionReference | None = None,
+                from_vm: str | None = None,
+                attach: bool = False,
                 networks: Sequence[models.NetworkInfo] = (),
                 image: str | None = None, command: Sequence[str] = (), registry: Registry | None = None) -> ManagedSession:
         """An ephemeral ownership scope: renew while entered, await cleanup on exit."""
         return ManagedSession(self._transport, _provision_request(
-            cpus=cpus, memory=memory, env=env, labels=labels, networks=networks, image=image, command=command, registry=registry))
+            cpus=cpus, memory=memory, env=env, environment=environment, from_vm=from_vm, attach=attach, labels=labels, networks=networks, image=image, command=command, registry=registry))
 
     async def log(self, source: models.HostLogSource = models.HostLogSource.SERVICE, *,
                   grep: str | None = None, tail: int | None = None,
@@ -145,12 +188,17 @@ class Hypervisor(Client):
 
     async def run(self, command: str, *, timeout_secs: int | None = None,
                   cpus: int | None = None, memory: int | None = None,
-                  env: dict[str, str] | None = None) -> ExecResult:
+                  env: dict[str, str] | None = None,
+                  environment: models.EnvironmentRevisionReference | None = None) -> ExecResult:
+        if environment is not None and env is not None:
+            raise ValueError("a saved environment cannot be combined with inline variables")
+        body = models.RunRequest(command=command, timeout_secs=timeout_secs,
+                                 cpus=cpus, ram_mb=_memory_mb(memory), env=env)
+        if environment is not None:
+            body.environment = models.EnvironmentRevisionReference.model_validate(environment)
         return await _exec_with_timeout(
-            api.run_vm(self._transport, body=models.RunRequest(
-                command=command, timeout_secs=timeout_secs,
-                cpus=cpus, ram_mb=_memory_mb(memory), env=env,
-            ), request_timeout=command_deadline(self._transport.timeout, timeout_secs)),
+            api.run_vm(self._transport, body=body,
+                       request_timeout=command_deadline(self._transport.timeout, timeout_secs)),
             command=command, timeout_secs=timeout_secs,
         )
 

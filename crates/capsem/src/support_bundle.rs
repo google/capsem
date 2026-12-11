@@ -761,7 +761,6 @@ fn config_diagnostics(home: &Path) -> serde_json::Value {
         Ok((settings, _)) => serde_json::json!({
             "ok": true,
             "default_rule_count": settings.default.len(),
-            "user_rule_count": settings.profiles.rules.len(),
             "ai_provider_count": settings.ai.len(),
             "plugin_count": settings.plugins.len(),
             "mcp_server_count": settings.mcp.as_ref().map_or(0, |mcp| mcp.servers.len()),

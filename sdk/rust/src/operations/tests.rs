@@ -3,6 +3,10 @@ use crate::transport::CallOptions;
 
 use crate::test_contract::Case;
 
+// Serde may populate omitted optional fields at any object depth. Verify every
+// supplied wire value, including complete arrays, without rejecting those defaults.
+use crate::test_contract::assert_supplied_fields;
+
 macro_rules! operation {
     ($name:ident, $id:literal $(, $params:ty)?) => {
         #[tokio::test]
@@ -24,9 +28,7 @@ macro_rules! operation {
                         let actual = serde_json::to_value(result.unwrap()).unwrap();
                         if case.binary { assert_eq!(actual, serde_json::json!([0, 255, 13, 10])); }
                         else if let Some(expected) = case.response.as_object() {
-                            for (key, value) in expected {
-                                assert_eq!(&actual[key], value, "response field {key}");
-                            }
+                            assert_supplied_fields(&actual, &serde_json::Value::Object(expected.clone()));
                         } else { assert_eq!(actual, case.response); }
                     }
                     case.assert_request(&mut server).await;
@@ -37,6 +39,66 @@ macro_rules! operation {
 }
 
 operation!(get_hypervisor_info, "getHypervisorInfo");
+operation!(list_environments, "listEnvironments", ListEnvironmentsParams);
+operation!(get_environment_info, "getEnvironmentInfo", GetEnvironmentInfoParams);
+operation!(
+    list_environment_plugins,
+    "listEnvironmentPlugins",
+    ListEnvironmentPluginsParams
+);
+operation!(list_new_environment_plugins, "listNewEnvironmentPlugins");
+operation!(
+    list_environment_rules,
+    "listEnvironmentRules",
+    ListEnvironmentRulesParams
+);
+operation!(
+    list_environment_skills,
+    "listEnvironmentSkills",
+    ListEnvironmentSkillsParams
+);
+operation!(get_environment_skill, "getEnvironmentSkill", GetEnvironmentSkillParams);
+operation!(list_catalog_rules, "listCatalogRules", ListCatalogRulesParams);
+operation!(get_catalog_rule, "getCatalogRule", GetCatalogRuleParams);
+operation!(list_catalog_mcps, "listCatalogMcps", ListCatalogMcpsParams);
+operation!(get_catalog_mcp, "getCatalogMcp", GetCatalogMcpParams);
+operation!(list_catalog_skills, "listCatalogSkills", ListCatalogSkillsParams);
+operation!(get_catalog_skill, "getCatalogSkill", GetCatalogSkillParams);
+operation!(list_vm_skills, "listVmSkills", ListVmSkillsParams);
+operation!(list_vm_mcps, "listVmMcps", ListVmMcpsParams);
+operation!(list_vm_mcp_tools, "listVmMcpTools", ListVmMcpToolsParams);
+operation!(call_vm_mcp_tool, "callVmMcpTool", CallVmMcpToolParams);
+operation!(refresh_vm_mcp_server, "refreshVmMcpServer", RefreshVmMcpServerParams);
+operation!(get_vm_skill, "getVmSkill", GetVmSkillParams);
+operation!(
+    list_environment_revisions,
+    "listEnvironmentRevisions",
+    ListEnvironmentRevisionsParams
+);
+operation!(
+    get_environment_revision,
+    "getEnvironmentRevision",
+    GetEnvironmentRevisionParams
+);
+operation!(
+    validate_environment_toml,
+    "validateEnvironmentToml",
+    ValidateEnvironmentTomlParams
+);
+operation!(
+    get_environment_readiness,
+    "getEnvironmentReadiness",
+    GetEnvironmentReadinessParams
+);
+operation!(create_environment, "createEnvironment", CreateEnvironmentParams);
+operation!(change_environment, "changeEnvironment", ChangeEnvironmentParams);
+operation!(promote_environment, "promoteEnvironment", PromoteEnvironmentParams);
+operation!(apply_environment, "applyEnvironment", ApplyEnvironmentParams);
+operation!(list_requests, "listRequests", ListRequestsParams);
+operation!(get_request_info, "getRequestInfo", GetRequestInfoParams);
+operation!(resolve_request, "resolveRequest", ResolveRequestParams);
+operation!(create_agent_access, "createAgentAccess", CreateAgentAccessParams);
+operation!(revoke_agent_access, "revokeAgentAccess", RevokeAgentAccessParams);
 operation!(get_hypervisor_logs, "getHypervisorLogs", GetHypervisorLogsParams);
 operation!(get_asset_status, "getAssetStatus");
 operation!(
@@ -85,12 +147,6 @@ operation!(
     "revokeSessionCredentialGrant",
     RevokeSessionCredentialGrantParams
 );
-operation!(get_mcp_info, "getMcpInfo");
-operation!(list_mcp_servers, "listMcpServers");
-operation!(get_mcp_default, "getMcpDefault");
-operation!(list_mcp_tools, "listMcpTools", ListMcpToolsParams);
-operation!(refresh_mcp_server, "refreshMcpServer", RefreshMcpServerParams);
-operation!(call_mcp_tool, "callMcpTool", CallMcpToolParams);
 operation!(run_vm, "runVm", RunVmParams);
 operation!(purge_vms, "purgeVms", PurgeVmsParams);
 operation!(get_panics, "getPanics", GetPanicsParams);
@@ -126,6 +182,7 @@ operation!(get_vm_history, "getVmHistory", GetVmHistoryParams);
 operation!(get_vm_event_bodies, "getVmEventBodies", GetVmEventBodiesParams);
 operation!(export_vm_bodies, "exportVmBodies", ExportVmBodiesParams);
 operation!(get_vm_info, "getVmInfo", GetVmInfoParams);
+operation!(get_vm_readiness, "getVmReadiness", GetVmReadinessParams);
 operation!(get_vm_logs, "getVmLogs", GetVmLogsParams);
 operation!(pause_vm, "pauseVm", PauseVmParams);
 operation!(persist_vm, "persistVm", PersistVmParams);
@@ -166,6 +223,7 @@ fn every_contract_operation_has_http_cases() {
 
 #[test]
 fn typed_parameters_reject_unknown_enums_and_negative_unsigned_limits() {
+    assert!(serde_json::from_value::<CreateVmParams>(serde_json::json!({})).is_err());
     assert!(serde_json::from_value::<GetVmHistoryParams>(serde_json::json!({"id":"vm","layer":"made-up"})).is_err());
     assert!(serde_json::from_value::<GetVmHistoryParams>(serde_json::json!({"id":"vm","limit":-1})).is_err());
     assert!(serde_json::from_value::<GetHypervisorLogsParams>(serde_json::json!({"name":"/tmp/secret"})).is_err());

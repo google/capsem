@@ -1,0 +1,14 @@
+{
+  "id": "capsem-sandbox",
+  "version": "1.0.0",
+  "name": "Capsem sandbox",
+  "description": "Inspect a sandbox, discover capabilities, and request and verify reviewed environment changes.",
+  "tags": ["capsem", "sandbox", "environments"],
+  "publisher": "Capsem",
+  "provenance": "https://github.com/google/capsem",
+  "license": "Apache-2.0",
+  "compatibility": {
+    "min_runtime_contract": 1
+  },
+  "status": "active"
+}

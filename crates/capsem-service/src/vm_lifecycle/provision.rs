@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 impl ServiceState {
     pub(crate) fn provision_sandbox(self: &Arc<Self>, options: ProvisionOptions) -> Result<()> {
         self.provision_sandbox_generation(options, capsem_crypto::uuid_v4())
@@ -13,6 +16,7 @@ impl ServiceState {
         anyhow::ensure!(!generation.is_nil(), "VM spawn generation is nil");
         let _launch = self.lifecycle.admit()?;
         let ProvisionOptions {
+            environment,
             id,
             name,
             ram_mb,
@@ -20,12 +24,28 @@ impl ServiceState {
             scratch_disk_size_gb,
             version_override,
             persistent,
-            env,
+            mut env,
             labels,
             from,
             description,
         } = options;
         let labels = non_empty_labels(labels);
+        // The blocking producer owns this boundary, including while an HTTP
+        // waiter disappears. The expectation is matching data, never authority.
+        let _selection = from.as_ref().map(|_| self.policy_mutation.begin_blocking());
+        if let Some(clone) = &from {
+            anyhow::ensure!(
+                !clone
+                    .cancel
+                    .as_ref()
+                    .is_some_and(|tokens| tokens.iter().any(|token| token.is_cancelled())),
+                "managed creation cancelled before source selection"
+            );
+            if let Some(expected) = &clone.expected {
+                self.verify_lifecycle_selection(&clone.source, capsem_api::VmLifecycleIntent::Clone, expected)
+                    .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
+            }
+        }
 
         let vm_settings = capsem_core::net::policy_config::load_merged_vm_settings();
         let max_concurrent_vms = vm_settings.max_concurrent_vms.unwrap_or(10) as usize;
@@ -77,19 +97,49 @@ impl ServiceState {
         }
 
         // Validate source sandbox if --from provided
+        let mut source_socket = None;
         let source_entry = if let Some(ref clone) = from {
+            let admitted = self
+                .lifecycle_selection(&clone.source, capsem_api::VmLifecycleIntent::Clone)
+                .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
+            if let Some(expected) = &clone.expected {
+                self.verify_lifecycle_selection(&clone.source, capsem_api::VmLifecycleIntent::Clone, expected)
+                    .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
+            }
             let registry = self.persistent_registry.lock().unwrap();
             let entry = registry
-                .get(&clone.source)
+                .list()
+                .find(|entry| super::persistent_entry_vm_id(entry) == admitted.id)
                 .ok_or_else(|| anyhow!("source sandbox '{}' not found", clone.source))?
                 .clone();
             drop(registry);
+            source_socket = self
+                .instances
+                .lock()
+                .unwrap()
+                .get(&admitted.id)
+                .map(|instance| instance.uds_path.clone());
+            self.verify_lifecycle_selection(&clone.source, capsem_api::VmLifecycleIntent::Clone, &admitted)
+                .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
             // A VM in the old shape is refused, never laundered into a clone.
             self.validate_persistent_entry(&entry)?;
             Some(entry)
         } else {
             None
         };
+        let environment = environment.or_else(|| source_entry.as_ref().and_then(|entry| entry.environment.clone()));
+        if let Some(reference) = &environment {
+            tokio::runtime::Handle::current()
+                .block_on(crate::environment_launch::require_active_for_new_vm(
+                    self,
+                    &reference.environment_id,
+                ))
+                .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
+        }
+        anyhow::ensure!(
+            environment.is_none() || env.is_none(),
+            "saved environment cannot include inline guest variables"
+        );
 
         // If cloning from a source sandbox, inherit its base_version.
         let version = if let Some(ref entry) = source_entry {
@@ -134,30 +184,36 @@ impl ServiceState {
             info!(from = entry.name, session_dir = %session_dir.display(), "cloning session from source sandbox");
             // A running source is cloned by its own process, frozen for the
             // copy; provision runs on the blocking pool, so wait for it here.
-            let running = self
-                .instances
-                .lock()
-                .unwrap()
-                .get(&super::persistent_entry_vm_id(entry))
-                .map(|instance| instance.uds_path.clone());
             tokio::runtime::Handle::current()
                 .block_on(crate::vm_files::clone_session_state(
                     self,
                     &super::persistent_entry_vm_id(entry),
-                    running.as_deref(),
+                    source_socket.as_deref(),
                     entry.session_dir.clone(),
                     session_dir.clone(),
                 ))
                 .map_err(anyhow::Error::msg)
                 .context("failed to clone sandbox state")?;
-            if from.as_ref().is_some_and(|clone| clone.replace_image) {
+            let replace_carried = from.as_ref().is_some_and(|clone| clone.replace_image)
+                || environment.as_ref().is_some_and(|selected| {
+                    entry.environment.as_ref() != Some(selected)
+                        && !tokio::runtime::Handle::current().block_on(
+                            crate::environment_launch::matches_carried_image(self, &session_dir, selected),
+                        )
+                });
+            if replace_carried {
                 crate::container_setup::drop_carried_image(&session_dir)
                     .map_err(anyhow::Error::msg)
                     .context("failed to drop the source's staged image")?;
             }
         }
 
-        let active_policy = self.materialize_active_policy(&session_dir)?;
+        let (active_policy, variables) =
+            self.prepare_environment_policy(&session_dir, environment.as_ref(), environment.as_ref())?;
+        env = variables.or(env);
+        let environment_binding = environment.as_ref().map(|reference| {
+            crate::environment_launch::EnvironmentBinding::starting(reference.clone(), active_policy.digest.clone())
+        });
         let active_policy_path = active_policy.path.clone();
         let (upstream_broker, owner_upstream_policy) = crate::upstream_broker::PendingBroker::pair_for_session(
             active_policy.broker_policy(),
@@ -339,6 +395,7 @@ impl ServiceState {
 
         if persistent {
             let registration = self.persistent_registry.lock().unwrap().register(PersistentVmEntry {
+                environment,
                 id: id.to_string(),
                 name: name.to_string(),
                 legacy_profile_id: None,
@@ -376,6 +433,7 @@ impl ServiceState {
         instances.insert(
             id.to_string(),
             InstanceInfo {
+                environment: environment_binding,
                 terminal: None,
                 browser_request: None,
                 browser_revision: 0,

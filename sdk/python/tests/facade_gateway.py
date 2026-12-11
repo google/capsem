@@ -27,6 +27,7 @@ class GatewayState:
     container_states: list[str] = field(default_factory=lambda: ["running"])
     preview_session_status: int | None = None
     delays: dict[str, float] = field(default_factory=dict)
+    vm_readiness: dict[str, dict[str, Any]] = field(default_factory=dict)
     create_error: tuple[int, str] | None = None
     sandboxes: dict[str, str] = field(default_factory=dict)
     created_vms: dict[str, tuple[str, bool]] = field(default_factory=dict)
@@ -49,6 +50,16 @@ async def gateway() -> AsyncIterator[tuple[str, GatewayState]]:
         assert request.headers["Authorization"] == "Bearer token"
         if request.path in state.delays:
             await asyncio.sleep(state.delays[request.path])
+        if request.path.startswith("/vms/") and request.path.endswith("/readiness"):
+            vm_id = request.path.split("/")[2]
+            return web.json_response(state.vm_readiness.get(vm_id, {
+                "selection": {"id": vm_id, "running": False, "generation": None, "environment": None},
+                "startup_timeout_seconds": 0,
+            }))
+        if request.path.startswith("/environments/") and request.path.endswith("/readiness"):
+            parts = request.path.split('/')
+            return web.json_response({'environment': {'environment_id': parts[2], 'revision_id': parts[4]},
+                                      'startup_timeout_seconds': 600})
         if request.path == "/vms/list":
             listed = [
                 response_model("SandboxInfo", id=vm_id, name=name, labels=state.sandbox_labels.get(vm_id))
@@ -111,8 +122,14 @@ async def gateway() -> AsyncIterator[tuple[str, GatewayState]]:
                     "vm_id": "vm-0", "address": "10.0.0.2", "state": "ready", "updated_unix_ms": 1,
                 }],
             )]})
-        if request.path == "/mcp/servers/list":
-            return web.json_response([response_model("McpServerInfoResponse", name="filesystem")])
+        if request.path == "/vms/00000000-0000-4000-8000-000000000001/mcps/local/tools/echo/call":
+            return web.json_response({"jsonrpc": "2.0", "id": 1, "result": {"content": [], "data": json.loads(body)}})
+        if request.path.startswith("/vms/00000000-0000-4000-8000-000000000001/mcps/") and request.path.endswith("/refresh"):
+            return web.json_response({
+                "vm_id": "00000000-0000-4000-8000-000000000001",
+                "owner_generation": "00000000-0000-4000-8000-000000000002",
+                "server_id": "local",
+            })
         if request.path.endswith("/fork"):
             payload = json.loads(body)
             source_id = request.path.split("/")[2]

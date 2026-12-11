@@ -5,6 +5,90 @@
     "version": "3.6.0"
   },
   "paths": {
+    "/agent-access": {
+      "post": {
+        "operationId": "createAgentAccess",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAgentAccessResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent-access/{id}": {
+      "delete": {
+        "operationId": "revokeAgentAccess",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmActionResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/assets/status": {
       "get": {
         "operationId": "getAssetStatus",
@@ -340,6 +424,841 @@
         }
       }
     },
+    "/environments/create": {
+      "post": {
+        "description": "An operator creates a blueprint directly. A delegated caller proposes a reviewed fork for the running sandbox named by requesting_sandbox. The service verifies the caller's scope and generation and selects the acknowledged base revision. Reconcile with the same request ID after interruption. Skills and rules resolve from configured catalogs. MCP catalog selections record exact verified definitions and configured inputs, and their launch requires scoped runtime preparation. Anonymous public HTTPS Git references resolve under current corporate policy. The launch path prepares the sandbox checkout.",
+        "operationId": "createEnvironment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentMutationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-capsem-request-timeout-ms": 1020000
+      }
+    },
+    "/environments/list": {
+      "get": {
+        "description": "Discover committed saved environments within the caller's scope. Continue search while next_cursor is present, including after an empty page.",
+        "operationId": "listEnvironments",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive substring of the environment name, description, image, or ID.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue from the response cursor, keeping the same search and caller scope.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of returned items, from 1 to 64. Defaults to 24.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/plugins/list": {
+      "get": {
+        "operationId": "listNewEnvironmentPlugins",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentPluginListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/apply": {
+      "post": {
+        "description": "An operator applies an exact saved revision to selected sandbox generations and their reviewed bases. An unchanged request ID retrieves its receipt. With preview=true, send the selection without a request ID or reason to review live and next-start changes without recording an application. Live changes compare with the acknowledged policy; next-start changes compare with the booted workload.",
+        "operationId": "applyEnvironment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Return a read-only preview for the submitted selection.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentApplyIntent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentApplyResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-capsem-request-timeout-ms": 1020000
+      }
+    },
+    "/environments/{id}/changes": {
+      "post": {
+        "description": "An operator publishes a blueprint revision, approves an exact verified image update, or archives the exact current revision. A published edit or image update returns its changed settings and timing alongside the receipt when both committed revisions are available. Archival prevents new sandbox creation while preserving pinned work. A scoped agent queues an edit proposal at the exact base revision of its running sandbox. Reconcile the same request ID after interruption.",
+        "operationId": "changeEnvironment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentChangeIntent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentMutationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-capsem-request-timeout-ms": 1020000
+      }
+    },
+    "/environments/{id}/info": {
+      "get": {
+        "operationId": "getEnvironmentInfo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentCurrentResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/plugins/list": {
+      "get": {
+        "description": "Inspect configured and effective plugins for a saved environment under current corporate policy. Supply revision_id to require the exact current revision.",
+        "operationId": "listEnvironmentPlugins",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "query",
+            "description": "Require the current environment to match this saved revision.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentPluginListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/promote": {
+      "post": {
+        "description": "An operator promotes the exact reviewed fork revision into its parent for future sandboxes. A changed parent requires a new review. Existing sandboxes keep their pinned revisions. Reconcile the same request ID after interruption.",
+        "operationId": "promoteEnvironment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentPromotionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentMutationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-capsem-request-timeout-ms": 1020000
+      }
+    },
+    "/environments/{id}/revisions/list": {
+      "get": {
+        "description": "List committed revisions newest first for the operator.",
+        "operationId": "listEnvironmentRevisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Continue into older revisions from the cursor on the previous page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum returned revisions, from 1 to 64. Defaults to 24.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentRevisionListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/revisions/{revision_id}/info": {
+      "get": {
+        "operationId": "getEnvironmentRevision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentRevisionDetailResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/revisions/{revision_id}/readiness": {
+      "get": {
+        "operationId": "getEnvironmentReadiness",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentReadinessResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/revisions/{revision_id}/validate": {
+      "post": {
+        "operationId": "validateEnvironmentToml",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentTomlValidationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentTomlValidationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/rules/list": {
+      "get": {
+        "description": "Compile the saved environment's rules using current corporate policy and admitted catalog definitions. Supply revision_id to require the exact current revision.",
+        "operationId": "listEnvironmentRules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "query",
+            "description": "Require the current environment to match this saved revision.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentRuleListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/skills/list": {
+      "get": {
+        "description": "List selected pins and their availability. Continue with next_cursor against the same saved revision.",
+        "operationId": "listEnvironmentSkills",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "query",
+            "description": "Require this exact current saved revision.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive match on protected selection metadata.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue with the cursor for the same saved revision.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of matches per page, from 1 to 64. Defaults to 24.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentSkillListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/environments/{id}/skills/{skill_id}/info": {
+      "get": {
+        "description": "Read the complete UTF-8 file dictionary for an admitted skill from the selected revision.",
+        "operationId": "getEnvironmentSkill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "query",
+            "description": "Require the current environment to match this saved revision.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/host-logs/{name}": {
       "get": {
         "description": "Send Accept: application/json for the typed response. Without it the route returns plain text.",
@@ -464,6 +1383,16 @@
     "/images/pull": {
       "post": {
         "operationId": "pullImage",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -554,109 +1483,96 @@
         }
       }
     },
-    "/mcp/default/info": {
+    "/mcps/list": {
       "get": {
-        "operationId": "getMcpDefault",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/McpDefaultPermissionResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "HTTP error; inspect status and error body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/mcp/info": {
-      "get": {
-        "operationId": "getMcpInfo",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/McpInfoResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "HTTP error; inspect status and error body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/mcp/servers/list": {
-      "get": {
-        "operationId": "listMcpServers",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/McpServersListResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "HTTP error; inspect status and error body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/mcp/servers/{server_id}/refresh": {
-      "post": {
-        "operationId": "refreshMcpServer",
+        "description": "Discover published MCP server versions in the configured, digest-pinned OCI catalog. Continue with next_cursor against the same source and digest.",
+        "operationId": "listCatalogMcps",
         "parameters": [
           {
-            "name": "server_id",
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive match on catalog entry metadata.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue with the cursor for the same source and catalog digest.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of matches per page, from 1 to 64. Defaults to 24.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpCatalogListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/mcps/{mcp_id}/info": {
+      "get": {
+        "description": "Read the published server template, configuration requirements and optional tool index for an exact version. A moved catalog snapshot returns a conflict. This route only contacts the OCI registry.",
+        "operationId": "getCatalogMcp",
+        "parameters": [
+          {
+            "name": "mcp_id",
             "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Exact published entry version.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "description": "Source and digest token returned by the list.",
             "required": true,
             "schema": {
               "type": "string"
@@ -669,109 +1585,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/McpRefreshResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "HTTP error; inspect status and error body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/mcp/servers/{server_id}/tools/list": {
-      "get": {
-        "operationId": "listMcpTools",
-        "parameters": [
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/McpToolsListResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "HTTP error; inspect status and error body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/mcp/servers/{server_id}/tools/{tool_id}/call": {
-      "post": {
-        "operationId": "callMcpTool",
-        "parameters": [
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "tool_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Value"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Value"
+                  "$ref": "#/components/schemas/McpCatalogDetailResponse"
                 }
               }
             }
@@ -1438,6 +2252,163 @@
         }
       }
     },
+    "/requests/list": {
+      "get": {
+        "description": "List durable environment requests visible to the operator.",
+        "operationId": "listRequests",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue after the cursor returned by the previous page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "pending_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/info": {
+      "get": {
+        "operationId": "getRequestInfo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestDetailResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/resolve": {
+      "post": {
+        "operationId": "resolveRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentMutationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/restart": {
       "post": {
         "description": "Restart a managed hypervisor with no active or starting VMs. The gateway rotates its bearer token; obtain fresh credentials and reconnect explicitly. Never replay this mutation.",
@@ -1449,6 +2420,131 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RestartResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rules/list": {
+      "get": {
+        "description": "Discover available access and detection rules in the configured OCI catalog. Continue with next_cursor against the same source and digest.",
+        "operationId": "listCatalogRules",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive match on catalog entry metadata.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue with the cursor for the same source and catalog digest.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of matches per page, from 1 to 64. Defaults to 24.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleCatalogListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rules/{rule_id}/info": {
+      "get": {
+        "description": "Read the typed template and parameter definitions for an exact rule version. A moved catalog snapshot returns a conflict.",
+        "operationId": "getCatalogRule",
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Exact published entry version.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "description": "Source and digest token returned by the list.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleCatalogDetailResponse"
                 }
               }
             }
@@ -1491,6 +2587,131 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExecResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/skills/list": {
+      "get": {
+        "description": "Discover available skill versions in the currently configured OCI catalog. Continue with next_cursor against the same source and digest.",
+        "operationId": "listCatalogSkills",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive match on catalog entry metadata.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue with the cursor for the same source and catalog digest.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of matches per page, from 1 to 64. Defaults to 24.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillCatalogListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/skills/{skill_id}/info": {
+      "get": {
+        "description": "Read every UTF-8 file for an exact skill version from the listed OCI catalog snapshot. A moved snapshot returns a conflict.",
+        "operationId": "getCatalogSkill",
+        "parameters": [
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Exact published entry version.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "description": "Source and digest token returned by the list.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillCatalogDetailResponse"
                 }
               }
             }
@@ -3022,6 +4243,225 @@
         }
       }
     },
+    "/vms/{id}/mcps": {
+      "get": {
+        "operationId": "listVmMcps",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmMcpServersResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vms/{id}/mcps/{server_id}/refresh": {
+      "post": {
+        "operationId": "refreshVmMcpServer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmMcpRefreshResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vms/{id}/mcps/{server_id}/tools": {
+      "get": {
+        "operationId": "listVmMcpTools",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive match on the reported tool name or description.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmMcpToolsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call": {
+      "post": {
+        "operationId": "callVmMcpTool",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tool_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Value"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Value"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vms/{id}/pause": {
       "post": {
         "operationId": "pauseVm",
@@ -3064,6 +4504,56 @@
         }
       }
     },
+    "/vms/{id}/readiness": {
+      "get": {
+        "operationId": "getVmReadiness",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "intent",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VmLifecycleIntent"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmReadinessResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vms/{id}/resume": {
       "post": {
         "operationId": "resumeVm",
@@ -3077,6 +4567,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VmStartRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3270,6 +4770,152 @@
         }
       }
     },
+    "/vms/{id}/skills/list": {
+      "get": {
+        "description": "List selected skills from the acknowledged boot revision of a live sandbox.",
+        "operationId": "listVmSkills",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "query",
+            "description": "Require this exact current saved revision.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive match on protected selection metadata.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Continue with the cursor for the same saved revision.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of matches per page, from 1 to 64. Defaults to 24.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmSkillListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vms/{id}/skills/{skill_id}/info": {
+      "get": {
+        "description": "Read the complete pinned skill files allowed for the acknowledged sandbox generation.",
+        "operationId": "getVmSkill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "query",
+            "description": "Require the current environment to match this saved revision.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmSkillDetailResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vms/{id}/start": {
       "post": {
         "operationId": "startVm",
@@ -3283,6 +4929,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VmStartRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3567,6 +5223,84 @@
   },
   "components": {
     "schemas": {
+      "AgentAccessScope": {
+        "type": "object",
+        "description": "Empty target lists convey no target access; there is no wildcard or default\nenvironment. New sessions launched within this scope are bound by the\nservice to this access id and their actual generation before use.",
+        "required": [
+          "operations",
+          "environment_ids",
+          "sessions"
+        ],
+        "properties": {
+          "environment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentOperation"
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentSessionScope"
+            }
+          }
+        }
+      },
+      "AgentAccessSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "scope",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AgentAccessScope"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentOperation": {
+        "type": "string",
+        "description": "These are the only delegable operations. Each still requires target\nvisibility/ownership; none conveys approval or configuration authority.",
+        "enum": [
+          "discover",
+          "inspect",
+          "propose",
+          "cancel_own",
+          "execute",
+          "launch",
+          "manage_owned_sessions"
+        ]
+      },
+      "AgentSessionScope": {
+        "type": "object",
+        "description": "Exact existing generation; deletion/name reuse cannot retarget a grant.",
+        "required": [
+          "session_id",
+          "owner_generation"
+        ],
+        "properties": {
+          "owner_generation": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        }
+      },
       "ArchivedEventBody": {
         "type": "object",
         "required": [
@@ -4239,6 +5973,94 @@
           }
         }
       },
+      "CatalogAvailability": {
+        "type": "string",
+        "description": "What the service learned on the last explicit catalog refresh.",
+        "enum": [
+          "unverified",
+          "available",
+          "stale",
+          "unavailable"
+        ]
+      },
+      "CatalogCompatibility": {
+        "type": "object",
+        "required": [
+          "min_runtime_contract"
+        ],
+        "properties": {
+          "min_runtime_contract": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "CatalogEntryMetadata": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "name",
+          "publisher",
+          "provenance",
+          "license",
+          "compatibility",
+          "status"
+        ],
+        "properties": {
+          "compatibility": {
+            "$ref": "#/components/schemas/CatalogCompatibility"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "string"
+          },
+          "publisher": {
+            "type": "string",
+            "description": "Publisher-claimed labels, not a verified signing identity."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CatalogEntryStatus"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CatalogEntryStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "deprecated",
+          "revoked"
+        ]
+      },
       "CatalogInfo": {
         "type": "object",
         "description": "One catalog version, identified by its manifest digest.",
@@ -4268,6 +6090,228 @@
             "description": "The reference the catalog was read from, usually a moving channel tag."
           }
         }
+      },
+      "CatalogKind": {
+        "type": "string",
+        "enum": [
+          "skills",
+          "rules",
+          "mcp"
+        ]
+      },
+      "CatalogRefreshError": {
+        "type": "string",
+        "description": "Bounded diagnostic code. Registry responses and local configuration errors\nmay contain credentials or private details and are never exposed here.",
+        "enum": [
+          "missing_source",
+          "invalid_source",
+          "policy_unavailable",
+          "registry_unavailable",
+          "verification_failed",
+          "local_unavailable",
+          "unsupported"
+        ]
+      },
+      "CatalogRuleKind": {
+        "type": "string",
+        "description": "The family of facts and decisions described by a published rule.",
+        "enum": [
+          "access",
+          "detection"
+        ]
+      },
+      "CatalogRuleParameter": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "type"
+            ],
+            "properties": {
+              "default": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "boolean"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "min",
+              "max",
+              "type"
+            ],
+            "properties": {
+              "default": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "max": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "min": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "integer"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "max_bytes",
+              "type"
+            ],
+            "properties": {
+              "allow_empty": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "string"
+              },
+              "max_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "choices",
+              "type"
+            ],
+            "properties": {
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "default": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "choice"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "CatalogSnapshot": {
+        "type": "object",
+        "required": [
+          "reference",
+          "digest",
+          "snapshot"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": "string",
+            "description": "Supply this token when reading an entry from the snapshot."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CatalogSourceOrigin": {
+        "type": "string",
+        "enum": [
+          "manifest",
+          "corporate"
+        ]
+      },
+      "CatalogStatus": {
+        "type": "object",
+        "description": "Cached operator view for one effective catalog. Last success belongs to\nthe shown source only and remains informational when availability is stale.",
+        "required": [
+          "kind",
+          "availability",
+          "reference",
+          "origin",
+          "digest",
+          "last_successful_refresh",
+          "error"
+        ],
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/CatalogAvailability"
+          },
+          "digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last verified OCI manifest digest."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogRefreshError"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CatalogKind"
+          },
+          "last_successful_refresh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix milliseconds of the last successful verified refresh."
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogSourceOrigin"
+              }
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "ConnectionListResponse": {
         "type": "object",
@@ -4452,6 +6496,7 @@
           "staging",
           "staged",
           "starting",
+          "preparing",
           "running",
           "exited",
           "failed"
@@ -4572,6 +6617,48 @@
             "minimum": 0
           }
         }
+      },
+      "CreateAgentAccessRequest": {
+        "type": "object",
+        "description": "The operator supplies a random managed capability using the same format as\nmanaged-session ownership. It is write-only; responses never echo it.",
+        "required": [
+          "request_id",
+          "ownership_token",
+          "scope",
+          "lease_seconds"
+        ],
+        "properties": {
+          "lease_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ownership_token": {
+            "type": "string",
+            "writeOnly": true,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AgentAccessScope"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateAgentAccessResponse": {
+        "type": "object",
+        "required": [
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/AgentAccessSummary"
+          }
+        },
+        "additionalProperties": false
       },
       "CreateNetworkRequest": {
         "type": "object",
@@ -4860,6 +6947,16 @@
           "memory"
         ]
       },
+      "DetectionLevel": {
+        "type": "string",
+        "enum": [
+          "informational",
+          "low",
+          "medium",
+          "high",
+          "critical"
+        ]
+      },
       "DisconnectResponse": {
         "type": "object",
         "required": [
@@ -4977,6 +7074,2524 @@
           "owned_oauth_client",
           "native_consumer_sign_in"
         ]
+      },
+      "EnvironmentAccessRule": {
+        "type": "object",
+        "required": [
+          "name",
+          "action",
+          "match"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/EnvironmentCapabilityDecision"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "match": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "priority": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentApplyIntent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EnvironmentApplyRequest"
+          },
+          {
+            "$ref": "#/components/schemas/EnvironmentApplyPreviewRequest"
+          }
+        ]
+      },
+      "EnvironmentApplyPreviewRequest": {
+        "type": "object",
+        "required": [
+          "base_revision_id",
+          "revision_id",
+          "targets"
+        ],
+        "properties": {
+          "base_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The current revision of the environment being applied."
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The exact saved revision to review."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentApplyTarget"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentApplyPreviewResponse": {
+        "type": "object",
+        "required": [
+          "targets"
+        ],
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentApplyTargetPreview"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentApplyRequest": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "base_revision_id",
+          "revision_id",
+          "targets",
+          "reason"
+        ],
+        "properties": {
+          "base_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The destination environment's current revision when reviewed."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The exact saved revision to apply to the selected generations."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentApplyTarget"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentApplyResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EnvironmentMutationResponse"
+          },
+          {
+            "$ref": "#/components/schemas/EnvironmentApplyPreviewResponse"
+          }
+        ]
+      },
+      "EnvironmentApplyTarget": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "generation",
+          "base"
+        ],
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference",
+            "description": "The target's desired revision observed during review."
+          },
+          "generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentApplyTargetPreview": {
+        "type": "object",
+        "required": [
+          "target",
+          "boot",
+          "live_policy",
+          "live_changes",
+          "next_start_changes"
+        ],
+        "properties": {
+          "boot": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "live_changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Changed settings compared with the currently acknowledged live policy."
+          },
+          "live_policy": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "next_start_changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Changed settings compared with the booted workload."
+          },
+          "target": {
+            "$ref": "#/components/schemas/EnvironmentApplyTarget"
+          }
+        }
+      },
+      "EnvironmentArchiveAction": {
+        "type": "string",
+        "enum": [
+          "archive"
+        ]
+      },
+      "EnvironmentArchiveRequest": {
+        "type": "object",
+        "required": [
+          "action",
+          "request_id",
+          "base_revision_id",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/EnvironmentArchiveAction"
+          },
+          "base_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentCapabilityDecision": {
+        "type": "string",
+        "enum": [
+          "allow",
+          "ask",
+          "block"
+        ]
+      },
+      "EnvironmentCatalogExpectation": {
+        "type": "object",
+        "required": [
+          "reference",
+          "digest"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentCatalogPin": {
+        "type": "object",
+        "description": "The registry owner verifies the OCI source and digest before constructing\na canonical revision. Format validation alone does not attest provenance.",
+        "required": [
+          "id",
+          "version",
+          "catalog_reference",
+          "resolved_digest"
+        ],
+        "properties": {
+          "catalog_reference": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "resolved_digest": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentCatalogSelections_EnvironmentCatalogPin": {
+        "type": "object",
+        "properties": {
+          "selected": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The registry owner verifies the OCI source and digest before constructing\na canonical revision. Format validation alone does not attest provenance.",
+              "required": [
+                "id",
+                "version",
+                "catalog_reference",
+                "resolved_digest"
+              ],
+              "properties": {
+                "catalog_reference": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "resolved_digest": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentCatalogSelections_EnvironmentCatalogSelection": {
+        "type": "object",
+        "properties": {
+          "selected": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "version"
+              ],
+              "properties": {
+                "expected_catalog": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EnvironmentCatalogExpectation",
+                      "description": "Optional precondition from a catalog detail read. The host still verifies the selection."
+                    }
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentChangeIntent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EnvironmentChangeRequest"
+          },
+          {
+            "$ref": "#/components/schemas/EnvironmentArchiveRequest"
+          },
+          {
+            "$ref": "#/components/schemas/EnvironmentImageUpdateRequest"
+          }
+        ]
+      },
+      "EnvironmentChangeRequest": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "base_revision_id",
+          "specification",
+          "reason"
+        ],
+        "properties": {
+          "base_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Exact observed base. Changed meaning requires another review."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requesting_sandbox": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSandboxTarget"
+              }
+            ]
+          },
+          "specification": {
+            "$ref": "#/components/schemas/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentCreateRequest": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "specification",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client-chosen UUIDv4 for explicit reconciliation, never an authority token."
+          },
+          "requesting_sandbox": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSandboxTarget",
+                "description": "Required for delegated creation and omitted for direct operator creation.\nThe service verifies ownership of this running sandbox generation and\nderives the base revision from its acknowledged environment."
+              }
+            ]
+          },
+          "specification": {
+            "$ref": "#/components/schemas/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentCurrentResponse": {
+        "type": "object",
+        "description": "Canonical current content verified against the committed host-ledger revision.\nEffective corporate policy is a separate view of this same revision.",
+        "required": [
+          "document",
+          "archived",
+          "timestamp_unix_ms",
+          "actor",
+          "reason"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "document": {
+            "$ref": "#/components/schemas/EnvironmentDocument"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timestamp_unix_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentDetectionRule": {
+        "type": "object",
+        "required": [
+          "name",
+          "match",
+          "level"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "match": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentDocument": {
+        "type": "object",
+        "description": "Binary history uses this typed envelope; the canonical TOML file is flat.",
+        "required": [
+          "identity",
+          "specification"
+        ],
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/EnvironmentIdentity"
+          },
+          "specification": {
+            "$ref": "#/components/schemas/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentEffectiveAccessRule": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "condition",
+          "action",
+          "priority",
+          "enabled",
+          "source",
+          "locked",
+          "detection_level",
+          "editable_key"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SecurityRuleAction"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "detection_level": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DetectionLevel"
+              }
+            ]
+          },
+          "editable_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A direct custom rule's key in the saved specification, when editable."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EnvironmentRuleSource"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentEffectiveDetectionRule": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "condition",
+          "level",
+          "enabled",
+          "source",
+          "editable_key"
+        ],
+        "properties": {
+          "condition": {
+            "type": "string"
+          },
+          "editable_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EnvironmentRuleSource"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentIdentity": {
+        "type": "object",
+        "required": [
+          "schema_version",
+          "id",
+          "revision_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parent_environment_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision_id": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentImage": {
+        "type": "object",
+        "required": [
+          "reference",
+          "resolved_digest"
+        ],
+        "properties": {
+          "auto_update": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentImageUpdateConstraint"
+              }
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "resolved_digest": {
+            "type": "string"
+          },
+          "resolved_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Software version from the same catalog entry as the digest."
+          },
+          "update_policy": {
+            "$ref": "#/components/schemas/EnvironmentImageUpdatePolicy"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentImageUpdateAction": {
+        "type": "string",
+        "enum": [
+          "update_image"
+        ]
+      },
+      "EnvironmentImageUpdateConstraint": {
+        "type": "object",
+        "required": [
+          "repository",
+          "max_version"
+        ],
+        "properties": {
+          "max_version": {
+            "type": "string",
+            "description": "Highest permitted software version, inclusive."
+          },
+          "repository": {
+            "type": "string",
+            "description": "Exact OCI repository, including its registry authority."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentImageUpdatePolicy": {
+        "type": "string",
+        "enum": [
+          "pinned",
+          "manual",
+          "ask",
+          "auto"
+        ]
+      },
+      "EnvironmentImageUpdateRequest": {
+        "type": "object",
+        "required": [
+          "action",
+          "request_id",
+          "base_revision_id",
+          "expected_digest",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/EnvironmentImageUpdateAction"
+          },
+          "base_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_digest": {
+            "type": "string",
+            "description": "Immutable SHA-256 candidate the operator reviewed, including the `sha256:` prefix."
+          },
+          "expected_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Published software version reviewed with that digest, when available."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentListItem": {
+        "type": "object",
+        "required": [
+          "environment",
+          "archived"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "instance_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of VMs currently bound to this environment, visible to the operator.",
+            "minimum": 0
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentListSummary",
+                "description": "Missing when the current file cannot be verified against committed history."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentListResponse": {
+        "type": "object",
+        "required": [
+          "environments"
+        ],
+        "properties": {
+          "environments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentListItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A bounded search can return an empty page with a continuation cursor."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentListSummary": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "timestamp_unix_ms"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentImage"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "timestamp_unix_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentMcpDefinition": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "kind"
+            ],
+            "properties": {
+              "binding_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "remote"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "executable",
+              "kind"
+            ],
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "executable": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sandbox"
+                ]
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/EnvironmentSecretBinding"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "variables": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "workdir": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "EnvironmentMcpPermissions": {
+        "type": "object",
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/EnvironmentCapabilityDecision"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "tools": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentCapabilityDecision"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition": {
+        "type": "object",
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogPin"
+          },
+          "catalog_configuration": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Configuration for catalog selections keyed by entry ID. Saved revisions\ncarry the complete definition resolved by the host.",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "url",
+                    "kind"
+                  ],
+                  "properties": {
+                    "binding_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "remote"
+                      ]
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "executable",
+                    "kind"
+                  ],
+                  "properties": {
+                    "args": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "executable": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "secrets": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/EnvironmentSecretBinding"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      }
+                    },
+                    "variables": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      }
+                    },
+                    "workdir": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "permissions": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentMcpPermissions"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "servers": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentMcpDefinition"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput": {
+        "type": "object",
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogSelection"
+          },
+          "catalog_configuration": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Configuration for catalog selections keyed by entry ID. Saved revisions\ncarry the complete definition resolved by the host.",
+            "additionalProperties": {
+              "type": "object",
+              "description": "Values an operator can supply for a catalog definition. The host supplies\nits remote endpoint or sandbox command when resolving the exact pin.",
+              "properties": {
+                "binding_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "secrets": {
+                  "type": "object",
+                  "description": "Sandbox secret references with an explicit declared target variable.",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/EnvironmentSecretBinding"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                },
+                "values": {
+                  "type": "object",
+                  "description": "Ordinary HTTP headers or guest variables declared by the template.",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "permissions": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentMcpPermissions"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "servers": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentMcpDefinition"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentMutationResponse": {
+        "type": "object",
+        "description": "Reconciliation result for a submitted mutation, including an accepted\ndecision whose effect remains pending or failed. Request IDs are stable;\nclients must not infer a completed revision from HTTP success alone.",
+        "required": [
+          "request_id",
+          "environment_id",
+          "decision",
+          "application"
+        ],
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/RequestApplicationState"
+          },
+          "application_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision": {
+            "$ref": "#/components/schemas/RequestState"
+          },
+          "environment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observed_revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exact observation available to the scoped requester for cancellation."
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "saved_diff": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSavedDiff",
+                "description": "Changed settings for a saved edit or image update, when both revisions are available."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPackages": {
+        "type": "object",
+        "properties": {
+          "allows_package_manager": {
+            "type": "boolean"
+          },
+          "registries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPluginDescriptor": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "name",
+          "description",
+          "stage",
+          "event_families",
+          "directions",
+          "modes",
+          "required",
+          "diagnostic",
+          "groups",
+          "fields",
+          "limitations",
+          "detail_capabilities"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "detail_capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginDetailCapability"
+            }
+          },
+          "diagnostic": {
+            "type": "boolean"
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginDirection"
+            }
+          },
+          "event_families": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginEventFamily"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentPluginField"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginControlGroup"
+            }
+          },
+          "id": {
+            "$ref": "#/components/schemas/PluginId"
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecurityPluginMode"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/PluginStage"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPluginDirectionState": {
+        "type": "object",
+        "required": [
+          "direction",
+          "mode",
+          "detection_level"
+        ],
+        "properties": {
+          "detection_level": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DetectionLevel"
+              }
+            ]
+          },
+          "direction": {
+            "$ref": "#/components/schemas/PluginDirection"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SecurityPluginMode"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPluginEntry": {
+        "type": "object",
+        "required": [
+          "descriptor",
+          "source",
+          "locked",
+          "configured",
+          "effective",
+          "directions"
+        ],
+        "properties": {
+          "configured": {
+            "type": "object",
+            "description": "Fields from the saved entry, keyed by descriptor field ID. Empty when inherited.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentPluginFieldValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "descriptor": {
+            "$ref": "#/components/schemas/EnvironmentPluginDescriptor"
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentPluginDirectionState"
+            }
+          },
+          "effective": {
+            "type": "object",
+            "description": "Fields selected by the runtime's whole-entry precedence.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentPluginFieldValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EnvironmentPluginSource"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPluginField": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "name",
+          "description",
+          "default_value",
+          "choices",
+          "dependencies"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default_value": {
+            "$ref": "#/components/schemas/EnvironmentPluginFieldValue"
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentPluginFieldDependency"
+            }
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "widget": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Widget"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPluginFieldDependency": {
+        "type": "object",
+        "required": [
+          "field",
+          "not_equals"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "not_equals": {
+            "$ref": "#/components/schemas/EnvironmentPluginFieldValue"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPluginFieldValue": {
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "The descriptor projection used by standard plugin controls. General settings\nsupport file and collection values that no built-in plugin field accepts."
+      },
+      "EnvironmentPluginListResponse": {
+        "type": "object",
+        "description": "Policy inputs for a new or saved environment under current corporate policy.",
+        "required": [
+          "revision",
+          "plugins"
+        ],
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentPluginEntry"
+            }
+          },
+          "revision": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference",
+                "description": "Null for a new environment. Reading plugins never applies policy to a running sandbox."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPluginSource": {
+        "type": "string",
+        "enum": [
+          "builtin",
+          "environment",
+          "corporate"
+        ]
+      },
+      "EnvironmentPlugins": {
+        "type": "object",
+        "description": "Absent entries inherit built-in/corporate resolution; an explicit entry\nreplaces the whole plugin configuration, preserving existing precedence.",
+        "properties": {
+          "credential_broker": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_CredentialBrokerOptions"
+              }
+            ],
+            "default": null
+          },
+          "dummy_post_allow": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_DummyPostAllowOptions"
+              }
+            ],
+            "default": null
+          },
+          "dummy_pre_eicar": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_DummyPreEicarOptions"
+              }
+            ],
+            "default": null
+          },
+          "log_sanitizer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_LogSanitizerOptions"
+              }
+            ],
+            "default": null
+          },
+          "pii_filter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PiiFilterConfiguration"
+              }
+            ],
+            "default": null
+          },
+          "secret_exfiltration": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_SecretExfiltrationOptions"
+              }
+            ],
+            "default": null
+          },
+          "utf8_guard": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_Utf8GuardOptions"
+              }
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentPromotionRequest": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "base_revision_id",
+          "source",
+          "reason"
+        ],
+        "properties": {
+          "base_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The parent revision observed during review."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference",
+            "description": "The exact reviewed, committed fork revision."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentReadinessResponse": {
+        "type": "object",
+        "description": "Immutable timing metadata for a selected revision. This grants no launch\nauthority; current admission still applies when the workload is dispatched.",
+        "required": [
+          "environment",
+          "startup_timeout_seconds"
+        ],
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "startup_timeout_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Approved startup deadline, or zero when the revision has no image startup.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentReviewContent": {
+        "type": "object",
+        "required": [
+          "availability",
+          "purged_variables"
+        ],
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/RequestReviewAvailability"
+          },
+          "purged_variables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "specification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRevisionDetailResponse": {
+        "type": "object",
+        "required": [
+          "summary",
+          "availability",
+          "purged_variables"
+        ],
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/RequestReviewAvailability"
+          },
+          "canonical_toml": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exact canonical serialization, present only for complete history."
+          },
+          "partial_specification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition",
+                "description": "Retained fields of a purged revision, never replayable."
+              }
+            ]
+          },
+          "purged_variables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "summary": {
+            "$ref": "#/components/schemas/EnvironmentRevisionSummary"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRevisionListResponse": {
+        "type": "object",
+        "required": [
+          "revisions"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentRevisionSummary"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRevisionReference": {
+        "type": "object",
+        "required": [
+          "environment_id",
+          "revision_id"
+        ],
+        "properties": {
+          "environment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRevisionSummary": {
+        "type": "object",
+        "required": [
+          "environment",
+          "timestamp_unix_ms",
+          "actor",
+          "reason",
+          "replayable"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "fork_parent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "previous_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "replayable": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timestamp_unix_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRuleListResponse": {
+        "type": "object",
+        "description": "Compiled rules for a saved blueprint under current corporate policy.\nA running VM can still be bound to an older revision or policy snapshot.",
+        "required": [
+          "revision",
+          "access",
+          "detection"
+        ],
+        "properties": {
+          "access": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentEffectiveAccessRule"
+            },
+            "description": "Enforcement order, with lower priorities evaluated first."
+          },
+          "detection": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentEffectiveDetectionRule"
+            },
+            "description": "Observations have severity and do not make access decisions."
+          },
+          "revision": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRuleParameter": {
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Parameter kinds supported by the initial rule catalogs. The registry's\ntyped descriptor additionally validates names, choices and numeric bounds."
+      },
+      "EnvironmentRuleSource": {
+        "type": "string",
+        "enum": [
+          "builtin",
+          "corporate",
+          "environment",
+          "catalog",
+          "environment_mcp"
+        ]
+      },
+      "EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule": {
+        "type": "object",
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogPin"
+          },
+          "custom": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "name",
+                "action",
+                "match"
+              ],
+              "properties": {
+                "action": {
+                  "$ref": "#/components/schemas/EnvironmentCapabilityDecision"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "match": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                }
+              },
+              "additionalProperties": false
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/EnvironmentRuleParameter"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule": {
+        "type": "object",
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogPin"
+          },
+          "custom": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "name",
+                "match",
+                "level"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "level": {
+                  "$ref": "#/components/schemas/DetectionLevel"
+                },
+                "match": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/EnvironmentRuleParameter"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule": {
+        "type": "object",
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogSelection"
+          },
+          "custom": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "name",
+                "action",
+                "match"
+              ],
+              "properties": {
+                "action": {
+                  "$ref": "#/components/schemas/EnvironmentCapabilityDecision"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "match": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                }
+              },
+              "additionalProperties": false
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/EnvironmentRuleParameter"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule": {
+        "type": "object",
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogSelection"
+          },
+          "custom": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "name",
+                "match",
+                "level"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "level": {
+                  "$ref": "#/components/schemas/DetectionLevel"
+                },
+                "match": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/EnvironmentRuleParameter"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSandboxTarget": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "generation"
+        ],
+        "properties": {
+          "generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSavedChangeTiming": {
+        "type": "string",
+        "description": "When a saved setting takes effect if applied to a running sandbox.",
+        "enum": [
+          "metadata",
+          "live",
+          "next_start"
+        ]
+      },
+      "EnvironmentSavedDiff": {
+        "type": "object",
+        "description": "A comparison against the exact base of the revision in the receipt.",
+        "required": [
+          "base",
+          "changes"
+        ],
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentSavedSettingChange"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSavedSettingChange": {
+        "type": "object",
+        "required": [
+          "setting",
+          "timing"
+        ],
+        "properties": {
+          "setting": {
+            "type": "string"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/EnvironmentSavedChangeTiming"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSecretBinding": {
+        "type": "object",
+        "required": [
+          "binding_id"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string"
+          },
+          "env_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSkillAvailability": {
+        "type": "string",
+        "enum": [
+          "available",
+          "revoked",
+          "unavailable"
+        ]
+      },
+      "EnvironmentSkillDetailResponse": {
+        "type": "object",
+        "required": [
+          "revision",
+          "selection",
+          "metadata",
+          "discovery_fresh",
+          "files"
+        ],
+        "properties": {
+          "discovery_fresh": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "object",
+            "description": "Complete UTF-8 content keyed by normalized relative path.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/CatalogEntryMetadata"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/EnvironmentCatalogPin"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSkillListResponse": {
+        "type": "object",
+        "required": [
+          "revision",
+          "skills",
+          "discovery_fresh"
+        ],
+        "properties": {
+          "discovery_fresh": {
+            "type": "boolean",
+            "description": "Whether the current catalog was checked. A verified retained pin may be available offline."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentSkillSummary"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSkillSummary": {
+        "type": "object",
+        "required": [
+          "selection",
+          "availability"
+        ],
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/EnvironmentSkillAvailability"
+          },
+          "metadata": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogEntryMetadata"
+              }
+            ]
+          },
+          "selection": {
+            "$ref": "#/components/schemas/EnvironmentCatalogPin"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput": {
+        "type": "object",
+        "description": "Editable content contains no service-assigned revision/history metadata.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentAccessRule"
+          },
+          "description": {
+            "type": "string"
+          },
+          "detection": {
+            "$ref": "#/components/schemas/EnvironmentRules_EnvironmentCatalogSelection_EnvironmentDetectionRule"
+          },
+          "image": {
+            "type": "object",
+            "required": [
+              "reference"
+            ],
+            "properties": {
+              "auto_update": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EnvironmentImageUpdateConstraint"
+                  }
+                ]
+              },
+              "reference": {
+                "type": "string"
+              },
+              "update_policy": {
+                "$ref": "#/components/schemas/EnvironmentImageUpdatePolicy"
+              }
+            },
+            "additionalProperties": false
+          },
+          "mcps": {
+            "$ref": "#/components/schemas/EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput"
+          },
+          "name": {
+            "type": "string"
+          },
+          "packages": {
+            "$ref": "#/components/schemas/EnvironmentPackages"
+          },
+          "plugins": {
+            "$ref": "#/components/schemas/EnvironmentPlugins"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "url",
+                "ref",
+                "destination"
+              ],
+              "properties": {
+                "destination": {
+                  "type": "string"
+                },
+                "ref": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentSecretBinding"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "skills": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogSelection"
+          },
+          "startup": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentStartup"
+              }
+            ]
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSpecification_EnvironmentImage_EnvironmentRepository_EnvironmentCatalogPin_EnvironmentMcpDefinition": {
+        "type": "object",
+        "description": "Editable content contains no service-assigned revision/history metadata.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/EnvironmentRules_EnvironmentCatalogPin_EnvironmentAccessRule"
+          },
+          "description": {
+            "type": "string"
+          },
+          "detection": {
+            "$ref": "#/components/schemas/EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule"
+          },
+          "image": {
+            "type": "object",
+            "required": [
+              "reference",
+              "resolved_digest"
+            ],
+            "properties": {
+              "auto_update": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EnvironmentImageUpdateConstraint"
+                  }
+                ]
+              },
+              "reference": {
+                "type": "string"
+              },
+              "resolved_digest": {
+                "type": "string"
+              },
+              "resolved_version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Software version from the same catalog entry as the digest."
+              },
+              "update_policy": {
+                "$ref": "#/components/schemas/EnvironmentImageUpdatePolicy"
+              }
+            },
+            "additionalProperties": false
+          },
+          "mcps": {
+            "$ref": "#/components/schemas/EnvironmentMcps_EnvironmentCatalogPin_EnvironmentMcpDefinition"
+          },
+          "name": {
+            "type": "string"
+          },
+          "packages": {
+            "$ref": "#/components/schemas/EnvironmentPackages"
+          },
+          "plugins": {
+            "$ref": "#/components/schemas/EnvironmentPlugins"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "url",
+                "ref",
+                "resolved_commit",
+                "destination"
+              ],
+              "properties": {
+                "destination": {
+                  "type": "string"
+                },
+                "ref": {
+                  "type": "string"
+                },
+                "resolved_commit": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EnvironmentSecretBinding"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "skills": {
+            "$ref": "#/components/schemas/EnvironmentCatalogSelections_EnvironmentCatalogPin"
+          },
+          "startup": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentStartup"
+              }
+            ]
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentStartup": {
+        "type": "object",
+        "required": [
+          "script",
+          "timeout_seconds"
+        ],
+        "properties": {
+          "script": {
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentTomlValidationRequest": {
+        "type": "object",
+        "required": [
+          "toml"
+        ],
+        "properties": {
+          "toml": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentTomlValidationResponse": {
+        "type": "object",
+        "required": [
+          "base",
+          "specification"
+        ],
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "specification": {
+            "$ref": "#/components/schemas/EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput",
+            "description": "Validated selectors for the existing change and review operation."
+          }
+        },
+        "additionalProperties": false
       },
       "ErrorCode": {
         "type": "string",
@@ -5517,6 +10132,17 @@
               "null"
             ]
           },
+          "expected": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VmLifecycleSelection",
+                "description": "Expected original source selection; the service compares it before copying."
+              }
+            ]
+          },
           "labels": {
             "type": [
               "object",
@@ -5533,7 +10159,8 @@
           "name": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ForkResponse": {
         "type": "object",
@@ -5852,6 +10479,15 @@
                 "$ref": "#/components/schemas/AssetStatus"
               }
             ]
+          },
+          "catalogs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogStatus"
+            }
           },
           "gateway_version": {
             "type": "string"
@@ -6274,6 +10910,13 @@
           "resolved": {
             "type": "string",
             "description": "What the request resolved to, as `repository@digest`: the pin a\nsession records, never a tag."
+          },
+          "resolved_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Software version from the catalog entry for the resolved pin, if declared."
           }
         }
       },
@@ -6933,181 +11576,207 @@
           "credential"
         ]
       },
-      "McpDefaultPermissionResponse": {
+      "McpCatalogDefinition": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "kind"
+            ],
+            "properties": {
+              "headers": {
+                "type": "object",
+                "description": "Ordinary header inputs supplied during environment configuration.",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/McpCatalogRequirement"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "remote"
+                ]
+              },
+              "secret_binding": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/McpCatalogRequirement"
+                  }
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "executable",
+              "kind"
+            ],
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "executable": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sandbox"
+                ]
+              },
+              "secret_variables": {
+                "type": "object",
+                "description": "Names of guest variables backed by approved secret bindings.",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/McpCatalogRequirement"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "variables": {
+                "type": "object",
+                "description": "Values supplied as ordinary guest environment variables.",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/McpCatalogRequirement"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "workdir": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "McpCatalogDetailResponse": {
         "type": "object",
         "required": [
-          "action",
-          "source"
+          "selection",
+          "metadata",
+          "definition"
         ],
         "properties": {
-          "action": {
-            "$ref": "#/components/schemas/McpPermissionAction"
+          "definition": {
+            "$ref": "#/components/schemas/McpCatalogDefinition",
+            "description": "Published endpoint or sandbox command and the inputs required for configuration."
           },
-          "rule_id": {
+          "metadata": {
+            "$ref": "#/components/schemas/CatalogEntryMetadata"
+          },
+          "published_tools": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/McpPublishedTool"
+            },
+            "description": "Optional index from the publisher. Live discovery has its own scope and policy."
+          },
+          "selection": {
+            "$ref": "#/components/schemas/EnvironmentCatalogPin"
+          }
+        },
+        "additionalProperties": false
+      },
+      "McpCatalogKind": {
+        "type": "string",
+        "enum": [
+          "remote",
+          "sandbox"
+        ]
+      },
+      "McpCatalogListResponse": {
+        "type": "object",
+        "required": [
+          "catalog",
+          "mcps"
+        ],
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/CatalogSnapshot"
+          },
+          "mcps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpCatalogSummary"
+            }
+          },
+          "next_cursor": {
             "type": [
               "string",
               "null"
             ]
-          },
-          "source": {
-            "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
-      "McpInfoResponse": {
+      "McpCatalogRequirement": {
         "type": "object",
         "required": [
-          "server_count",
-          "manual_server_count",
-          "builtin_local_enabled"
+          "description",
+          "required"
         ],
         "properties": {
-          "builtin_local_enabled": {
-            "type": "boolean"
-          },
-          "manual_server_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "server_count": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
-      "McpPermissionAction": {
-        "type": "string",
-        "enum": [
-          "allow",
-          "ask",
-          "block",
-          "preprocess",
-          "rewrite",
-          "postprocess"
-        ]
-      },
-      "McpRefreshResponse": {
-        "type": "object",
-        "required": [
-          "success",
-          "server_id",
-          "instances"
-        ],
-        "properties": {
-          "instances": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "server_id": {
+          "description": {
             "type": "string"
           },
-          "success": {
+          "required": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
-      "McpServerInfoResponse": {
+      "McpCatalogSummary": {
         "type": "object",
         "required": [
-          "name",
-          "url",
-          "has_auth_credential",
-          "custom_header_count",
-          "source",
-          "enabled",
-          "running",
-          "tool_count",
-          "is_stdio"
+          "metadata",
+          "kind"
         ],
         "properties": {
-          "custom_header_count": {
-            "type": "integer",
-            "minimum": 0
+          "kind": {
+            "$ref": "#/components/schemas/McpCatalogKind"
           },
-          "enabled": {
-            "type": "boolean"
-          },
-          "has_auth_credential": {
-            "type": "boolean"
-          },
-          "is_stdio": {
-            "type": "boolean"
+          "metadata": {
+            "$ref": "#/components/schemas/CatalogEntryMetadata"
+          }
+        },
+        "additionalProperties": false
+      },
+      "McpPublishedTool": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
           },
           "name": {
             "type": "string"
-          },
-          "running": {
-            "type": "boolean"
-          },
-          "source": {
-            "type": "string"
-          },
-          "tool_count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "url": {
-            "type": "string"
           }
-        }
-      },
-      "McpServersListResponse": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/McpServerInfoResponse"
-        }
-      },
-      "McpToolInfoResponse": {
-        "type": "object",
-        "required": [
-          "namespaced_name",
-          "original_name",
-          "server_name",
-          "pin_changed",
-          "permission_action",
-          "permission_source"
-        ],
-        "properties": {
-          "annotations": {
-            "description": "MCP annotations are protocol-extensible JSON."
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "namespaced_name": {
-            "type": "string"
-          },
-          "original_name": {
-            "type": "string"
-          },
-          "permission_action": {
-            "$ref": "#/components/schemas/McpPermissionAction"
-          },
-          "permission_source": {
-            "type": "string"
-          },
-          "pin_changed": {
-            "type": "boolean"
-          },
-          "pin_hash": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "server_name": {
-            "type": "string"
-          }
-        }
-      },
-      "McpToolsListResponse": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/McpToolInfoResponse"
-        }
+        },
+        "additionalProperties": false
       },
       "McpUsage": {
         "type": "object",
@@ -7527,6 +12196,297 @@
           }
         }
       },
+      "PiiFilterConfiguration": {
+        "type": "object",
+        "description": "Directions are relative to the sandbox. These options describe the HTTP\ninspection implemented today; they do not claim universal protocol support.",
+        "properties": {
+          "inbound": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_PiiFilterOptions"
+              }
+            ],
+            "default": {
+              "detection_level": "informational",
+              "mode": "disable",
+              "options": {
+                "card": true,
+                "email": true,
+                "phone": true,
+                "ssn": true
+              }
+            }
+          },
+          "outbound": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginConfiguration_PiiFilterOptions"
+              }
+            ],
+            "default": {
+              "detection_level": "informational",
+              "mode": "disable",
+              "options": {
+                "card": true,
+                "email": true,
+                "phone": true,
+                "ssn": true
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfiguration_CredentialBrokerOptions": {
+        "type": "object",
+        "properties": {
+          "detection_level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "mode": {
+            "type": "string",
+            "default": "rewrite",
+            "enum": [
+              "rewrite"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "capture_enabled": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfiguration_DummyPostAllowOptions": {
+        "type": "object",
+        "properties": {
+          "detection_level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "mode": {
+            "type": "string",
+            "default": "disable",
+            "enum": [
+              "disable",
+              "allow"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfiguration_DummyPreEicarOptions": {
+        "type": "object",
+        "properties": {
+          "detection_level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "mode": {
+            "type": "string",
+            "default": "disable",
+            "enum": [
+              "disable",
+              "block"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfiguration_LogSanitizerOptions": {
+        "type": "object",
+        "properties": {
+          "detection_level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "mode": {
+            "type": "string",
+            "default": "rewrite",
+            "enum": [
+              "rewrite"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfiguration_PiiFilterOptions": {
+        "type": "object",
+        "properties": {
+          "detection_level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "mode": {
+            "type": "string",
+            "default": "disable",
+            "enum": [
+              "disable",
+              "allow",
+              "ask",
+              "block",
+              "rewrite"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "card": {
+                "type": "boolean",
+                "default": true
+              },
+              "email": {
+                "type": "boolean",
+                "default": true
+              },
+              "phone": {
+                "type": "boolean",
+                "default": true
+              },
+              "ssn": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfiguration_SecretExfiltrationOptions": {
+        "type": "object",
+        "properties": {
+          "detection_level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "mode": {
+            "type": "string",
+            "default": "disable",
+            "enum": [
+              "disable",
+              "allow",
+              "ask",
+              "block",
+              "rewrite"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfiguration_Utf8GuardOptions": {
+        "type": "object",
+        "properties": {
+          "detection_level": {
+            "$ref": "#/components/schemas/DetectionLevel"
+          },
+          "mode": {
+            "type": "string",
+            "default": "disable",
+            "enum": [
+              "disable",
+              "allow",
+              "ask",
+              "block"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "inbound": {
+                "type": "boolean",
+                "default": true
+              },
+              "outbound": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginControlGroup": {
+        "type": "object",
+        "required": [
+          "path",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Configuration path prefix; empty means the plugin's root entry."
+          }
+        }
+      },
+      "PluginDetailCapability": {
+        "type": "string",
+        "enum": [
+          "credential_inventory"
+        ]
+      },
+      "PluginDirection": {
+        "type": "string",
+        "enum": [
+          "inbound",
+          "outbound"
+        ]
+      },
+      "PluginEventFamily": {
+        "type": "string",
+        "enum": [
+          "http",
+          "model",
+          "mcp",
+          "file",
+          "credential",
+          "network",
+          "dns",
+          "process",
+          "security"
+        ]
+      },
+      "PluginId": {
+        "type": "string",
+        "enum": [
+          "pii_filter",
+          "secret_exfiltration",
+          "utf8_guard",
+          "credential_broker",
+          "log_sanitizer",
+          "dummy_pre_eicar",
+          "dummy_post_allow"
+        ]
+      },
+      "PluginStage": {
+        "type": "string",
+        "enum": [
+          "preprocess",
+          "postprocess",
+          "logging"
+        ]
+      },
       "PreviewSessionResponse": {
         "type": "object",
         "description": "A single-use browser bootstrap. The token is submitted in a POST body to\n`url`; it must never be appended to that URL.",
@@ -7662,6 +12622,10 @@
         "type": "object",
         "description": "Unknown fields are refused rather than ignored.",
         "properties": {
+          "attach": {
+            "type": "boolean",
+            "description": "Start the selected environment's image when a `container` stream attaches.\nThis invocation-only transport choice does not modify the approved revision.\nRequires a saved environment with an image; detached execution is the default."
+          },
           "container": {
             "oneOf": [
               {
@@ -7694,6 +12658,32 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference",
+                "description": "Exact approved environment revision. Inline workload overrides are refused."
+              }
+            ]
+          },
+          "expected_source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VmLifecycleSelection",
+                "description": "Expected original clone-source selection. This is a precondition, never authority."
+              }
+            ]
+          },
+          "follow_image_updates": {
+            "type": "boolean",
+            "description": "Allow the current saved environment's approved automatic image policy\nto advance the selected revision before a fresh unmanaged creation."
           },
           "from": {
             "type": [
@@ -7918,6 +12908,335 @@
           }
         }
       },
+      "RequestApplicationComposition": {
+        "type": "object",
+        "required": [
+          "boot",
+          "live_policy",
+          "desired",
+          "corporate_policy_id",
+          "pending_restart"
+        ],
+        "properties": {
+          "boot": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "corporate_policy_id": {
+            "type": "string"
+          },
+          "desired": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "live_policy": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "pending_restart": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestApplicationState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "applying",
+          "applied",
+          "failed"
+        ]
+      },
+      "RequestDecision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "deny",
+          "cancel"
+        ]
+      },
+      "RequestDecisionDetails": {
+        "type": "object",
+        "required": [
+          "actor",
+          "reason",
+          "timestamp_unix_ms"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "timestamp_unix_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestDetailResponse": {
+        "type": "object",
+        "required": [
+          "summary",
+          "observed_revision",
+          "proposed",
+          "targets"
+        ],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestTargetApplication"
+            },
+            "description": "Exact selected generations and their individual application outcomes."
+          },
+          "base": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentReviewContent"
+              }
+            ]
+          },
+          "disposition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequestDecisionDetails"
+              }
+            ]
+          },
+          "observed_revision": {
+            "type": "string",
+            "description": "Immutable observation required when resolving the reviewed request."
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/EnvironmentReviewContent"
+          },
+          "restart_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the reviewed change would need a restart on the requesting\nVM's current boot revision. Absent when the live preview is unavailable."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RequestSummary"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentSandboxTarget"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestKind": {
+        "type": "string",
+        "enum": [
+          "environment_change",
+          "environment_archive",
+          "environment_image_update",
+          "environment_promotion",
+          "environment_apply"
+        ]
+      },
+      "RequestListResponse": {
+        "type": "object",
+        "required": [
+          "requests"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestSummary"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestResolveRequest": {
+        "type": "object",
+        "required": [
+          "observed_revision",
+          "decision",
+          "reason"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/RequestDecision"
+          },
+          "observed_revision": {
+            "type": "string",
+            "description": "Opaque observation returned by request info. A durable request uses its\nimmutable payload event identity; a security ask uses its live generation.\nNeither value conveys approval authority."
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestReviewAvailability": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "purged",
+          "unavailable"
+        ]
+      },
+      "RequestState": {
+        "type": "string",
+        "description": "A durable decision never implies that its approved effect has been applied.",
+        "enum": [
+          "pending",
+          "approved",
+          "denied",
+          "cancelled",
+          "expired",
+          "stale"
+        ]
+      },
+      "RequestSummary": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "kind",
+          "environment_id",
+          "actor",
+          "reason",
+          "timestamp_unix_ms",
+          "expires_at_unix_ms",
+          "decision",
+          "application"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "application": {
+            "$ref": "#/components/schemas/RequestApplicationState"
+          },
+          "base": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "decision": {
+            "$ref": "#/components/schemas/RequestState"
+          },
+          "environment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at_unix_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requester": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSandboxTarget"
+              }
+            ]
+          },
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "timestamp_unix_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestTargetApplication": {
+        "type": "object",
+        "required": [
+          "target",
+          "state"
+        ],
+        "properties": {
+          "composition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequestApplicationComposition",
+                "description": "Absent until the ledger records an application for this generation."
+              }
+            ]
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/RequestApplicationState"
+          },
+          "target": {
+            "$ref": "#/components/schemas/EnvironmentSandboxTarget"
+          },
+          "timestamp_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "ResourceSummary": {
         "type": "object",
         "required": [
@@ -8006,6 +13325,119 @@
           "revoked"
         ]
       },
+      "RuleCatalogDefinition": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "rule",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "access"
+                ]
+              },
+              "rule": {
+                "$ref": "#/components/schemas/EnvironmentAccessRule"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "rule",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "detection"
+                ]
+              },
+              "rule": {
+                "$ref": "#/components/schemas/EnvironmentDetectionRule"
+              }
+            }
+          }
+        ]
+      },
+      "RuleCatalogDetailResponse": {
+        "type": "object",
+        "required": [
+          "selection",
+          "metadata",
+          "parameters",
+          "definition"
+        ],
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/RuleCatalogDefinition",
+            "description": "Published, validated rule template with parameter placeholders intact."
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/CatalogEntryMetadata"
+          },
+          "parameters": {
+            "type": "object",
+            "description": "Typed inputs available when selecting this version.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CatalogRuleParameter"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "selection": {
+            "$ref": "#/components/schemas/EnvironmentCatalogPin"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleCatalogListResponse": {
+        "type": "object",
+        "required": [
+          "catalog",
+          "rules"
+        ],
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/CatalogSnapshot"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleCatalogSummary"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleCatalogSummary": {
+        "type": "object",
+        "required": [
+          "metadata",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CatalogRuleKind"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/CatalogEntryMetadata"
+          }
+        },
+        "additionalProperties": false
+      },
       "RunRequest": {
         "type": "object",
         "required": [
@@ -8037,6 +13469,17 @@
               "type": "string"
             }
           },
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference",
+                "description": "Exact saved blueprint revision for the one-shot VM. Excludes inline variables and OCI workloads."
+              }
+            ]
+          },
           "ram_mb": {
             "type": [
               "integer",
@@ -8053,6 +13496,57 @@
             ],
             "format": "int64",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "SandboxEnvironment": {
+        "type": "object",
+        "description": "Environment-qualified application facts for the actual live owner. Missing\nboot/live values are unacknowledged, never inferred from a desired selection.",
+        "required": [
+          "desired"
+        ],
+        "properties": {
+          "boot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "desired": {
+            "$ref": "#/components/schemas/EnvironmentRevisionReference"
+          },
+          "live_policy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "owner_generation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pending_restart": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "policy_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false
@@ -8153,6 +13647,16 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SandboxEnvironment"
+              }
             ]
           },
           "files": {
@@ -8525,6 +14029,27 @@
           "cancelled"
         ]
       },
+      "SecurityPluginMode": {
+        "type": "string",
+        "enum": [
+          "disable",
+          "allow",
+          "ask",
+          "block",
+          "rewrite"
+        ]
+      },
+      "SecurityRuleAction": {
+        "type": "string",
+        "enum": [
+          "allow",
+          "ask",
+          "block",
+          "preprocess",
+          "rewrite",
+          "postprocess"
+        ]
+      },
       "ServiceAvailability": {
         "type": "string",
         "enum": [
@@ -8646,6 +14171,58 @@
           },
           "state": {
             "$ref": "#/components/schemas/GrantState"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SkillCatalogDetailResponse": {
+        "type": "object",
+        "required": [
+          "selection",
+          "metadata",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "object",
+            "description": "Complete UTF-8 content keyed by normalized relative path.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/CatalogEntryMetadata"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/EnvironmentCatalogPin"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SkillCatalogListResponse": {
+        "type": "object",
+        "required": [
+          "catalog",
+          "skills"
+        ],
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/CatalogSnapshot"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntryMetadata"
+            }
           }
         },
         "additionalProperties": false
@@ -9921,6 +15498,52 @@
           }
         }
       },
+      "VmLifecycleIntent": {
+        "type": "string",
+        "description": "Names which retained launch selection supplies a wait budget. This is\nmatching context only; the eventual mutation still requires admission.",
+        "enum": [
+          "start",
+          "fork",
+          "clone"
+        ]
+      },
+      "VmLifecycleSelection": {
+        "type": "object",
+        "description": "The exact host selection used to plan a lifecycle wait. The service must\ncompare every field with its actual selection before admitting a mutation.\nA stopped legacy VM may have no prior spawn generation; an active owner may not.",
+        "required": [
+          "id",
+          "running"
+        ],
+        "properties": {
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference",
+                "description": "Effective intended launch revision, not an applied-policy receipt."
+              }
+            ]
+          },
+          "generation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Actual owner generation, or the retained last spawn when stopped.\nAbsence is a legacy matching fact, never a wildcard for any generation."
+          },
+          "id": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Whether an actual native owner was registered, including preparation."
+          }
+        },
+        "additionalProperties": false
+      },
       "VmLifecycleState": {
         "type": "string",
         "enum": [
@@ -9930,6 +15553,141 @@
           "Defunct",
           "Incompatible"
         ]
+      },
+      "VmMcpRefreshResponse": {
+        "type": "object",
+        "required": [
+          "vm_id",
+          "owner_generation",
+          "server_id"
+        ],
+        "properties": {
+          "owner_generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "vm_id": {
+            "type": "string"
+          }
+        }
+      },
+      "VmMcpServer": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "enabled",
+          "connected",
+          "tool_count"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VmMcpServerKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tool_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "VmMcpServerKind": {
+        "type": "string",
+        "enum": [
+          "builtin",
+          "remote",
+          "sandbox"
+        ]
+      },
+      "VmMcpServersResponse": {
+        "type": "object",
+        "required": [
+          "vm_id",
+          "owner_generation",
+          "servers"
+        ],
+        "properties": {
+          "owner_generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VmMcpServer"
+            }
+          },
+          "vm_id": {
+            "type": "string"
+          }
+        }
+      },
+      "VmMcpTool": {
+        "type": "object",
+        "required": [
+          "namespaced_name",
+          "original_name",
+          "input_schema",
+          "definition_digest"
+        ],
+        "properties": {
+          "annotations": {},
+          "definition_digest": {
+            "type": "string",
+            "description": "Digest of the definition currently reported by this VM's MCP runtime."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input_schema": {},
+          "namespaced_name": {
+            "type": "string"
+          },
+          "original_name": {
+            "type": "string"
+          }
+        }
+      },
+      "VmMcpToolsResponse": {
+        "type": "object",
+        "required": [
+          "vm_id",
+          "owner_generation",
+          "server_id",
+          "tools"
+        ],
+        "properties": {
+          "owner_generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VmMcpTool"
+            }
+          },
+          "vm_id": {
+            "type": "string"
+          }
+        }
       },
       "VmNetworkInfo": {
         "type": "object",
@@ -9973,6 +15731,108 @@
             "minimum": 0
           }
         }
+      },
+      "VmReadinessResponse": {
+        "type": "object",
+        "description": "Timing for the original host selection. It grants no permission and makes\nno claim that the workload has finished preparing or that policy is applied.",
+        "required": [
+          "selection",
+          "startup_timeout_seconds"
+        ],
+        "properties": {
+          "selection": {
+            "$ref": "#/components/schemas/VmLifecycleSelection"
+          },
+          "startup_timeout_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "VmSkillDetailResponse": {
+        "type": "object",
+        "required": [
+          "vm_id",
+          "owner_generation",
+          "skill"
+        ],
+        "properties": {
+          "owner_generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/EnvironmentSkillDetailResponse"
+          },
+          "vm_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VmSkillListResponse": {
+        "type": "object",
+        "description": "Applied selections for the exact acknowledged sandbox generation.",
+        "required": [
+          "vm_id",
+          "owner_generation",
+          "skills",
+          "discovery_fresh"
+        ],
+        "properties": {
+          "discovery_fresh": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentRevisionReference"
+              }
+            ]
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentSkillSummary"
+            }
+          },
+          "vm_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VmStartRequest": {
+        "type": "object",
+        "description": "Omit the expectation for compatibility with earlier empty start/resume calls.\nNew clients carry a verified selection; it is checked at admission, not trusted.",
+        "properties": {
+          "expected": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VmLifecycleSelection"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "VmStatsDetailResponse": {
         "type": "object",
@@ -10383,6 +16243,22 @@
             "minimum": 0
           }
         }
+      },
+      "Widget": {
+        "type": "string",
+        "description": "Explicit UI widget override. When set on a setting's metadata,\nthe frontend renders this widget instead of inferring from SettingType.",
+        "enum": [
+          "toggle",
+          "text_input",
+          "number_input",
+          "password_input",
+          "select",
+          "file_editor",
+          "domain_chips",
+          "string_chips",
+          "slider",
+          "kv_editor"
+        ]
       }
     },
     "securitySchemes": {

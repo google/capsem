@@ -44,10 +44,27 @@ impl ServiceState {
         id: &str,
         ram_mb_override: Option<u64>,
         cpus_override: Option<u32>,
+        expected: Option<&capsem_api::VmLifecycleSelection>,
     ) -> Result<String> {
         let _launch = self.lifecycle.admit()?;
+        // Preserve the explicit warm refusal before taking a blocking lock;
+        // warm restore must never fall through to a fresh cold generation.
+        anyhow::ensure!(
+            capsem_proto::warm_suspend_available()
+                || !find_persistent_entry_by_route_id(self, id).is_some_and(|entry| entry.suspended),
+            capsem_proto::WARM_SUSPEND_UNAVAILABLE
+        );
+        let _selection = self.policy_mutation.begin_blocking();
+        if let Some(expected) = expected {
+            self.verify_lifecycle_selection(id, capsem_api::VmLifecycleIntent::Start, expected)
+                .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
+        }
         self.cleanup_stale_instances();
         self.reconcile_persistent_defunct_from_logs();
+        if let Some(expected) = expected {
+            self.verify_lifecycle_selection(id, capsem_api::VmLifecycleIntent::Start, expected)
+                .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
+        }
 
         let entry = find_persistent_entry_by_route_id(self.as_ref(), id)
             .ok_or_else(|| anyhow!("no persistent VM with id \"{}\"", id))?;
@@ -105,7 +122,22 @@ impl ServiceState {
         service_runtime::remove_instance_sentinels(&uds_path);
 
         self.validate_persistent_entry(&entry)?;
-        let active_policy = self.materialize_active_policy(&entry.session_dir)?;
+        let (active_policy, variables) = self.prepare_environment_policy(
+            &entry.session_dir,
+            entry.environment.as_ref(),
+            entry.environment.as_ref(),
+        )?;
+        if let Some(variables) = variables {
+            entry.env = Some(variables);
+        }
+        let environment_binding = entry.environment.as_ref().map(|reference| {
+            let mut binding = crate::environment_launch::EnvironmentBinding::starting(
+                reference.clone(),
+                active_policy.digest.clone(),
+            );
+            binding.cold_restart = !entry.suspended;
+            binding
+        });
         let active_policy_path = active_policy.path.clone();
         let (upstream_broker, owner_upstream_policy) = crate::upstream_broker::PendingBroker::pair_for_session(
             active_policy.broker_policy(),
@@ -279,6 +311,7 @@ impl ServiceState {
         instances.insert(
             vm_id.clone(),
             InstanceInfo {
+                environment: environment_binding,
                 terminal: None,
                 browser_request: None,
                 browser_revision: 0,

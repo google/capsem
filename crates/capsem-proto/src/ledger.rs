@@ -11,8 +11,10 @@ use thiserror::Error;
 
 /// Version of the ledger handshake, request envelopes and logger-owned
 /// operation/reply enums. Bump it when any of those wire shapes changes.
-/// Version 4 carries the DB-owned read-cache epoch with counter snapshots.
-pub const LEDGER_PROTOCOL_VERSION: u16 = 4;
+/// Version 15 adds exact revision lookup by approved request identity for
+/// recovery between revision publication and the request-result receipt.
+/// Logger-owned operation semantics are not covered by the declaration hash.
+pub const LEDGER_PROTOCOL_VERSION: u16 = 17;
 /// Hash of ledger wire declarations, separate from the guest protocol hash.
 pub const LEDGER_SCHEMA_HASH: u64 = include!(concat!(env!("OUT_DIR"), "/ledger_schema_hash.txt"));
 /// Largest diagnostic admitted into a response.
@@ -361,6 +363,11 @@ impl<R> LedgerResponse<R> {
 
     pub const fn outcome(&self) -> &LedgerOutcome<R> {
         &self.outcome
+    }
+
+    /// Move an already-decoded reply to its consumer without cloning payloads.
+    pub fn into_outcome(self) -> LedgerOutcome<R> {
+        self.outcome
     }
 }
 

@@ -11,6 +11,7 @@
 
 pub mod approval;
 pub mod browser;
+pub mod catalogs;
 pub mod credential_injection;
 pub mod credential_reference;
 pub mod dns_session;
@@ -32,6 +33,7 @@ pub mod mcp_aggregator;
 pub mod mcp_contracts;
 pub mod mcp_worker;
 pub mod poll;
+pub mod preparation;
 pub mod privatelink;
 pub mod proxy_control;
 pub mod proxy_credentials;
@@ -110,7 +112,8 @@ pub const MAX_BOOT_FILES: usize = 64;
 /// Version 16 adds session-owned terminal state and explicit view focus.
 /// Version 17 unifies terminal stream records and the held-console bridge on
 /// named MessagePack; old console payloads must never reach a new peer.
-pub const PROTOCOL_VERSION: u16 = 17;
+/// Version 18 removes whole-server-set MCP refresh from the service-to-owner IPC.
+pub const PROTOCOL_VERSION: u16 = 18;
 
 /// Guest loopback port of the agent's DNS proxy (port 53 is redirected here).
 pub const GUEST_DNS_PROXY_PORT: u16 = 1053;
@@ -362,8 +365,23 @@ pub const MCP_FRAME_VERSION: u8 = 1;
 pub const MCP_FRAME_HEADER_LEN: u8 = 16;
 /// Notifications reserve `stream_id=0` and set this flag.
 pub const MCP_FRAME_FLAG_NOTIFICATION: u16 = 0x0001;
-/// Maximum MCP frame body size after the four-byte length prefix.
-pub const MCP_FRAME_MAX_SIZE: usize = 1_052_672;
+/// Maximum encoded correlation token, including JSON string delimiters.
+pub const MCP_JSON_RPC_ID_MAX_BYTES: usize = {
+    let string = MCP_REQUEST_ID_MAX_BYTES * 6 + 2;
+    if string > 20 {
+        string
+    } else {
+        20
+    }
+};
+/// Physical JSON-RPC allowance: usable content plus a separately bounded ID
+/// field. IDs can be remapped between peers without shrinking usable content.
+pub const MCP_JSON_RPC_MAX_BYTES: usize = MCP_PAYLOAD_MAX_BYTES + MCP_JSON_RPC_ID_MAX_BYTES + b",\"id\":".len();
+/// Maximum frame body after the length prefix, including fixed protocol
+/// fields and maximum attribution. The usable JSON-RPC limit is independent
+/// of how much attribution any particular frame carries.
+pub const MCP_FRAME_MAX_SIZE: usize =
+    MCP_JSON_RPC_MAX_BYTES + MCP_FRAME_HEADER_LEN as usize + MCP_FRAME_MAX_PROCESS_NAME_LEN;
 /// The guest's end of an MCP session, in band: a length no frame can have.
 /// A vsock shutdown can reach the host ahead of bytes still in flight on
 /// Apple VZ, so the relay never uses one to say it is done.
@@ -388,14 +406,47 @@ impl McpFrame {
 /// Encode a framed MCP payload as:
 /// `[u32 total_len_be][fixed header][process_name bytes][payload bytes]`.
 pub fn encode_mcp_frame(stream_id: u32, flags: u16, process_name: &str, payload: &[u8]) -> Result<Vec<u8>> {
+    let header = encode_mcp_frame_header(stream_id, flags, process_name, payload.len())?;
+    let mut out = Vec::with_capacity(header.as_bytes().len() + payload.len());
+    out.extend_from_slice(header.as_bytes());
+    out.extend_from_slice(payload);
+    Ok(out)
+}
+
+/// Fixed storage for the prefix, protocol fields and bounded attribution only.
+/// Writers can borrow their already encoded payload instead of copying it.
+#[derive(Debug)]
+pub struct McpFrameHeader {
+    bytes: [u8; 4 + MCP_FRAME_HEADER_LEN as usize + MCP_FRAME_MAX_PROCESS_NAME_LEN],
+    len: usize,
+}
+impl McpFrameHeader {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+/// Validate the complete envelope before any transport write or payload allocation.
+pub fn encode_mcp_frame_header(
+    stream_id: u32,
+    flags: u16,
+    process_name: &str,
+    payload_len: usize,
+) -> Result<McpFrameHeader> {
     validate_mcp_frame_stream_flags(stream_id, flags)?;
+    if payload_len > MCP_JSON_RPC_MAX_BYTES {
+        bail!("MCP payload too large: {payload_len} bytes (max {MCP_JSON_RPC_MAX_BYTES})");
+    }
 
     let process_name_bytes = process_name.as_bytes();
     if process_name_bytes.len() > MCP_FRAME_MAX_PROCESS_NAME_LEN {
         bail!("MCP process name too long: {} bytes", process_name_bytes.len());
     }
 
-    let total_len = MCP_FRAME_HEADER_LEN as usize + process_name_bytes.len() + payload.len();
+    let total_len = (MCP_FRAME_HEADER_LEN as usize)
+        .checked_add(process_name_bytes.len())
+        .and_then(|prefix| prefix.checked_add(payload_len))
+        .context("MCP frame length overflow")?;
     if total_len > MCP_FRAME_MAX_SIZE {
         bail!("MCP frame too large: {total_len} bytes");
     }
@@ -404,20 +455,22 @@ pub fn encode_mcp_frame(stream_id: u32, flags: u16, process_name: &str, payload:
         .len()
         .try_into()
         .context("MCP process name length overflow")?;
-    let payload_len: u32 = payload.len().try_into().context("MCP payload length overflow")?;
+    let payload_len: u32 = payload_len.try_into().context("MCP payload length overflow")?;
     let total_len_u32: u32 = total_len.try_into().context("MCP frame length overflow")?;
 
-    let mut out = Vec::with_capacity(total_len + 4);
-    out.extend_from_slice(&total_len_u32.to_be_bytes());
-    out.extend_from_slice(&MCP_FRAME_MAGIC.to_be_bytes());
-    out.push(MCP_FRAME_VERSION);
-    out.push(MCP_FRAME_HEADER_LEN);
-    out.extend_from_slice(&stream_id.to_be_bytes());
-    out.extend_from_slice(&flags.to_be_bytes());
-    out.extend_from_slice(&process_name_len.to_be_bytes());
-    out.extend_from_slice(&payload_len.to_be_bytes());
-    out.extend_from_slice(process_name_bytes);
-    out.extend_from_slice(payload);
+    let mut out = McpFrameHeader {
+        bytes: [0; 4 + MCP_FRAME_HEADER_LEN as usize + MCP_FRAME_MAX_PROCESS_NAME_LEN],
+        len: 4 + MCP_FRAME_HEADER_LEN as usize + process_name_bytes.len(),
+    };
+    out.bytes[..4].copy_from_slice(&total_len_u32.to_be_bytes());
+    out.bytes[4..6].copy_from_slice(&MCP_FRAME_MAGIC.to_be_bytes());
+    out.bytes[6] = MCP_FRAME_VERSION;
+    out.bytes[7] = MCP_FRAME_HEADER_LEN;
+    out.bytes[8..12].copy_from_slice(&stream_id.to_be_bytes());
+    out.bytes[12..14].copy_from_slice(&flags.to_be_bytes());
+    out.bytes[14..16].copy_from_slice(&process_name_len.to_be_bytes());
+    out.bytes[16..20].copy_from_slice(&payload_len.to_be_bytes());
+    out.bytes[4 + MCP_FRAME_HEADER_LEN as usize..out.len].copy_from_slice(process_name_bytes);
     Ok(out)
 }
 
@@ -477,6 +530,9 @@ pub fn decode_mcp_frame_body(body: &[u8]) -> Result<McpFrame> {
 
     let process_name_len = u16::from_be_bytes([body[10], body[11]]) as usize;
     let payload_len = u32::from_be_bytes([body[12], body[13], body[14], body[15]]) as usize;
+    if payload_len > MCP_JSON_RPC_MAX_BYTES {
+        bail!("MCP payload too large: {payload_len} bytes (max {MCP_JSON_RPC_MAX_BYTES})");
+    }
     if process_name_len > MCP_FRAME_MAX_PROCESS_NAME_LEN {
         bail!("MCP process name too long: {process_name_len} bytes");
     }

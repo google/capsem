@@ -157,7 +157,10 @@ def _selected_content(tmp_path: Path) -> str:
     content.assets.mkdir(parents=True)
     (content.assets / config.install.manifest_name).write_bytes(payload)
     for arch in config.architectures:
-        (content.assets / arch).mkdir()
+        directory = content.assets / arch
+        directory.mkdir()
+        for artifact in (*config.artifacts.bootable, *config.assets.evidence_artifacts):
+            (directory / artifact).write_bytes(b"fixture asset")
     return str(content.root)
 
 
@@ -1266,12 +1269,12 @@ def test_deb_repacker_strips_each_elf_with_its_target_tool_and_fails_closed() ->
     assert "could not be stripped" not in repack
 
 
-def test_cross_compile_reuses_only_the_exact_host_builder_identity() -> None:
+def test_cross_compile_reuses_only_the_exact_host_builder_identity(tmp_path: Path) -> None:
     """A warm retry skips six minutes without accepting a stale Dockerfile."""
     host_builder = (
         PROJECT_ROOT / "build_system/docker/Dockerfile.host-builder"
     ).read_text()
-    issued = _planned("cross-compile", arch="arm64")
+    issued = _planned("cross-compile", arch="arm64", content_root=_selected_content(tmp_path))
 
     assert "docker image inspect --format" in issued
     assert "{{.Os}}/{{.Architecture}}" in issued
@@ -1527,7 +1530,7 @@ def test_cross_arch_tauri_swap_refreshes_indexes_before_removing_native_libs() -
 
     update = swap_script.index("apt-get update -qq")
     remove = swap_script.index('apt-get remove -y "${DEV_PACKAGES[@]}"')
-    install = swap_script.index("apt-get install -y --no-install-recommends")
+    install = swap_script.index('materialize-host-apt --archives-only -o Dpkg::Options::="--force-overwrite"')
     assert update < remove < install
     assert swap_script.count("apt-get update -qq") == 1
 
@@ -2731,7 +2734,7 @@ def test_package_builders_stage_manifest_only_not_vm_asset_payload() -> None:
     assert 'MANIFEST_PATH="${2:?--manifest requires a URL}"' in build_pkg
     assert "materialize_manifest_input" not in build_pkg
     assert "materialize-package-manifest.py" not in build_pkg
-    assert 'parsed.scheme not in ("http", "https", "file")' in build_pkg
+    assert 'parsed.scheme not in ("https", "file")' in build_pkg
     assert "urllib.request.Request(" not in build_pkg
     assert "CapsemReleaseValidator/1.0" not in build_pkg
     assert "urllib.request.urlopen" not in build_pkg
@@ -2805,7 +2808,7 @@ def test_package_builders_stage_manifest_only_not_vm_asset_payload() -> None:
     assert "--manifest" in repack_deb
     assert "materialize_manifest_input" not in repack_deb
     assert "materialize-package-manifest.py" not in repack_deb
-    assert 'parsed.scheme not in ("http", "https", "file")' in repack_deb
+    assert 'parsed.scheme not in ("https", "file")' in repack_deb
     assert "urllib.request.Request(" not in repack_deb
     assert "CapsemReleaseValidator/1.0" not in repack_deb
     assert "urllib.request.urlopen" not in repack_deb
@@ -3066,6 +3069,13 @@ def test_ci_install_job_builds_and_qualifies_its_source_runtime() -> None:
     from helpers.workflow_contract import parsed_commands, workflow_jobs
 
     steps = workflow_jobs(PROJECT_ROOT / ".github/workflows/ci.yaml")["test-install"]["steps"]
+    cache = next(step for step in steps if step.get("uses") == "./.github/actions/private-image-cache")
+    builder = next(step for step in steps if step.get("name") == "Prepare the exact Linux host builder")
+    candidate = next(step for step in steps if step.get("name") == "Build the exact install candidate")
+    assert cache["with"]["token"] == "${{ github.token }}"
+    assert builder["run"] == "uv run --project build_system --frozen capsem-gate host-image --slow"
+    assert not builder.get("if") and not builder.get("continue-on-error")
+    assert steps.index(cache) < steps.index(builder) < steps.index(candidate)
     commands = [command.argv for step in steps
                 for command in parsed_commands(step.get("run", ""), origin="source install CI")]
     assert any(argv == ("uv", "run", "--project", "build_system", "--frozen", "capsem-gate", "test-glowup", "--slow")

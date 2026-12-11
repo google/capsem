@@ -25,6 +25,13 @@ mod flush_faults;
 #[cfg(test)]
 use flush::flush_dirty_tables_to_disk;
 use flush::{flush_dirty_tables_to_disk_recorded, FlushRequest};
+mod catalog_revocations;
+mod environment;
+mod environment_applications;
+mod environment_purges;
+mod environment_references;
+mod environment_requests;
+mod environment_retention;
 mod legacy;
 mod model_rows;
 mod producer;
@@ -139,7 +146,7 @@ pub(crate) fn format_timestamp(timestamp: SystemTime) -> String {
 /// exactly the blocks it meant to drop.
 #[must_use]
 pub fn format_ledger_timestamp(timestamp: SystemTime) -> String {
-    humantime::format_rfc3339_micros(timestamp).to_string()
+    capsem_foundation::time::format_rfc3339_micros(timestamp)
 }
 
 /// Truncate an optional string field to at most `max` bytes, at a char
@@ -207,6 +214,7 @@ pub fn output_preview(bytes: &[u8]) -> String {
 /// Typed write operations sent to the writer thread.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum WriteOp {
+    ObserveCatalogRevocation(crate::catalog_revocations::CatalogRevocation),
     TransportEvent(TransportEvent),
     NetEvent(NetEvent),
     ModelCall(ModelCall),
@@ -221,12 +229,22 @@ pub enum WriteOp {
     SecurityAskEvent(SecurityAskEvent),
     SecurityDecisionEvent(SecurityDecisionEvent),
     PolicyMutationEvent(PolicyMutationEvent),
-    /// What the host did to a session or itself; hash-chained per ledger.
+    /// What the host did to a session or itself.
     HostEvent(HostEvent),
+    PrepareEnvironmentRevision(crate::events::PreparedEnvironmentRevision),
+    EnvironmentRevisionTransition(crate::events::EnvironmentRevisionTransition),
+    PrepareEnvironmentRequest(crate::events::environment::request::PreparedEnvironmentRequest),
+    EnvironmentRequestDecision(crate::events::environment::request::EnvironmentRequestDecision),
+    EnvironmentRequestResult(crate::events::environment::request::EnvironmentRequestResult),
+    EnvironmentRequestInvalidation(crate::events::environment::request::EnvironmentRequestInvalidation),
+    EnvironmentSandboxReference(crate::events::environment::EnvironmentSandboxReferenceMutation),
+    EnvironmentApplication(crate::events::environment::application::EnvironmentApplicationMutation),
+    PrepareEnvironmentVariablePurge(crate::events::environment::purge::PreparedEnvironmentVariablePurge),
     /// Registry rows of a network database; upserted by key, disk-only.
     Network(NetworkRecord),
     NetworkMembership(NetworkMembership),
     NetworkDeparture(NetworkDeparture),
+    EnvironmentApplicationBoot(crate::events::environment::application::EnvironmentApplicationBoot),
 }
 
 /// What a flush barrier reports back: `Err` when the disk flush the barrier
@@ -236,6 +254,8 @@ type FlushOutcome = Result<(), String>;
 
 /// What one retention request reports back.
 type RetainReply = tokio::sync::oneshot::Sender<Result<RetainOutcome, String>>;
+type PurgeReply =
+    tokio::sync::oneshot::Sender<Result<crate::events::environment::purge::EnvironmentVariablePurgeRecord, String>>;
 
 /// What the writer thread is asked to do. An enum rather than a pair of
 /// options: every payload combination it can hold is now one the loop has to
@@ -266,6 +286,10 @@ enum WriterMessage {
         cutoff: String,
         reply: RetainReply,
     },
+    Purge {
+        execution: crate::events::environment::purge::EnvironmentVariablePurgeExecution,
+        reply: PurgeReply,
+    },
 }
 
 impl WriterMessage {
@@ -285,7 +309,7 @@ impl WriterMessage {
         match self {
             Self::Write(_) => 1,
             Self::WriteBatch(writes) => writes.len(),
-            Self::Flush(_) | Self::Retain { .. } => 0,
+            Self::Flush(_) | Self::Retain { .. } | Self::Purge { .. } => 0,
         }
     }
 }
@@ -425,6 +449,7 @@ fn writer_channel(capacity: usize) -> (WriterSender, WriterReceiver) {
     )
 }
 
+mod archive_publication;
 mod barriers;
 mod batch;
 mod operation;
@@ -587,7 +612,12 @@ impl DbWriter {
                 bodies
             }
             schema::ArchiveSchemaStatus::Current(_) => {
-                schema::create_tables(&conn)?;
+                if schema::v072::is_supported_predecessor(&conn)? {
+                    let _archive_lock = BodyArchive::hold_verified_generation(path, &conn)?;
+                    schema::v072::upgrade(&conn)?;
+                } else {
+                    schema::create_tables(&conn)?;
+                }
                 BodyArchive::open_existing(path, now, &conn, codecs)?
             }
             // Moved aside above, under this same writer lock.

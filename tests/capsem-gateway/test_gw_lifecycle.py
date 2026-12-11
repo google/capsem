@@ -83,24 +83,30 @@ class TestGatewayLifecycle:
             gw1.stop()
             gw2.stop()
 
-    def test_gateway_survives_service_restart(self, mock_service):
-        """Gateway returns 502 when service drops, then recovers."""
-        # Start gateway against a dead socket
-        gw = GatewayInstance(uds_path="/tmp/capsem-gw-test-lifecycle.sock")
+    def test_gateway_stays_healthy_during_service_outage(self, isolated_mock_service):
+        """A fresh gateway restores forwarding after the service restarts."""
+        gw = GatewayInstance(uds_path=isolated_mock_service.socket_path)
         gw.start()
         try:
             client = TcpHttpClient(gw.base_url, gw.token)
+            assert client.get_raw("/vms/list") == 200
 
-            # Should get 502 (no service)
-            status = client.get_raw("/vms/list")
-            assert status == 502
-
-            # Now point won't help since the UDS path is baked in,
-            # but we verify the gateway is still responsive
-            _, data = TcpHttpClient(gw.base_url, gw.token).call_json("GET", "/", use_auth=False)
-            assert data["ok"] is True, "gateway should still be healthy even if service is down"
+            isolated_mock_service.stop()
+            assert client.get_raw("/vms/list") == 502
+            status, health = client.call_json("GET", "/health", use_auth=False)
+            assert status == 200
+            assert health["ok"] is True
         finally:
             gw.stop()
+
+        isolated_mock_service.start()
+        restarted = GatewayInstance(uds_path=isolated_mock_service.socket_path)
+        restarted.start()
+        try:
+            client = TcpHttpClient(restarted.base_url, restarted.token)
+            assert client.get_raw("/vms/list") == 200
+        finally:
+            restarted.stop()
 
     def test_gateway_tokens_are_unique_per_instance(self, mock_service):
         """Each gateway instance generates a unique token."""

@@ -49,6 +49,7 @@ REQUIRED_PR_GATE_JOBS = frozenset(
         "test-linux",
         "test",
         "test-install",
+        "test-native-images",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -631,6 +632,7 @@ def test_ci_has_stable_pr_gate_over_all_required_jobs() -> None:
     assert "TEST_LINUX_RESULT: ${{ needs.test-linux.result }}" in gate
     assert "TEST_MACOS_RESULT: ${{ needs.test.result }}" in gate
     assert "TEST_INSTALL_RESULT: ${{ needs.test-install.result }}" in gate
+    assert "TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}" in gate
     assert "DOCS_BUILD_RESULT: ${{ needs.docs-build.result }}" in gate
     assert "SITE_BUILD_RESULT: ${{ needs.site-build.result }}" in gate
     assert "RELEASE_SITE_BUILD_RESULT: ${{ needs.release-site-build.result }}" in gate
@@ -638,6 +640,7 @@ def test_ci_has_stable_pr_gate_over_all_required_jobs() -> None:
     assert 'test "$TEST_LINUX_RESULT" = success' in gate
     assert 'test "$TEST_MACOS_RESULT" = success' in gate
     assert 'test "$TEST_INSTALL_RESULT" = success' in gate
+    assert 'test "$TEST_NATIVE_IMAGES_RESULT" = success' in gate
     assert 'test "$DOCS_BUILD_RESULT" = success' in gate
     assert 'test "$SITE_BUILD_RESULT" = success' in gate
     assert 'test "$RELEASE_SITE_BUILD_RESULT" = success' in gate
@@ -864,6 +867,41 @@ def test_runtime_release_builds_one_runtime_against_resolved_binary() -> None:
         "if: ${{ !cancelled() && inputs.dry_run == false && needs.publish-runtime-release.result == 'success' && needs.publish-runtime-release.outputs.release_needed == 'true' && needs.publish-runtime-release.outputs.activation_ready == 'true' }}"
         in workflow
     )
+
+
+def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifying() -> None:
+    action_path = ".github/actions/release-pairing-preview"
+    for workflow, gate in (("release.yaml", "qualify-binaries"), ("release-assets.yaml", "qualify-assets")):
+        source = _workflow_text(workflow)
+        assert source.index(f"uses: ./{action_path}") < source.index(f"just {gate}")
+    install_steps = _workflow_job("test-install")["steps"]
+    build = next(step for step in install_steps if step.get("name") == "Build the exact install candidate")
+    preview = next(step for step in install_steps if step.get("uses") == f"./{action_path}")
+    install = next(step for step in install_steps if step.get("id") == "install_e2e")
+    assert install_steps.index(build) < install_steps.index(preview) < install_steps.index(install)
+    assert "test-glowup --slow --until glowup.install" in build["run"]
+    assert preview["if"] == build["if"]
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in preview["if"]
+    assert preview["with"]["source-commit"] == "${{ github.sha }}"
+    assert preview["with"]["install-test"] == "true"
+    assert install["env"]["CAPSEM_INSTALL_PREVIEW_URL"] == "${{ steps.install_preview.outputs.install-preview-url }}"
+    assert 'source "$INSTALL_PAIRING_ENVIRONMENT"' in install["run"]
+    assert "capsem-gate install --slow" in install["run"]
+
+    action = yaml.safe_load((PROJECT_ROOT / action_path / "action.yaml").read_text())
+    prepare, branch, deploy, verify = action["runs"]["steps"]
+    assert set(prepare["env"]) == {"SOURCE_COMMIT", "INSTALL_TEST"}
+    assert 'test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"' in prepare["run"]
+    assert 'mv "$work/replay/publisher" "$work/publisher$route"' in prepare["run"]
+    assert 'work="$RUNNER_TEMP/$branch"' in prepare["run"]
+    assert '"$work/wrangler"' in prepare["run"]
+    assert "wrangler-directory=%s" in prepare["run"]
+    assert "--project release --preview-branch" in branch["run"]
+    assert deploy["with"]["workingDirectory"] == "${{ steps.prepare.outputs.wrangler-directory }}"
+    assert "--branch=${{ steps.prepare.outputs.branch }}" in deploy["with"]["command"]
+    assert "immutable_preview_base" in verify["run"]
+    assert verify["run"].index("verify_exact_release_preview(site / route") < verify["run"].index("env.write(")
+    assert verify["run"].index("verify_exact_release_preview(site / update_route") < verify["run"].index("outputs.write(")
 
 
 def test_asset_channel_deploy_consumes_generated_dist_artifact() -> None:
@@ -2000,11 +2038,11 @@ def test_release_lanes_reuse_complete_modules_without_independent_sha_authority(
 
 def test_clean_build_pins_sse_stream_api() -> None:
     workspace = _source_text("Cargo.toml")
-    server_manager = _source_text("crates/capsem-mcp-aggregator/src/server_manager.rs")
+    http_response = _source_text("crates/capsem-mcp-aggregator/src/server_manager/http_response.rs")
 
     assert 'sse-stream = "=0.2.4"' in workspace
-    assert "SseStream::from_bytes_stream" in server_manager
-    assert "SseStream::from_byte_stream" not in server_manager
+    assert "SseStream::from_bytes_stream" in http_response
+    assert "SseStream::from_byte_stream" not in http_response
 
 
 def test_binary_release_installs_exact_artifacts_before_publication() -> None:
@@ -3070,7 +3108,7 @@ def test_ci_docs_describes_three_independent_publication_rails() -> None:
     assert "release.yaml` | Tag push (`v*`) | Build assets" not in docs
     assert "generated asset manifest artifact" not in docs
     assert "### pr-gate (ubuntu-latest)" in docs
-    assert "`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `docs-build`," in docs
+    assert "`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `docs-build`," in normalized_docs
     assert "`site-build`, and `release-site-build`, and runs even" in docs
     assert "must report `success` when selected and `skipped` when not" in normalized_docs
     assert "After Cloudflare activates production, `release-channel.yaml` checks" in normalized_docs
@@ -3449,7 +3487,7 @@ def test_remote_release_readiness_checker_is_read_only_and_covers_live_gates() -
     assert "read-only" in docs
     assert "reads both `ci.yaml` and its dispatched verdict script from that commit" in docs_text
     assert (
-        "aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `docs-build`, `site-build`, and `release-site-build`"
+        "aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `docs-build`, `site-build`, and `release-site-build`"
         in (docs_text)
     )
     assert "runs with `if: ${{ always() }}`" in docs_text
@@ -3569,6 +3607,8 @@ jobs:
     runs-on: ubuntu-latest
   test-install:
     runs-on: ubuntu-latest
+  test-native-images:
+    runs-on: ubuntu-latest
   docs-build:
     runs-on: ubuntu-latest
   site-build:
@@ -3578,7 +3618,7 @@ jobs:
   fast-gate:
     uses: ./.github/workflows/fast-gate.yaml
   pr-gate:
-    needs: [scope, fast-gate, test-linux, test, test-install, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, docs-build, site-build, release-site-build]
 """.strip()
     multiline = """
 jobs:
@@ -3589,6 +3629,7 @@ jobs:
       - test-linux
       - test
       - test-install
+      - test-native-images
       - docs-build
       - site-build
       - release-site-build
@@ -3601,6 +3642,7 @@ jobs:
         "test-linux",
         "test",
         "test-install",
+        "test-native-images",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -3611,6 +3653,7 @@ jobs:
         "test-linux",
         "test",
         "test-install",
+        "test-native-images",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -6631,13 +6674,16 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         "test-linux",
         "test",
         "test-install",
+        "test-native-images",
         "docs-build",
         "site-build",
         "release-site-build",
     ):
         job = _workflow_job(job_name)
-        assert job["needs"] == (["scope", "fast-gate"] if job_name == "test-install" else "scope")
-        assert f"contains(fromJSON(needs.scope.outputs.owners), '{job_name}')" in job["if"]
+        needs_fast_gate = job_name in {"test-install", "test-native-images"}
+        assert job["needs"] == (["scope", "fast-gate"] if needs_fast_gate else "scope")
+        owner = "test-install" if job_name == "test-native-images" else job_name
+        assert f"contains(fromJSON(needs.scope.outputs.owners), '{owner}')" in job["if"]
 
     assert "CI_OWNERS: ${{ needs.scope.outputs.owners }}" in gate
     assert "SCOPE_RESULT: ${{ needs.scope.result }}" in gate
@@ -6647,6 +6693,7 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         "TEST_LINUX_RESULT",
         "TEST_MACOS_RESULT",
         "TEST_INSTALL_RESULT",
+        "TEST_NATIVE_IMAGES_RESULT",
         "DOCS_BUILD_RESULT",
         "SITE_BUILD_RESULT",
         "RELEASE_SITE_BUILD_RESULT",

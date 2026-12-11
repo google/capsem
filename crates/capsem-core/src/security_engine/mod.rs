@@ -20,7 +20,7 @@ use crate::net::policy_config::{
 
 pub mod approval;
 mod boundary_evaluation;
-pub use boundary_evaluation::SecurityBoundaryEvaluation;
+pub use boundary_evaluation::{SecurityBoundaryEvaluation, SecurityEnforcementAction, SecurityEnforcementDecision};
 mod builtin_actions;
 mod container;
 mod credential_grants;
@@ -31,6 +31,8 @@ pub use engine::*;
 mod event_id;
 pub use event_id::SecurityEventId;
 mod forensics;
+mod mcp_event;
+pub use mcp_event::{McpErrorSecurityEvent, McpRequestSecurityEvent, McpResponseSecurityEvent, McpSecurityEvent};
 pub mod network;
 use forensics::{
     compiled_rule_forensic_json, logged_detection_level, logged_rule_action, security_event_forensic_json,
@@ -44,6 +46,13 @@ pub use http_materialization::{
     materialize_http_request_for_upstream, materialize_http_request_for_upstream_after_enforcement,
     HttpRequestSecurityEvent, MaterializedHttpRequest,
 };
+mod observations;
+use observations::{event_with_rule_detections, record_observations, record_rule_detection};
+mod registry;
+mod runtime_policy;
+use crate::environment::{CompiledPluginConfiguration, CompiledPluginOptions};
+pub use registry::SecurityActionRegistry;
+pub use runtime_policy::SecurityPluginPolicy;
 mod rule_decision;
 mod rule_emission;
 pub(crate) use plugins::redact_query_for_ledger;
@@ -112,7 +121,7 @@ pub struct ExplicitFileSecurityEvent {
 async fn emit_security_boundary_with_plugins(
     db: &DbWriter,
     rules: &SecurityRuleSet,
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     primary: WriteOp,
     event_type: RuntimeSecurityEventType,
     security_event: SecurityEvent,
@@ -163,7 +172,7 @@ fn apply_plugin_decision_to_emission(plugin_decision: SecurityDecisionKind, emis
 pub async fn emit_explicit_file_security_write_and_rules_with_plugins(
     db: &DbWriter,
     rules: &SecurityRuleSet,
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     event: ExplicitFileSecurityEvent,
 ) -> Result<Option<SecurityRuleEmission>, String> {
     let primary = explicit_primary_file_event(&event);
@@ -193,7 +202,7 @@ pub async fn emit_explicit_file_security_write_and_rules_with_plugins(
 pub async fn emit_process_exec_security_boundary(
     db: &DbWriter,
     rules: &SecurityRuleSet,
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     event: ExecEvent,
 ) -> Result<Option<SecurityRuleEmission>, String> {
     let security_event = security_event_from_exec_event(&event);
@@ -459,7 +468,7 @@ pub async fn emit_matching_security_rules_for_evaluated_event(
     event_id: SecurityEventId,
     event_type: RuntimeSecurityEventType,
     rules: &SecurityRuleSet,
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     event: SecurityEvent,
     timestamp_unix_ms: i64,
 ) -> Result<usize, String> {
@@ -473,7 +482,7 @@ pub async fn emit_evaluated_security_rules(
     event_id: SecurityEventId,
     event_type: RuntimeSecurityEventType,
     rules: Arc<SecurityRuleSet>,
-    plugin_policy: Arc<BTreeMap<String, SecurityPluginConfig>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     event: SecurityEvent,
     timestamp_unix_ms: i64,
     context: &'static str,
@@ -494,7 +503,7 @@ pub async fn emit_evaluated_security_rules(
 }
 
 fn prepare_event_for_security_rule_ledger(
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     mut event: SecurityEvent,
 ) -> Result<SecurityEvent, String> {
     let action_registry = SecurityActionRegistry::with_builtin_actions().with_plugin_policy(plugin_policy);
@@ -511,7 +520,7 @@ fn prepare_event_for_security_rule_ledger(
 }
 
 fn prepare_evaluated_event_for_security_rule_ledger(
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     mut event: SecurityEvent,
 ) -> Result<SecurityEvent, String> {
     let action_registry = SecurityActionRegistry::with_builtin_actions().with_plugin_policy(plugin_policy);
@@ -530,72 +539,6 @@ pub struct SecurityRuleEmission {
     pub enforcement: SecurityEnforcementDecision,
     pub event: SecurityEvent,
     pub rule_events: Vec<SecurityRuleEvent>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SecurityEnforcementDecision {
-    pub action: SecurityEnforcementAction,
-    pub rule_id: Option<String>,
-    pub rule_name: Option<String>,
-    pub reason: Option<String>,
-    pub ask_id: Option<SecurityEventId>,
-}
-
-impl SecurityEnforcementDecision {
-    pub fn allow() -> Self {
-        Self {
-            action: SecurityEnforcementAction::Allow,
-            rule_id: None,
-            rule_name: None,
-            reason: None,
-            ask_id: None,
-        }
-    }
-
-    pub fn is_allowed(&self) -> bool {
-        matches!(self.action, SecurityEnforcementAction::Allow)
-    }
-
-    /// Apply an ask's resolution. It takes the three things it reads rather
-    /// than a whole `SecurityAskEvent`: a recorded resolution keeps no payload.
-    pub fn with_ask_resolution(
-        &self,
-        ask_id: &str,
-        status: SecurityAskStatus,
-        reason: Option<&str>,
-    ) -> Result<Self, SecurityActionError> {
-        if !matches!(self.action, SecurityEnforcementAction::Ask) {
-            return Err(SecurityActionError::new(
-                "only ask enforcement decisions can consume ask resolutions",
-            ));
-        }
-        if self.ask_id.as_ref().map(SecurityEventId::as_str) != Some(ask_id) {
-            return Err(SecurityActionError::new(format!(
-                "ask resolution '{ask_id}' does not match enforcement ask id"
-            )));
-        }
-        let action = match status {
-            SecurityAskStatus::Pending => {
-                return Err(SecurityActionError::new(format!("ask '{ask_id}' is still pending")))
-            }
-            SecurityAskStatus::Approved => SecurityEnforcementAction::Allow,
-            SecurityAskStatus::Denied => SecurityEnforcementAction::Block,
-        };
-        Ok(Self {
-            action,
-            rule_id: self.rule_id.clone(),
-            rule_name: self.rule_name.clone(),
-            reason: reason.map(str::to_string).or_else(|| self.reason.clone()),
-            ask_id: self.ask_id.clone(),
-        })
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SecurityEnforcementAction {
-    Allow,
-    Ask,
-    Block,
 }
 
 fn security_decision_event(
@@ -626,32 +569,6 @@ fn security_decision_event(
         turn_id: event.trace_id(),
         credential_ref: event.credential_ref.clone(),
     })
-}
-
-fn record_rule_detection(event: &mut SecurityEvent, rule: &CompiledSecurityRule) {
-    let Some(detection_level) = rule.detection_level else {
-        return;
-    };
-    event.record_detection(SecurityDetectionEvent {
-        source: SecurityDetectionSource::Rule,
-        detection_level,
-        rule_id: Some(rule.rule_id.clone()),
-        plugin_id: None,
-        action: Some(rule.action),
-        plugin_mode: None,
-        reason: rule.reason.clone(),
-    });
-}
-
-fn event_with_rule_detections<'a>(
-    event: &SecurityEvent,
-    rules: impl IntoIterator<Item = &'a CompiledSecurityRule>,
-) -> SecurityEvent {
-    let mut enriched = event.clone();
-    for rule in rules {
-        record_rule_detection(&mut enriched, rule);
-    }
-    enriched
 }
 
 pub async fn emit_security_decision_transition(
@@ -687,7 +604,7 @@ pub fn emit_security_decision_transition_blocking(
 
 pub fn evaluate_security_boundary(
     rules: &SecurityRuleSet,
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     event: SecurityEvent,
 ) -> Result<SecurityBoundaryEvaluation, SecurityActionError> {
     evaluate_security_boundary_with_registry(
@@ -699,7 +616,7 @@ pub fn evaluate_security_boundary(
 
 pub(crate) fn evaluate_security_boundary_with_credentials(
     rules: &SecurityRuleSet,
-    plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>,
+    plugin_policy: impl Into<SecurityPluginPolicy>,
     credentials: Arc<dyn crate::net::proxy_engine::ProxyCredentials>,
     event: SecurityEvent,
 ) -> Result<SecurityBoundaryEvaluation, SecurityActionError> {
@@ -725,6 +642,7 @@ fn evaluate_security_boundary_with_registry(
     for rule in evaluation.matched_rules() {
         record_rule_detection(&mut event, rule);
     }
+    record_observations(&mut event, evaluation.observations());
 
     let selected_rule = selected_enforcement_rule(&evaluation);
     event.request_decision(requested_boundary_decision(selected_rule, event.event_type));
@@ -1186,138 +1104,6 @@ impl DnsSecurityEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct McpSecurityEvent {
-    pub method: Option<String>,
-    pub server_name: Option<String>,
-    pub tool_call_name: Option<String>,
-    pub tool_list: Option<String>,
-    pub request: Option<McpRequestSecurityEvent>,
-    pub response: Option<McpResponseSecurityEvent>,
-    pub error: Option<McpErrorSecurityEvent>,
-}
-
-impl Serialize for McpSecurityEvent {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        #[derive(Serialize)]
-        struct ValidFact<'a> {
-            valid: bool,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            name: Option<&'a str>,
-        }
-
-        let server = ValidFact {
-            valid: self.server_name.is_some(),
-            name: self.server_name.as_deref(),
-        };
-        let tool_call = ValidFact {
-            valid: self.tool_call_name.is_some(),
-            name: self.tool_call_name.as_deref(),
-        };
-
-        let mut state = serializer.serialize_struct("McpSecurityEvent", 10)?;
-        state.serialize_field("method", &self.method)?;
-        state.serialize_field("server_name", &self.server_name)?;
-        state.serialize_field("tool_call_name", &self.tool_call_name)?;
-        state.serialize_field("tool_list", &self.tool_list)?;
-        state.serialize_field("request", &self.request)?;
-        state.serialize_field("response", &self.response)?;
-        state.serialize_field("error", &self.error)?;
-        state.serialize_field("server", &server)?;
-        state.serialize_field("tool_call", &tool_call)?;
-        state.serialize_field(
-            "event",
-            &ValidFact {
-                valid: self.method.is_some(),
-                name: None,
-            },
-        )?;
-        state.end()
-    }
-}
-
-impl McpSecurityEvent {
-    pub fn with_request_preview(mut self, preview: Option<&str>) -> Self {
-        self.request = preview.and_then(mcp_request_from_preview);
-        self
-    }
-
-    pub fn with_response_preview(mut self, preview: Option<&str>) -> Self {
-        self.response = preview.and_then(mcp_response_from_preview);
-        self
-    }
-
-    pub fn with_error_message(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(|message| McpErrorSecurityEvent {
-            message: Some(message.to_string()),
-        });
-        self
-    }
-
-    fn get(&self, field: &str) -> Option<PolicySubjectValue<'_>> {
-        match field {
-            "valid" => Some(PolicySubjectValue::Bool(true)),
-            "method" => borrowed_string(self.method.as_deref()),
-            "server.name" => borrowed_string(self.server_name.as_deref()),
-            "server.valid" => Some(PolicySubjectValue::Bool(self.server_name.is_some())),
-            "tool_call.valid" => Some(PolicySubjectValue::Bool(self.tool_call_name.is_some())),
-            "tool_call.name" => borrowed_string(self.tool_call_name.as_deref()),
-            "tool_list.valid" => Some(PolicySubjectValue::Bool(self.tool_list.is_some())),
-            "tool_list" => borrowed_string(self.tool_list.as_deref()),
-            "request.valid" => Some(PolicySubjectValue::Bool(self.request.is_some())),
-            "request.id" => borrowed_string(self.request.as_ref().and_then(|request| request.id.as_deref())),
-            "request.method" => borrowed_string(self.request.as_ref().and_then(|request| request.method.as_deref())),
-            "request.arguments" => json_string(self.request.as_ref().and_then(|request| request.arguments.as_ref())),
-            "response.valid" => Some(PolicySubjectValue::Bool(self.response.is_some())),
-            "response.content" => json_string(self.response.as_ref().and_then(|response| response.content.as_ref())),
-            "event.valid" => Some(PolicySubjectValue::Bool(self.method.is_some())),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-pub struct McpRequestSecurityEvent {
-    pub id: Option<String>,
-    pub method: Option<String>,
-    pub arguments: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-pub struct McpResponseSecurityEvent {
-    pub content: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-pub struct McpErrorSecurityEvent {
-    pub message: Option<String>,
-}
-
-fn mcp_request_from_preview(preview: &str) -> Option<McpRequestSecurityEvent> {
-    let value: serde_json::Value = serde_json::from_str(preview).ok()?;
-    let arguments = value
-        .pointer("/params/arguments")
-        .or_else(|| value.pointer("/arguments"))
-        .cloned();
-    Some(McpRequestSecurityEvent {
-        id: None,
-        method: None,
-        arguments,
-    })
-}
-
-fn mcp_response_from_preview(preview: &str) -> Option<McpResponseSecurityEvent> {
-    let value: serde_json::Value = serde_json::from_str(preview).ok()?;
-    let content = value
-        .pointer("/result/content")
-        .or_else(|| value.pointer("/content"))
-        .cloned();
-    Some(McpResponseSecurityEvent { content })
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ModelSecurityEvent {
     pub provider: Option<String>,
     pub name: Option<String>,
@@ -1584,23 +1370,7 @@ impl fmt::Display for SecurityActionError {
 
 impl std::error::Error for SecurityActionError {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SecurityPluginStage {
-    Preprocess,
-    Postprocess,
-    Logging,
-}
-
-impl SecurityPluginStage {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Preprocess => "preprocess",
-            Self::Postprocess => "postprocess",
-            Self::Logging => "logging",
-        }
-    }
-}
+pub use capsem_config::plugins::PluginStage as SecurityPluginStage;
 
 pub struct SecurityPluginResult {
     pub event: SecurityEvent,
@@ -1624,167 +1394,19 @@ pub trait SecurityPlugin: Send + Sync {
     fn id(&self) -> &'static str;
     fn stage(&self) -> SecurityPluginStage;
 
+    /// Builtins share their data-only descriptor with discovery and editors.
+    /// Trusted extensions without a builtin identity have no builtin metadata.
+    fn descriptor(&self) -> Option<&'static capsem_config::plugins::PluginDescriptor> {
+        capsem_config::plugins::plugin_descriptors()
+            .iter()
+            .find(|descriptor| descriptor.id.as_str() == self.id())
+    }
+
     fn apply(
         &self,
         event: SecurityEvent,
-        config: SecurityPluginConfig,
+        config: &CompiledPluginConfiguration,
     ) -> Result<SecurityPluginResult, SecurityActionError>;
-}
-
-#[derive(Default, Clone)]
-pub struct SecurityActionRegistry {
-    plugins: Arc<BTreeMap<String, Arc<dyn SecurityPlugin>>>,
-    plugin_policy: Arc<BTreeMap<String, SecurityPluginConfig>>,
-}
-
-impl SecurityActionRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn with_builtin_actions() -> Self {
-        builtin_actions::registry().clone()
-    }
-
-    pub fn with_plugin_policy(mut self, plugin_policy: impl Into<Arc<BTreeMap<String, SecurityPluginConfig>>>) -> Self {
-        self.plugin_policy = plugin_policy.into();
-        self
-    }
-
-    fn with_proxy_credentials(mut self, credentials: Arc<dyn crate::net::proxy_engine::ProxyCredentials>) -> Self {
-        Arc::make_mut(&mut self.plugins).insert(
-            "credential_broker".to_string(),
-            Arc::new(CredentialBrokerPlugin::new(credentials)),
-        );
-        self
-    }
-
-    pub fn register_plugin(mut self, plugin: impl SecurityPlugin + 'static) -> Result<Self, SecurityActionError> {
-        let id = plugin.id();
-        if self.plugins.contains_key(id) {
-            return Err(SecurityActionError::new(format!(
-                "security plugin '{id}' registered twice"
-            )));
-        }
-        Arc::make_mut(&mut self.plugins).insert(id.to_string(), Arc::new(plugin));
-        Ok(self)
-    }
-
-    pub fn apply_security_plugins(
-        &self,
-        stage: SecurityPluginStage,
-        mut event: SecurityEvent,
-    ) -> Result<SecurityEvent, SecurityActionError> {
-        for (plugin_id, config) in self.plugin_policy.iter() {
-            if config.mode != SecurityPluginMode::Disable && !self.plugins.contains_key(plugin_id) {
-                return Err(SecurityActionError::new(format!(
-                    "security plugin '{plugin_id}' is not registered"
-                )));
-            }
-        }
-        for (plugin_id, plugin) in self.plugins.iter() {
-            if plugin.stage() != stage {
-                continue;
-            }
-            let Some(plugin_config) = self.plugin_policy.get(plugin_id).copied() else {
-                continue;
-            };
-            if plugin_config.mode == SecurityPluginMode::Disable {
-                continue;
-            }
-            let started = std::time::Instant::now();
-            let result = match plugin.apply(event, plugin_config) {
-                Ok(result) => result,
-                Err(error) => {
-                    record_plugin_metrics(plugin_id, stage, plugin_config.mode, false, "error", started);
-                    return Err(error);
-                }
-            };
-            let duration_us = started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
-            record_plugin_metrics(plugin_id, stage, plugin_config.mode, result.applied, "ok", started);
-            event = result.event;
-            event.record_plugin_execution(SecurityPluginExecution {
-                plugin_id: plugin_id.clone(),
-                stage,
-                applied: result.applied,
-                duration_us,
-            });
-            if !result.applied {
-                continue;
-            }
-            record_plugin_detection(&mut event, plugin_id, plugin_config);
-            if let Some(requested) = plugin_mode_decision(plugin_config.mode) {
-                event.request_decision(requested);
-            }
-        }
-        Ok(event)
-    }
-}
-
-fn record_plugin_metrics(
-    plugin_id: &str,
-    stage: SecurityPluginStage,
-    mode: SecurityPluginMode,
-    applied: bool,
-    status: &'static str,
-    started: Instant,
-) {
-    let stage = stage.as_str();
-    let mode = mode.as_str();
-    let applied = if applied { "true" } else { "false" };
-    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-    ::metrics::counter!(
-        SECURITY_PLUGIN_EXECUTION_TOTAL,
-        "plugin_id" => plugin_id.to_string(),
-        "stage" => stage,
-        "mode" => mode,
-        "applied" => applied,
-        "status" => status,
-    )
-    .increment(1);
-    ::metrics::histogram!(
-        SECURITY_PLUGIN_EXECUTION_DURATION_MS,
-        "plugin_id" => plugin_id.to_string(),
-        "stage" => stage,
-        "mode" => mode,
-        "applied" => applied,
-        "status" => status,
-    )
-    .record(elapsed_ms);
-    tracing::trace!(
-        target: "capsem.security_plugin",
-        plugin_id,
-        stage,
-        mode,
-        applied,
-        status,
-        elapsed_ms,
-        "security plugin execution"
-    );
-}
-
-fn record_plugin_detection(event: &mut SecurityEvent, plugin_id: &str, config: SecurityPluginConfig) {
-    let Some(detection_level) = config.active_detection_level() else {
-        return;
-    };
-    event.record_detection(SecurityDetectionEvent {
-        source: SecurityDetectionSource::Plugin,
-        detection_level,
-        rule_id: None,
-        plugin_id: Some(plugin_id.to_string()),
-        action: None,
-        plugin_mode: Some(config.mode),
-        reason: None,
-    });
-}
-
-fn plugin_mode_decision(mode: SecurityPluginMode) -> Option<SecurityDecisionKind> {
-    match mode {
-        SecurityPluginMode::Disable => None,
-        SecurityPluginMode::Allow | SecurityPluginMode::Rewrite => Some(SecurityDecisionKind::Allow),
-        SecurityPluginMode::Ask => Some(SecurityDecisionKind::Ask),
-        SecurityPluginMode::Block => Some(SecurityDecisionKind::Block),
-    }
 }
 
 pub(super) fn security_event_contains_text(event: &SecurityEvent, needle: &str) -> bool {

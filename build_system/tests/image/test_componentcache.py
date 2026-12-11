@@ -44,11 +44,14 @@ def test_guest_binary_identity_names_only_its_output_inputs() -> None:
         # the guest builder copies these sources for offline dependency fetch.
         "third_party/rust",
         "crates/capsem-agent",
+        "crates/capsem-api",
         "crates/capsem-bench",
+        "crates/capsem-config",
         "crates/capsem-crypto",
         "crates/capsem-foundation",
         "crates/capsem-guard",
         "crates/capsem-proto",
+        "sdk/rust",
         "build_system/builder/image/docker.py",
         "build_system/builder/image/guestbinarycache.py",
     }

@@ -8,6 +8,58 @@ mod updates;
 
 pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
     Router::new()
+        .route(
+            "/agent-access",
+            post(agent_access::issue).layer(axum::extract::DefaultBodyLimit::max(
+                capsem_proto::AGENT_ACCESS_MAX_REQUEST_BYTES,
+            )),
+        )
+        .route("/agent-access/{id}", delete(agent_access::revoke))
+        .route("/environments/list", get(environment_routes::library::list))
+        .route("/environments/{id}/info", get(environment_routes::info))
+        .route("/environments/plugins/list", get(environment_routes::plugins::defaults))
+        .route(
+            "/environments/{id}/plugins/list",
+            get(environment_routes::plugins::list),
+        )
+        .route("/environments/{id}/rules/list", get(environment_routes::rules::list))
+        .route("/environments/{id}/skills/list", get(environment_routes::skills::list))
+        .route(
+            "/environments/{id}/skills/{skill_id}/info",
+            get(environment_routes::skills::info),
+        )
+        .route(
+            "/environments/{id}/revisions/list",
+            get(environment_routes::history::list),
+        )
+        .route(
+            "/environments/{id}/revisions/{revision_id}/info",
+            get(environment_routes::history::info),
+        )
+        .route(
+            "/environments/{id}/revisions/{revision_id}/validate",
+            post(environment_routes::history::validate_toml),
+        )
+        .route(
+            "/environments/{id}/revisions/{revision_id}/readiness",
+            get(environment_routes::readiness),
+        )
+        .route("/environments/create", post(environment_routes::create))
+        .route("/environments/{id}/changes", post(environment_routes::change))
+        .route("/environments/{id}/apply", post(environment_routes::apply))
+        .route("/environments/{id}/promote", post(environment_routes::promote))
+        .route("/requests/list", get(environment_routes::reviews::list))
+        .route("/requests/{id}/info", get(environment_routes::reviews::info))
+        .route("/requests/{id}/resolve", post(environment_routes::decisions::resolve))
+        .route("/rules/list", get(environment_routes::rules::catalog::list))
+        .route("/mcps/list", get(environment_routes::mcps::list))
+        .route("/mcps/{mcp_id}/info", get(environment_routes::mcps::info))
+        .route("/rules/{rule_id}/info", get(environment_routes::rules::catalog::info))
+        .route("/skills/list", get(environment_routes::skills::catalog::list))
+        .route(
+            "/skills/{skill_id}/info",
+            get(environment_routes::skills::catalog::info),
+        )
         .route("/status", get(handle_service_status))
         .route("/restart", post(restart::handle_restart))
         .route("/update/status", get(handle_update_status))
@@ -21,11 +73,11 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         )
         .route(
             "/networks",
-            get(network_routes::handle_networks_list).post(network_routes::handle_network_create),
+            get(network_routes::handle_networks_list).merge(post(network_routes::handle_network_create)),
         )
         .route(
             "/networks/{id}",
-            get(network_routes::handle_network_inspect).delete(network_routes::handle_network_delete),
+            get(network_routes::handle_network_inspect).merge(delete(network_routes::handle_network_delete)),
         )
         .route("/networks/{id}/logs", get(network_routes::handle_network_logs))
         .route(
@@ -40,7 +92,7 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         )
         .route(
             "/networks/{id}/members/{vm_id}",
-            put(network_routes::handle_network_attach).delete(network_routes::handle_network_detach),
+            put(network_routes::handle_network_attach).merge(delete(network_routes::handle_network_detach)),
         )
         .route("/images", get(container_setup::images::handle_list_images))
         .route(
@@ -52,15 +104,15 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/connections/google/authorize", post(connection_routes::authorize))
         .route(
             "/connections/authorizations/{transaction_id}",
-            get(connection_routes::authorization).delete(connection_routes::cancel),
+            get(connection_routes::authorization).merge(delete(connection_routes::cancel)),
         )
         .route(
             "/connections/{connection_id}",
-            get(connection_routes::get_connection).delete(connection_routes::disconnect),
+            get(connection_routes::get_connection).merge(delete(connection_routes::disconnect)),
         )
         .route(
             "/vms/{id}/credential-grants",
-            get(connection_routes::grants).post(connection_routes::create_grant),
+            get(connection_routes::grants).merge(post(connection_routes::create_grant)),
         )
         .route(
             "/vms/{id}/credential-grants/{grant_id}",
@@ -74,13 +126,29 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/vms/managed/{request_id}/close", post(managed_routes::close))
         .route("/vms/list", get(handle_list))
         .route("/vms/{id}/info", get(handle_info))
+        .route("/vms/{id}/skills/list", get(environment_routes::skills::vm_list))
+        .route("/vms/{id}/mcps", get(mcp_routes::scoped::list_servers))
+        .route("/vms/{id}/mcps/{server_id}/tools", get(mcp_routes::scoped::list_tools))
+        .route(
+            "/vms/{id}/mcps/{server_id}/refresh",
+            post(mcp_routes::scoped::refresh_server),
+        )
+        .route(
+            "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
+            post(mcp_routes::scoped::call_tool),
+        )
+        .route(
+            "/vms/{id}/skills/{skill_id}/info",
+            get(environment_routes::skills::vm_info),
+        )
+        .route("/vms/{id}/readiness", get(crate::lifecycle_readiness::handle))
         .route("/vms/{id}/status", get(handle_vm_status))
         .route("/vms/{id}/browser/acknowledge", post(browser::handle_acknowledge))
         .route("/vms/{id}/container", get(container_setup::handle_container_status))
         .route("/vms/{id}/stream", get(streams::handle_stream))
         .route(
             "/vms/{id}/exposures",
-            get(exposures::handle_list_exposures).post(exposures::handle_create_exposure),
+            get(exposures::handle_list_exposures).merge(post(exposures::handle_create_exposure)),
         )
         .route(
             "/vms/{id}/exposures/{exposure_id}",
@@ -165,26 +233,6 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/corp/edit", put(handle_corp_config))
         .route("/corp/validate", post(handle_corp_validate))
         .route("/corp/reload", post(handle_corp_reload))
-        .route("/mcp/info", get(mcp_routes::handle_mcp_info))
-        .route("/mcp/servers/list", get(mcp_routes::handle_mcp_servers))
-        .route("/mcp/default/info", get(mcp_routes::handle_mcp_default_info))
-        .route("/mcp/default/edit", patch(mcp_routes::handle_mcp_default_edit))
-        .route(
-            "/mcp/servers/{server_id}/tools/list",
-            get(mcp_routes::handle_mcp_server_tools),
-        )
-        .route(
-            "/mcp/servers/{server_id}/refresh",
-            post(mcp_routes::handle_mcp_server_refresh),
-        )
-        .route(
-            "/mcp/servers/{server_id}/tools/{tool_id}/edit",
-            patch(mcp_routes::handle_mcp_tool_edit),
-        )
-        .route(
-            "/mcp/servers/{server_id}/tools/{tool_id}/call",
-            post(mcp_routes::handle_mcp_tool_call),
-        )
         .route("/vms/{id}/history", get(handle_history))
         .route("/vms/{id}/history/processes", get(handle_history_processes))
         .route("/vms/{id}/history/counts", get(handle_history_counts))
@@ -192,7 +240,7 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/vms/{id}/files/list", get(handle_list_files))
         .route(
             "/vms/{id}/files/content",
-            get(handle_download_file).post(handle_upload_file),
+            get(handle_download_file).merge(post(handle_upload_file)),
         )
         // Accept what the gateway forwards; axum's implicit 2 MiB default
         // refused file uploads the API documents.
@@ -254,12 +302,14 @@ struct GatewayStatusResponse {
     list: api::ListResponse,
     assets: api::AssetStatus,
     updates: api::UpdateStatusResponse,
+    catalogs: Vec<api::environments::CatalogStatus>,
 }
 
-/// One service snapshot for the gateway's polled overview. Keeping the three
-/// sections in one HTTP exchange avoids tripling broker and parser work while
-/// preserving a fresh `/vms/list` read for every gateway status refresh.
+/// One service snapshot for the gateway's polled overview. Share a single
+/// exchange while preserving a fresh VM list and copying catalog observations
+/// from memory without waiting for registry or policy I/O.
 async fn handle_gateway_status(
+    _channel: gateway_channel::GatewayChannel,
     State(state): State<Arc<ServiceState>>,
 ) -> Result<Json<GatewayStatusResponse>, AppError> {
     let list = sandbox_info::list_response(&state).await?;
@@ -271,7 +321,12 @@ async fn handle_gateway_status(
             ))
         })
         .await??;
-    Ok(Json(GatewayStatusResponse { list, assets, updates }))
+    Ok(Json(GatewayStatusResponse {
+        list,
+        assets,
+        updates,
+        catalogs: state.catalog_status.read(),
+    }))
 }
 
 pub(super) fn read_installed_status_document(path: &StdPath) -> Result<serde_json::Value, AppError> {
@@ -301,6 +356,7 @@ pub(super) fn read_manifest_metadata_status_document(path: &StdPath) -> Result<s
 }
 
 pub(super) async fn handle_update_check(
+    _actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Json(request): Json<api::UpdateCheckRequest>,
 ) -> Result<Json<api::UpdateActionResponse>, AppError> {
@@ -312,6 +368,7 @@ pub(super) async fn handle_update_check(
 }
 
 pub(super) async fn handle_update_apply(
+    _actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Json(request): Json<api::UpdateApplyRequest>,
 ) -> Result<Json<api::UpdateActionResponse>, AppError> {

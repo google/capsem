@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import socket
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -25,20 +27,49 @@ from capsem_builder.gate.content import LocalInstallContent, RuntimeContent, Sel
 from capsem_builder.gate.docker import Docker
 from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.install import InstallGate
+from capsem_builder.gate.installcontainer import InstallContainer
+from capsem_builder.gate.installfixture import (
+    PreviewInstallFixture,
+    preview_egress,
+    transition_preview,
+)
 from capsem_builder.gate.installproof import InstallProof
 from capsem_builder.gate.releaseauthoring import author_binary_graph, author_native_candidate
 from capsem_builder.gate.releasegraph import ReleaseGraph
 from capsem_builder.gate.sourcecommit import SourceCommit
+from capsem_builder.release.tools.release_fixture_server import (
+    CERTIFICATE_FILE,
+    FIXTURE_TLS_DIR_ENV,
+    HOSTNAME_FILE,
+    PRIVATE_KEY_FILE,
+)
+from capsem_builder.release.tools.staging_fixture_tunnel import (
+    PREVIEW_HOST,
+    PREVIEW_PROXY,
+    RELAY_PORT,
+)
 from helpers.gate import RecordingRunner
 from runtime_content import materialize_required_artifacts
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CONFIG = gate_config.load(PROJECT_ROOT)
 INSTALL = CONFIG.install
+PREVIEW = INSTALL.preview
 LAYOUT = INSTALL.layout
 SERVE_READY_FILE = INSTALL.serve_ready_file
 PREINSTALL_ADMIN = INSTALL.preinstall_admin
 SOURCE_COMMIT = SourceCommit("0" * 40)
+PREVIEW_DEPLOYMENT = "https://1234abcd.release-eq7.pages.dev"
+
+
+@pytest.fixture(autouse=True)
+def recorded_https_inputs(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    # RecordingRunner exercises staging and command order without serving TLS.
+    directory = tmp_path_factory.mktemp("recorded-release-https")
+    (directory / HOSTNAME_FILE).write_text("release-fixture.example\n")
+    for name in (CERTIFICATE_FILE, PRIVATE_KEY_FILE):
+        (directory / name).write_text("opaque test input\n")
+    monkeypatch.setenv(FIXTURE_TLS_DIR_ENV, str(directory))
 
 
 @pytest.mark.parametrize("channel", [INSTALL.channel, *CONFIG.package.channels])
@@ -303,6 +334,91 @@ def test_package_dependency_authority_is_verified_before_install(
     built.run()
 
     runner.assert_order(r"install-deb-runtime-dependencies\.py .*--verify-only", r"dpkg -i")
+
+
+def test_missing_https_fixture_fails_before_starting_the_container(
+    gate: tuple[InstallGate, RecordingRunner], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built, runner = gate
+    monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
+
+    with pytest.raises(GateError, match=FIXTURE_TLS_DIR_ENV):
+        built.run()
+
+    assert not runner.ran(r"docker run")
+
+
+def test_exact_transition_can_mount_the_private_preview_relay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
+    url = f"{PREVIEW_DEPLOYMENT}/qualification/test-fixture"
+    runner = RecordingRunner(PROJECT_ROOT)
+    container = InstallContainer(runner)
+    with (
+        tempfile.TemporaryDirectory(prefix=PREVIEW.temporary_prefix, dir=PREVIEW.temporary_root) as directory,
+        socket.socket(socket.AF_UNIX) as listener,
+    ):
+        path = Path(directory).resolve() / PREVIEW.host_socket
+        monkeypatch.delenv(PREVIEW.release_url, raising=False)
+        monkeypatch.setenv(PREVIEW.release_socket, str(path))
+        with pytest.raises(GateError, match=PREVIEW.release_url), transition_preview(INSTALL, PROJECT_ROOT):
+            pytest.fail("a supplied socket still needs a selected publisher")
+        monkeypatch.setenv(PREVIEW.release_url, url)
+        listener.bind(str(path))
+        path.chmod(0o600)
+        with transition_preview(INSTALL, PROJECT_ROOT) as preview:
+            fixture = container.require_release_fixture(preview=preview)
+            assert isinstance(fixture, PreviewInstallFixture)
+            mount, = fixture.mounts()
+            assert (mount.source, mount.options) == (str(path), "ro")
+            assert fixture.arguments() == ("--replay-preview", "--preview-url", url)
+            assert container.release_fixture_environment()["HTTPS_PROXY"] == PREVIEW_PROXY
+            assert container.release_fixture_environment()[CONFIG.environment.install_proof.installed] == "1"
+            assert fixture.install_suite_environment()[PREVIEW.update_url] == (
+                f"{PREVIEW_DEPLOYMENT}{PREVIEW.update_path}"
+            )
+            fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
+            assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
+        assert path.is_socket()
+        with pytest.raises(GateError, match=FIXTURE_TLS_DIR_ENV):
+            container.require_release_fixture()
+
+
+def test_exact_transition_can_own_and_reap_the_preview_relay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PREVIEW.release_socket, raising=False)
+    monkeypatch.setenv(PREVIEW.release_url, f"{PREVIEW_DEPLOYMENT}/qualification/test-fixture")
+    with pytest.raises(RuntimeError, match="fixture consumer failed"), transition_preview(INSTALL, PROJECT_ROOT) as fixture:
+        assert fixture is not None
+        path = Path(fixture.socket.source)
+        assert path.is_socket()
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert path.parent.stat().st_mode & 0o777 == 0o700
+        raise RuntimeError("fixture consumer failed")
+    assert not path.parent.exists()
+
+
+def test_preview_egress_shares_one_host_relay_and_cleans_it_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PREVIEW.release_socket, raising=False)
+    monkeypatch.delenv(PREVIEW.install_socket, raising=False)
+    monkeypatch.setenv(PREVIEW.release_url, f"{PREVIEW_DEPLOYMENT}/qualification/first")
+    monkeypatch.setenv(PREVIEW.install_url, f"{PREVIEW_DEPLOYMENT}/qualification/second")
+
+    with preview_egress(INSTALL) as environment:
+        relay = Path(environment[PREVIEW.release_socket])
+        assert environment[PREVIEW.install_socket] == str(relay)
+        assert relay.is_socket()
+        assert relay.parent.stat().st_mode & 0o777 == 0o700
+        assert relay.stat().st_mode & 0o777 == 0o600
+
+    assert not relay.parent.exists()
+
+
+def test_installed_preview_refuses_a_mutable_alias(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PREVIEW.release_socket, raising=False)
+    monkeypatch.setenv(PREVIEW.release_url, f"https://{PREVIEW_HOST}/qualification/test-fixture")
+    with pytest.raises(GateError, match="requires an immutable Pages deployment"), preview_egress(INSTALL):
+        pytest.fail("a mutable alias must not acquire a host relay")
 
 
 def test_the_graph_exists_before_anything_points_at_it(
@@ -675,11 +791,30 @@ def test_a_host_that_boots_a_guest_runs_the_complete_glowup(tmp_path: Path) -> N
     it where the guest works would silently drop half the proof."""
     runner = RecordingRunner(tmp_path)
     InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
-        "/src/x.deb", boots_a_guest=True
+        "/src/x.deb",
+        boots_a_guest=True,
+        fixture_environment={FIXTURE_TLS_DIR_ENV: "/opt/capsem-release-fixture"},
     )
 
     assert runner.ran(r"local-release-glowup\.py")
     assert runner.ran(rf"--source-commit {SOURCE_COMMIT}")
+    assert runner.ran(rf"{FIXTURE_TLS_DIR_ENV}=/opt/capsem-release-fixture")
+    assert not runner.ran(r"--skip-install")
+
+
+def test_native_install_glowup_forwards_exact_preview_inputs(tmp_path: Path) -> None:
+    runner = RecordingRunner(tmp_path)
+    url = "https://12345678.release-eq7.pages.dev/qualification/exact-package"
+    InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
+        "/src/exact.deb",
+        boots_a_guest=True,
+        fixture_environment={"CAPSEM_RELEASE_AFTER_MANIFEST": "/staged/manifest.json"},
+        preview_arguments=("--replay-preview", "--preview-url", url),
+    )
+
+    assert runner.ran(r"CAPSEM_RELEASE_AFTER_MANIFEST=/staged/manifest\.json")
+    assert runner.ran(rf"--replay-preview --preview-url {re.escape(url)}")
+    assert not runner.ran(FIXTURE_TLS_DIR_ENV)
     assert not runner.ran(r"--skip-install")
 
 
@@ -700,7 +835,7 @@ def test_glowup_writes_bounded_evidence_through_one_host_mount(
 def test_a_host_without_a_guest_skips_only_the_install_half(tmp_path: Path) -> None:
     runner = RecordingRunner(tmp_path)
     InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
-        "/src/x.deb", boots_a_guest=False
+        "/src/x.deb", boots_a_guest=False, fixture_environment={}
     )
 
     assert runner.ran(r"local-release-glowup\.py .*--skip-install")

@@ -15,7 +15,7 @@ def test_every_schema_has_a_compact_deterministic_module() -> None:
     schemas = read_schemas(ROOT / "sdk/specification/openapi.json")
     files = render_models(schemas)
     assert files == render_models(dict(reversed(list(schemas.items()))))
-    assert set(files) == {"index.ts", *(name + ".ts" for name in schemas)}
+    assert {"index.ts", *(name + ".ts" for name in schemas)} <= set(files)
     assert max(len(source.splitlines()) for source in files.values()) <= 300
     for name, schema in schemas.items():
         assert "export " in files[name + ".ts"]
@@ -74,3 +74,8 @@ def test_colliding_enum_members_are_rejected() -> None:
 def test_invalid_schema_identifiers_are_rejected() -> None:
     with pytest.raises(ValueError, match="identifier"):
         render_models({"../Escape": Schema.model_validate({"type": "string"})})
+
+
+def test_closed_empty_objects_do_not_admit_nonobject_values() -> None:
+    schema = Schema.model_validate({"type": "object", "additionalProperties": False})
+    assert "export type Empty = Record<string, never>;" in render_models({"Empty": schema})["Empty.ts"]

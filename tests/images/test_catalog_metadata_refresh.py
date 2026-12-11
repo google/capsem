@@ -19,5 +19,7 @@ def test_metadata_refresh_is_explicit_and_cannot_publish_after_a_failed_build() 
     assert len(downloads) == 2
     assert all(step['if'] == '${{ !inputs.catalog_only }}' for step in downloads)
     merge = next(step['run'] for step in catalog['steps'] if step.get('id') == 'merge')
-    assert 'metadata refresh requires an existing catalog' in merge
-    assert 'mkdir -p records' in merge
+    assert merge == 'bash images/ci/merge-catalog.sh'
+    script = (ROOT / 'images/ci/merge-catalog.sh').read_text()
+    assert 'metadata refresh requires an existing catalog' in script
+    assert 'mkdir -p records' in script

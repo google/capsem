@@ -63,7 +63,8 @@ def default_field_violations(source: str) -> list[str]:
     """Return defaultable wire fields whose omission/decoding pair is incomplete."""
     violations: list[str] = []
     depth = 0
-    inspect_type = False
+    serializes = False
+    deserializes = False
     type_attributes: list[str] = []
     type_attribute_open = False
     attributes: list[str] = []
@@ -78,7 +79,8 @@ def default_field_violations(source: str) -> list[str]:
             if TYPE_START.search(line):
                 depth = line.count("{") - line.count("}")
                 derives = " ".join(type_attributes)
-                inspect_type = "Serialize" in derives or "Deserialize" in derives
+                serializes = "Serialize" in derives
+                deserializes = "Deserialize" in derives
                 type_attributes.clear()
             elif line:
                 type_attributes.clear()
@@ -91,10 +93,12 @@ def default_field_violations(source: str) -> list[str]:
         else:
             attrs = " ".join(attributes)
             missing_pair = "default" not in attrs or "skip_serializing_if" not in attrs
-            if inspect_type and (
-                (FIELD.search(line) and missing_pair)
-                or ("default" in attrs and "skip_serializing_if" not in attrs)
-            ):
+            optional = FIELD.search(line) is not None
+            missing_omission = serializes and (
+                (optional and missing_pair) or ("default" in attrs and "skip_serializing_if" not in attrs)
+            )
+            missing_default = deserializes and optional and "default" not in attrs
+            if missing_omission or missing_default:
                 violations.append(f"line {number}: {line}")
             attributes.clear()
         depth += line.count("{") - line.count("}")
@@ -122,9 +126,14 @@ def test_guard_rejects_missing_omission_and_wild_encoding() -> None:
     missing = "#[derive(Serialize)]\npub struct Event {\n    pub value: Option<String>,\n}"
     assert default_field_violations(missing) == ["line 3: pub value: Option<String>,"]
     default_scalar = (
-        "#[derive(Deserialize)]\npub struct Event {\n    #[serde(default)]\n    pub count: u64,\n}"
+        "#[derive(Serialize, Deserialize)]\npub struct Event {\n    #[serde(default)]\n    pub count: u64,\n}"
     )
     assert default_field_violations(default_scalar) == ["line 4: pub count: u64,"]
+    decode_only = "#[derive(Deserialize)]\nstruct Input {\n    #[serde(default)]\n    tag: Option<String>,\n}"
+    assert not default_field_violations(decode_only)
+    assert default_field_violations(decode_only.replace("#[serde(default)]", "")) == [
+        "line 4: tag: Option<String>,"
+    ]
     multiline = (
         "#[derive(\n    Serialize,\n)]\n"
         "pub struct Event {\n    #[serde(\n        default,\n    )]\n    pub count: u64,\n}"

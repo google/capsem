@@ -300,6 +300,8 @@ venv = "/home/capsem/.venv-install-test"
 # but the privileged runtime is deliberately unable to run Cargo or Rustup.
 source_cli = "/opt/capsem/install-test/bin/capsem-current"
 mount = "/src"
+release_fixture_input_mount = "/opt/capsem-release-fixture-input"
+release_fixture_guest_dir = "/opt/capsem-release-fixture"
 channel = "local"
 manifest_version = "1.0.0"
 # The hands-on developer-machine path. It builds the same complete unsigned
@@ -392,12 +394,29 @@ package_runtime_packages = [
     "acl",
     "kmod",
     "udev",
+    "libayatana-appindicator3-1",
     # Derived from the shipped binaries by build_system/packaging/linux/derive-deb-libc-floor.py,
     # not hand-written: the hand-written list above omitted libc entirely, so
     # the package installed on glibc older than it needs and then every binary
     # failed at runtime instead of apt refusing the install.
     "libc6",
 ]
+
+[install.preview]
+release_url = "CAPSEM_RELEASE_PREVIEW_URL"
+release_socket = "CAPSEM_RELEASE_PREVIEW_SOCKET"
+install_url = "CAPSEM_INSTALL_PREVIEW_URL"
+install_socket = "CAPSEM_INSTALL_PREVIEW_SOCKET"
+update_url = "CAPSEM_INSTALL_UPDATE_PREVIEW_URL"
+update_path = "/qualification/install-update-080"
+temporary_root = "/tmp"
+temporary_prefix = "csm-preview-"
+host_socket = "relay.sock"
+guest_socket = "staging.sock"
+relay_script = "build_system/builder/release/tools/staging_fixture_tunnel.py"
+proxy_variables = ["HTTPS_PROXY", "https_proxy"]
+no_proxy_variables = ["NO_PROXY", "no_proxy"]
+no_proxy = "127.0.0.1,localhost"
 
 [install.builder]
 dockerfile = "build_system/docker/Dockerfile.install-builder"
@@ -445,6 +464,7 @@ apt_packages = [
     "acl",
     "kmod",
     "udev",
+    "libayatana-appindicator3-1",
     "libc6",
 ]
 
@@ -713,6 +733,7 @@ identity_inputs = [
     "web/app/pnpm-workspace.yaml",
     "build_system/patches/http-cache-semantics@4.3.0.patch",
     "build_system/docker/Dockerfile.package-builder",
+    "build_system/docker/materialize-host-apt.sh",
     "build_system/scripts/build/rustc-workspace-wrapper.sh",
     "build_system/docker/swap-dev-libs.sh",
 ]
@@ -811,10 +832,14 @@ identity_roots = [
     "crates/capsem-core",
     "crates/capsem-logger",
     "crates/capsem-agent",
+    "crates/capsem-api",
     "crates/capsem-proto",
     "crates/capsem-bench",
+    "crates/capsem-config",
     "crates/capsem-crypto",
     "crates/capsem-foundation",
+    "crates/capsem-guard",
+    "sdk/rust",
     "Cargo.toml",
     "Cargo.lock",
     "build_system/pyproject.toml",
@@ -1000,11 +1025,11 @@ error_on_warning = true
 # Reductions must lower the count immediately, so stale exemptions fail too.
 [lint.ty_ratchet]
 call-top-callable = 1
-invalid-argument-type = 19
-invalid-assignment = 5
+invalid-argument-type = 8
+invalid-assignment = 3
 invalid-return-type = 2
-no-matching-overload = 2
-unresolved-attribute = 54
+no-matching-overload = 1
+unresolved-attribute = 51
 unresolved-import = 1
 unsupported-operator = 2
 unused-ignore-comment = 3
@@ -1015,7 +1040,7 @@ unused-type-ignore-comment = 3
 # and no value may grow.
 [lint.suppression_budget]
 noqa = 214
-type_ignore = 18
+type_ignore = 15
 ty_ignore = 5
 ruff_global_ignore = 1
 ruff_per_file_ignore = 0
@@ -1208,29 +1233,25 @@ max_lines = 1000
 must_stay_below_lines = 3000
 
 [boundary.rust.oversized_line_counts]
-"crates/capsem-admin/src/assets_channel_render.rs" = 1308
-"crates/capsem-admin/src/main.rs" = 1727
-"crates/capsem-admin/src/release_graph/tests.rs" = 1046
+"crates/capsem-admin/src/assets_channel_render.rs" = 1261
+"crates/capsem-admin/src/main.rs" = 1686
 "crates/capsem-agent/src/tests.rs" = 1053
-"crates/capsem-assets/src/asset_manager.rs" = 1210
 "crates/capsem-core/src/hypervisor/kvm/mod.rs" = 1038
 "crates/capsem-core/src/hypervisor/kvm/sys.rs" = 1895
 "crates/capsem-core/src/hypervisor/kvm/virtio_blk.rs" = 1707
 "crates/capsem-core/src/hypervisor/kvm/virtio_blk/tests.rs" = 1018
-"crates/capsem-core/src/hypervisor/kvm/virtio_fs/tests.rs" = 2041
-"crates/capsem-core/src/net/mitm_proxy/mod.rs" = 2124
+"crates/capsem-core/src/hypervisor/kvm/virtio_fs/tests.rs" = 1976
+"crates/capsem-core/src/net/mitm_proxy/mod.rs" = 2026
 "crates/capsem-core/src/net/policy_config/security_rule_profile/tests.rs" = 1549
-"crates/capsem-core/src/security_engine/mod.rs" = 1834
+"crates/capsem-core/src/security_engine/mod.rs" = 1456
 "crates/capsem-core/tests/mitm_integration.rs" = 1862
-"crates/capsem-logger/src/writer/tests.rs" = 1237
-"crates/capsem-proto/src/tests.rs" = 1262
+"crates/capsem-logger/src/writer/tests.rs" = 1133
+"crates/capsem-proto/src/tests.rs" = 1255
 "crates/capsem-service/src/tests/assets_registry.rs" = 1067
-"crates/capsem-service/src/tests/lifecycle.rs" = 1232
-"crates/capsem/src/main.rs" = 1795
-"crates/capsem/src/tests.rs" = 1174
-"crates/capsem/src/update.rs" = 2041
-"crates/capsem/src/update/asset_install.rs" = 1041
-"crates/capsem/src/update/tests.rs" = 2103
+"crates/capsem-service/src/tests/lifecycle.rs" = 1201
+"crates/capsem/src/main.rs" = 1646
+"crates/capsem/src/update.rs" = 2040
+"crates/capsem/src/update/tests.rs" = 2084
 
 # The benchmark collectors. Their whole contract is that they print raw
 # samples and compute nothing, so one growing past this ceiling means
@@ -1248,7 +1269,7 @@ max_lines = 300
 [boundary.bench.oversized_line_counts]
 
 [boundary.scripts.oversized_line_counts]
-"build_system/packaging/macos/build-pkg.sh" = 317
+"build_system/packaging/macos/build-pkg.sh" = 316
 "build_system/packaging/macos/macos_release_glowup.py" = 360
 "build_system/packaging/macos/macos_tart_glowup.py" = 479
 
@@ -1541,7 +1562,7 @@ install = ["cargo", "install", "sccache", "--version", "0.17.0", "--locked"]
 [release]
 # The selected commit is prepared and committed before release. Qualification
 # may create immutable Git refs afterward; it may never edit tracked source.
-line = "0.7"
+line = "0.8"
 # A release dispatches only a commit whose exact `just test <commit>` journal
 # passed on this machine: four stable attempts once each burned a 2.5 h hosted
 # lane on a defect the local glow-up catches in minutes (RELEASE.md 8.1).
@@ -1721,6 +1742,8 @@ identity_inputs = [
     "third_party/rust/alacritty_terminal/Cargo.toml",
     "third_party/rust/vte/Cargo.toml",
     "third_party/rust/oci-client/Cargo.toml",
+    "third_party/rust/rmcp/Cargo.toml",
+    "third_party/rust/tauri-plugin-single-instance/Cargo.toml",
 ]
 # Named here so the lane's refusal and the recipe that answers it cannot drift
 # apart. `test_every_recipe_the_gate_tells_an_operator_to_run_exists` checks
@@ -1940,6 +1963,8 @@ lockfiles = [
     "third_party/rust/alacritty_terminal/Cargo.lock",
     "third_party/rust/vte/Cargo.lock",
     "third_party/rust/oci-client/Cargo.lock",
+    "third_party/rust/rmcp/Cargo.lock",
+    "third_party/rust/tauri-plugin-single-instance/Cargo.lock",
     "build_system/uv.lock",
     "integrations/inspect-ai/uv.lock",
     "mcp/typescript/pnpm-lock.yaml",
@@ -2485,7 +2510,7 @@ suite_path = "tests/qualification"
 image_variable = "CAPSEM_QUALIFY_IMAGE"
 layout_variable = "CAPSEM_QUALIFY_LAYOUT"
 
-# Nonpublishing transfer evidence from existing native test-install; not a
+# Nonpublishing transfer evidence from test-native-images; not a
 # release/channel authority or a substitute for the final local source gate.
 [functional.native_images]
 module = "tests.fixtures.oci.native_handoff"
@@ -2694,7 +2719,7 @@ rust_coverage_crate_floors = { capsem = 50.0, capsem-admin = 71.0, capsem-agent 
 # macOS compiles a different cfg-selected line inventory. Its stronger floors
 # must not raise Linux thresholds using code that Linux cannot compile or test.
 # Overrides may only increase the shared floors; no platform gets an exemption.
-rust_coverage_platform_crate_floors = { Linux = { capsem = 63.73, capsem-admin = 75.66, capsem-agent = 55.65, capsem-api = 95.84, capsem-assets = 93.99, capsem-bench = 78.28, capsem-config = 91.06, capsem-core = 83.38, capsem-foundation = 82.56, capsem-gateway = 83.9, capsem-logger = 92.39, capsem-mcp-aggregator = 69.18, capsem-mcp-builtin = 75.65, capsem-mcp-transport = 78.31, capsem-mock-server = 78.68, capsem-network = 98.0, capsem-process = 59.89, capsem-proto = 90.98, capsem-router = 80.52, capsem-sdk = 97.39, capsem-service = 80.14, capsem-tray = 57.4, capsem-app = 50.85, capsem-crypto = 94.8, capsem-ledger = 79.92, capsem-tui = 71.03 }, Darwin = { capsem = 63.11, capsem-admin = 76.42, capsem-agent = 55.4, capsem-api = 95.34, capsem-app = 50.86, capsem-assets = 94.0, capsem-bench = 73.47, capsem-config = 91.22, capsem-core = 84.08, capsem-crypto = 94.81, capsem-foundation = 85.85, capsem-gateway = 83.89, capsem-ledger = 80.15, capsem-logger = 91.88, capsem-mcp-aggregator = 66.76, capsem-mcp-builtin = 56.56, capsem-mcp-transport = 76.29, capsem-mock-server = 78.69, capsem-network = 97.5, capsem-process = 59.92, capsem-proto = 91.54, capsem-router = 80.45, capsem-service = 79.72, capsem-tray = 56.12, capsem-tui = 70.91 } }
+rust_coverage_platform_crate_floors = { Linux = { capsem = 63.73, capsem-admin = 76.21, capsem-agent = 56.91, capsem-api = 95.84, capsem-assets = 93.99, capsem-bench = 78.28, capsem-config = 92.69, capsem-core = 83.95, capsem-foundation = 82.56, capsem-gateway = 83.9, capsem-logger = 92.39, capsem-mcp-aggregator = 70.20, capsem-mcp-builtin = 76.35, capsem-mcp-transport = 80.15, capsem-mock-server = 78.68, capsem-network = 98.0, capsem-process = 59.89, capsem-proto = 90.98, capsem-router = 80.52, capsem-sdk = 97.39, capsem-service = 80.14, capsem-tray = 57.4, capsem-app = 50.85, capsem-crypto = 94.8, capsem-ledger = 79.92, capsem-tui = 71.58 }, Darwin = { capsem = 63.11, capsem-admin = 76.42, capsem-agent = 55.4, capsem-api = 95.34, capsem-app = 50.86, capsem-assets = 94.0, capsem-bench = 73.47, capsem-config = 91.22, capsem-core = 84.08, capsem-crypto = 94.81, capsem-foundation = 85.85, capsem-gateway = 83.89, capsem-ledger = 80.15, capsem-logger = 91.88, capsem-mcp-aggregator = 66.76, capsem-mcp-builtin = 56.56, capsem-mcp-transport = 76.29, capsem-mock-server = 78.69, capsem-network = 97.5, capsem-process = 59.92, capsem-proto = 91.54, capsem-router = 80.45, capsem-service = 79.72, capsem-tray = 56.12, capsem-tui = 70.91 } }
 # Nextest reads its profile from the environment; `--profile` on the command
 # line belongs to cargo-llvm-cov and would select a build profile instead.
 rust_test_profile_variable = "NEXTEST_PROFILE"
@@ -2789,6 +2814,9 @@ before_manifest = "CAPSEM_RELEASE_BEFORE_MANIFEST"
 after_manifest = "CAPSEM_RELEASE_AFTER_MANIFEST"
 before_release_inputs = "CAPSEM_RELEASE_BEFORE_INPUTS"
 after_release_inputs = "CAPSEM_RELEASE_AFTER_INPUTS"
+before_package = "CAPSEM_RELEASE_BEFORE_PACKAGE"
+candidate_runtime_publication = "CAPSEM_RELEASE_CANDIDATE_RUNTIME_PUBLICATION"
+publication_base = "CAPSEM_RELEASE_PUBLICATION_BASE"
 
 # ---------------------------------------------------------------------------
 # The isolated home a gate run works in
@@ -3285,14 +3313,41 @@ slowest_steps = 10
 [benchmark.routes]
 internal = { "/vms/{id}/preserve-failure" = "CLI-only doctor failure preservation mutates and stops a one-shot VM over the local service UDS", "/networks/private/resolve" = "VM owners ask the service what a private name or pool address is, for their VM's networks only, over the local service UDS; never a gateway route", "/internal/gateway/status" = "The gateway reads one combined VM, asset, and update snapshot over its brokered service channel; this route is never exposed on TCP", "/internal/vms/{id}/metrics" = "An authenticated VM owner submits its OTLP metrics to the service over the local UDS for host export; the gateway must never expose this ingestion route", "/internal/vms/{id}/exposures/{exposure_id}/preview-session" = "The authenticated gateway asks the service for owner-scoped bootstrap material over the local service UDS", "/internal/vms/{id}/exposures/{exposure_id}/preview-bootstrap" = "The authenticated gateway exchanges a single-use browser bootstrap token over the local service UDS", "/internal/vms/{id}/exposures/{exposure_id}/preview-admission" = "The authenticated gateway asks the service and VM owner to admit one browser descriptor over the local service UDS" }
 measured = [
+    "/agent-access",
+    "/agent-access/{id}",
     "/vms/managed/{request_id}/close",
     "/vms/managed/{request_id}/claim",
     "/connections",
+    # Mutations time replay of an original applied receipt. Seeding creates
+    # revisions and promotes a reviewed fork over the authenticated gateway.
+    "/environments/create",
+    "/environments/list",
+    "/environments/plugins/list",
+    "/environments/{id}/apply",
+    "/environments/{id}/changes",
+    "/environments/{id}/promote",
+    "/environments/{id}/info",
+    "/environments/{id}/plugins/list",
+    "/environments/{id}/rules/list",
+    "/environments/{id}/skills/list",
+    "/environments/{id}/revisions/list",
+    "/environments/{id}/revisions/{revision_id}/info",
+    "/environments/{id}/revisions/{revision_id}/readiness",
+    "/environments/{id}/revisions/{revision_id}/validate",
+    "/requests/list",
+    "/requests/{id}/info",
+    "/requests/{id}/resolve",
+    "/vms/{id}/readiness",
     "/vms/{id}/credential-grants",
     "/vms/{id}/bodies/{event_id}",
     "/vms/{id}/status",
     "/vms/{id}/exposures",
     "/vms/{id}/security/status",
+    "/vms/{id}/skills/list",
+    "/vms/{id}/mcps",
+    "/vms/{id}/mcps/{server_id}/tools",
+    "/vms/{id}/mcps/{server_id}/refresh",
+    "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
     "/status",
     "/version",
     "/vms/list",
@@ -3305,6 +3360,14 @@ measured = [
     "/stats",
     "/system/status",
     "/update/status",
+    "/plugins/list",
+    "/corp/info",
+    "/panics",
+    "/security/latest",
+    "/security/status",
+    "/settings/info",
+    "/vms/{id}/history/counts",
+    "/vms/{id}/info",
 ]
 unmeasured = [
     # Standalone proxy lifecycle mutations require a supervised worker fixture;
@@ -3328,20 +3391,10 @@ unmeasured = [
     "/credentials/inject",
     "/corp/edit",
     "/assets/ensure",
-    "/plugins/list",
     "/plugins/{plugin_id}/info",
     "/plugins/{plugin_id}/edit",
     "/plugins/credential_broker/credentials/info",
     "/plugins/credential_broker/credentials/reload",
-    "/mcp/info",
-    "/mcp/servers/list",
-    "/mcp/default/info",
-    "/mcp/default/edit",
-    "/mcp/servers/{server_id}/tools/list",
-    "/mcp/servers/{server_id}/refresh",
-    "/mcp/servers/{server_id}/tools/{tool_id}/edit",
-    "/mcp/servers/{server_id}/tools/{tool_id}/call",
-    "/corp/info",
     "/corp/reload",
     "/corp/validate",
     "/networks/{id}",
@@ -3352,15 +3405,22 @@ unmeasured = [
     # /enforcement/latest moved to measured so the debt does not grow.
     "/images",
     "/images/pull",
+    # The service's catalog acceptance owns OCI admission and pinned content.
+    # These queries need a fixture registry with trusted TLS; the route collector
+    # uses the release trust configuration and never falls back to the network.
+    "/skills/list",
+    "/skills/{skill_id}/info",
+    "/rules/list",
+    "/rules/{rule_id}/info",
+    "/mcps/list",
+    "/mcps/{mcp_id}/info",
+    "/environments/{id}/skills/{skill_id}/info",
+    "/vms/{id}/skills/{skill_id}/info",
     "/host-logs/{name}",
-    "/panics",
     "/purge",
     "/run",
-    "/security/latest",
-    "/security/status",
     "/service-logs",
     "/settings/edit",
-    "/settings/info",
     "/triage",
     "/update/apply",
     "/update/check",
@@ -3380,10 +3440,8 @@ unmeasured = [
     "/vms/{id}/fork",
     "/vms/{id}/fork/status",
     "/vms/{id}/history",
-    "/vms/{id}/history/counts",
     "/vms/{id}/history/processes",
     "/vms/{id}/history/transcript",
-    "/vms/{id}/info",
     "/vms/{id}/logs",
     "/vms/{id}/pause",
     "/vms/{id}/resume",
@@ -3505,24 +3563,6 @@ cpu_s = 0.16
 p95_ms = 5.0
 p99_ms = 10.0
 cpu_s = 0.22
-
-[benchmark.route_health.budgets.mcp_default.service]
-p95_ms = 2.0
-p99_ms = 5.0
-cpu_s = 0.10
-[benchmark.route_health.budgets.mcp_default.gateway]
-p95_ms = 5.0
-p99_ms = 10.0
-cpu_s = 0.19
-
-[benchmark.route_health.budgets.mcp_servers.service]
-p95_ms = 3.0
-p99_ms = 6.0
-cpu_s = 0.09
-[benchmark.route_health.budgets.mcp_servers.gateway]
-p95_ms = 5.0
-p99_ms = 9.0
-cpu_s = 0.16
 
 [benchmark.route_health.budgets.latest.service]
 p95_ms = 3.0

@@ -66,7 +66,10 @@ pub(crate) fn install_empty_settings_env(dir: &tempfile::TempDir) -> (SettingsEn
 
 #[tokio::test]
 async fn handle_get_settings_returns_tree() {
-    let Json(val) = handle_get_settings().await;
+    let _env_lock = SETTINGS_ENV_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (_env, _, _) = install_empty_settings_env(&dir);
+    let Json(val) = handle_get_settings().await.unwrap();
     assert!(val.get("tree").is_some(), "response must have 'tree'");
     assert!(val.get("issues").is_some(), "response must have 'issues'");
     assert!(val.get("presets").is_none(), "settings must not expose presets");
@@ -87,7 +90,7 @@ async fn handle_save_settings_rejects_unknown_key() {
     let mut changes = HashMap::new();
     changes.insert("nonexistent.setting.xyz".into(), serde_json::json!("value"));
     let (state, _dir) = make_test_state_with_tempdir();
-    let result = handle_save_settings(State(state), Json(changes)).await;
+    let result = handle_save_settings(crate::tests::operator_actor(), State(state), Json(changes)).await;
     assert!(result.is_err());
     let err = result.unwrap_err();
     assert_eq!(err.status, StatusCode::BAD_REQUEST);
@@ -113,7 +116,7 @@ async fn handle_save_settings_rejects_retired_policy_rule_keys_atomically() {
     );
 
     let (state, _dir) = make_test_state_with_tempdir();
-    let err = handle_save_settings(State(state), Json(changes))
+    let err = handle_save_settings(crate::tests::operator_actor(), State(state), Json(changes))
         .await
         .expect_err("retired policy rule key should be rejected by settings handler");
 
@@ -164,6 +167,7 @@ fn resolve_rejects_symlink_escape() {
     state.instances.lock().unwrap().insert(
         "test-vm".into(),
         InstanceInfo {
+            environment: None,
             terminal: None,
             browser_request: None,
             browser_revision: 0,
@@ -203,6 +207,7 @@ fn resolve_valid_path_inside_workspace() {
     state.instances.lock().unwrap().insert(
         "test-vm".into(),
         InstanceInfo {
+            environment: None,
             terminal: None,
             browser_request: None,
             browser_revision: 0,
@@ -685,6 +690,27 @@ refresh_policy = "24h"
 enforcement = "corp/enforcement.toml"
 sigma = "corp/detection.yaml"
 "#;
+    let corp_path = dir.path().join("corp.toml");
+    let original_corp = std::fs::read(&corp_path).ok();
+
+    for (method, path) in [
+        (axum::http::Method::POST, "/corp/validate"),
+        (axum::http::Method::PUT, "/corp/edit"),
+    ] {
+        let (status, rejected) = route_request(
+            app.clone(),
+            method,
+            path,
+            Some(json!({ "source": "http://127.0.0.1:9/corp.toml" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{rejected}");
+        assert!(rejected["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("requires HTTPS"));
+        assert_eq!(std::fs::read(&corp_path).ok(), original_corp);
+    }
 
     let (status, invalid) = route_request(
         app.clone(),
@@ -718,7 +744,7 @@ sigma = "corp/detection.yaml"
     .await;
     assert_eq!(status, StatusCode::OK, "{installed}");
     assert_eq!(installed["success"], true);
-    let written = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
+    let written = std::fs::read_to_string(&corp_path).unwrap();
     assert!(written.contains("[corp_rule_files]"));
     assert!(written.contains("enforcement = \"corp/enforcement.toml\""));
 

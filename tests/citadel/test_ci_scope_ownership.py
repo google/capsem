@@ -47,6 +47,7 @@ REQUIRED_JOBS = frozenset(
         "test-linux",
         "test",
         "test-install",
+        "test-native-images",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -58,10 +59,12 @@ REQUIRED_VARIABLES = {
     "test-linux": "TEST_LINUX_REQUIRED",
     "test": "TEST_MACOS_REQUIRED",
     "test-install": "TEST_INSTALL_REQUIRED",
+    "test-native-images": "TEST_NATIVE_IMAGES_REQUIRED",
     "docs-build": "DOCS_BUILD_REQUIRED",
     "site-build": "SITE_BUILD_REQUIRED",
     "release-site-build": "RELEASE_SITE_BUILD_REQUIRED",
 }
+SHARED_OWNERS = {"test-native-images": "test-install"}
 
 
 def _workflow_problems(workflow: dict[str, Any]) -> list[str]:
@@ -229,10 +232,11 @@ def test_ci_jobs_are_selected_by_one_fail_closed_owner_stream() -> None:
     for name in INDEPENDENT_JOBS:
         # Source-runtime/install construction is expensive and must wait for
         # the fast gate; all other scoped jobs retain independent scheduling.
-        expected = ["scope", "fast-gate"] if name == "test-install" else "scope"
+        owner = SHARED_OWNERS.get(name, name)
+        expected = ["scope", "fast-gate"] if owner == "test-install" else "scope"
         assert jobs[name]["needs"] == expected
         assert jobs[name]["if"] == (
-            f"${{{{ contains(fromJSON(needs.scope.outputs.owners), '{name}') }}}}"
+            f"${{{{ contains(fromJSON(needs.scope.outputs.owners), '{owner}') }}}}"
         )
 
 
@@ -245,9 +249,10 @@ def test_pr_gate_receives_owner_selection_and_every_job_result() -> None:
     assert env["CI_OWNERS"] == "${{ needs.scope.outputs.owners }}"
     assert env["SCOPE_RESULT"] == "${{ needs.scope.result }}"
     for name in INDEPENDENT_JOBS:
+        owner = SHARED_OWNERS.get(name, name)
         variable = REQUIRED_VARIABLES[name]
         assert env[variable] == (
-            f"${{{{ contains(fromJSON(needs.scope.outputs.owners), '{name}') }}}}"
+            f"${{{{ contains(fromJSON(needs.scope.outputs.owners), '{owner}') }}}}"
         )
 
 

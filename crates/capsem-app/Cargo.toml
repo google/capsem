@@ -15,11 +15,11 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+open = "5"
+tauri-plugin-single-instance = { path = "../../third_party/rust/tauri-plugin-single-instance" }
 tauri = { version = "2", features = ["custom-protocol"] }
 tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
-tauri-plugin-opener = "2"
-tauri-plugin-single-instance = "2"
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -33,6 +33,10 @@ capsem-proto = { path = "../capsem-proto" }
 capsem-sdk = { path = "../../sdk/rust" }
 serde.workspace = true
 capsem-foundation = { path = "../capsem-foundation" }
+uuid = { version = "1", features = ["serde"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+notify-rust = { version = "=4.19.0", default-features = false, features = ["z-with-tokio", "preview-macos-un"] }
 
 [lints]
 workspace = true

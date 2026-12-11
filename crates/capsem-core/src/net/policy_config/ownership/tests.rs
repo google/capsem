@@ -42,11 +42,6 @@ fn settings_toml_carries_the_user_policy() {
 [rule_files]
 enforcement = "enforcement.toml"
 
-[profiles.rules.block_http]
-name = "block_http"
-action = "block"
-match = 'has(http.host)'
-
 [default.http]
 name = "http"
 action = "allow"
@@ -107,5 +102,16 @@ upstreams = ["127.0.0.1:5353"]
             validate_settings_toml_contract(&file).is_err(),
             "{label} must not belong to settings.toml"
         );
+    }
+}
+
+#[test]
+fn settings_cannot_claim_typed_corporate_environment_plugin_overrides() {
+    for content in [
+        "[environment_plugins]",
+        "[environment_plugins.pii_filter.inbound]\nmode='block'",
+    ] {
+        let file = parse(content);
+        assert!(validate_settings_toml_contract(&file).is_err());
     }
 }

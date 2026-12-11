@@ -18,6 +18,7 @@ it, as it does in the release lane.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 
 from . import config as gate_config
@@ -29,6 +30,7 @@ from .docker import Docker
 from .execution import Kind, Needs, Speed, Step, step
 from .fileactions import make_dir, remove
 from .installcontainer import InstallContainer
+from .installfixture import transition_preview
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
 from .plan import Plan
 from .qualification import Qualification
@@ -102,18 +104,20 @@ class TransitionGate:
         self._config = gate_config.for_root(runner.root)
         modules = self._config.modules
         self._settings = self._config.install
-        self._before = self._config.path(modules.transition.before_dir)
-        self._inputs = self._config.path(modules.rehearsal_inputs_dir)
+        # InstallContainer mounts inputs at their resolved paths, including
+        # artifacts shared through a worktree's cache symlink.
+        self._before = self._config.path(modules.transition.before_dir).resolve()
+        self._inputs = self._config.path(modules.rehearsal_inputs_dir).resolve()
         self._package = self._config.path(
             modules.rehearsal_package.format(
                 version=workspace_version(self._config.root), arch=self._config.host_arch().dpkg
             )
-        )
+        ).resolve()
         self._after = self._config.path(
             modules.rehearsal_after_manifest.format(channel=modules.rehearsal_channel)
-        )
+        ).resolve()
         self._content = RuntimeContent.staged(
-            self._config, self._config.path(modules.rehearsal_content_root)
+            self._config, self._config.path(modules.rehearsal_content_root).resolve()
         )
         # The candidate's own tools, as the rehearsal and the release lane use
         # them: the glow-up authors channels with them before anything is
@@ -152,6 +156,11 @@ class TransitionGate:
                 "The public channel publishes no package yet; nothing to update from."
             )
             return
+        with transition_preview(self._settings, self._config.root) as preview:
+            fixture = self._container.require_release_fixture(preview=preview)
+            self._run_installed(before_package, options, fixture.arguments())
+
+    def _run_installed(self, before_package: Path, options: list[str], fixture_arguments: tuple[str, ...]) -> None:
         # Under the install proof's evidence root, which the container mounts
         # at its own address; the work directory is the proof's own, owned
         # path. This container runs after that proof's container is gone.
@@ -161,12 +170,12 @@ class TransitionGate:
         make_dir(self._config.path(evidence))
         try:
             self._container.start(options=options)
-            self._glowup(before_package, f"{self._settings.mount}/{evidence}")
+            self._glowup(before_package, f"{self._settings.mount}/{evidence}", fixture_arguments)
         finally:
             self._container.return_paths()
             self._container.stop()
 
-    def _glowup(self, before_package: Path, evidence: str) -> None:
+    def _glowup(self, before_package: Path, evidence: str, fixture_arguments: tuple[str, ...]) -> None:
         settings = self._settings
         pairing = self._config.modules.release_pairing
         channel = self._config.modules.rehearsal_channel
@@ -183,6 +192,7 @@ class TransitionGate:
             pairing.before_release_inputs: str(self._before / RUNTIME),
             pairing.after_release_inputs: str(self._inputs),
             **referenceimage.environment(self._config),
+            **self._container.release_fixture_environment(),
         }
         command = (
             f"{settings.venv_python} {settings.suite.glowup_script} "
@@ -193,6 +203,8 @@ class TransitionGate:
             f'--evidence-dir "{evidence}" '
             f"--source-commit {self._source_commit}"
         )
+        if fixture_arguments:
+            command += " " + shlex.join(fixture_arguments)
         Docker(self._runner).shell(
             self._container.name,
             command,

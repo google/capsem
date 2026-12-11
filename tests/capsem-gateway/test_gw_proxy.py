@@ -58,14 +58,16 @@ class TestProxyForwarding:
 
 class TestProxySecurity:
 
-    def test_502_when_service_down(self):
+    def test_502_when_service_down(self, isolated_mock_service):
         """Gateway returns 502 when UDS service is unavailable."""
-        gw = GatewayInstance(uds_path="/tmp/capsem-gw-test-no-such-service.sock")
+        gw = GatewayInstance(uds_path=isolated_mock_service.socket_path)
         gw.start()
         try:
+            isolated_mock_service.stop()
             client = TcpHttpClient(gw.base_url, gw.token)
-            status = client.get_raw("/vms/list")
+            status, body = client.call_json("GET", "/vms/list")
             assert status == 502
+            assert body == {"error": "service unavailable"}
         finally:
             gw.stop()
 

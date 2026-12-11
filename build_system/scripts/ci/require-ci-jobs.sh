@@ -23,7 +23,7 @@
 set -euo pipefail
 
 for required in SCOPE_RESULT FAST_GATE_RESULT TEST_LINUX_RESULT TEST_MACOS_RESULT \
-    TEST_INSTALL_RESULT DOCS_BUILD_RESULT SITE_BUILD_RESULT \
+    TEST_INSTALL_RESULT TEST_NATIVE_IMAGES_RESULT DOCS_BUILD_RESULT SITE_BUILD_RESULT \
     RELEASE_SITE_BUILD_RESULT; do
     # An unset result is the dangerous case: `test "" = success` fails, but
     # only by accident, and a renamed job would fail here for a reason nobody
@@ -32,7 +32,7 @@ for required in SCOPE_RESULT FAST_GATE_RESULT TEST_LINUX_RESULT TEST_MACOS_RESUL
 done
 
 for selector in CI_OWNERS TEST_LINUX_REQUIRED TEST_MACOS_REQUIRED \
-    TEST_INSTALL_REQUIRED DOCS_BUILD_REQUIRED SITE_BUILD_REQUIRED \
+    TEST_INSTALL_REQUIRED TEST_NATIVE_IMAGES_REQUIRED DOCS_BUILD_REQUIRED SITE_BUILD_REQUIRED \
     RELEASE_SITE_BUILD_REQUIRED; do
     : "${!selector:?CI owner selection $selector was not passed to the gate}"
 done
@@ -43,6 +43,7 @@ echo "fast-gate:          $FAST_GATE_RESULT"
 echo "test-linux:         $TEST_LINUX_RESULT"
 echo "test:               $TEST_MACOS_RESULT"
 echo "test-install:       $TEST_INSTALL_RESULT"
+echo "test-native-images: $TEST_NATIVE_IMAGES_RESULT"
 echo "docs-build:         $DOCS_BUILD_RESULT"
 echo "site-build:         $SITE_BUILD_RESULT"
 echo "release-site-build: $RELEASE_SITE_BUILD_RESULT"
@@ -66,6 +67,12 @@ if [ "$TEST_INSTALL_REQUIRED" = true ]; then
     test "$TEST_INSTALL_RESULT" = success
 else
     test "$TEST_INSTALL_RESULT" = skipped
+fi
+
+if [ "$TEST_NATIVE_IMAGES_REQUIRED" = true ]; then
+    test "$TEST_NATIVE_IMAGES_RESULT" = success
+else
+    test "$TEST_NATIVE_IMAGES_RESULT" = skipped
 fi
 
 if [ "$DOCS_BUILD_REQUIRED" = true ]; then

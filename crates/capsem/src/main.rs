@@ -4,6 +4,8 @@ mod container_image;
 mod container_run;
 mod create_command;
 mod doctor_bundle;
+mod doctor_cleanup;
+use doctor_cleanup::{cleanup_doctor_vm, DoctorSessionCleanup};
 mod doctor_mock_server;
 use doctor_mock_server::{spawn_doctor_mock_server, DOCTOR_MOCK_SERVER_ADDR};
 mod doctor_output;
@@ -17,6 +19,7 @@ mod network_commands;
 mod paths;
 mod platform;
 mod proxy_command;
+mod request_commands;
 mod route_ids;
 mod service_install;
 mod session_display;
@@ -36,7 +39,7 @@ pub(crate) fn lock_test_env() -> std::sync::MutexGuard<'static, ()> {
     TEST_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use clap::builder::styling::{AnsiColor, Color, Style, Styles};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -49,23 +52,6 @@ use client::{
     ProvisionRequest, ProvisionResponse, PurgeRequest, PurgeResponse, SessionInfo, UpdateStatusResponse,
     VmLifecycleState,
 };
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum DoctorSessionCleanup {
-    Completed,
-    Failed,
-    Interrupted,
-}
-
-impl DoctorSessionCleanup {
-    fn route(self, vm_id: &str) -> String {
-        let action = match self {
-            Self::Failed => "preserve-failure",
-            Self::Completed | Self::Interrupted => "delete",
-        };
-        format!("/vms/{vm_id}/{action}")
-    }
-}
 
 const fn cli_styles() -> Styles {
     Styles::styled()
@@ -109,10 +95,6 @@ enum Commands {
     #[command(flatten)]
     Session(SessionCommands),
 
-    /// Manage MCP (Model Context Protocol) servers and tools
-    #[command(subcommand)]
-    Mcp(McpCommands),
-
     /// Inspect or repair VM assets
     #[command(subcommand)]
     Assets(AssetsCommands),
@@ -120,6 +102,10 @@ enum Commands {
     /// Manage named networks: groups of sessions that can reach each other
     #[command(subcommand)]
     Network(NetworkCommands),
+
+    /// Review and resolve environment change requests
+    #[command(subcommand)]
+    Requests(request_commands::RequestCommands),
 
     /// List the image catalog, or pull an image ahead of a create
     Images(image_commands::ImagesArgs),
@@ -144,28 +130,6 @@ enum AssetsCommands {
         /// Output JSON
         #[arg(long)]
         json: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum McpCommands {
-    /// List configured MCP servers with connection status
-    Servers,
-    /// List discovered MCP tools across all servers
-    Tools {
-        /// Filter by server name
-        #[arg(long)]
-        server: Option<String>,
-    },
-    /// Re-discover tools from all MCP servers
-    Refresh,
-    /// Call an MCP tool by namespaced name
-    Call {
-        /// Namespaced tool name (e.g. github__search_repos)
-        name: String,
-        /// JSON arguments
-        #[arg(long, default_value = "{}")]
-        args: String,
     },
 }
 
@@ -342,7 +306,7 @@ enum MiscCommands {
         #[arg(long, value_name = "NAME", value_parser = validate_update_channel, conflicts_with = "manifest")]
         channel: Option<String>,
         /// Override the asset manifest endpoint for this update.
-        #[arg(long, value_name = "URL", value_parser = validate_update_manifest_url)]
+        #[arg(long, value_name = "URL", value_parser = update::validate_manifest_source_url_arg)]
         manifest: Option<String>,
         /// Read preverified manifest bytes from stdin while --manifest remains
         /// their logical URL. Reserved for the native package handoff.
@@ -353,8 +317,8 @@ enum MiscCommands {
             hide = true
         )]
         install_manifest_stdin: bool,
-        /// Fetch and install corporate policy config from this URL.
-        #[arg(long, value_name = "URL", value_parser = validate_update_corp_url, conflicts_with = "assets")]
+        /// Fetch and install corporate policy config from an HTTPS or absolute file URL.
+        #[arg(long, value_name = "URL", value_parser = update::validate_corp_source_url_arg, conflicts_with = "assets")]
         corp: Option<String>,
     },
     /// Run diagnostic tests in a fresh session
@@ -423,16 +387,8 @@ enum MiscCommands {
     Stop,
 }
 
-fn validate_update_manifest_url(value: &str) -> std::result::Result<String, String> {
-    update::validate_source_url_arg("--manifest", value)
-}
-
 fn validate_update_channel(value: &str) -> std::result::Result<String, String> {
     update::validate_channel_name(value).map_err(|error| error.to_string())
-}
-
-fn validate_update_corp_url(value: &str) -> std::result::Result<String, String> {
-    update::validate_source_url_arg("--corp", value)
 }
 
 fn print_asset_status(status: &AssetStatus) {
@@ -1467,105 +1423,11 @@ async fn main() -> Result<()> {
             println!("{}", resumed.id);
         }
         Commands::Network(command) => network_commands::run(&client, command).await?,
+        Commands::Requests(command) => request_commands::run(&client, command).await?,
         Commands::Images(args) => image_commands::run(&client, args).await?,
         Commands::Proxy(args) => {
             let result = proxy_command::run(&client, args).await;
             client.finish_direct_request(result).await?;
-        }
-        Commands::Mcp(McpCommands::Servers) => {
-            let resp: ApiResponse<Vec<serde_json::Value>> = client.get("/mcp/servers/list").await?;
-            let servers = resp.into_result()?;
-            if servers.is_empty() {
-                println!("No MCP servers configured.");
-            } else {
-                #[allow(clippy::print_literal)]
-                {
-                    println!(
-                        "{:<20} {:<8} {:<10} {:<8} {}",
-                        "NAME", "ENABLED", "SOURCE", "TOOLS", "URL"
-                    );
-                }
-                for s in &servers {
-                    println!(
-                        "{:<20} {:<8} {:<10} {:<8} {}",
-                        s["name"].as_str().unwrap_or("-"),
-                        if s["enabled"].as_bool().unwrap_or(false) {
-                            "yes"
-                        } else {
-                            "no"
-                        },
-                        s["source"].as_str().unwrap_or("-"),
-                        s["tool_count"].as_u64().unwrap_or(0),
-                        s["url"].as_str().unwrap_or("-"),
-                    );
-                }
-            }
-        }
-        Commands::Mcp(McpCommands::Tools { server }) => {
-            let server_names: Vec<String> = if let Some(server_filter) = server {
-                vec![server_filter.clone()]
-            } else {
-                let resp: ApiResponse<Vec<serde_json::Value>> = client.get("/mcp/servers/list").await?;
-                resp.into_result()?
-                    .into_iter()
-                    .filter_map(|server| server["name"].as_str().map(ToOwned::to_owned))
-                    .collect()
-            };
-            let mut tools = Vec::new();
-            for server_name in server_names {
-                let resp: ApiResponse<Vec<serde_json::Value>> =
-                    client.get(&format!("/mcp/servers/{server_name}/tools/list")).await?;
-                tools.extend(resp.into_result()?);
-            }
-            if tools.is_empty() {
-                println!("No MCP tools discovered.");
-            } else {
-                #[allow(clippy::print_literal)]
-                {
-                    println!("{:<40} {:<20} {:<10} {}", "TOOL", "SERVER", "APPROVED", "DESCRIPTION");
-                }
-                for t in &tools {
-                    let desc = t["description"].as_str().unwrap_or("-");
-                    let short_desc = session_display::table_prefix(desc, 60);
-                    println!(
-                        "{:<40} {:<20} {:<10} {}",
-                        t["namespaced_name"].as_str().unwrap_or("-"),
-                        t["server_name"].as_str().unwrap_or("-"),
-                        if t["approved"].as_bool().unwrap_or(false) {
-                            "yes"
-                        } else {
-                            "no"
-                        },
-                        short_desc,
-                    );
-                }
-            }
-        }
-        Commands::Mcp(McpCommands::Refresh) => {
-            let resp: ApiResponse<Vec<serde_json::Value>> = client.get("/mcp/servers/list").await?;
-            for server in resp.into_result()? {
-                if let Some(server_name) = server["name"].as_str() {
-                    let refresh: ApiResponse<serde_json::Value> = client
-                        .post(&format!("/mcp/servers/{server_name}/refresh"), &serde_json::json!({}))
-                        .await?;
-                    refresh.into_result()?;
-                }
-            }
-            println!("MCP tools refreshed.");
-        }
-        Commands::Mcp(McpCommands::Call { name, args }) => {
-            let (server_name, tool_name) = name
-                .split_once("__")
-                .ok_or_else(|| anyhow!("MCP tool calls must use namespaced names like server__tool; got {name}"))?;
-            let arguments: serde_json::Value = serde_json::from_str(args).context("invalid JSON arguments")?;
-            let resp: ApiResponse<serde_json::Value> = client
-                .post(
-                    &format!("/mcp/servers/{server_name}/tools/{tool_name}/call"),
-                    &arguments,
-                )
-                .await?;
-            let result = resp.into_result()?;
-            println!("{}", serde_json::to_string_pretty(&result)?);
         }
         Commands::Misc(
             MiscCommands::Version
@@ -1613,17 +1475,6 @@ async fn main() -> Result<()> {
             let resp: ApiResponse<ProvisionResponse> = client.post("/vms/create", req).await?;
             let provisioned = resp.into_result()?;
             let vm_id = provisioned.id;
-
-            async fn cleanup_doctor_vm(client: &GatewayClient, vm_id: &str, cleanup: DoctorSessionCleanup) {
-                let route = cleanup.route(vm_id);
-                let result: Result<ApiResponse<serde_json::Value>, _> = match cleanup {
-                    DoctorSessionCleanup::Failed => client.post(&route, serde_json::json!({})).await,
-                    DoctorSessionCleanup::Completed | DoctorSessionCleanup::Interrupted => client.delete(&route).await,
-                };
-                if let Err(error) = result {
-                    eprintln!("warning: doctor session cleanup failed: {error:#}");
-                }
-            }
 
             let ctrl_c = tokio::signal::ctrl_c();
             tokio::pin!(ctrl_c);

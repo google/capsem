@@ -49,7 +49,7 @@ def guest_proof_paths(proof_name: str) -> list[Path]:
     return list(persistent.glob(f"*/guest/workspace/{proof_name}"))
 
 
-def guest_shell_ready(output: bytes, session_name: str) -> bool:
+def guest_shell_ready(output: bytes | bytearray, session_name: str) -> bool:
     """Return whether the focused TUI has rendered this guest's shell prompt."""
     return f"root@{session_name}:".encode("ascii") in output
 

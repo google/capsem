@@ -13,11 +13,14 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
+import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
-from urllib.parse import unquote, urljoin, urlparse
+from urllib.parse import ParseResult, unquote, urljoin, urlparse
 
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.releaseauthoring import author_native_candidate
@@ -27,6 +30,7 @@ from ... import crypto as hashlib
 from . import release_installed_apply as installed_apply
 from . import release_installed_probe as installed_probe
 from . import repository_root
+from .fetch_release_artifacts import fetch_release_inputs
 from .marketing_install_surface import validate_checked_in_marketing_install_surface
 from .package_payload import deb_field
 from .release_first_release import (
@@ -35,7 +39,7 @@ from .release_first_release import (
     resolve_public_before_package,
     verify_candidate_runtime_publication,
 )
-from .release_fixture_server import serve_release_root
+from .release_fixture_server import FIXTURE_TLS_DIR_ENV, ReleaseFixtureTLS, serve_release_root
 from .release_glowup import (
     ArtifactIdentity,
     PairingIdentity,
@@ -54,8 +58,9 @@ from .release_inputs import (
     safe_relative,
     verify_payload,
 )
-from .release_pairing_baseline import exact_channel_catalog
+from .release_pairing_baseline import channel_catalog, exact_channel_catalog
 from .release_transition import validate_transition_verdict
+from .staging_fixture_tunnel import PREVIEW_PROXY, immutable_preview_base, preview_base
 
 PROJECT_ROOT = repository_root()
 
@@ -91,6 +96,13 @@ class ExactReleaseTransport:
     #: Absent for a first release, whose public-before graph serves no package.
     before_package: Path | None
     after_package: Path
+    preview: str | None = None
+
+    def rejection_source(self, scenario: str) -> str:
+        if self.preview is None:
+            return self.current_manifest_url
+        channel_route = self.current_manifest_route.removeprefix("/transitions")
+        return f"{self.preview}/{scenario}{channel_route}"
 
 
 @dataclass(frozen=True)
@@ -110,6 +122,9 @@ class ExactInstalledGlowupEvidence:
     preserved_winterfell: Path
     fresh_uses_after: bool = False
     candidate_apply: Path | None = None
+    channel_roundtrip: tuple[dict[str, object], ...] = ()
+    corporate_channel_lock: Path | None = None
+    manifest_digest_rejection: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -126,7 +141,7 @@ def _environment_value(name: str) -> str | None:
     return (os.environ.get(name) or "").strip() or None
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     config = gate_config.load(PROJECT_ROOT)
     qualified_source_commit = config.environment.qualified_source_commit
     parser = argparse.ArgumentParser()
@@ -136,16 +151,40 @@ def main() -> int:
         type=SourceCommit,
         default=os.environ.get(qualified_source_commit) or None,
     )
-    parser.add_argument("--bin-dir", required=True, type=Path)
-    parser.add_argument("--assets-dir", required=True, type=Path)
+    parser.add_argument("--bin-dir", type=Path)
+    parser.add_argument("--assets-dir", type=Path)
     parser.add_argument(
         "--install-script", default=PROJECT_ROOT / "web/marketing/public/install.sh", type=Path
     )
     parser.add_argument(
         "--work-dir", default=PROJECT_ROOT / "cache/target/release/staging/local-glowup", type=Path
     )
-    parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--evidence-dir", type=Path)
+    parser.add_argument(
+        "--prepare-preview",
+        type=Path,
+        help="Stage an exact pairing for an HTTPS preview and a sealed loopback artifact server.",
+    )
+    parser.add_argument(
+        "--preview-url",
+        help="Set the exact HTTPS preview path when preparing a pairing.",
+    )
+    parser.add_argument(
+        "--verify-preview",
+        action="store_true",
+        help="Check the deployed preview against the prepared catalog and manifest bytes.",
+    )
+    parser.add_argument(
+        "--replay-preview",
+        action="store_true",
+        help="Use the verified preview in the native installed transition proof.",
+    )
     parser.add_argument("--skip-install", action="store_true")
+    parser.add_argument(
+        "--stage-install-inputs",
+        type=Path,
+        help="Capture the generated stable and nightly runtime inputs for an installed CI proof.",
+    )
     parser.add_argument(
         "--package-ready",
         action="store_true",
@@ -206,13 +245,57 @@ def main() -> int:
         "--publication-base",
         default=_environment_value("CAPSEM_RELEASE_PUBLICATION_BASE"),
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.stage_install_inputs is not None and (
+        not args.package_ready or not args.skip_install or args.prepare_preview or args.replay_preview
+    ):
+        parser.error("--stage-install-inputs requires --package-ready --skip-install in glow-up mode")
+    if args.replay_preview:
+        if (
+            args.prepare_preview is not None
+            or args.verify_preview
+            or args.skip_install
+            or args.preview_url is None
+            or args.evidence_dir is None
+            or args.source_commit is None
+        ):
+            parser.error("--replay-preview requires --preview-url, --evidence-dir and --source-commit")
+        pairing = validate_exact_release_pairing(args)
+        if pairing is None:
+            parser.error("--replay-preview requires an exact release pairing")
+        return replay_exact_release_preview(args, pairing)
+    if args.prepare_preview is None and (args.preview_url is not None or args.verify_preview):
+        parser.error("--preview-url and --verify-preview require --prepare-preview")
+    if args.prepare_preview is not None:
+        if args.preview_url is None:
+            parser.error("--prepare-preview requires --preview-url")
+        pairing = validate_exact_release_pairing(args)
+        if pairing is None:
+            parser.error("--prepare-preview requires an exact release pairing")
+        stage_exact_release_preview(
+            pairing,
+            output=args.prepare_preview,
+            architecture=deb_arch(args.input_deb),
+            preview_url=args.preview_url,
+        )
+        if args.verify_preview:
+            verify_exact_release_preview(args.prepare_preview / "publisher", args.preview_url)
+        return 0
+
+    for required in ("bin_dir", "assets_dir", "evidence_dir"):
+        if getattr(args, required) is None:
+            parser.error(f"--{required.replace('_', '-')} is required for glow-up")
     validate_checked_in_marketing_install_surface(PROJECT_ROOT)
     if args.source_commit is None:
         raise SystemExit(
             "no source commit: pass --source-commit, or run under a gate that "
             f"exports {qualified_source_commit}. This authors release "
             "provenance and will not resolve one from whatever tree it is in."
+        )
+    fixture = ReleaseFixtureTLS.from_environment() if not args.skip_install else None
+    if not args.skip_install and fixture is None:
+        raise SystemExit(
+            f"installed release glow-up requires a trusted HTTPS fixture via {FIXTURE_TLS_DIR_ENV}"
         )
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     (args.evidence_dir / "started.json").write_text(
@@ -237,7 +320,7 @@ def main() -> int:
     if not admin.is_file() or not os.access(admin, os.X_OK):
         raise SystemExit(f"local release glow-up requires executable {admin}")
 
-    with local_release_server(dist) as base_url:
+    with local_release_server(dist, tls=fixture) as base_url:
         exact_transport: ExactReleaseTransport | None = None
         if exact_pairing is not None:
             exact_transport = stage_exact_release_transport(
@@ -368,6 +451,15 @@ def main() -> int:
             expected_version=nightly_version,
             expected_architecture=arch,
         )
+        if args.stage_install_inputs is not None:
+            for channel, url in (("stable", stable_manifest_url), ("nightly", nightly_manifest_url)):
+                fetch_release_inputs(
+                    url,
+                    "runtime",
+                    args.stage_install_inputs / channel,
+                    architecture=config.arch(arch).name,
+                    cache_dir=args.stage_install_inputs / "input-cache",
+                )
         if not args.skip_install:
             if exact_pairing is not None:
                 if exact_transport is None:
@@ -380,64 +472,7 @@ def main() -> int:
                     evidence_dir=args.evidence_dir / "exact-transition-evidence",
                     source_commit=args.source_commit,
                 )
-                installed = json.loads(
-                    exact_evidence.candidate_installed.read_text(encoding="utf-8")
-                )
-                installed["package_receipt"] = True
-                installed["binary_cohort"] = True
-                exact_artifact = artifact_identity_from_manifest_package(
-                    exact_pairing.after_manifest.read_bytes(),
-                    exact_pairing.after_package,
-                )
-                transitions = exact_installed_transition_rows(
-                    exact_pairing,
-                    exact_transport,
-                    exact_evidence,
-                )
-                expected_transitions = [TransitionKind.FRESH_INSTALL]
-                if not exact_evidence.fresh_uses_after:
-                    expected_transitions.append(exact_pairing.transition)
-                expected_transitions.append(TransitionKind.TAMPER_REJECTION)
-                report = build_report(
-                    adapter="linux-docker-systemd",
-                    artifact=exact_artifact,
-                    installed=installed,
-                    capabilities={
-                        "native_install": True,
-                        "systemd": True,
-                        "service_owned_update": True,
-                        "full_doctor": True,
-                        "installed_winterfell": True,
-                    },
-                    transitions=transitions,
-                    expected_transitions=expected_transitions,
-                )
-                report["adapter_evidence"] = {
-                    "base_url": base_url,
-                    "release_pairing": {
-                        "kind": exact_pairing.transition.value,
-                        "before": (
-                            None
-                            if exact_pairing.before is None
-                            else exact_pairing.before.as_report()
-                        ),
-                        "after": exact_pairing.after.as_report(),
-                    },
-                    "polled_manifest_url": exact_transport.current_manifest_url,
-                    "channel_catalog_url": exact_transport.channel_catalog_url,
-                    "rejections": {
-                        "tampered_artifact": json.loads(
-                            exact_evidence.tamper_rejection.read_text(encoding="utf-8")
-                        ),
-                        "incompatible_runtime": json.loads(
-                            exact_evidence.incompatible_rejection.read_text(encoding="utf-8")
-                        ),
-                    },
-                }
-                if exact_evidence.candidate_apply is not None:
-                    report["adapter_evidence"]["explicit_apply"] = json.loads(
-                        exact_evidence.candidate_apply.read_text(encoding="utf-8")
-                    )
+                report = exact_glowup_report(exact_pairing, exact_transport, exact_evidence, base_url)
             else:
                 evidence_path = args.evidence_dir / "installed-evidence.json"
                 run_installed_glowup(
@@ -487,6 +522,82 @@ def main() -> int:
         f"stable={stable_version} nightly={nightly_version} dist={dist}"
     )
     return 0
+
+
+def exact_glowup_report(
+    exact_pairing: ExactReleasePairing,
+    exact_transport: ExactReleaseTransport,
+    exact_evidence: ExactInstalledGlowupEvidence,
+    base_url: str,
+) -> dict[str, object]:
+    installed = json.loads(
+        exact_evidence.candidate_installed.read_text(encoding="utf-8")
+    )
+    installed["package_receipt"] = True
+    installed["binary_cohort"] = True
+    exact_artifact = artifact_identity_from_manifest_package(
+        exact_pairing.after_manifest.read_bytes(),
+        exact_pairing.after_package,
+    )
+    transitions = exact_installed_transition_rows(
+        exact_pairing,
+        exact_transport,
+        exact_evidence,
+    )
+    expected_transitions = [TransitionKind.FRESH_INSTALL]
+    if not exact_evidence.fresh_uses_after:
+        expected_transitions.append(exact_pairing.transition)
+    expected_transitions.append(TransitionKind.TAMPER_REJECTION)
+    report = build_report(
+        adapter="linux-docker-systemd",
+        artifact=exact_artifact,
+        installed=installed,
+        capabilities={
+            "native_install": True,
+            "systemd": True,
+            "service_owned_update": True,
+            "full_doctor": True,
+            "installed_winterfell": True,
+        },
+        transitions=transitions,
+        expected_transitions=expected_transitions,
+    )
+    adapter_evidence: dict[str, object] = {
+        "base_url": base_url,
+        "release_pairing": {
+            "kind": exact_pairing.transition.value,
+            "before": (
+                None
+                if exact_pairing.before is None
+                else exact_pairing.before.as_report()
+            ),
+            "after": exact_pairing.after.as_report(),
+        },
+        "polled_manifest_url": exact_transport.current_manifest_url,
+        "channel_catalog_url": exact_transport.channel_catalog_url,
+        "rejections": {
+            "tampered_artifact": json.loads(
+                exact_evidence.tamper_rejection.read_text(encoding="utf-8")
+            ),
+            "incompatible_runtime": json.loads(
+                exact_evidence.incompatible_rejection.read_text(encoding="utf-8")
+            ),
+        },
+    }
+    if exact_evidence.channel_roundtrip:
+        adapter_evidence["channel_roundtrip"] = list(exact_evidence.channel_roundtrip)
+    if exact_evidence.corporate_channel_lock is not None:
+        adapter_evidence["corporate_channel_lock"] = json.loads(
+            exact_evidence.corporate_channel_lock.read_bytes()
+        )
+    if exact_evidence.candidate_apply is not None:
+        adapter_evidence["explicit_apply"] = json.loads(
+            exact_evidence.candidate_apply.read_text(encoding="utf-8")
+        )
+    if exact_evidence.manifest_digest_rejection is not None:
+        adapter_evidence["manifest_digest_rejection"] = exact_evidence.manifest_digest_rejection
+    report["adapter_evidence"] = adapter_evidence
+    return report
 
 
 def validate_exact_release_pairing(
@@ -930,6 +1041,206 @@ def stage_adversarial_exact_candidates(
     )
 
 
+PREVIEW_ARTIFACT_BASE = "http://127.0.0.1:48761"
+
+
+def replay_exact_release_preview(args: argparse.Namespace, pairing: ExactReleasePairing) -> int:
+    """Run the native proof with exact snapshots served by the staging publisher."""
+    try:
+        publisher = immutable_preview_base(args.preview_url)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    if not Path("/.dockerenv").is_file() or os.environ.get("CAPSEM_DEB_INSTALLED") != "1":
+        raise SystemExit("preview replay requires the disposable Debian install container")
+    if urllib.request.getproxies().get("https") != PREVIEW_PROXY:
+        raise SystemExit("preview replay requires the local staging relay")
+    validate_checked_in_marketing_install_surface(PROJECT_ROOT)
+    origin = publisher.geturl()
+    args.evidence_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".preview-replay-", dir=args.evidence_dir) as scratch:
+        work = Path(scratch)
+        transport = _materialize_exact_release_preview(
+            pairing, work=work, architecture=deb_arch(args.input_deb), route=publisher.path
+        )
+        verify_exact_release_preview(work / "publisher", origin)
+        transport = replace(
+            transport,
+            preview=origin,
+            before_manifest_url=f"{origin}/baseline/assets/{pairing.baseline_channel}/manifest.json",
+            current_manifest_url=f"{origin}/candidate/assets/{pairing.channel}/manifest.json",
+            channel_catalog_url=f"{origin}/candidate/channels.json",
+        )
+        dist = work / "artifacts"
+        shutil.copy2(args.install_script, dist / "install.sh")
+        manager = ["systemctl", "--user"]
+        proxy = {
+            "HTTPS_PROXY": PREVIEW_PROXY,
+            "https_proxy": PREVIEW_PROXY,
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+            "HTTP_PROXY": "",
+            "http_proxy": "",
+            "ALL_PROXY": "",
+            "all_proxy": "",
+        }
+        with serve_release_root(dist, port=urlparse(PREVIEW_ARTIFACT_BASE).port or 0) as base_url:
+            run([*manager, "set-environment", *(f"{key}={value}" for key, value in proxy.items())])
+            try:
+                evidence = run_exact_installed_glowup(
+                    pairing=pairing,
+                    transport=transport,
+                    install_script_url=f"{base_url}/install.sh",
+                    release_base_url=base_url,
+                    evidence_dir=args.evidence_dir / "exact-transition-evidence",
+                    source_commit=args.source_commit,
+                )
+            finally:
+                run([*manager, "unset-environment", *proxy])
+            report = exact_glowup_report(pairing, transport, evidence, base_url)
+    (args.evidence_dir / "report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return 0
+
+
+def _preview_polling_source(source: str) -> str:
+    """Point the disposable installation's ordinary poller at one immutable snapshot."""
+    return f"""systemctl --user stop capsem.service
+{shlex.quote(sys.executable)} - "$HOME/.capsem/assets/manifest-metadata.json" {shlex.quote(source)} <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+metadata = json.loads(path.read_bytes())
+metadata['manifest_url'] = sys.argv[2]
+with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as file:
+    try:
+        json.dump(metadata, file)
+        file.flush()
+        os.replace(file.name, path)
+    finally:
+        Path(file.name).unlink(missing_ok=True)
+PY"""
+
+
+def stage_exact_release_preview(
+    pairing: ExactReleasePairing, *, output: Path, architecture: str, preview_url: str
+) -> None:
+    """Produce immutable publisher metadata and the separate digest-bound local bytes."""
+    route = _preview_base(preview_url).path
+    if output.exists() or output.is_symlink():
+        raise SystemExit(f"release preview output already exists: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".release-preview-", dir=output.parent) as temp:
+        work = Path(temp) / "replay"
+        _materialize_exact_release_preview(pairing, work=work, architecture=architecture, route=route)
+        work.rename(output)
+
+
+def _materialize_exact_release_preview(
+    pairing: ExactReleasePairing, *, work: Path, architecture: str, route: str
+) -> ExactReleaseTransport:
+    transport = stage_exact_release_transport(
+        pairing, dist=work / "artifacts", base_url=PREVIEW_ARTIFACT_BASE
+    )
+    rejections = stage_adversarial_exact_candidates(
+        pairing, transport, output_dir=work / "rejections", architecture=architecture
+    )
+    snapshots = {
+        "candidate": transport.after_manifest,
+        "integrity-rejection": rejections.tampered_manifest,
+        "compatibility-rejection": rejections.incompatible_manifest,
+    }
+    has_baseline = pairing.before is not None and not activates_first_runtime(
+        transition=pairing.transition,
+        before_manifest_bytes=pairing.before_manifest.read_bytes(),
+    )
+    if has_baseline:
+        _write_preview_snapshot(
+            work / "publisher" / "baseline",
+            f"{route}/baseline",
+            {pairing.baseline_channel: transport.before_manifest},
+        )
+    for name, manifest in snapshots.items():
+        channels = {pairing.channel: manifest}
+        if has_baseline and pairing.baseline_channel != pairing.channel:
+            channels[pairing.baseline_channel] = transport.before_manifest
+        _write_preview_snapshot(work / "publisher" / name, f"{route}/{name}", channels)
+    mismatch = work / "publisher" / "manifest-digest-rejection"
+    _write_preview_snapshot(
+        mismatch, f"{route}/{mismatch.name}", {pairing.channel: transport.after_manifest}
+    )
+    # Serve different, valid JSON at the catalog's URL while retaining the
+    # catalog's binding to the exact candidate. This isolates manifest digest
+    # rejection from the artifact and compatibility checks that follow it.
+    served_manifest = mismatch / "assets" / pairing.channel / "manifest.json"
+    served_manifest.unlink()
+    copy_artifact_tree(rejections.incompatible_manifest, served_manifest)
+    return transport
+
+
+def _write_preview_snapshot(root: Path, route: str, manifests: dict[str, Path]) -> None:
+    records = {}
+    for channel, manifest in manifests.items():
+        relative = Path("assets", channel, "manifest.json").as_posix()
+        copy_artifact_tree(manifest, root / relative)
+        records[channel] = (f"{route}/{relative}", root / relative, file_blake3(manifest))
+    (root / "channels.json").write_text(
+        json.dumps(channel_catalog(records), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+class _PreviewRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError("release fixture preview must serve its exact URLs directly")
+
+
+def _preview_base(base_url: str) -> ParseResult:
+    try:
+        return preview_base(base_url)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+
+
+def verify_exact_release_preview(publisher: Path, base_url: str) -> None:
+    """Require every externally served catalog and manifest to match the exact fixture."""
+    parsed = _preview_base(base_url)
+    inputs = sorted(publisher.rglob("*.json"))
+    if not inputs:
+        raise SystemExit(f"release fixture preview contains no publisher metadata: {publisher}")
+    opener = urllib.request.build_opener(_PreviewRedirect())
+    for path in inputs:
+        route = path.relative_to(publisher).as_posix()
+        expected = path.read_bytes()
+        request = urllib.request.Request(
+            f"{parsed.geturl()}/{route}", headers={"User-Agent": "capsem"}
+        )
+        try:
+            served = _fetch_preview_document(opener, request, len(expected) + 1)
+        except OSError as error:
+            raise SystemExit(f"cannot verify release fixture preview {route}: {error}") from error
+        if served != expected:
+            raise SystemExit(f"release fixture preview differs from exact {route}")
+
+
+def _fetch_preview_document(
+    opener: urllib.request.OpenerDirector, request: urllib.request.Request, limit: int
+) -> bytes:
+    for attempt in range(3):
+        try:
+            with opener.open(request, timeout=15) as response:
+                return response.read(limit)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if attempt == 2 or not (error.code in {408, 429} or 500 <= error.code < 600):
+                raise
+            time.sleep(1 << attempt)
+    raise AssertionError("unreachable preview request retry")
+
+
 def run(command: list[str], *, cwd: Path = PROJECT_ROOT, env: dict[str, str] | None = None) -> None:
     merged = os.environ.copy()
     if env:
@@ -1357,7 +1668,8 @@ def _run_exact_installed_glowup(
         transition=pairing.transition, before_manifest_bytes=pairing.before_manifest.read_bytes()
     )
     if first_activation:
-        promote_exact_candidate_transport(transport)
+        if transport.preview is None:
+            promote_exact_candidate_transport(transport)
         fresh_artifact, fresh_package = after_artifact, pairing.after_package
     elif before_artifact is None or pairing.before_package is None:
         raise SystemExit("an upgrade transition cannot boot an absent public-before package")
@@ -1370,6 +1682,11 @@ def _run_exact_installed_glowup(
     fresh_channel = pairing.channel if first_activation else pairing.baseline_channel
     fresh_manifest_url = (
         transport.current_manifest_url if first_activation else transport.before_manifest_url
+    )
+    fresh_catalog_url = (
+        f"{transport.preview}/baseline/channels.json"
+        if transport.preview is not None and not first_activation
+        else transport.channel_catalog_url
     )
     automatic_state = evidence_dir / "candidate-automatic-state.json"
     disable_automatic = (
@@ -1386,12 +1703,17 @@ export DEBIAN_FRONTEND=noninteractive
 {probe_functions}
 sudo apt-get remove --purge -y capsem || true
 rm -rf "$HOME/.capsem"
+# The predecessor writes its service PID using systemd's file creation mask.
+# Use a private process environment for the disposable installed proof.
+install -d -m 0700 "$HOME/.config/systemd/user/capsem.service.d"
+printf '[Service]\\nUMask=0077\\n' > "$HOME/.config/systemd/user/capsem.service.d/release-qualification.conf"
+systemctl --user daemon-reload
 curl -fsSL {shlex.quote(install_script_url)} | \
   CAPSEM_CHANNEL={shlex.quote(fresh_channel)} \
   CAPSEM_RELEASE_BASE_URL={shlex.quote(release_base_url)} \
   CAPSEM_MANIFEST_URL={shlex.quote(fresh_manifest_url)} sh
 CAPSEM_HOME="$HOME/.capsem" CAPSEM_RUN_DIR="$HOME/.capsem/run" \
-  CAPSEM_RELEASE_CHANNELS_URL={shlex.quote(transport.channel_catalog_url)} \
+  CAPSEM_RELEASE_CHANNELS_URL={shlex.quote(fresh_catalog_url)} \
   "$HOME/.capsem/bin/capsem" update --assets --channel {shlex.quote(fresh_channel)}
 observe_update_transition fresh_install activated \
   {shlex.quote(fresh_manifest_url)} \
@@ -1413,10 +1735,12 @@ probe_installed_transition fresh-install \
     run(["bash", "-lc", fresh_script])
 
     candidate_transition = evidence_dir / "candidate-after-transition.json"
+    channel_roundtrip: tuple[dict[str, object], ...] = ()
     if not first_activation:
         candidate_marker = evidence_dir / "candidate-after-audit-line"
         record_update_audit_marker(candidate_marker)
-        promote_exact_candidate_transport(transport)
+        if transport.preview is None:
+            promote_exact_candidate_transport(transport)
         switch = explicit_channel_switch_args(pairing.transition, pairing.channel)
         switch_command = ""
         if switch:
@@ -1470,6 +1794,20 @@ probe_installed_transition candidate-after \
                 authoritative_digest=file_sha256(pairing.after_manifest),
                 source_commit=str(source_commit),
             )
+        if (
+            transport.preview is not None
+            and pairing.transition is TransitionKind.CHANNEL_SWITCH
+            and pairing.before is not None
+            and pairing.before.package_sha256 == pairing.after.package_sha256
+        ):
+            channel_roundtrip = _run_exact_channel_roundtrip(
+                before=pairing.before,
+                after=pairing.after,
+                transport=transport,
+                artifact=after_artifact,
+                package=pairing.after_package,
+                evidence_dir=evidence_dir,
+            )
         run(["bash", "-lc", restore_automatic])
 
     adversarial = stage_adversarial_exact_candidates(
@@ -1481,7 +1819,11 @@ probe_installed_transition candidate-after \
     tamper_evidence = evidence_dir / "tampered-rejection.json"
     tamper_marker = evidence_dir / "tampered-audit-line"
     record_update_audit_marker(tamper_marker)
-    promote_exact_transport_manifest(transport, adversarial.tampered_manifest)
+    tamper_source = transport.rejection_source("integrity-rejection")
+    if transport.preview is None:
+        promote_exact_transport_manifest(transport, adversarial.tampered_manifest)
+    else:
+        run(["bash", "-lc", _preview_polling_source(tamper_source)])
     tamper_script = f"""
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -1490,17 +1832,17 @@ cp "$CAPSEM_HOME_DIR/assets/manifest.json" \
   "$EVIDENCE_DIR/tampered-before-manifest.json"
 runtime_digest_before=$(installed_runtime_digest)
 previous_manifest_sha=$(sha256sum "$EVIDENCE_DIR/tampered-before-manifest.json" | cut -d' ' -f1)
-assert_manifest_served {shlex.quote(transport.current_manifest_url)} \
+assert_manifest_served {shlex.quote(tamper_source)} \
   {shlex.quote(file_sha256(adversarial.tampered_manifest))} "the tampered manifest"
 systemctl --user restart capsem.service
 observe_update_transition tampered_artifact rejected \
-  {shlex.quote(transport.current_manifest_url)} \
+  {shlex.quote(tamper_source)} \
   {shlex.quote(file_sha256(adversarial.tampered_manifest))} \
   "$(cat {shlex.quote(str(tamper_marker))})" \
   {shlex.quote(str(tamper_evidence))} "$previous_manifest_sha"
 cmp "$EVIDENCE_DIR/tampered-before-manifest.json" \
   "$CAPSEM_HOME_DIR/assets/manifest.json"
-! cmp -s {shlex.quote(str(transport.current_manifest))} \
+! cmp -s {shlex.quote(str(adversarial.tampered_manifest))} \
   "$CAPSEM_HOME_DIR/assets/manifest.json"
 test "$(installed_runtime_digest)" = "$runtime_digest_before"
 dpkg-query -W -f='${{Version}}' capsem \
@@ -1509,12 +1851,19 @@ dpkg-query -W -f='${{Version}}' capsem \
     try:
         run(["bash", "-lc", tamper_script])
     finally:
-        promote_exact_candidate_transport(transport)
+        if transport.preview is None:
+            promote_exact_candidate_transport(transport)
+        else:
+            run(["bash", "-lc", _preview_polling_source(transport.current_manifest_url)])
 
     incompatible_evidence = evidence_dir / "incompatible-rejection.json"
     incompatible_marker = evidence_dir / "incompatible-audit-line"
     record_update_audit_marker(incompatible_marker)
-    promote_exact_transport_manifest(transport, adversarial.incompatible_manifest)
+    incompatible_source = transport.rejection_source("compatibility-rejection")
+    if transport.preview is None:
+        promote_exact_transport_manifest(transport, adversarial.incompatible_manifest)
+    else:
+        run(["bash", "-lc", _preview_polling_source(incompatible_source)])
     incompatible_script = f"""
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -1523,18 +1872,18 @@ cp "$CAPSEM_HOME_DIR/assets/manifest.json" \
   "$EVIDENCE_DIR/incompatible-before-manifest.json"
 runtime_digest_before=$(installed_runtime_digest)
 previous_manifest_sha=$(sha256sum "$EVIDENCE_DIR/incompatible-before-manifest.json" | cut -d' ' -f1)
-assert_manifest_served {shlex.quote(transport.current_manifest_url)} \
+assert_manifest_served {shlex.quote(incompatible_source)} \
   {shlex.quote(file_sha256(adversarial.incompatible_manifest))} \
   "the incompatible-runtime manifest"
 systemctl --user restart capsem.service
 observe_update_transition incompatible_runtime rejected \
-  {shlex.quote(transport.current_manifest_url)} \
+  {shlex.quote(incompatible_source)} \
   {shlex.quote(file_sha256(adversarial.incompatible_manifest))} \
   "$(cat {shlex.quote(str(incompatible_marker))})" \
   {shlex.quote(str(incompatible_evidence))} "$previous_manifest_sha"
 cmp "$EVIDENCE_DIR/incompatible-before-manifest.json" \
   "$CAPSEM_HOME_DIR/assets/manifest.json"
-! cmp -s {shlex.quote(str(transport.current_manifest))} \
+! cmp -s {shlex.quote(str(adversarial.incompatible_manifest))} \
   "$CAPSEM_HOME_DIR/assets/manifest.json"
 test "$(installed_runtime_digest)" = "$runtime_digest_before"
 dpkg-query -W -f='${{Version}}' capsem \
@@ -1543,7 +1892,10 @@ dpkg-query -W -f='${{Version}}' capsem \
     try:
         run(["bash", "-lc", incompatible_script])
     finally:
-        promote_exact_candidate_transport(transport)
+        if transport.preview is None:
+            promote_exact_candidate_transport(transport)
+        else:
+            run(["bash", "-lc", _preview_polling_source(transport.current_manifest_url)])
 
     preserved_script = f"""
 set -euxo pipefail
@@ -1559,6 +1911,28 @@ probe_installed_transition rejection-preserved \
   {shlex.quote(after_artifact.architecture.value)}
 """
     run(["bash", "-lc", preserved_script])
+
+    manifest_digest_rejection = None
+    if transport.preview is not None:
+        manifest_digest_rejection = installed_probe.prove_installed_manifest_digest_rejection(
+            channel=pairing.channel,
+            catalog_url=f"{transport.preview}/manifest-digest-rejection/channels.json",
+            declared_digest=file_sha256(transport.after_manifest),
+            served_digest=file_sha256(adversarial.incompatible_manifest),
+        )
+
+    corporate_channel_lock = None
+    if channel_roundtrip:
+        alternate_source = cast(str, channel_roundtrip[0]["manifest_url"])
+        corporate_channel_lock = evidence_dir / "corporate-channel-lock.json"
+        installed_probe.prove_corporate_channel_lock(
+            source=transport.current_manifest_url,
+            alternate_source=alternate_source,
+            catalog_url=transport.channel_catalog_url,
+            public_channel=pairing.baseline_channel,
+            manifest=transport.after_manifest,
+            evidence=corporate_channel_lock,
+        )
 
     fresh_installed = evidence_dir / "fresh-install-installed.json"
     fresh_doctor = evidence_dir / "fresh-install-doctor.json"
@@ -1589,7 +1963,81 @@ probe_installed_transition rejection-preserved \
         candidate_apply=(
             None if first_activation or switch_command else evidence_dir / "candidate-apply.json"
         ),
+        channel_roundtrip=channel_roundtrip,
+        corporate_channel_lock=corporate_channel_lock,
+        manifest_digest_rejection=manifest_digest_rejection,
     )
+
+
+def _run_exact_channel_roundtrip(
+    *,
+    before: PairingIdentity,
+    after: PairingIdentity,
+    transport: ExactReleaseTransport,
+    artifact: ArtifactIdentity,
+    package: Path,
+    evidence_dir: Path,
+) -> tuple[dict[str, object], ...]:
+    """Verify both switches through the candidate catalog using one exact binary."""
+    return_path = Path("assets", before.channel, "manifest.json").as_posix()
+    returned_source = urljoin(transport.channel_catalog_url, return_path)
+    switches = (
+        ("return-channel", after, before, returned_source, transport.before_manifest),
+        ("restore-candidate", before, after, transport.current_manifest_url, transport.after_manifest),
+    )
+    probes = installed_probe.exact_installed_probe_shell(evidence_dir)
+    rows = []
+    for label, previous, selected, source, manifest in switches:
+        checked = installed_probe.prove_installed_channel_check(
+            channel=selected.channel,
+            source=source,
+            catalog_url=transport.channel_catalog_url,
+            loopback_catalog_url=f"{PREVIEW_ARTIFACT_BASE}/channels.json",
+            manifest=manifest,
+            package_version=selected.package_version,
+        )
+        marker = evidence_dir / f"{label}-audit-line"
+        verdict = evidence_dir / f"{label}-transition.json"
+        digest = file_sha256(manifest)
+        record_update_audit_marker(marker)
+        command = f"""
+set -euxo pipefail
+{probes}
+CAPSEM_HOME="$HOME/.capsem" CAPSEM_RUN_DIR="$HOME/.capsem/run" \
+  CAPSEM_RELEASE_CHANNELS_URL={shlex.quote(transport.channel_catalog_url)} \
+  "$HOME/.capsem/bin/capsem" update --assets --channel {shlex.quote(selected.channel)}
+observe_update_transition channel_switch activated \
+  {shlex.quote(source)} {shlex.quote(digest)} \
+  "$(cat {shlex.quote(str(marker))})" {shlex.quote(str(verdict))}
+probe_installed_transition {label} \
+  {shlex.quote(source)} {shlex.quote(selected.channel)} \
+  {shlex.quote(artifact.version)} {shlex.quote(str(package))} \
+  {shlex.quote(artifact.platform)} {shlex.quote(artifact.architecture.value)}
+"""
+        run(["bash", "-lc", command])
+        _validate_transition_verdict_file(
+            verdict,
+            kind="channel_switch",
+            result="activated",
+            source=source,
+            candidate_manifest_sha256=digest,
+        )
+        _validate_exact_installed_state(evidence_dir / f"{label}-installed.json", selected)
+        row = build_transition_evidence(
+            kind=TransitionKind.CHANNEL_SWITCH,
+            before=previous,
+            after=selected,
+            result="activated",
+            doctor_passed=_probe_report_passed(
+                evidence_dir / f"{label}-doctor.json", "capsem.installed_doctor.v1"
+            ),
+            winterfell_passed=_probe_report_passed(
+                evidence_dir / f"{label}-winterfell.json", "capsem.installed_winterfell.v1"
+            ),
+        )
+        row.update(manifest_url=source, manifest_sha256=digest, update_check=checked)
+        rows.append(row)
+    return tuple(rows)
 
 
 def _probe_report_passed(path: Path, expected_schema: str) -> bool:
@@ -1676,7 +2124,11 @@ def exact_installed_transition_rows(
         evidence.fresh_transition,
         kind="fresh_install",
         result="activated",
-        source=transport.current_manifest_url,
+        source=(
+            transport.current_manifest_url
+            if evidence.fresh_uses_after
+            else transport.before_manifest_url
+        ),
         candidate_manifest_sha256=file_sha256(fresh_transport),
     )
     if not evidence.fresh_uses_after:
@@ -1688,9 +2140,9 @@ def exact_installed_transition_rows(
             candidate_manifest_sha256=file_sha256(transport.after_manifest),
         )
     installed_after_sha256 = file_sha256(transport.after_manifest)
-    for path, kind in (
-        (evidence.tamper_rejection, "tampered_artifact"),
-        (evidence.incompatible_rejection, "incompatible_runtime"),
+    for path, kind, scenario in (
+        (evidence.tamper_rejection, "tampered_artifact", "integrity-rejection"),
+        (evidence.incompatible_rejection, "incompatible_runtime", "compatibility-rejection"),
     ):
         verdict = _load_transition_verdict(path)
         candidate_sha256 = verdict.get("candidate_manifest_sha256")
@@ -1700,7 +2152,7 @@ def exact_installed_transition_rows(
             path,
             kind=kind,
             result="rejected",
-            source=transport.current_manifest_url,
+            source=transport.rejection_source(scenario),
             candidate_manifest_sha256=candidate_sha256,
             previous_manifest_sha256=installed_after_sha256,
         )

@@ -4,6 +4,7 @@ use super::*;
 impl WriteOp {
     pub fn kind(&self) -> &'static str {
         match self {
+            WriteOp::ObserveCatalogRevocation(_) => "catalog_revocation",
             WriteOp::TransportEvent(_) => "transport_event",
             WriteOp::NetEvent(_) => "net_event",
             WriteOp::ModelCall(_) => "model_call",
@@ -19,6 +20,16 @@ impl WriteOp {
             WriteOp::SecurityDecisionEvent(_) => "security_decision_event",
             WriteOp::PolicyMutationEvent(_) => "policy_mutation_event",
             WriteOp::HostEvent(_) => "host_event",
+            WriteOp::PrepareEnvironmentRevision(_) => "environment_revision_prepare",
+            WriteOp::EnvironmentRevisionTransition(_) => "environment_revision_transition",
+            WriteOp::PrepareEnvironmentRequest(_) => "environment_request_prepare",
+            WriteOp::EnvironmentRequestDecision(_) => "environment_request_decision",
+            WriteOp::EnvironmentRequestResult(_) => "environment_request_result",
+            WriteOp::PrepareEnvironmentVariablePurge(_) => "environment_variable_purge_prepare",
+            WriteOp::EnvironmentApplication(_) => "environment_application",
+            WriteOp::EnvironmentApplicationBoot(_) => "environment_application_boot",
+            WriteOp::EnvironmentRequestInvalidation(_) => "environment_request_invalidation",
+            WriteOp::EnvironmentSandboxReference(_) => "environment_sandbox_reference",
             WriteOp::Network(_) => "network",
             WriteOp::NetworkMembership(_) => "network_membership",
             WriteOp::NetworkDeparture(_) => "network_departure",
@@ -45,7 +56,18 @@ impl WriteOp {
             WriteOp::PolicyMutationEvent(event) => Some(event.mutation_id.clone()),
             // Registry rows are state, not events: keyed by their ids, no event id.
             WriteOp::ExecEventComplete(_)
+            | WriteOp::ObserveCatalogRevocation(_)
             | WriteOp::HostEvent(_)
+            | WriteOp::PrepareEnvironmentRevision(_)
+            | WriteOp::EnvironmentRevisionTransition(_)
+            | WriteOp::PrepareEnvironmentRequest(_)
+            | WriteOp::EnvironmentRequestDecision(_)
+            | WriteOp::EnvironmentRequestResult(_)
+            | WriteOp::EnvironmentRequestInvalidation(_)
+            | WriteOp::EnvironmentApplication(_)
+            | WriteOp::EnvironmentApplicationBoot(_)
+            | WriteOp::PrepareEnvironmentVariablePurge(_)
+            | WriteOp::EnvironmentSandboxReference(_)
             | WriteOp::Network(_)
             | WriteOp::NetworkMembership(_)
             | WriteOp::NetworkDeparture(_) => None,
@@ -68,7 +90,18 @@ impl WriteOp {
             WriteOp::SecurityDecisionEvent(event) => Some(event.event_id.as_str()),
             WriteOp::PolicyMutationEvent(event) => Some(event.mutation_id.as_str()),
             WriteOp::ExecEventComplete(_)
+            | WriteOp::ObserveCatalogRevocation(_)
             | WriteOp::HostEvent(_)
+            | WriteOp::PrepareEnvironmentRevision(_)
+            | WriteOp::EnvironmentRevisionTransition(_)
+            | WriteOp::PrepareEnvironmentRequest(_)
+            | WriteOp::EnvironmentRequestDecision(_)
+            | WriteOp::EnvironmentRequestResult(_)
+            | WriteOp::EnvironmentRequestInvalidation(_)
+            | WriteOp::EnvironmentApplication(_)
+            | WriteOp::EnvironmentApplicationBoot(_)
+            | WriteOp::PrepareEnvironmentVariablePurge(_)
+            | WriteOp::EnvironmentSandboxReference(_)
             | WriteOp::Network(_)
             | WriteOp::NetworkMembership(_)
             | WriteOp::NetworkDeparture(_) => None,
@@ -129,11 +162,30 @@ pub(super) fn affected_memory_tables(op: &WriteOp, tables: &mut BTreeSet<&'stati
         WriteOp::PolicyMutationEvent(_) => {
             tables.insert("policy_mutation_events");
         }
-        WriteOp::HostEvent(_) => {
+        WriteOp::HostEvent(_)
+        | WriteOp::EnvironmentRevisionTransition(_)
+        | WriteOp::EnvironmentRequestDecision(_)
+        | WriteOp::EnvironmentRequestResult(_)
+        | WriteOp::EnvironmentRequestInvalidation(_)
+        | WriteOp::EnvironmentApplication(_)
+        | WriteOp::EnvironmentApplicationBoot(_)
+        | WriteOp::PrepareEnvironmentVariablePurge(_)
+        | WriteOp::EnvironmentSandboxReference(_) => {
+            tables.insert("host_events");
+        }
+        WriteOp::PrepareEnvironmentRevision(_) => {
+            tables.insert("environment_revisions");
+            tables.insert("host_events");
+        }
+        WriteOp::PrepareEnvironmentRequest(_) => {
+            tables.insert("environment_requests");
             tables.insert("host_events");
         }
         // Disk-only registry tables: written to main directly, nothing to flush.
-        WriteOp::Network(_) | WriteOp::NetworkMembership(_) | WriteOp::NetworkDeparture(_) => {}
+        WriteOp::ObserveCatalogRevocation(_)
+        | WriteOp::Network(_)
+        | WriteOp::NetworkMembership(_)
+        | WriteOp::NetworkDeparture(_) => {}
     }
 }
 

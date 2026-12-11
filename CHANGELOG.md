@@ -7,6 +7,400 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Start Antigravity Desktop in fresh workspaces where no previous scratch directory exists.
+
+- Fixed: Restore authenticated browser previews and Xpra session startup through the gateway.
+
+- Fixed: Configure installed updater HTTPS replay and clean up its private relay through the release gate.
+
+- Security: Update dependencies in the TypeScript SDK, MCP server, and Inspect AI integration.
+
+- Fixed: Restore staging asset channel deployments and verify their branch is separate from production.
+
+- Fixed: Identify the ledger path when native installation refuses its ownership or permissions.
+
+- Fixed: Create new host ledger directories with owner-only permissions under a shared systemd umask.
+
+- Added: Open a waiting approval request from a Linux or macOS system notification.
+
+- Fixed: The shared host SBOM identifies binaries by installed path and checksum so each package links to the correct executable records.
+
+- Fixed: Guest MCP tool, resource, and prompt responses retain the wire format advertised to older clients.
+
+- Added: Use `capsem-admin manifest catalog` to stage OCI catalog source changes for a manifest-only release.
+- Fixed: `capsem-admin manifest check` rejects unsupported catalog descriptors in release graphs.
+
+- Added: Read the first-party Capsem sandbox skill inside official OCI images at `/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`.
+
+- Fixed: Sandbox creation reports the pending service restart before checking runtime assets or reserving a managed session.
+
+- Removed: The global `/mcp/*` HTTP routes and their generated SDK operations. Live MCP requests address a running sandbox, and MCP defaults are configured in saved environments.
+
+- Removed: The global `capsem mcp` commands. Use the sandbox-scoped SDK methods or host MCP tools for live inventory, refresh, and invocation.
+
+- Removed: The legacy `Hypervisor.mcp` facade from the Python, TypeScript, and Rust SDKs. Published templates are available through `Hypervisor.mcps`.
+
+- Changed: Host MCP tools browse and search published templates and inspect live MCP definitions in a selected sandbox.
+
+- Added: Refresh MCP discovery for one server in a running sandbox through the SDKs and host MCP server.
+
+- Added: Invoke an MCP tool through a specific running sandbox's policy using the SDKs and host MCP server.
+
+- Changed: Legacy `[profiles.rules]` in `settings.toml` now stops settings loads and sandbox launches with migration guidance. Recreate rules in **Settings → Environments**.
+- Removed: The global per-tool MCP permission edit endpoint. Save tool permissions in the environment revision.
+
+- Fixed: Debian installs pull in the AppIndicator library used by the Linux tray.
+- Fixed: The TUI keeps the confirmation keys visible when a previous lifecycle action shows a status message.
+- Fixed: Active policy reloads stay bound to the VM generation that supplied the policy inputs.
+- Added: Publish software versions for the Codex CLI, Claude Code, and Antigravity CLI images with the shared OCI catalog. Capsem 0.7.2 can still read the catalog.
+- Added: Authorize automatic image updates from a specific OCI repository up to a maximum software version. New sandboxes can use the resulting revision, and existing sandboxes keep their selected revision.
+- Added: Save published image versions alongside immutable digests and show both when reviewing an image update.
+- Changed: Manage desktop MCP servers and tool permissions from Settings → Environments, with review before saving each environment revision.
+- Added: Add, edit, and remove custom access and detection rules in the desktop environment editor, with exact rule changes shown before saving.
+- Added: Select reviewed package registry reads and see their domains in the desktop environment editor before saving.
+- Added: Edit ordinary environment variables in the desktop and review exact empty or multiline values before saving.
+- Added: Remove selected skills and rule presets from the environment editor and review their removal even when the catalog cannot be browsed.
+- Added: Configure typed parameters for published access and detection rule presets, then review the selected version and overrides before saving.
+- Added: Edit public HTTPS repository selections in the desktop environment editor and see the commit pinned by the saved revision.
+- Added: Add, edit, and remove custom remote or sandbox MCP servers in the desktop environment editor and review the exact launch changes before saving.
+- Fixed: TUI approval refreshes keep the request under review selected and require a fresh selection when that request or sandbox generation changes.
+- Added: Before applying a saved environment revision, operators can see which settings take effect live and which wait for each selected sandbox's next start.
+- Added: Operators can review and apply an exact saved environment revision to selected running sandboxes, with a separate acknowledgement and restart status for each target.
+- Added: Operators can promote an exact reviewed fork revision into its parent for future sandboxes. Running sandboxes keep their pinned revisions.
+- Fixed: Operators can revise a saved environment fork while preserving its original parent and the revisions of running VMs.
+- Added: Environment approval reviews indicate whether the target VM must restart to apply the reviewed configuration.
+- Added: Environment approvals show the exact VM and base revision under review and the resulting environment revision after approval.
+- Fixed: The new guest runtime requires Capsem 0.8.0, so older installations keep their compatible runtime until the package and guest can update together.
+- Added: Operators and delegated inspectors can list the MCP servers and tool definitions reported by a specific running sandbox generation.
+- Added: Operators can check for verified image updates through the Images API, then approve an exact digest for future sandbox creations. Existing sandboxes retain their saved revisions.
+- Added: Saved environment changes return the affected settings with their receipt. Operators can preview live and next-start effects through the apply operation.
+- Added: Saved environments can select built-in package registry read rules under current corporate policy.
+- Fixed: Linux VirtioFS can move a workspace entry atomically while preserving an existing destination.
+- Added: Prepare public HTTPS repositories at their saved commits before an OCI workload starts, while preserving existing checkouts and local edits.
+- Added: Run approved sandbox MCP servers inside a saved environment's OCI workload and retire their processes when disabled.
+- Fixed: Keep MCP spawn requests independent after a correlated denial, and close an interrupted handoff before reusing its channel.
+- Fixed: Apply the saved environment MCP server's default permission to resource reads and prompt retrieval, alongside independent tool overrides.
+- Added: Run approved remote MCP servers without credential bindings from a saved environment, using its boot revision, live permissions, and current HTTP policy.
+- Added: Browse MCP catalog definitions, configure declared inputs, and review exact launch commands and endpoints before saving an environment in the desktop.
+- Added: Save exact MCP catalog definitions in environment revisions with the declared configuration inputs and separate credential references.
+- Added: Browse digest-pinned MCP catalogs in the gateway and SDKs, including published server definitions, configuration requirements, and optional tool indexes.
+- Security: Require release manifests and corporate policies to specify an exact OCI manifest digest for MCP catalog sources.
+- Added: Inspect the compiled access and detection rules of a saved environment, including corporate ownership and precedence, and review changes to custom rule enablement.
+- Added: Edit environment plugins from built-in descriptors and inspect effective settings, supported directions, and corporate locks in the desktop and SDKs.
+- Fixed: The exact Debian install gate accepts packages from a worktree's shared cache and uses the configured package path inside the test container.
+- Added: Review edits to canonical TOML and inspect previous environment revisions in the desktop, including purge markers.
+- Added: Operators can inspect committed environment revisions and validate canonical TOML edits against the exact saved base through the gateway and SDKs.
+- Added: Create and edit saved environments in the desktop, with review before saving and safe reconciliation if a save response is lost.
+- Added: Browse saved environments in the desktop and launch the exact revision you select, even after refreshing the library.
+- Added: List and search the committed saved environments visible to your gateway credential, including their revision and availability.
+- Added: The CLI lists and inspects environment requests and submits decisions with the exact reviewed observation.
+- Added: `capsem info` shows the VM's boot, live policy, and desired environment revisions and whether workload changes are pending restart.
+- Added: The web approval center receives environment request changes from the gateway and catches up after reconnecting.
+- Fixed: Environment approvals show that deferred changes have applied once the originating VM successfully starts with the approved revision.
+- Added: The approval center shows the exact changes in an environment proposal and lets the operator approve the fork or deny the request.
+- Added: Operators can approve, deny, or inspect an environment proposal through the gateway. Approval applies the fork's live policy to the originating VM and saves deferred configuration for its next start.
+- Added: A scoped requester can withdraw its own pending environment proposal.
+- Added: The operator can inspect durable environment proposals and their exact historical review content through the gateway.
+- Added: An agent scoped to a running VM can submit an environment change for operator review.
+- Added: Authenticated `/events` clients receive `approval-pending` notifications when a VM’s actionable approval queue changes, even when no client polls `/status` (#404).
+- Changed: The desktop approval center refreshes the affected queue as soon as the gateway reports a change.
+- Added: Authenticated `/events` clients receive `request-denied` notifications with the VM ID when new network denials reach its ledger (#404).
+- Fixed: The authenticated gateway serves VM lifecycle readiness for start, fork, and clone.
+- Fixed: The gateway keeps start, resume, and create-from requests open for the approved startup time of the selected saved revision.
+- Fixed: Build the Debian ledger for size so the installer can run the packaged executable before unpacking.
+- Fixed: The Rust SDK binds start, resume, and fork to the selected VM generation. Start and resume honor the approved saved startup time.
+- Added: The Rust SDK can create a VM from a persistent source, with startup timing taken from the inherited or explicitly selected destination revision.
+- Fixed: CLI resume, fork, and create-from carry the original VM selection and honor the retained startup budget where applicable.
+- Fixed: The Python SDK carries the selected VM generation and approved startup wait for lifecycle operations. VM creation can clone a persistent source by ID or name.
+- Fixed: The TypeScript SDK carries the selected VM generation and approved startup wait for lifecycle operations while preserving explicit deadlines and cancellation.
+- Fixed: A clone can reuse its carried image when the selected revision admits the same immutable image. The new revision still supplies fresh startup controls.
+
+- Fixed: Restore Inspect adapter PyPI publication and its clean public-registry consumer check now that the publisher is authorized for `inspect-capsem-sandbox` (#392).
+
+- Fixed: Draw the terminal in the font chosen in Settings. The terminal iframe now declares and loads bundled fonts before measuring terminal cells, avoiding proportional-font gaps on Linux.
+
+- Fixed: Stop treating every `/usr/bin` install on Linux as a `.deb` install. On a host without apt, the system package manager owns program updates while Capsem continues updating VM assets.
+
+- Fixed: Show the Capsem tray icon on Linux desktops: the tray now initialises GTK and runs its event loop, and the service starts it on Linux as it does on macOS. Hosts without a graphical session are unaffected.
+
+- Fixed: Write the gateway and tray companion logs to `~/.capsem/logs` on Linux instead of the macOS-only `~/Library/Logs/capsem`, which the service created in the home directory of every Linux user.
+
+- Security: Materialize brokered credentials only in provider-approved authentication fields, and restore opaque references if an upstream reflects a credential through response headers, trailers, compressed streams or inspected response bodies.
+
+- Security: Remote corporate configuration authorities require HTTPS across every redirect; local provisioning continues to use absolute `file://` URLs.
+
+- Security: Desktop browser handoffs from a guest require an explicit user action and reveal the complete destination on hover before opening it on the host.
+
+- Security: Release manifests and channel catalogs require authenticated HTTPS outside literal-loopback development fixtures. Native packages cannot persist a plain-HTTP manifest authority; digest-verified artifact downloads remain bound to the trusted manifest.
+
+- Fixed: Create-from consumes source identity, generation, running state and saved-revision expectations before target allocation or native cloning. Managed requests reject stale plans before ownership allocation and recheck cancellation after selection waits; ordinary producers retain ownership after HTTP disconnection.
+
+- Fixed: Fork checks original source generation and revision expectations before freezing or allocating a destination, and retains its copy under service ownership after HTTP disconnection. Publication conflicts remove only the unpublished copy; unconfirmed persistence identifies the retained VM for reconciliation.
+
+- Fixed: Cold saved workloads prepare fresh approved variables, startup controls and resource limits for their new owner while reusing verified carried image bytes. Reprepared files pass through the ordinary import policy; refused imports or changed owners cannot publish them.
+
+- Fixed: Start and resume reject stale generation and environment expectations before launch, retain producer ownership after HTTP disconnection, and wait for the original workload owner. Native restore locks release before the long startup wait; failed cleanup cannot retire a replacement generation.
+
+- Added: Operator VM readiness reads identify the original generation and the intent-specific boot, desired or saved revision. Historical timing is verified, and changed selections are refused before a wait plan is returned.
+
+- Added: Rust SDK lifecycle readiness requests carry the required typed operation intent.
+
+- Added: Lifecycle readiness queries require a typed start, fork or clone intent, so wait planning can distinguish an active boot from the revision selected for a new VM. Service integration remains in progress.
+
+- Added: The Rust SDK exposes the VM readiness operation and optional start/resume expectation bodies, preserving empty legacy calls.
+
+- Added: Lifecycle readiness contracts identify the original VM generation and selected environment revision. Start/resume, fork and clone-source requests can carry an optional expectation; service admission and public wait planning remain in progress. Generated SDK operations preserve empty start/resume requests and send JSON only when a body is supplied.
+
+- Fixed: CLI creation uses the shared exact-revision startup wait planner, refusing unavailable or changed timing before creation and preserving the ordinary and attached fast paths.
+
+- Fixed: The gateway includes approved startup time in detached saved-environment creation waits. It verifies exact-revision timing through the original authenticated service channel before forwarding creation; refused or mismatched timing and oversized or stalled replies cannot allocate a VM.
+
+- Fixed: Rust, Python, and TypeScript SDK creation waits include the exact approved startup timeout. Detached saved environments read qualified timing before creation; refused, changed, or out-of-range metadata cannot allocate a managed session.
+
+- Added: Authenticated gateway clients can read exact-revision environment startup timing through the GET readiness route.
+
+- Added: The service exposes verified startup timing for an exact committed environment revision, with live inspection checks and no script or variable disclosure.
+
+- Fixed: TypeScript requests accept long approved deadlines without native timer overflow, and release their timers and cancellation listeners after completion.
+
+- Added: The API contract describes exact-revision startup wait metadata, without exposing scripts or variables. Client and gateway deadline integration remains in progress.
+
+- Fixed: Rust, Python, and TypeScript SDK port publication discovers whether a saved environment runs an image, including managed sessions, and remembers the target for subsequent ports.
+
+- Fixed: A validated startup failure determines the attached controller's exit status even if its runner exits successfully. External preparation deadlines report timeout while still killing and reaping the stopped child.
+
+- Fixed: Attached startup failures report their bounded, sanitized stage and output on stderr before session teardown, preserving workload stdout and exit status.
+
+- Added: `capsem create --environment ENVIRONMENT_ID@REVISION_ID` launches the selected saved environment, and `capsem run --environment` attaches to its approved image. Inline workload overrides are refused; run preserves workload stdout, exit status, and timeout cleanup.
+
+- Added: Rust, Python, and TypeScript SDK creation and managed sessions can stage a saved environment for attachment while preserving its approved revision and rejecting inline workload overrides.
+
+- Security: Attached saved workloads re-admit the retained image and check the original owner's current policy acknowledgement before dispatch. Streams release the policy mutation lock after dispatch; startup failures retain their exit code and bounded diagnostics, and clones can wait for attachment without starting their entrypoint.
+
+- Added: VM creation accepts an independent `attach` choice for a saved environment's image, preserving its approved workload and variables. The default remains detached execution.
+
+- Fixed: Image and published filesystem pulls inherit the configured catalog CA for the same registry host and port. CA bundles are bounded to 1 MiB regular files; explicit request trust remains authoritative.
+
+- Security: Guest-written startup failure markers cannot inject terminal control characters into host diagnostics.
+
+- Added: Saved environments run their approved `/bin/sh` startup before the OCI entrypoint. Readiness and surface waits include the retained startup timeout; failures retain bounded diagnostics, and cold restarts clear stale preparation state.
+
+- Added: Container status exposes approved startup as `preparing`; generated Python and TypeScript models accept the pending state.
+
+- Added: Saved-image environments launch their retained digest and ordinary variables after policy acknowledgement. Resume and fork re-admit the recorded image against current policy and rebind trusted controls to the new owner. Other workload preparation fields remain incomplete.
+
+- Security: Persisted workload launch options identify their exact environment revision and actual VM owner. Cold rebind preserves approved variables and refuses a different revision.
+
+- Security: The service publishes workload controls outside the writable workspace and starts cold workloads after policy admission. Replacement setups drain retired staging writers before touching the share, preventing stale writers from replacing launch inputs.
+
+- Security: Workload options and launcher modules live on the host-owned read-only image share. Cold controller refresh refuses guest-writable legacy launch controls, and forked controls use independent files. Launch, attach and exec use an isolated Python controller.
+
+- Added: Environment launch and corporate refresh compile catalog rules from their exact retained definitions, with current source admission and durable revocation checks. Moving catalog tags cannot replace selected rule bodies.
+
+- Added: TypeScript SDK creation and managed sessions accept exact environment revisions, reject inline workload overrides and expose applied environment metadata.
+
+- Added: Python SDK creation and managed sessions accept exact environment revisions, reject inline workload overrides and expose applied environment metadata.
+
+- Added: Rust SDK creation options accept an exact environment revision and reject inline variable or image overrides before HTTP.
+
+- Added: VM creation binds a saved policy and ordinary variables to an exact committed environment revision. Cold resume, fork, persistence and corporate refresh preserve that selection; applied metadata requires acknowledgements from the original VM generation. Workload preparation and implicit environments remain incomplete.
+
+- Added: The VM API accepts exact environment revision selections and distinguishes desired references from acknowledged boot/live policy and owner generation.
+
+- Fixed: Legacy policy publication refuses typed corporate plugin overrides it cannot enforce, rather than silently discarding their options.
+
+- Added: Operator environment changes use an observed base revision, retain unchanged pins and publish durable linear history. Exact request-ID retries reconcile without replaying changes or reverting later edits.
+
+- Added: TypeScript SDK `Hypervisor.environments` creates, changes and inspects blueprints with explicit request IDs, response identity checks, deadlines and cancellation.
+
+- Added: Python SDK `Hypervisor.environments` creates, changes and inspects blueprints with request-ID reconciliation, response identity checks and per-call deadlines.
+
+- Added: Rust SDK `Hypervisor::environments()` creates, changes and inspects blueprints with explicit request-ID reconciliation and distinct approval/application outcomes.
+
+- Added: Native skill and rule catalog resolution for environment creation, with current corporate source enforcement, verified OCI content, exact offline pin admission and durable revocation refusal.
+
+- Fixed: Preserve catalog source descriptors when converting installed release manifests into the runtime view.
+
+- Added: Authenticated gateway forwarding for operator environment creation and changes, with image-resolution deadlines and no mutation replay.
+
+- Added: Typed TypeScript SDK environment creation with validated draft selectors and mutation outcomes.
+
+- Added: Typed Python SDK environment creation, selector-only drafts and distinct decision/application outcomes.
+
+- Added: Typed Rust SDK environment creation with explicit request-ID reconciliation and the image-resolution deadline.
+
+- Added: Operator environment creation persists immutable requests, publishes a new blueprint and reconciles repeated request IDs. Image pins use the native admission owner; skill and rule pins use configured catalogs; anonymous public HTTPS Git references resolve under current corporate policy. MCP catalog verification remains unavailable.
+
+- Added: Typed current environment inspection operations and canonical environment models across the Rust, Python, and TypeScript SDKs.
+
+- Added: Authenticated current environment inspection returns verified canonical content and revision provenance. Delegated reads require a live Inspect grant for the exact environment.
+
+- Fixed: MCP response-limit errors retain correlation when a POST SSE stream resumes over GET; request completion also releases pending IDs after transport errors or cancellation.
+
+- Fixed: Asynchronous MCP replies delivered over GET now report oversized responses explicitly and reopen only the receive channel, preserving later calls without replaying operations.
+
+- Security: Replace active `humantime` and `chrono` timestamp dependencies with `jiff` across Capsem, the OCI client and MCP runtime. Cargo graphs are chrono-free; the disabled optional chrono feature recorded by upstream `serde_with` remains under a bounded lockfile-only review through December 21, 2026.
+
+- Fixed: Oversized HTTP and SSE MCP replies return correlated Capsem transport errors without closing the tool peer or replaying the operation. Refused POST streams drop immediately; later calls remain usable.
+
+- Fixed: Guest MCP refusal errors omit unreadable request identities, preserving the current MCP error contract.
+
+- Fixed: The MCP upstream broker admits maximum-ID requests without shrinking usable content and rejects attempts to spend unused ID space on oversized content.
+
+- Fixed: MCP HTTP capability bodies retain the independently bounded correlation allowance while enforcing the physical envelope limit before forwarding.
+
+- Fixed: Aggregator HTTP and SSE preserve the usable MCP content ceiling with maximum correlation IDs, and upstream requests serialize into bounded final storage.
+
+- Fixed: Guest MCP input admits maximum correlation metadata independently while refusing oversized content before forwarding and retaining the next valid request.
+
+- Fixed: Core MCP replies retain complete accepted content when remapping maximum escaped guest IDs, and keep content overflow errors correlated.
+
+- Fixed: Reserve independent JSON-RPC correlation space so maximal escaped IDs do not reduce usable MCP content.
+
+- Fixed: The MCP upstream broker independently enforces the shared request payload bound when a worker bypasses client-side admission.
+
+- Fixed: MCP HTTP and SSE response admission preserves the shared usable payload allowance, with separately bounded SSE framing and metadata.
+
+- Fixed: MCP HTTP capabilities enforce the shared usable payload ceiling before forwarding, independently of framing overhead.
+
+- Fixed: Guest MCP input is bounded while reading, rejects invalid correlation IDs before forwarding, and recovers at the next line without truncating valid requests.
+
+- Fixed: Guest framed and HTTP MCP replies use bounded JSON encoding with full attribution overhead reserved; invalid correlation IDs are rejected before dispatch.
+
+- Fixed: Oversized MCP result errors state that the tool may already have run, preserving request correlation and the next reply.
+
+- Fixed: MCP aggregator IPC refuses oversized output during bounded encoding, without allocating the complete oversized result first.
+
+- Changed: Host MCP tools return complete structured gateway results without duplicate JSON text mirrors or the 16 KiB mirror threshold.
+
+- Fixed: Approved environment commits record their exact request result, and startup repairs interrupted receipts without reapplying configuration.
+
+- Security: Reject result revisions whose content or pins differ from the exact approved environment proposal or promotion source.
+
+- Fixed: Durable environment proposals retain resolved image, repository and catalog pins through review and history; changed retries cannot replace the reviewed content.
+
+- Added: The shared plugin executor can consume compiled environment options, with independent PII directions and credential-capture control that preserves substitution and sanitization.
+
+- Security: Refuse forwarding opaque HTTP credential references when broker substitution has not been requested, including reference headers and percent-encoded query values.
+
+- Fixed: Diagnostic plugins no longer claim credential capture or substitution, and the shared plugin executor rejects non-broker changes to credential action requests.
+
+- Added: An environment revision coordinator with durable prepare, atomic TOML publication, per-environment serialization, cancellation-safe jobs and startup recovery without a second journal.
+
+- Added: Corporate skill, rule and MCP catalog source overrides with per-catalog system priority, OCI validation and refusal of overrides in ordinary user settings.
+
+- Added: Optional skill, rule and MCP catalog source descriptors in release manifests, with OCI validation and preservation across binary and runtime releases.
+
+- Fixed: Enforce the shared package-registry selection count in environment drafts and canonical documents and expose the same limit to editors.
+
+- Added: Plugin-specific environment options with independent PII inbound/outbound modes, severities and detector categories, mandatory broker/log-sanitizer rewrite configuration and separate credential-capture control.
+
+- Added: Environment-scoped remote and sandbox MCP definitions, catalog selections, per-server permissions and separate credential bindings, with bounded configuration and raw authentication-header rejection.
+
+- Added: Separate access and detection rule configuration in environment documents, with catalog selections, typed parameters, validated conditions and reserved corporate priorities.
+
+- Added: Pinned skill catalog selections in canonical environment documents, with selector-only drafts, bounded metadata and duplicate checks.
+
+- Fixed: Read persisted purge target counts without recounting revision and request history on every status poll.
+
+- Fixed: Include environment revision and request bodies in WARC exports, retaining their identity and original timestamp and marking purged bodies as non-replayable.
+
+- Fixed: Publish older buffered host events together with durable control audits so cursor readers cannot skip events that become visible out of order. Rollback restores the whole pending prefix.
+
+- Security: Reject producer-submitted environment control audit events, including claimed purge completion and operator attribution. Only authenticated coordinator channels may write that evidence.
+
+- Added: Typed environment reads through the owning ledger channel for revisions, requests, partial histories, sandbox references, application facts and purge status, with bounded replies and exact query correlation.
+
+- Added: Typed request history retains purged draft fields, explicit variable markers and original approval/staleness attribution, while distinguishing unavailable intent and refusing full replay.
+
+- Added: Typed revision history distinguishes complete, purged-partial and unavailable values, preserving unrelated fields and explicit purge markers while full replay remains disabled.
+
+- Fixed: Mark pending or approved configuration requests stale when a history purge removes their source or base revision values, including promotion and apply requests. Preserve original intent, review attribution and terminal outcomes.
+
+- Fixed: Keep variable-history purge cleanup pending across worker restarts while captured readers still hold the old archive generation. Startup no longer deletes that generation ahead of the lease-aware purge collector.
+
+- Security: Restrict environment revision, request, approval, application, reference and purge mutations to authenticated coordinator ledger channels. Refuse forged operator labels from VM and proxy producers before admitting any part of a batch.
+
+- Added: Ledger-owned variable history purge rewrites compressed snapshots and proposals while preserving unrelated fields and history identities. Removed values disable replay, stale affected pending proposals, and report cleanup pending until captured readers release old archive generations.
+
+- Added: Durable per-sandbox configuration application results with independent boot, live-policy, and desired revisions, atomic reference updates, explicit failures and retries, and retained reconstruction dependencies.
+
+- Added: Durable configuration request review deadlines and explicit expired/stale outcomes that preserve original approval attribution and prevent late resolution or application.
+
+- Fixed: Archive retention preserves environment reconstruction dependencies for current configurations, sandbox revisions, pending requests, and retained fork history. Expired history retains its identity and explicitly reports when its values are unavailable.
+
+- Added: Typed environment revision admission through the machine-ledger writer, with atomic snapshot publication, immutable retries, explicit recovery/commit transitions, verified lineage checks, and ordered caller-attributed audit records.
+
+- Added: Lossless archive staging for required environment snapshots. Refuse incomplete payloads, propagate append/sync/index failures through durability barriers, and preserve exact bytes without fingerprint-based substitution.
+
+- Added: An explicit environment format in the machine ledger, with revision, request, application, retention-reference and purge state tables. Refuse incompatible or damaged environment history before schema DDL.
+
+- Added: Typed canonical environment documents and editable specifications with shared limits, pinned image/repository identities, separate credential-binding references, fork-lineage checks, and redacted diagnostics.
+
+- Fix failed doctor cleanup to use authenticated named local administration with the selected gateway credential, stop its VM, and retain failure logs and ledger evidence. Remote gateway connections cannot clean up local sessions.
+
+- Security: Authenticate the internal doctor failure-preservation operation with a live operator credential and a kernel-verified CLI executable. Keep other direct service mutations closed and refuse delegated agents and VM owners.
+
+- Fix managed MCP tool permissions to check invocations once while preserving independent response rules. Operator approval resumes the original call without a second permission prompt.
+
+- Fix MCP response classification so plain-text errors retain their observed response phase and do not trigger request-only approval rules.
+
+- Security: Bind delegated session admission to both its operation and owner generation, and discard earlier admission when rebinding is refused.
+
+- Fix stream benchmarks to use the product Rust SDK and authenticated owned gateway. Verify complete exec transfers and report terminal projection measurements separately from retired raw PTY metrics.
+
+- Fix performance chart transport labels to distinguish authenticated gateway measurements from historical service UDS data; do not infer a transport for unspecified records.
+
+- Security: Retain private gateway authority for the full upgraded stream lifetime and close detached WebSocket tasks when their gateway control ends.
+
+- Added: Delegated agents with explicit Execute scope can run commands only in their admitted session generation. Recheck live authority after readiness and IPC handshakes, cancel expired or revoked requests, and audit scope refusals.
+
+- Removed: Unscoped host MCP `capsem_mcp_call`; guest tool invocation requires the VM-owned endpoint and its policy and ledger identity.
+
+- Security: Pin exec preparation, readiness credential handoff, and command dispatch to the original VM owner generation, refusing session replacement during asynchronous waits.
+
+- Security: Require explicit operator-issued delegated access for host MCP startup and programmatic servers; remove operator token-file/environment discovery and keep capabilities out of argv.
+
+- Added: TypeScript SDK `delegatedBearer` constructs explicitly scoped gateway credentials using the existing managed identity and capability formats, without local operator discovery.
+
+- Security: Restrict query bearer tokens to operator WebSocket upgrades, reject competing or duplicate credential sources, and remove credential query fields from both request URI representations before dispatch. Delegated access remains header-only.
+
+- Security: Authenticate delegated gateway requests through the service-owned private channel on every request, enforce lease/revocation/restart checks, and route agents through service scope checks instead of operator caches or global events.
+
+- Security: Durably audit service access refusals with verified caller identities, retaining revoked-capability attribution without restoring authority and excluding request secrets, bodies, and query strings.
+
+- Security: Let operators issue and revoke finite, scoped agent credentials. Durably record issuance before activation, preserve lease deadlines on retry, and prevent old access identifiers from reactivating after service restart.
+
+- Security: Require sealed caller proof on every mutating service handler. Record authenticated operator identities in policy edits and ask decisions, and attribute automatic ask expiry/cancellation to the original VM owner generation.
+
+- Security: Revoke private service connections when their gateway control channel ends, preventing later credentials from reactivating an old connection.
+
+- Security: Reject competing bearer headers at the service identity boundary, keeping delegated capability proofs separate from operator authority.
+
+- Security: Require authenticated gateway transport for the service API, retaining only exact read-only startup/administration status probes and kernel-bound VM-owner operations on the public service socket.
+
+- Security: Register operator authority through the private gateway control channel, validate credentials on every brokered service request, and revoke that authority when its control epoch ends.
+
+- Security: Derive private-name lookup identity from the registered kernel peer and VM generation, refuse revoked or ambiguous owners, and reject the old caller-supplied VM identity field.
+
+- Security: Isolate gateway service traffic on coordinator-minted socket pairs, preventing direct service peers from reaching the gateway’s private status route using forged headers.
+
+- Security: Replace the Linux desktop activation backend with maintained zbus 6 and open validated URLs through the native launcher, removing all three expiring zbus 5 maintenance exceptions. Keep other platforms’ single-instance implementations unchanged.
+
+- Security: Temporarily except the unmaintained astral-tokio-tar dependency used only by upstream OCI registry test tooling through December 16, 2026; it is absent from shipped binaries and runtime bundles.
+
+- Security: Upgrade the Rust MCP SDK and enforce transport limits before buffering JSON/error bodies or parsing SSE events, rejecting oversized responses explicitly without truncating tool results.
+
+- Security: Upgrade bundled SQLite through rusqlite 0.41.1, retaining read-only ledger boundaries, durable snapshots, and bounded query and archive-capture deadlines.
+
+- Security: Require patched Soup Sieve 4 for Inspect HTML parsing and Python 3.11.5 or newer, preventing vulnerable transitive resolutions.
+
+- Security: Enforce saved per-tool MCP Block and Ask permissions against namespaced calls ahead of the built-in default, while preserving user and corporate rule priorities. Existing settings take effect without being rewritten.
+
+- Security: Update QUIC packet handling and Unix dependency resolutions to patched quinn-proto, quinn-udp, and rustix releases across the audited Rust lockfiles.
+
+- Security: Update Astro, its Svelte integration, and the host MCP server's HTTP dependencies to patched releases; remove the previous build-only deepmerge hold once the live scanner no longer reports it.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.
@@ -20,8 +414,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resume attested SDK/MCP registry publication after a native release without rebuilding native packages or changing their immutable source, validating the original successful proof and public native fixture.
 
 - Fix the deferred publisher test type, pin ordinary CI Python to 3.14, and raise the Linux MCP builtin coverage floor to match both hosted architectures.
-
-- Temporarily defer Inspect adapter PyPI upload and public registry consumption pending publishing authorization (#392); retain its archive and service acceptance and all core SDK/MCP publication.
 
 - Check all native package executables on PATH during public install verification, while retaining version checks for every user-prefix CLI companion; the desktop app is installed under the native system path.
 
@@ -94,8 +486,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve the selected native binary's startup provenance across per-test gate-environment isolation, preventing packaged gateway, benchmark and mock-server tests from requesting unrelated rebuilds.
 
 - Honor the gateway's complete-token readiness marker in test fixtures before parsing prepared port files, preventing startup races from aborting release qualification.
-
-- Security: Except unpatched deepmerge 4.3.1 advisory GHSA-gcqx-w48m-w2h4 only in Svelte/Vite build tooling until November 10, 2026; the dependency does not ship in the static app, native binaries or VM runtime.
 
 - Give the standalone runtime boot probe a real descriptor-confined metadata authority for its writable VirtioFS share, preserving KVM admission and guest boot verification.
 

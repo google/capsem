@@ -582,6 +582,7 @@ fn exec_response_signal_exit_code() {
 fn fork_request_serde() {
     let req = ForkRequest {
         name: "my-img".into(),
+        expected: None,
         description: Some("test image".into()),
         labels: Some(HashMap::from([("suite".into(), "eval".into())])),
     };
@@ -596,12 +597,17 @@ fn fork_request_serde() {
 fn fork_request_description_omitted_when_none() {
     let req = ForkRequest {
         name: "img".into(),
+        expected: None,
         description: None,
         labels: None,
     };
     let json = serde_json::to_string(&req).unwrap();
     assert!(!json.contains("description"));
     assert!(!json.contains("labels"));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&json).unwrap(),
+        serde_json::json!({"name":"img"})
+    );
 }
 
 #[test]
@@ -628,6 +634,7 @@ fn run_request_serde() {
         ram_mb: Some(1024),
         cpus: Some(1),
         env: Some(env),
+        environment: None,
     };
     let json = serde_json::to_string(&req).unwrap();
     let req2: RunRequest = serde_json::from_str(&json).unwrap();
@@ -645,6 +652,7 @@ fn run_request_env_omitted_when_none() {
         ram_mb: None,
         cpus: None,
         env: None,
+        environment: None,
     };
     let json = serde_json::to_string(&req).unwrap();
     assert!(!json.contains("timeout_secs"));
