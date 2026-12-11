@@ -212,8 +212,12 @@ class _Build(Action, name="host-image-materialize"):
                 arguments.append(f"{argument}={version}")
             context.runner.step("Materializing exact host-builder dependencies")
             snapshot_url = re.escape(f"{snapshot.base.rstrip('/')}/{snapshot.id}/")
-            retryable_fetch = re.compile(
+            # A build that reaches the APT deadline may still have saved valid
+            # archives. APT omits those from the download plan on the next run.
+            retryable_snapshot_failure = re.compile(
                 rf"E: Failed to fetch {snapshot_url}\S+[ \t]+(?:50[0234]\b|Connection failed\b)"
+                r'|process "/bin/sh -c materialize-host-apt" did not complete successfully: '
+                r"exit code: 124\b"
             )
             for attempt in range(1, snapshot.retries + 1):
                 try:
@@ -228,10 +232,12 @@ class _Build(Action, name="host-image-materialize"):
                     )
                     break
                 except GateError as error:
-                    if attempt == snapshot.retries or not retryable_fetch.search(str(error)):
+                    if attempt == snapshot.retries or not retryable_snapshot_failure.search(
+                        str(error)
+                    ):
                         raise
                     context.runner.note(
-                        f"Ubuntu snapshot fetch failed ({attempt}/{snapshot.retries}); "
+                        f"Ubuntu snapshot materialization incomplete ({attempt}/{snapshot.retries}); "
                         "retrying with the existing BuildKit cache"
                     )
             found = docker.image_label(settings.tag, INPUT_KEY_LABEL)

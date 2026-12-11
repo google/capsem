@@ -241,17 +241,37 @@ def test_warm_identity_skips_build_and_cold_identity_builds_exactly_once() -> No
 
 
 @pytest.mark.parametrize(
-    ("failure", "transient", "recovers"),
+    ("diagnostic", "retryable", "recovers"),
     [
-        ("Connection failed [IP: 192.0.2.1 443]", True, True),
-        ("503  Service Unavailable", True, True),
-        ("Connection failed [IP: 192.0.2.1 443]", True, False),
-        ("404  Not Found", False, False),
-        ("Hash Sum mismatch", False, False),
+        ("E: Failed to fetch {url}  Connection failed [IP: 192.0.2.1 443]", True, True),
+        ("E: Failed to fetch {url}  503  Service Unavailable", True, True),
+        ("E: Failed to fetch {url}  Connection failed [IP: 192.0.2.1 443]", True, False),
+        ("E: Failed to fetch {url}  404  Not Found", False, False),
+        ("E: Failed to fetch {url}  Hash Sum mismatch", False, False),
+        (
+            'ERROR: process "/bin/sh -c materialize-host-apt" did not complete successfully: exit code: 124',
+            True,
+            True,
+        ),
+        (
+            'ERROR: process "/bin/sh -c materialize-host-apt" did not complete successfully: exit code: 124',
+            True,
+            False,
+        ),
+        (
+            'ERROR: process "/bin/sh -c materialize-host-apt" did not complete successfully: exit code: 1',
+            False,
+            False,
+        ),
+        (
+            'ERROR: process "/bin/sh -c cargo install" did not complete successfully: exit code: 124',
+            False,
+            False,
+        ),
     ],
 )
-def test_host_image_retries_only_transient_snapshot_build_failures(
-    monkeypatch, failure: str, transient: bool, recovers: bool
+def test_host_image_retries_only_recoverable_snapshot_build_failures(
+    monkeypatch, diagnostic: str, retryable: bool, recovers: bool
 ) -> None:
     identity = hostimage.input_key(CONFIG)
     runner = RecordingRunner(
@@ -266,7 +286,7 @@ def test_host_image_retries_only_transient_snapshot_build_failures(
     def build(_docker, **kwargs):
         builds.append(kwargs)
         if len(builds) == 1 or not recovers:
-            raise GateError(f"docker build failed\n#23 443.3 E: Failed to fetch {url}  {failure}")
+            raise GateError("docker build failed\n#23 " + diagnostic.format(url=url))
 
     monkeypatch.setattr(hostimage.Docker, "build", build)
     materialize, _ = hostimage.image(CONFIG).actions
@@ -277,7 +297,7 @@ def test_host_image_retries_only_transient_snapshot_build_failures(
     else:
         with pytest.raises(GateError, match="docker build failed"):
             materialize.perform(_context(runner))
-        assert len(builds) == (snapshot.retries if transient else 1)
+        assert len(builds) == (snapshot.retries if retryable else 1)
 
 
 def test_macos_release_installs_only_config_owned_cargo_tools() -> None:
