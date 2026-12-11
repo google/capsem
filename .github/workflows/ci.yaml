@@ -776,12 +776,10 @@ jobs:
         id: download_debug_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_debug_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_debug_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_debug_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original capsem-debug download before normal release
         id: release_debug_candidate
@@ -852,12 +850,10 @@ jobs:
         id: download_dev_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_dev_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_dev_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_dev_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original dev download before normal release
         id: release_dev_candidate
@@ -918,12 +914,10 @@ jobs:
         id: download_codex_cli_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_codex_cli_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_codex_cli_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_codex_cli_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original codex-cli download before normal release
         id: release_codex_cli_candidate
@@ -984,12 +978,10 @@ jobs:
         id: download_claude_code_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_claude_code_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_claude_code_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_claude_code_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original claude-code download before normal release
         id: release_claude_code_candidate
@@ -1050,12 +1042,10 @@ jobs:
         id: download_agy_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_agy_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_agy_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_agy_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original agy download before normal release
         id: release_agy_candidate
@@ -1119,12 +1109,10 @@ jobs:
         id: download_antigravity_desktop_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_antigravity_desktop_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_antigravity_desktop_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_antigravity_desktop_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original antigravity-desktop download before normal release
         id: release_antigravity_desktop_candidate

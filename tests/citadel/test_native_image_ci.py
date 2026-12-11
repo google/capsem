@@ -1,6 +1,7 @@
 """Six native AMD subjects use the same read-only rail and retained transfer owner."""
 
 import shlex
+import subprocess
 import tomllib
 from copy import deepcopy
 from pathlib import Path
@@ -16,6 +17,7 @@ WRAPPER = UV + "python build_system/scripts/ci/run-bounded-command.py --timeout-
 IDENTITY = ' --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"'
 UPLOAD = "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
 DOWNLOAD = "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
+DOWNLOAD_ACTION = "./.github/actions/download-native-artifact"
 CANDIDATES = (
     ("debug", "debug_image", "capsem-debug"),
     ("dev", "reference_image", "dev"),
@@ -148,7 +150,7 @@ def validate(workflow, settings):
         }, RATIONALE
         download = indexed["download_" + label + "_candidate"]
         assert (
-            download["uses"] == DOWNLOAD
+            download["uses"] == DOWNLOAD_ACTION
             and download.get("if") == "${{ success() }}"
             and not download.get("continue-on-error")
         ), RATIONALE
@@ -157,10 +159,8 @@ def validate(workflow, settings):
             == "${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}"
         ), RATIONALE
         assert download["with"] == {
-            "artifact-ids": "${{ steps.upload_" + label + "_candidate.outputs.artifact-id }}",
+            "artifact-id": "${{ steps.upload_" + label + "_candidate.outputs.artifact-id }}",
             "path": "${{ steps.retain_" + label + "_candidate.outputs.download_path }}",
-            "merge-multiple": True,
-            "digest-mismatch": "error",
         }, RATIONALE
         release = indexed["release_" + label + "_candidate"]
         assert (
@@ -226,6 +226,59 @@ def inputs():
 
 def test_existing_native_job_keeps_fixed_qualification_and_nonpublishing_transfer():
     validate(*inputs())
+
+
+def download_steps():
+    return yaml.safe_load((ROOT / DOWNLOAD_ACTION / "action.yaml").read_text())["runs"]["steps"]
+
+
+def test_native_download_retries_once_and_still_requires_the_original_digest():
+    first, wait, retry = download_steps()
+    retry_condition = "${{ success() && steps.first.outcome == 'failure' }}"
+    assert first["id"] == "first" and "if" not in first
+    assert first["continue-on-error"] is True
+    assert wait["if"] == retry["if"] == retry_condition
+    assert "continue-on-error" not in wait and "continue-on-error" not in retry
+    assert wait["env"] == {"NATIVE_DOWNLOAD_PATH": "${{ inputs.path }}"}
+    for step in (first, retry):
+        assert step["uses"] == DOWNLOAD
+        assert step["with"] == {
+            "artifact-ids": "${{ inputs.artifact-id }}",
+            "path": "${{ inputs.path }}",
+            "merge-multiple": True,
+            "digest-mismatch": "error",
+        }
+
+
+@pytest.mark.parametrize(
+    "destination", ["missing", "empty", "file", "directory", "hidden", "symlink", "occupied"]
+)
+def test_native_download_retry_refuses_any_partial_output(tmp_path, destination):
+    path = tmp_path / "original copy"
+    if destination == "symlink":
+        path.symlink_to(tmp_path / "unknown")
+    elif destination == "occupied":
+        path.write_text("not a directory")
+    elif destination != "missing":
+        path.mkdir()
+        if destination == "directory":
+            (path / "layout").mkdir()
+        elif destination in {"file", "hidden"}:
+            (path / (".partial" if destination == "hidden" else "handoff.json")).write_text("partial")
+
+    _, wait, _ = download_steps()
+    result = subprocess.run(
+        ["bash", "-c", 'sleep() { printf "retry delay: %s\\n" "$1"; }\n' + wait["run"]],
+        env={"NATIVE_DOWNLOAD_PATH": str(path)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+    if destination in {"missing", "empty"}:
+        assert result.returncode == 0 and result.stdout.strip() == "retry delay: 60"
+    else:
+        assert result.returncode != 0 and "retry delay:" not in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -301,7 +354,7 @@ def test_guard_rejects_authority_proof_or_lifetime_evasions(defect):
     if defect == "missing-download":
         steps.remove(indexed["download_agy_candidate"])
     if defect == "wrong-download":
-        indexed["download_agy_candidate"]["with"]["artifact-ids"] = "arbitrary"
+        indexed["download_agy_candidate"]["with"]["artifact-id"] = "arbitrary"
     if defect == "no-shared-base":
         steps.remove(indexed["retain_native_base"])
     if defect == "foreign-artifact":
