@@ -10,6 +10,40 @@ const MAX_FUSE_IO_SIZE: u32 = 1024 * 1024;
 const MAX_FUSE_IO_PAGES: u16 = (MAX_FUSE_IO_SIZE / 4096) as u16;
 const SUPPORTED_INIT_FLAGS: u32 = FUSE_ASYNC_READ | FUSE_BIG_WRITES | FUSE_MAX_PAGES;
 
+/// Block and fragment size reported by virtualized `FUSE_STATFS` (4 KiB).
+pub(super) const VIRTUAL_STATFS_BLOCK_SIZE: u32 = 4096;
+/// Maximum filename length reported by virtualized `FUSE_STATFS` (POSIX `NAME_MAX`).
+pub(super) const VIRTUAL_STATFS_NAME_MAX: u32 = 255;
+/// Virtual block capacity per share (64 GiB in 4 KiB blocks).
+pub(super) const VIRTUAL_STATFS_BLOCKS: u64 = (64 * 1024 * 1024 * 1024) / VIRTUAL_STATFS_BLOCK_SIZE as u64;
+/// Virtual inode capacity per share (matches VirtioFS checkpoint limit).
+pub(super) const VIRTUAL_STATFS_FILES: u64 = 1_048_576;
+
+/// Build a bounded virtual `FUSE_STATFS` reply without querying host `statvfs`.
+///
+/// Reporting fixed per-share constants rather than host filesystem counters
+/// prevents co-resident VMs from observing host free-block or free-inode
+/// changes across shares.
+fn virtual_kstatfs(read_only: bool) -> FuseKStatfs {
+    let (bfree, bavail, ffree) = if read_only {
+        (0, 0, 0)
+    } else {
+        (VIRTUAL_STATFS_BLOCKS, VIRTUAL_STATFS_BLOCKS, VIRTUAL_STATFS_FILES)
+    };
+    FuseKStatfs {
+        blocks: VIRTUAL_STATFS_BLOCKS,
+        bfree,
+        bavail,
+        files: VIRTUAL_STATFS_FILES,
+        ffree,
+        bsize: VIRTUAL_STATFS_BLOCK_SIZE,
+        namelen: VIRTUAL_STATFS_NAME_MAX,
+        frsize: VIRTUAL_STATFS_BLOCK_SIZE,
+        padding: 0,
+        spare: [0; 6],
+    }
+}
+
 impl FuseProcessor {
     pub(super) fn do_init(&self, header: &FuseInHeader, body: &[u8]) -> Vec<u8> {
         let Some(init_in) = fuse::read_struct::<FuseInitIn>(body) else {
@@ -186,26 +220,7 @@ impl FuseProcessor {
     }
 
     pub(super) fn do_statfs(&self, header: &FuseInHeader) -> Vec<u8> {
-        let c_path = match std::ffi::CString::new(self.root_path.as_os_str().as_encoded_bytes()) {
-            Ok(c) => c,
-            Err(_) => return fuse::error_response(header.unique, -libc::EINVAL),
-        };
-        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-        if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
-            return fuse::error_response(header.unique, -fuse::errno());
-        }
-        let kstatfs = FuseKStatfs {
-            blocks: stat.f_blocks as u64,
-            bfree: stat.f_bfree as u64,
-            bavail: stat.f_bavail as u64,
-            files: stat.f_files as u64,
-            ffree: stat.f_ffree as u64,
-            bsize: stat.f_bsize as u32,
-            namelen: stat.f_namemax as u32,
-            frsize: stat.f_frsize as u32,
-            padding: 0,
-            spare: [0; 6],
-        };
+        let kstatfs = virtual_kstatfs(self.read_only);
         fuse::success_response(header.unique, fuse::as_bytes(&kstatfs))
     }
 
