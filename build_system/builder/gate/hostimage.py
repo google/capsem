@@ -15,6 +15,7 @@ foreign UID reproduces it here, and works on macOS too because git compares
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .. import crypto as hashlib
@@ -188,14 +189,15 @@ class _Build(Action, name="host-image-materialize"):
         if found != identity and try_import(context.runner, context.config, cached):
             found = identity
         if found != identity:
+            snapshot = context.config.apt_snapshot
             arguments = [
-                f"APT_SNAPSHOT_BASE={context.config.apt_snapshot.base}",
-                f"APT_SNAPSHOT_ID={context.config.apt_snapshot.id}",
-                f"APT_UPDATE_TIMEOUT_SECONDS={context.config.apt_snapshot.update_timeout_seconds}",
-                f"APT_INSTALL_TIMEOUT_SECONDS={context.config.apt_snapshot.install_timeout_seconds}",
-                f"APT_REQUEST_TIMEOUT_SECONDS={context.config.apt_snapshot.request_timeout_seconds}",
-                f"APT_RETRIES={context.config.apt_snapshot.retries}",
-                f"APT_DOWNLOAD_CONCURRENCY={context.config.apt_snapshot.download_concurrency}",
+                f"APT_SNAPSHOT_BASE={snapshot.base}",
+                f"APT_SNAPSHOT_ID={snapshot.id}",
+                f"APT_UPDATE_TIMEOUT_SECONDS={snapshot.update_timeout_seconds}",
+                f"APT_INSTALL_TIMEOUT_SECONDS={snapshot.install_timeout_seconds}",
+                f"APT_REQUEST_TIMEOUT_SECONDS={snapshot.request_timeout_seconds}",
+                f"APT_RETRIES={snapshot.retries}",
+                f"APT_DOWNLOAD_CONCURRENCY={snapshot.download_concurrency}",
                 f"PNPM_VERSION={settings.pnpm_version}",
                 f"RUST_IMAGE={settings.rust_image}",
                 f"UV_IMAGE={settings.uv_image}",
@@ -209,15 +211,29 @@ class _Build(Action, name="host-image-materialize"):
                 _package, version = cargo_tool(config=context.config, argument=argument)
                 arguments.append(f"{argument}={version}")
             context.runner.step("Materializing exact host-builder dependencies")
-            docker.build(
-                tag=settings.tag,
-                dockerfile=settings.dockerfile,
-                context=settings.context,
-                args=arguments,
-                platform=platform,
-                network=settings.materialize_network,
-                console=ConsoleMode.LOG_ONLY,
+            snapshot_url = re.escape(f"{snapshot.base.rstrip('/')}/{snapshot.id}/")
+            retryable_fetch = re.compile(
+                rf"E: Failed to fetch {snapshot_url}\S+[ \t]+(?:50[0234]\b|Connection failed\b)"
             )
+            for attempt in range(1, snapshot.retries + 1):
+                try:
+                    docker.build(
+                        tag=settings.tag,
+                        dockerfile=settings.dockerfile,
+                        context=settings.context,
+                        args=arguments,
+                        platform=platform,
+                        network=settings.materialize_network,
+                        console=ConsoleMode.LOG_ONLY,
+                    )
+                    break
+                except GateError as error:
+                    if attempt == snapshot.retries or not retryable_fetch.search(str(error)):
+                        raise
+                    context.runner.note(
+                        f"Ubuntu snapshot fetch failed ({attempt}/{snapshot.retries}); "
+                        "retrying with the existing BuildKit cache"
+                    )
             found = docker.image_label(settings.tag, INPUT_KEY_LABEL)
             if found != identity:
                 raise GateError(
