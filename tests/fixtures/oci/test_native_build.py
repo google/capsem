@@ -15,6 +15,25 @@ from tests.fixtures.oci.test_native_inputs import oci
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def test_loaded_accepts_docker_image_without_optional_descriptor(monkeypatch, tmp_path):
+    subject, manifest, selected = oci(tmp_path / "original")
+    config = manifest["config"]["digest"]
+    metadata = {
+        "Id": config,
+        "Os": "linux",
+        "Architecture": "amd64",
+        "RootFS": {"Type": "layers", "Layers": selected["rootfs"]["diff_ids"]},
+    }
+
+    def inspect(args, **kwargs):
+        # Docker 28 can reject a template that names an omitted Descriptor.
+        assert args == ["docker", "image", "inspect", "--format", "{{json .}}", "candidate:amd64"]
+        return SimpleNamespace(returncode=0, stdout=json.dumps(metadata))
+
+    monkeypatch.setattr(native_build.image_build.subprocess, "run", inspect)
+    assert native_build.loaded("candidate:amd64", "linux/amd64", manifest, selected, subject=subject) == config
+
+
 @pytest.mark.parametrize("fault", [None, "manifest", "config", "layers"])
 def test_loaded_binds_standard_descriptor_to_original_manifest(monkeypatch, tmp_path, fault):
     subject, manifest, selected = oci(tmp_path / "original")

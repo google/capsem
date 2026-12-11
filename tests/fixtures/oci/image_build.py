@@ -90,8 +90,9 @@ def build(image, selected: str | None = None, *, base_oci_context: str | None = 
 
 def _retained_image(runtime, tag, architecture, inspect_timeout, *, config_required=True,
                     expected_manifest=None, expected_config=None):
-    fields = '{"Id":{{json .Id}},"Descriptor":{{json .Descriptor}},"Os":{{json .Os}},"Architecture":{{json .Architecture}},"RootFS":{{json .RootFS}}}'
-    found = subprocess.run([runtime, "image", "inspect", "--format", fields, tag],
+    # Classic Docker image stores can omit Descriptor entirely. Decode the full
+    # response so the template does not require that optional field.
+    found = subprocess.run([runtime, "image", "inspect", "--format", "{{json .}}", tag],
                            capture_output=True, text=True, check=False, timeout=inspect_timeout)
     if found.returncode != 0:
         raise ValueError(f"missing retained preparation image: {tag}")
