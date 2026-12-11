@@ -560,53 +560,66 @@ jobs:
     needs: [scope, fast-gate]
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
-    # Cold packaging and live KVM qualification can consume four hours before native transfers.
+    # Both source-built Linux installer architectures share this runner.
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      - &qualification_checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
 
-      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - &qualification_just
+        uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b
+      - &qualification_uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
         with:
           python-version: "3.14"
-      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
+      - &qualification_rust
+        uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
         with:
           toolchain: 1.97.1
           targets: aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu,aarch64-unknown-linux-musl,x86_64-unknown-linux-musl
-      - uses: ./.github/actions/rust-cache
+      - &qualification_rust_cache
+        uses: ./.github/actions/rust-cache
 
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+      - &qualification_pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
         with:
           version: 10.34.5
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - &qualification_node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24
 
-      - name: Select the declared tool set
+      - &qualification_select_tools
+        name: Select the declared tool set
         id: gate_tools
         run: |
           list=$(python3 build_system/scripts/ci/gate-tool-list.py --sets complete)
           echo "list=$list" >> "$GITHUB_OUTPUT"
-      - name: Install prebuilt Rust gate tools
+      - &qualification_prebuilt_tools
+        name: Install prebuilt Rust gate tools
         uses: taiki-e/install-action@07b4745e0c39a41822af610387492e3e53aa222b
         with:
           tool: ${{ steps.gate_tools.outputs.list }}
 
-      - name: Bootstrap complete install qualification host
+      - &qualification_host_bootstrap
+        name: Bootstrap complete install qualification host
         env:
           CAPSEM_SKIP_ASSET_CHECK: "1"
         run: sh bootstrap.sh --yes
 
-      - name: Prove Linux sandbox boundary
+      - &qualification_linux_sandbox
+        name: Prove Linux sandbox boundary
         run: python3 build_system/scripts/bootstrap/prepare-linux-sandbox.py --repair-hosted-runner
 
-      - name: Enable required KVM and vsock devices
+      - &qualification_vm_devices
+        name: Enable required KVM and vsock devices
         run: |
           sudo bash build_system/packaging/shared/install-vm-device-access "$USER" build_system/packaging/linux/99-capsem-vm-devices.rules
           test -c /dev/kvm
           test -c /dev/vhost-vsock
 
-      - name: Materialize locked qualification dependencies
+      - &qualification_dependencies
+        name: Materialize locked qualification dependencies
         run: |
           uv sync --project build_system --frozen
           python3 build_system/scripts/ci/run-bounded-command.py --timeout-seconds 300 -- uv sync --project sdk/python --frozen --no-install-project
@@ -615,7 +628,8 @@ jobs:
             pnpm --dir "$workspace" install --frozen-lockfile
           done
 
-      - uses: ./.github/actions/private-image-cache
+      - &qualification_private_images
+        uses: ./.github/actions/private-image-cache
         with:
           token: ${{ github.token }}
 
@@ -660,6 +674,39 @@ jobs:
           else
             uv run --project build_system --frozen capsem-gate test-glowup --slow
           fi
+
+      - name: Upload install and glow-up evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: install-glowup-evidence-${{ github.run_attempt }}
+          path: |
+            cache/target/gate-runs/
+            cache/target/tests/evidence/
+          retention-days: 7
+          if-no-files-found: ${{ steps.install_e2e.outcome == 'failure' && 'error' || 'warn' }}
+
+  test-native-images:
+    needs: [scope, fast-gate]
+    if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+    runs-on: ubuntu-24.04
+    # Keeps the original base and all six images on one runner during verification.
+    timeout-minutes: 360
+    steps:
+      - *qualification_checkout
+      - *qualification_just
+      - *qualification_uv
+      - *qualification_rust
+      - *qualification_rust_cache
+      - *qualification_pnpm
+      - *qualification_node
+      - *qualification_select_tools
+      - *qualification_prebuilt_tools
+      - *qualification_host_bootstrap
+      - *qualification_linux_sandbox
+      - *qualification_vm_devices
+      - *qualification_dependencies
+      - *qualification_private_images
 
       # The unit lane checks the CID filter, but only two live KVM guests can
       # prove a sibling cannot hold the other's listener or see its workspace.
@@ -1121,16 +1168,16 @@ jobs:
           NATIVE_TRANSFER_SETTLE_SECONDS: ${{ steps.native_transfer_limits.outputs.settle_seconds }}
         run: uv run --project build_system --frozen python build_system/scripts/ci/run-bounded-command.py --timeout-seconds "${NATIVE_TRANSFER_SETTLE_SECONDS}" -- uv run --project build_system --frozen python -m tests.fixtures.oci.native_handoff abort base --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
 
-      - name: Upload install and glow-up evidence on failure
+      - name: Upload native qualification evidence on failure
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: install-glowup-evidence-${{ github.run_attempt }}
+          name: native-image-evidence-${{ github.run_attempt }}
           path: |
             cache/target/gate-runs/
             cache/target/tests/evidence/
           retention-days: 7
-          if-no-files-found: ${{ steps.install_e2e.outcome == 'failure' && 'error' || 'warn' }}
+          if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
   # Web: build docs and marketing before pr-gate can pass
@@ -1238,7 +1285,7 @@ jobs:
   # ---------------------------------------------------------------------------
   pr-gate:
     runs-on: ubuntu-latest
-    needs: [scope, fast-gate, test-linux, test, test-install, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, docs-build, site-build, release-site-build]
     if: ${{ always() }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -1251,12 +1298,14 @@ jobs:
           TEST_LINUX_RESULT: ${{ needs.test-linux.result }}
           TEST_MACOS_RESULT: ${{ needs.test.result }}
           TEST_INSTALL_RESULT: ${{ needs.test-install.result }}
+          TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}
           DOCS_BUILD_RESULT: ${{ needs.docs-build.result }}
           SITE_BUILD_RESULT: ${{ needs.site-build.result }}
           RELEASE_SITE_BUILD_RESULT: ${{ needs.release-site-build.result }}
           TEST_LINUX_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-linux') }}
           TEST_MACOS_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test') }}
           TEST_INSTALL_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+          TEST_NATIVE_IMAGES_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           DOCS_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'docs-build') }}
           SITE_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'site-build') }}
           RELEASE_SITE_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'release-site-build') }}

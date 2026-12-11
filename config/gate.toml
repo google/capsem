@@ -2510,7 +2510,7 @@ suite_path = "tests/qualification"
 image_variable = "CAPSEM_QUALIFY_IMAGE"
 layout_variable = "CAPSEM_QUALIFY_LAYOUT"
 
-# Nonpublishing transfer evidence from existing native test-install; not a
+# Nonpublishing transfer evidence from test-native-images; not a
 # release/channel authority or a substitute for the final local source gate.
 [functional.native_images]
 module = "tests.fixtures.oci.native_handoff"

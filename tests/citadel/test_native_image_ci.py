@@ -76,7 +76,7 @@ def validate(workflow, settings):
     assert settings["module"] == "tests.fixtures.oci.native_handoff", RATIONALE
     assert set(settings["apps"]) == {image for _, _, image in CANDIDATES[2:]}, RATIONALE
     assert workflow["permissions"] == {"contents": "read", "packages": "read"}, RATIONALE
-    job = workflow["jobs"]["test-install"]
+    job = workflow["jobs"]["test-native-images"]
     assert job["runs-on"] == "ubuntu-24.04" and job["timeout-minutes"] == 360, RATIONALE
     assert "permissions" not in job and "strategy" not in job, RATIONALE
     assert settings["transfer"]["base_outer_seconds"] <= job["timeout-minutes"] * 60, RATIONALE
@@ -90,14 +90,8 @@ def validate(workflow, settings):
     configure = indexed["native_transfer_limits"]
     assert configure["run"] == UV + MODULE + " configure", RATIONALE
     assert not configure.get("if") and not configure.get("continue-on-error"), RATIONALE
-    originals = [
-        step
-        for step in steps
-        if step.get("name") in ("Run install e2e tests", "Prove live sibling VM isolation")
-    ]
-    assert len(originals) == 2 and all(
-        steps.index(step) < steps.index(builder) < steps.index(configure) for step in originals
-    ), RATIONALE
+    sibling_proof = next(step for step in steps if step.get("name") == "Prove live sibling VM isolation")
+    assert steps.index(sibling_proof) < steps.index(builder) < steps.index(configure), RATIONALE
     positions = [steps.index(configure)]
     for label, section, image in CANDIDATES:
         expected = {
@@ -263,7 +257,7 @@ def test_existing_native_job_keeps_fixed_qualification_and_nonpublishing_transfe
 def test_guard_rejects_authority_proof_or_lifetime_evasions(defect):
     original, settings = inputs()
     workflow = deepcopy(original)
-    job = workflow["jobs"]["test-install"]
+    job = workflow["jobs"]["test-native-images"]
     steps = job["steps"]
     indexed = {step.get("id"): step for step in steps if step.get("id")}
     if defect == "layout-binding":
