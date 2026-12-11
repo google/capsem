@@ -209,17 +209,6 @@ def _tests_requiring_just() -> tuple[str, ...]:
     )
 
 
-def _job_shell(job: str) -> str:
-    """The shell a job runs, without `uses:` action references."""
-    document = yaml.safe_load(job) or {}
-    definition = document
-    return "\n".join(
-        step["run"]
-        for step in definition.get("steps") or ()
-        if isinstance(step, dict) and isinstance(step.get("run"), str)
-    )
-
-
 def _selects_a_just_dependent_test(shell: str, just_tests: tuple[str, ...]) -> bool:
     """A directory argument selects everything under it; a file selects itself."""
     selected_paths = (
@@ -235,10 +224,6 @@ def _selects_a_just_dependent_test(shell: str, just_tests: tuple[str, ...]) -> b
         elif selected in just_tests:
             return True
     return False
-
-
-def _workflow_job_names(path: str) -> tuple[str, ...]:
-    return tuple(workflow_jobs(PROJECT_ROOT / path))
 
 
 def test_every_ci_job_provisions_the_tools_its_own_steps_invoke() -> None:
@@ -263,9 +248,12 @@ def test_every_ci_job_provisions_the_tools_its_own_steps_invoke() -> None:
     missing: list[str] = []
     recipes_reaching_uv = GRAPH.recipes_reaching(JUSTFILE, "uv")
     for path in PROVISIONED_WORKFLOWS:
-        for name in _workflow_job_names(path):
-            job = _workflow_job(path, name)
-            shell = _job_shell(job)
+        for name, job in workflow_jobs(PROJECT_ROOT / path).items():
+            steps = job.get("steps") or ()
+            shell = "\n".join(
+                step["run"] for step in steps if isinstance(step.get("run"), str)
+            )
+            actions = {step["uses"].partition("@")[0] for step in steps if "uses" in step}
             needs_just = bool(GRAPH.just_recipes(shell)) or _selects_a_just_dependent_test(
                 shell, just_tests
             )
@@ -279,7 +267,7 @@ def test_every_ci_job_provisions_the_tools_its_own_steps_invoke() -> None:
                 (SETUP_NODE, needs_pnpm),
                 (SETUP_UV, needs_uv),
             ):
-                if needed and required not in job:
+                if needed and required not in actions:
                     missing.append(f"{path}::{name} invokes it but never installs {required}")
 
     assert not missing, "CI jobs missing tool provisioning:\n" + "\n".join(missing)
