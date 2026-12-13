@@ -13,6 +13,7 @@ export {
 export {creationDeadlineMs} from './readiness.js';
 export {Requests, type RequestListOptions} from './requests.js';
 export {Credentials} from './credentials.js';
+export {CredentialHttpBindingSchema} from './validation/CredentialHttpBinding.js';
 export {Connections, CredentialGrants} from './connections.js';
 export {VM} from './vm.js';
 export {

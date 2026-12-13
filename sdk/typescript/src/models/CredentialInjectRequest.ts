@@ -1,10 +1,11 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
-import type { CredentialInjectProvider } from "./CredentialInjectProvider.js";
+import type { CredentialHttpBinding } from "./CredentialHttpBinding.js";
 import type { CredentialStorage } from "./CredentialStorage.js";
 
 export interface CredentialInjectRequest {
-  "provider": CredentialInjectProvider;
+  "binding": CredentialHttpBinding;
+  "binding_id"?: string | null;
   "storage"?: CredentialStorage;
   "value": string;
 }

@@ -1,5 +1,23 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
+export {TransactionStateSchema} from "./TransactionState.js";
+export {TriageResponseSchema} from "./TriageResponse.js";
+export {UpdateActionResponseSchema} from "./UpdateActionResponse.js";
+export {UpdateActionStatusSchema} from "./UpdateActionStatus.js";
+export {UpdateApplyRequestSchema} from "./UpdateApplyRequest.js";
+export {UpdateCheckRequestSchema} from "./UpdateCheckRequest.js";
+export {UpdateCommandPlanSchema} from "./UpdateCommandPlan.js";
+export {UpdateCompatibilityStateSchema} from "./UpdateCompatibilityState.js";
+export {UpdateStatusResponseSchema} from "./UpdateStatusResponse.js";
+export {UpdateTrackStateSchema} from "./UpdateTrackState.js";
+export {UpdateTrackStatusSchema} from "./UpdateTrackStatus.js";
+export {UploadResponseSchema} from "./UploadResponse.js";
+export {ValidationStatusSchema} from "./ValidationStatus.js";
+export {ValueSchema} from "./Value.js";
+export {VmActionSchema} from "./VmAction.js";
+export {VmActionResponseSchema} from "./VmActionResponse.js";
+export {VmAiInfoSchema} from "./VmAiInfo.js";
+export {VmFilesInfoSchema} from "./VmFilesInfo.js";
 export {VmLifecycleIntentSchema} from "./VmLifecycleIntent.js";
 export {VmLifecycleSelectionSchema} from "./VmLifecycleSelection.js";
 export {VmLifecycleStateSchema} from "./VmLifecycleState.js";
