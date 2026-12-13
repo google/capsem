@@ -11,11 +11,8 @@ a third shape, beside `ddl.rs`'s and the old build's. The discarded result is
 the whole problem: a real failure (a locked database, a corrupt file) was
 indistinguishable from "the column is already there".
 
-`session.db` is declared in `schema/ddl.rs`. The writer has one separately
-tested transition for the fingerprint of the published v0.7.2 ledger. It
-rebuilds two tables from that canonical declaration in one transaction, after
-verifying the archive under the writer lock. This guard names its single
-rename statement exactly. Other incompatible schemas fail validation.
+`session.db` is declared in `schema/ddl.rs`. The writer validates existing
+schemas and refuses incompatible ledgers.
 
 `schema/network_types.rs` was the last one, and for a while it was carved out
 of this guard: its `ALTER TABLE ... RENAME TO` was the first half of a
@@ -28,8 +25,7 @@ ids came out looking untouched. Three security ledgers rewritten on open, by
 the writer, on its own initiative. The whole value of those tables is that
 nobody edited them.
 
-Both `RENAME TO` and `ADD COLUMN` outside the v0.7.2 statement are violations,
-and the adversarial cases below prove both.
+Both `RENAME TO` and `ADD COLUMN` are violations, as the cases below verify.
 Detection survived the burn -- `security_event_types::assert_current` runs the
 same `sql.contains(...)` test the rebuild used to trigger on, and fails naming
 the table instead of rewriting it.
@@ -47,16 +43,11 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = PROJECT_ROOT / "crates/capsem-logger/src/schema.rs"
 SCHEMA_DIR = PROJECT_ROOT / "crates/capsem-logger/src/schema"
-V072_TRANSITION = SCHEMA_DIR / "v072.rs"
-V072_RENAME = '"ALTER TABLE main.{table} RENAME TO {previous};'
-
 NO_SESSION_ALTER_RATIONALE = """\
 The session ledger's schema is declared once, in schema/ddl.rs.
 
 `ALTER TABLE` in the session schema means a second place decides what a table
-looks like. The v0.7.2 transition preserves history across the supported
-installed upgrade using the canonical DDL. All other schema rewrites fail
-this check.
+looks like. All schema rewrites fail this check.
 
 Any form counts. `RENAME TO` is how the last one was written: it renamed three
 security ledgers out of the way, rebuilt them, copied the rows back and reset
@@ -111,13 +102,10 @@ def test_the_session_schema_exists() -> None:
     )
 
 
-def test_session_schema_changes_are_scoped_to_the_released_transition() -> None:
+def test_session_schema_has_no_alter_table_statements() -> None:
     violations: list[str] = []
     for source in session_schema_sources():
         text = source.read_text()
-        if source == V072_TRANSITION:
-            assert sum(line.strip() == V072_RENAME for line in text.splitlines()) == 1
-            text = text.replace(V072_RENAME, "", 1)
         violations.extend(
             alter_table_violations(
                 str(source.relative_to(PROJECT_ROOT)), text
