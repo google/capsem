@@ -93,7 +93,7 @@ symbols = [
 # session through today's writer:
 #   cargo test -p capsem-logger --test roundtrip -- --ignored regenerate_session_fixture
 # then update these digests in the same commit.
-sha256 = "a61935aaceb226a74b386ea877c0fcd0da26e5da1b0183f24ab01b97e591f94b"
+sha256 = "1821542d3297adcf296ce185aae056d54190952a873dd46680ea79db1c27f47a"
 regenerator = "crates/capsem-logger/tests/roundtrip/fixture_regen.rs"
 
 # The ledger's bodies live in the selected generation beside it. The index in
