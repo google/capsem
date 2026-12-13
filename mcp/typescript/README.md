@@ -62,6 +62,11 @@ fork for the supplied running sandbox and owner generation.
 Both return a request receipt for operator review. Keep the same request ID
 when retrying the same proposal.
 
+`capsem_request_credential` takes the running sandbox ID and the binding ID
+from operator registration. It returns the pending review or the approved
+opaque reference with its HTTPS origin and request placement. Repeat with
+the same IDs to retrieve the reference after the sandbox applies approval.
+
 Use `capsem_skill_list`, `capsem_skill_search`, `capsem_rule_list` and
 `capsem_rule_search` to browse the configured catalogs with delegated
 discovery access. Pass the returned catalog snapshot and entry version to

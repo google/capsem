@@ -1,4 +1,4 @@
-import {EnvironmentDraftSchema, type Hypervisor} from '@capsem/sdk';
+import {CredentialHttpBindingSchema, EnvironmentDraftSchema, type Hypervisor} from '@capsem/sdk';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
 import {toolCall} from './results.js';
@@ -11,6 +11,27 @@ const proposal = {
 
 /** Saved blueprints and proposals use the caller's existing gateway scope. */
 export function registerEnvironmentTools(server: McpServer, hypervisor: Hypervisor): void {
+  server.registerTool('capsem_list_credentials', {
+    description: 'List credential binding IDs, HTTPS origins, and placements already authorized for this running sandbox.',
+    inputSchema: z.strictObject({session_id: z.uuid()}),
+  }, ({session_id}, extra) => toolCall(() =>
+    hypervisor.credentials.listForVm(session_id, {signal: extra.signal})));
+
+  server.registerTool('capsem_request_credential', {
+    description: 'Request a credential using a registered binding ID or an exact HTTPS origin and request placement. Repeat the request to check the same sandbox review or retrieve the approved reference.',
+    inputSchema: z.strictObject({
+      session_id: z.uuid(),
+      binding_id: z.uuid().optional(),
+      binding: CredentialHttpBindingSchema.optional(),
+    }),
+  }, ({session_id, binding_id, binding}, extra) => toolCall(() => {
+    const selected = binding_id ?? binding;
+    if (selected === undefined || (binding_id !== undefined && binding !== undefined)) {
+      throw new TypeError('Select either a credential binding ID or an exact HTTPS binding.');
+    }
+    return hypervisor.credentials.requestAccess(session_id, selected, {signal: extra.signal});
+  }));
+
   server.registerTool('capsem_environment_list', {
     description: 'List saved environments visible to this caller. Follow next_cursor to continue a search.',
     inputSchema: z.strictObject({

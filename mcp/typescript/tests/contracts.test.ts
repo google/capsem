@@ -16,12 +16,18 @@ describe('contracts', () => {
   const environmentId = '00000000-0000-4000-8000-000000000002';
   const revisionId = '00000000-0000-4000-8000-000000000003';
   const requestId = '00000000-0000-4000-8000-000000000004';
+  const bindingId = '00000000-0000-4000-8000-000000000005';
   const specification = {name: 'review-workspace', variables: {EDITOR: 'vim'}};
   const receipt = {
     request_id: requestId, environment_id: environmentId, decision: 'pending',
     application: 'pending', observed_revision: 'abc123451234', result: null,
   };
   const vmMcps = `/vms/${vmId}/mcps`;
+  const credentialInventory = `/vms/${vmId}/credentials`;
+  const credentialRequest = `/vms/${vmId}/credentials/request`;
+  const bindings = [{binding_id: bindingId, binding: {
+    origin: 'https://review.example.test', placement: {kind: 'header', name: 'authorization'},
+  }}];
   const scope = {vm_id: vmId, owner_generation: vmId};
   const catalog = {reference: 'registry.example.test/mcps:stable', digest: `sha256:${'a'.repeat(64)}`, snapshot: 'fixture-snapshot'};
   const metadata = {
@@ -55,6 +61,8 @@ describe('contracts', () => {
         },
         '/environments/create': receipt,
         [`/environments/${environmentId}/changes`]: receipt,
+        [credentialRequest]: {kind: 'review', request: receipt},
+        [credentialInventory]: {bindings},
         '/skills/list': {catalog, skills: [metadata], next_cursor: 'fixture-cursor'},
         '/skills/review/info': {metadata, selection, files: skillFiles},
         '/rules/list': {catalog, rules: [{metadata, kind: 'access'}], next_cursor: 'fixture-cursor'},
@@ -126,6 +134,34 @@ describe('contracts', () => {
       }},
     ]) expect((await client.callTool(call)).isError).toBe(true);
     expect(requests).toEqual([]);
+  });
+
+  it('requests credential access for the exact sandbox and returns the review receipt', async () => {
+    const result = await client.callTool({
+      name: 'capsem_request_credential', arguments: {session_id: vmId, binding_id: bindingId},
+    });
+    expect(result.structuredContent).toEqual({kind: 'review', request: receipt});
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({method: 'POST', url: credentialRequest, bearer: authorization()});
+    expect(JSON.parse(requests[0]!.body.toString())).toEqual({binding_id: bindingId});
+  });
+
+  it('lists only the requested sandbox inventory through delegated access', async () => {
+    const result = await client.callTool({name: 'capsem_list_credentials', arguments: {session_id: vmId}});
+    expect(result.structuredContent).toEqual({bindings});
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({method: 'GET', url: credentialInventory, bearer: authorization()});
+  });
+
+  it('requests a credential by HTTPS origin and placement without requiring a binding ID', async () => {
+    const binding = bindings[0]!.binding;
+    const result = await client.callTool({
+      name: 'capsem_request_credential', arguments: {session_id: vmId, binding},
+    });
+    expect(result.structuredContent).toEqual({kind: 'review', request: receipt});
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({method: 'POST', url: credentialRequest, bearer: authorization()});
+    expect(JSON.parse(requests[0]!.body.toString())).toEqual({binding});
   });
 
   it('refuses the retired unscoped tool without issuing a gateway request', async () => {
