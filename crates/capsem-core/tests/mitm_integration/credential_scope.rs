@@ -156,7 +156,7 @@ async fn approved_credential_reaches_only_its_bound_field_over_verified_tls() {
         .iter()
         .all(|event| !event.request_headers.as_deref().unwrap_or("").contains(SECRET)));
     let ledger = rusqlite::Connection::open(db.path()).unwrap();
-    let injections: u64 = ledger.query_row(
+    let injections: i64 = ledger.query_row(
         "SELECT count(*) FROM substitution_events WHERE substitution_ref = ?1 AND outcome = 'injected' AND algorithm = 'random'",
         [&reference],
         |row| row.get(0),
