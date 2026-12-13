@@ -86,7 +86,7 @@ approved = [
 ]
 
 [http]
-count = 140
+count = 147
 approved = [
   # Exact revision and generation-qualified wait planning for approved 0.7.3 scope.
   "GET /environments/{id}/revisions/{revision_id}/readiness",
