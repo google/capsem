@@ -69,8 +69,6 @@ const MAX_QUEUE_SIZE: usize = 100_000;
 /// Events written between two checks of the shutdown signal.
 const EMIT_CHUNK: usize = 1_000;
 
-/// Largest `.env` the credential broker will read.
-
 /// The one place a listed entry becomes a ledger `kind`. A symlink is a
 /// symlink, never the thing it points at.
 fn kind_of(entry: &ContainedEntry) -> FileKind {
