@@ -1,9 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .logs_response import LogsResponse
-from .managed_session_claim_request import ManagedSessionClaimRequest
-from .managed_session_claim_response import ManagedSessionClaimResponse
+from .image_evidence_kind import ImageEvidenceKind
+from .image_info import ImageInfo
+from .image_interface import ImageInterface
+from .image_inventory_response import ImageInventoryResponse
 
 __all__ = [
-    'LogsResponse', 'ManagedSessionClaimRequest', 'ManagedSessionClaimResponse',
+    'ImageEvidenceKind', 'ImageInfo', 'ImageInterface', 'ImageInventoryResponse',
 ]

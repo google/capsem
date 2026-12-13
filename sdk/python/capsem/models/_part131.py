@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .security_ask_decision import SecurityAskDecision
-from .security_ask_list_response import SecurityAskListResponse
-from .security_ask_request import SecurityAskRequest
+from .request_decision_details import RequestDecisionDetails
+from .request_detail_response import RequestDetailResponse
+from .request_kind import RequestKind
 
 __all__ = [
-    'SecurityAskDecision', 'SecurityAskListResponse', 'SecurityAskRequest',
+    'RequestDecisionDetails', 'RequestDetailResponse', 'RequestKind',
 ]

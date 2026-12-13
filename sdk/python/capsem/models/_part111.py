@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_configuration__pii_filter_options_options import (
-    PluginConfiguration_PiiFilterOptionsOptions,
+from .plugin_configuration__dummy_post_allow_options_mode import (
+    PluginConfiguration_DummyPostAllowOptionsMode,
 )
 
 __all__ = [
-    'PluginConfiguration_PiiFilterOptionsOptions',
+    'PluginConfiguration_DummyPostAllowOptionsMode',
 ]

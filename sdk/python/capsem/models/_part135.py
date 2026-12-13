@@ -1,10 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .skill_catalog_list_response import SkillCatalogListResponse
-from .slow_op_event import SlowOpEvent
-from .stop_proxy_response import StopProxyResponse
-from .stop_response import StopResponse
+from .revoke_session_grant_response import RevokeSessionGrantResponse
+from .revoked_credential_authority import RevokedCredentialAuthority
+from .rule_catalog_definition import RuleCatalogDefinition
 
 __all__ = [
-    'SkillCatalogListResponse', 'SlowOpEvent', 'StopProxyResponse', 'StopResponse',
+    'RevokeSessionGrantResponse', 'RevokedCredentialAuthority', 'RuleCatalogDefinition',
 ]

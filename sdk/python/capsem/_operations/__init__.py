@@ -8,6 +8,7 @@ from .attach_network_member import attach_network_member as attach_network_membe
 from .authorize_google_connection import (
     authorize_google_connection as authorize_google_connection,
 )
+from .begin_credential_login import begin_credential_login as begin_credential_login
 from .call_vm_mcp_tool import call_vm_mcp_tool as call_vm_mcp_tool
 from .cancel_connection_authorization import (
     cancel_connection_authorization as cancel_connection_authorization,
@@ -45,6 +46,9 @@ from .get_connection import get_connection as get_connection
 from .get_connection_authorization import (
     get_connection_authorization as get_connection_authorization,
 )
+from .get_credential_login_status import (
+    get_credential_login_status as get_credential_login_status,
+)
 from .get_environment_info import get_environment_info as get_environment_info
 from .get_environment_readiness import (
     get_environment_readiness as get_environment_readiness,
@@ -79,6 +83,7 @@ from .list_catalog_mcps import list_catalog_mcps as list_catalog_mcps
 from .list_catalog_rules import list_catalog_rules as list_catalog_rules
 from .list_catalog_skills import list_catalog_skills as list_catalog_skills
 from .list_connections import list_connections as list_connections
+from .list_credentials import list_credentials as list_credentials
 from .list_environment_plugins import (
     list_environment_plugins as list_environment_plugins,
 )
@@ -98,6 +103,7 @@ from .list_security_asks import list_security_asks as list_security_asks
 from .list_session_credential_grants import (
     list_session_credential_grants as list_session_credential_grants,
 )
+from .list_vm_credentials import list_vm_credentials as list_vm_credentials
 from .list_vm_exposures import list_vm_exposures as list_vm_exposures
 from .list_vm_files import list_vm_files as list_vm_files
 from .list_vm_mcp_tools import list_vm_mcp_tools as list_vm_mcp_tools
@@ -110,17 +116,22 @@ from .promote_environment import promote_environment as promote_environment
 from .pull_image import pull_image as pull_image
 from .purge_vms import purge_vms as purge_vms
 from .refresh_vm_mcp_server import refresh_vm_mcp_server as refresh_vm_mcp_server
+from .request_credential_access import (
+    request_credential_access as request_credential_access,
+)
 from .resolve_request import resolve_request as resolve_request
 from .resolve_security_ask import resolve_security_ask as resolve_security_ask
 from .restart_hypervisor import restart_hypervisor as restart_hypervisor
 from .resume_vm import resume_vm as resume_vm
 from .revoke_agent_access import revoke_agent_access as revoke_agent_access
+from .revoke_credential import revoke_credential as revoke_credential
 from .revoke_session_credential_grant import (
     revoke_session_credential_grant as revoke_session_credential_grant,
 )
 from .revoke_vm_preview_sessions import (
     revoke_vm_preview_sessions as revoke_vm_preview_sessions,
 )
+from .rotate_credential import rotate_credential as rotate_credential
 from .run_vm import run_vm as run_vm
 from .start_vm import start_vm as start_vm
 from .stop_proxy import stop_proxy as stop_proxy

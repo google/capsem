@@ -1,10 +1,11 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .image_package_inventory import ImagePackageInventory
-from .image_pull_request import ImagePullRequest
-from .image_pull_response import ImagePullResponse
-from .image_surface import ImageSurface
+from .exposure_target import ExposureTarget
+from .file_action_count import FileActionCount
+from .file_entry_type import FileEntryType
+from .file_event import FileEvent
+from .file_event_action import FileEventAction
 
 __all__ = [
-    'ImagePackageInventory', 'ImagePullRequest', 'ImagePullResponse', 'ImageSurface',
+    'ExposureTarget', 'FileActionCount', 'FileEntryType', 'FileEvent', 'FileEventAction',
 ]

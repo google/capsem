@@ -2,8 +2,8 @@
 
 from .create_proxy_response import CreateProxyResponse
 from .create_session_grant_request import CreateSessionGrantRequest
-from .credential_error_code import CredentialErrorCode
+from .credential_access_request import CredentialAccessRequest
 
 __all__ = [
-    'CreateProxyResponse', 'CreateSessionGrantRequest', 'CredentialErrorCode',
+    'CreateProxyResponse', 'CreateSessionGrantRequest', 'CredentialAccessRequest',
 ]

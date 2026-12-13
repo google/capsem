@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .mcp_catalog_detail_response import McpCatalogDetailResponse
-from .mcp_catalog_kind import McpCatalogKind
-from .mcp_catalog_list_response import McpCatalogListResponse
+from .interaction_tool_call_kind import InteractionToolCallKind
+from .interaction_tool_result import InteractionToolResult
+from .interaction_tool_result_kind import InteractionToolResultKind
 
 __all__ = [
-    'McpCatalogDetailResponse', 'McpCatalogKind', 'McpCatalogListResponse',
+    'InteractionToolCallKind', 'InteractionToolResult', 'InteractionToolResultKind',
 ]

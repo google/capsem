@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .credential_event import CredentialEvent
-from .credential_event_type import CredentialEventType
-from .credential_inject_provider import CredentialInjectProvider
+from .credential_access_response import CredentialAccessResponse
+from .credential_access_response_granted import CredentialAccessResponseGranted
 
 __all__ = [
-    'CredentialEvent', 'CredentialEventType', 'CredentialInjectProvider',
+    'CredentialAccessResponse', 'CredentialAccessResponseGranted',
 ]

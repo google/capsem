@@ -1,8 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_saved_setting_change import EnvironmentSavedSettingChange
-from .environment_secret_binding import EnvironmentSecretBinding
+from .environment_rules__environment_catalog_pin__environment_detection_rule_custom_value import (
+    EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue,
+)
 
 __all__ = [
-    'EnvironmentSavedSettingChange', 'EnvironmentSecretBinding',
+    'EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue',
 ]

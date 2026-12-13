@@ -1,8 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_effective_access_rule import EnvironmentEffectiveAccessRule
-from .environment_effective_detection_rule import EnvironmentEffectiveDetectionRule
+from .environment_catalog_selections__environment_catalog_pin import (
+    EnvironmentCatalogSelections_EnvironmentCatalogPin,
+)
 
 __all__ = [
-    'EnvironmentEffectiveAccessRule', 'EnvironmentEffectiveDetectionRule',
+    'EnvironmentCatalogSelections_EnvironmentCatalogPin',
 ]

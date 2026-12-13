@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import ConfigDict, StrictBool, StrictStr
 
+from .credential_binding_metadata import CredentialBindingMetadata
 from .environment_review_content import EnvironmentReviewContent
 from .environment_sandbox_target import EnvironmentSandboxTarget
 from .model_base import Model
@@ -17,6 +18,7 @@ class RequestDetailResponse(Model):
     model_config = ConfigDict(strict=True, populate_by_name=True, extra="forbid")
     applications: list[RequestTargetApplication] | None = None
     base: EnvironmentReviewContent | None = None
+    credential_registration: CredentialBindingMetadata | None = None
     disposition: RequestDecisionDetails | None = None
     observed_revision: StrictStr
     proposed: EnvironmentReviewContent

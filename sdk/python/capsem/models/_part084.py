@@ -1,9 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .interaction_body import InteractionBody
-from .interaction_content import InteractionContent
-from .interaction_message import InteractionMessage
+from .history_details import HistoryDetails
+from .history_entry import HistoryEntry
+from .history_layer import HistoryLayer
+from .history_layer_filter import HistoryLayerFilter
 
 __all__ = [
-    'InteractionBody', 'InteractionContent', 'InteractionMessage',
+    'HistoryDetails', 'HistoryEntry', 'HistoryLayer', 'HistoryLayerFilter',
 ]

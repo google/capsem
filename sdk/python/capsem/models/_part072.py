@@ -1,10 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .event_bodies_response import EventBodiesResponse
-from .event_body import EventBody
-from .exec_history_details import ExecHistoryDetails
-from .exec_output import ExecOutput
+from .environment_specification__environment_image_selection__environment_repository_selection__environment_catalog_selection__environment_mcp_catalog_input_image import (
+    EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage,
+)
 
 __all__ = [
-    'EventBodiesResponse', 'EventBody', 'ExecHistoryDetails', 'ExecOutput',
+    'EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputImage',
 ]

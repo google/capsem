@@ -1,8 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .mcp_catalog_definition_remote import McpCatalogDefinitionRemote
-from .mcp_catalog_definition_sandbox import McpCatalogDefinitionSandbox
+from .interaction_request_kind import InteractionRequestKind
+from .interaction_role import InteractionRole
+from .interaction_tool_call import InteractionToolCall
 
 __all__ = [
-    'McpCatalogDefinitionRemote', 'McpCatalogDefinitionSandbox',
+    'InteractionRequestKind', 'InteractionRole', 'InteractionToolCall',
 ]

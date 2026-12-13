@@ -1,10 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .raw_content import RawContent
-from .raw_content_kind import RawContentKind
-from .raw_content_reason import RawContentReason
-from .registry_access import RegistryAccess
+from .plugin_configuration__secret_exfiltration_options_mode import (
+    PluginConfiguration_SecretExfiltrationOptionsMode,
+)
 
 __all__ = [
-    'RawContent', 'RawContentKind', 'RawContentReason', 'RegistryAccess',
+    'PluginConfiguration_SecretExfiltrationOptionsMode',
 ]

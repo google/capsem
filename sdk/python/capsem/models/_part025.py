@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_catalog_selections__environment_catalog_pin import (
-    EnvironmentCatalogSelections_EnvironmentCatalogPin,
-)
+from .environment_apply_intent import EnvironmentApplyIntent
+from .environment_apply_preview_request import EnvironmentApplyPreviewRequest
 
 __all__ = [
-    'EnvironmentCatalogSelections_EnvironmentCatalogPin',
+    'EnvironmentApplyIntent', 'EnvironmentApplyPreviewRequest',
 ]

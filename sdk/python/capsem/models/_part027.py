@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_catalog_selections__environment_catalog_selection import (
-    EnvironmentCatalogSelections_EnvironmentCatalogSelection,
-)
+from .environment_apply_response import EnvironmentApplyResponse
+from .environment_apply_target import EnvironmentApplyTarget
 
 __all__ = [
-    'EnvironmentCatalogSelections_EnvironmentCatalogSelection',
+    'EnvironmentApplyResponse', 'EnvironmentApplyTarget',
 ]

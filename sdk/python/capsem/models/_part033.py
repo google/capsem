@@ -1,8 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_image_update_constraint import EnvironmentImageUpdateConstraint
-from .environment_image_update_policy import EnvironmentImageUpdatePolicy
+from .environment_catalog_selections__environment_catalog_selection import (
+    EnvironmentCatalogSelections_EnvironmentCatalogSelection,
+)
 
 __all__ = [
-    'EnvironmentImageUpdateConstraint', 'EnvironmentImageUpdatePolicy',
+    'EnvironmentCatalogSelections_EnvironmentCatalogSelection',
 ]

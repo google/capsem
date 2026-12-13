@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_identity import EnvironmentIdentity
-from .environment_image import EnvironmentImage
-from .environment_image_update_action import EnvironmentImageUpdateAction
+from .environment_catalog_selections__environment_catalog_pin_selected_item import (
+    EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem,
+)
 
 __all__ = [
-    'EnvironmentIdentity', 'EnvironmentImage', 'EnvironmentImageUpdateAction',
+    'EnvironmentCatalogSelections_EnvironmentCatalogPinSelectedItem',
 ]

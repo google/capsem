@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .vm_status_response import VmStatusResponse
-from .vm_summary import VmSummary
-from .widget import Widget
+from .update_apply_request import UpdateApplyRequest
+from .update_check_request import UpdateCheckRequest
+from .update_command_plan import UpdateCommandPlan
 
 __all__ = [
-    'VmStatusResponse', 'VmSummary', 'Widget',
+    'UpdateApplyRequest', 'UpdateCheckRequest', 'UpdateCommandPlan',
 ]

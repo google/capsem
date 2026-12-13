@@ -1,8 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_revision_reference import EnvironmentRevisionReference
-from .environment_revision_summary import EnvironmentRevisionSummary
+from .environment_plugin_direction_state import EnvironmentPluginDirectionState
+from .environment_plugin_entry import EnvironmentPluginEntry
 
 __all__ = [
-    'EnvironmentRevisionReference', 'EnvironmentRevisionSummary',
+    'EnvironmentPluginDirectionState', 'EnvironmentPluginEntry',
 ]

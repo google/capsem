@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .interaction_request_kind import InteractionRequestKind
-from .interaction_role import InteractionRole
-from .interaction_tool_call import InteractionToolCall
+from .http_credential_placement import HttpCredentialPlacement
+from .http_credential_placement_header import HttpCredentialPlacementHeader
 
 __all__ = [
-    'InteractionRequestKind', 'InteractionRole', 'InteractionToolCall',
+    'HttpCredentialPlacement', 'HttpCredentialPlacementHeader',
 ]

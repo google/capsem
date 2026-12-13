@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_specification__environment_image_selection__environment_repository_selection__environment_catalog_selection__environment_mcp_catalog_input_repositories_item import (
-    EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem,
-)
+from .environment_sandbox_target import EnvironmentSandboxTarget
+from .environment_saved_change_timing import EnvironmentSavedChangeTiming
+from .environment_saved_diff import EnvironmentSavedDiff
 
 __all__ = [
-    'EnvironmentSpecification_EnvironmentImageSelection_EnvironmentRepositorySelection_EnvironmentCatalogSelection_EnvironmentMcpCatalogInputRepositoriesItem',
+    'EnvironmentSandboxTarget', 'EnvironmentSavedChangeTiming', 'EnvironmentSavedDiff',
 ]

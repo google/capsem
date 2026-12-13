@@ -1,9 +1,12 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_stage import PluginStage
-from .preview_session_response import PreviewSessionResponse
-from .preview_sessions_revoked_response import PreviewSessionsRevokedResponse
+from .plugin_configuration__pii_filter_options import (
+    PluginConfiguration_PiiFilterOptions,
+)
+from .plugin_configuration__pii_filter_options_mode import (
+    PluginConfiguration_PiiFilterOptionsMode,
+)
 
 __all__ = [
-    'PluginStage', 'PreviewSessionResponse', 'PreviewSessionsRevokedResponse',
+    'PluginConfiguration_PiiFilterOptions', 'PluginConfiguration_PiiFilterOptionsMode',
 ]

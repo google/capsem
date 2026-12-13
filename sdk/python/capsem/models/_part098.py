@@ -1,10 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .network_log_event import NetworkLogEvent
-from .network_logs_response import NetworkLogsResponse
-from .network_member_info import NetworkMemberInfo
-from .network_member_state import NetworkMemberState
+from .managed_session_close_request import ManagedSessionCloseRequest
+from .managed_session_close_response import ManagedSessionCloseResponse
 
 __all__ = [
-    'NetworkLogEvent', 'NetworkLogsResponse', 'NetworkMemberInfo', 'NetworkMemberState',
+    'ManagedSessionCloseRequest', 'ManagedSessionCloseResponse',
 ]

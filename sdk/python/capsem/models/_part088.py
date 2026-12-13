@@ -1,10 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .json_content import JsonContent
-from .json_content_kind import JsonContentKind
-from .list_response import ListResponse
-from .local_credential_authority import LocalCredentialAuthority
+from .image_cache_state import ImageCacheState
+from .image_download_phase import ImageDownloadPhase
+from .image_download_progress import ImageDownloadProgress
+from .image_evidence import ImageEvidence
 
 __all__ = [
-    'JsonContent', 'JsonContentKind', 'ListResponse', 'LocalCredentialAuthority',
+    'ImageCacheState', 'ImageDownloadPhase', 'ImageDownloadProgress', 'ImageEvidence',
 ]

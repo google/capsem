@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_mcps__environment_catalog_selection__environment_mcp_catalog_input import (
-    EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput,
-)
+from .environment_list_summary import EnvironmentListSummary
+from .environment_mcp_definition import EnvironmentMcpDefinition
 
 __all__ = [
-    'EnvironmentMcps_EnvironmentCatalogSelection_EnvironmentMcpCatalogInput',
+    'EnvironmentListSummary', 'EnvironmentMcpDefinition',
 ]

@@ -1,10 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .storage_diagnostics import StorageDiagnostics
-from .stream_control import StreamControl
-from .stream_control_close_stdin import StreamControlCloseStdin
-from .stream_control_focus import StreamControlFocus
+from .rule_catalog_definition_access import RuleCatalogDefinitionAccess
+from .rule_catalog_definition_detection import RuleCatalogDefinitionDetection
 
 __all__ = [
-    'StorageDiagnostics', 'StreamControl', 'StreamControlCloseStdin', 'StreamControlFocus',
+    'RuleCatalogDefinitionAccess', 'RuleCatalogDefinitionDetection',
 ]

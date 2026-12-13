@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .enrollment_kind import EnrollmentKind
-from .environment_access_rule import EnvironmentAccessRule
-from .environment_apply_intent import EnvironmentApplyIntent
+from .credential_event_type import CredentialEventType
+from .credential_http_binding import CredentialHttpBinding
+from .credential_inject_request import CredentialInjectRequest
 
 __all__ = [
-    'EnrollmentKind', 'EnvironmentAccessRule', 'EnvironmentApplyIntent',
+    'CredentialEventType', 'CredentialHttpBinding', 'CredentialInjectRequest',
 ]

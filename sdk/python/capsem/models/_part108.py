@@ -1,9 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_configuration__log_sanitizer_options import (
-    PluginConfiguration_LogSanitizerOptions,
+from .pii_filter_configuration import PiiFilterConfiguration
+from .plugin_configuration__credential_broker_options import (
+    PluginConfiguration_CredentialBrokerOptions,
 )
 
 __all__ = [
-    'PluginConfiguration_LogSanitizerOptions',
+    'PiiFilterConfiguration', 'PluginConfiguration_CredentialBrokerOptions',
 ]

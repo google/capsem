@@ -1,10 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .plugin_detail_capability import PluginDetailCapability
-from .plugin_direction import PluginDirection
-from .plugin_event_family import PluginEventFamily
-from .plugin_id import PluginId
+from .plugin_configuration__log_sanitizer_options_options import (
+    PluginConfiguration_LogSanitizerOptionsOptions,
+)
 
 __all__ = [
-    'PluginDetailCapability', 'PluginDirection', 'PluginEventFamily', 'PluginId',
+    'PluginConfiguration_LogSanitizerOptionsOptions',
 ]

@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_sandbox_target import EnvironmentSandboxTarget
-from .environment_saved_change_timing import EnvironmentSavedChangeTiming
-from .environment_saved_diff import EnvironmentSavedDiff
+from .environment_rules__environment_catalog_pin__environment_detection_rule import (
+    EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule,
+)
 
 __all__ = [
-    'EnvironmentSandboxTarget', 'EnvironmentSavedChangeTiming', 'EnvironmentSavedDiff',
+    'EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRule',
 ]

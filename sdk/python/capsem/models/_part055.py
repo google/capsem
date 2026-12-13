@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_rules__environment_catalog_pin__environment_detection_rule_custom_value import (
-    EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue,
-)
+from .environment_revision_detail_response import EnvironmentRevisionDetailResponse
+from .environment_revision_list_response import EnvironmentRevisionListResponse
 
 __all__ = [
-    'EnvironmentRules_EnvironmentCatalogPin_EnvironmentDetectionRuleCustomValue',
+    'EnvironmentRevisionDetailResponse', 'EnvironmentRevisionListResponse',
 ]

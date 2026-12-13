@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from textwrap import wrap
 
 IMPORT_WIDTH = 100
-INVENTORY_WIDTH = 120
+INVENTORY_WIDTH = 128
 
 
 def _natural_key(name: str) -> tuple[str | int, ...]:

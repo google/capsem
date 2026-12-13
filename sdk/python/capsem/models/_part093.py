@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .managed_session_state import ManagedSessionState
-from .material_class import MaterialClass
-from .mcp_catalog_definition import McpCatalogDefinition
+from .interaction_message_kind import InteractionMessageKind
+from .interaction_report import InteractionReport
+from .interaction_request import InteractionRequest
 
 __all__ = [
-    'ManagedSessionState', 'MaterialClass', 'McpCatalogDefinition',
+    'InteractionMessageKind', 'InteractionReport', 'InteractionRequest',
 ]

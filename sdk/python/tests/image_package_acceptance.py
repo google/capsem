@@ -92,7 +92,11 @@ def main() -> None:
     assert "editable" not in (distribution.read_text("direct_url.json") or "").lower()
 
     pin = "registry.example/code@sha256:" + "a" * 64
-    secret, reference = "fixture-injected-secret", "credential:blake3:" + "c" * 64
+    secret, reference = "fixture-injected-secret", "credential:http:" + "c" * 64
+    binding_id = "00000000-0000-4000-8000-000000000002"
+    binding = models.CredentialHttpBinding.model_validate({
+        "origin": "https://tickets.example", "placement": {"kind": "header", "name": "authorization"},
+    })
     received = []
     restore_entered = threading.Event()
     provision = {
@@ -136,7 +140,7 @@ def main() -> None:
 
         def do_POST(self) -> None:
             if self.path == "/credentials/inject":
-                self.reply({"credential_ref": reference})
+                self.reply({"credential_ref": reference, "binding_id": binding_id})
                 return
             if self.path in {"/vms/restore-vm/start", "/vms/restore-vm/resume"}:
                 self.reply(provision)
@@ -179,15 +183,12 @@ def main() -> None:
             assert result.resolved == pin
             await hv.images.pull("code")
             for storage in ("memory", "file"):
-                injected = await hv.credentials.inject("openai", secret, storage=storage)
-                assert injected.credential_ref == reference and injected.storage == storage
+                injected = await hv.credentials.inject(binding, secret, storage=storage)
+                assert (injected.credential_ref, injected.storage, injected.binding_id) == (reference, storage, binding_id)
                 assert secret not in repr(injected)
-            private = models.CredentialInjectRequest(
-                provider=models.CredentialInjectProvider.OPENAI, value=secret
-            )
-            assert secret not in repr(private)
+            assert secret not in repr(models.CredentialInjectRequest(binding=binding, value=secret))
             try:
-                models.CredentialInjectRequest.model_validate({"provider": secret, "value": secret})
+                models.CredentialInjectRequest.model_validate({"binding": secret, "value": secret})
             except pydantic.ValidationError as error:
                 assert secret not in str(error) and secret not in repr(error.errors())
             else:
@@ -248,7 +249,7 @@ def main() -> None:
     credential_requests = [request for request in received if request[1] == "/credentials/inject"]
     assert len(image_requests) + len(lifecycle_requests) + len(credential_requests) == len(received)
     assert credential_requests == [
-        ("POST", "/credentials/inject", {"provider": "openai", "value": secret, "storage": storage})
+        ("POST", "/credentials/inject", {"binding": binding.model_dump(), "value": secret, "storage": storage})
         for storage in ("memory", "file")
     ]
     assert [(method, path) for method, path, _ in image_requests] == [

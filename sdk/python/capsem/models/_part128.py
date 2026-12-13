@@ -1,8 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .rule_catalog_definition_access import RuleCatalogDefinitionAccess
-from .rule_catalog_definition_detection import RuleCatalogDefinitionDetection
+from .proxy_heartbeat_response import ProxyHeartbeatResponse
+from .proxy_lease_request import ProxyLeaseRequest
+from .purge_request import PurgeRequest
+from .purge_response import PurgeResponse
 
 __all__ = [
-    'RuleCatalogDefinitionAccess', 'RuleCatalogDefinitionDetection',
+    'ProxyHeartbeatResponse', 'ProxyLeaseRequest', 'PurgeRequest', 'PurgeResponse',
 ]

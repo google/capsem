@@ -1,9 +1,8 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .environment_rule_list_response import EnvironmentRuleListResponse
-from .environment_rule_parameter import EnvironmentRuleParameter
-from .environment_rule_source import EnvironmentRuleSource
+from .environment_plugin_field import EnvironmentPluginField
+from .environment_plugin_field_dependency import EnvironmentPluginFieldDependency
 
 __all__ = [
-    'EnvironmentRuleListResponse', 'EnvironmentRuleParameter', 'EnvironmentRuleSource',
+    'EnvironmentPluginField', 'EnvironmentPluginFieldDependency',
 ]

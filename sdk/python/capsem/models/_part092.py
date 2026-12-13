@@ -1,9 +1,10 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from .managed_session_failure import ManagedSessionFailure
-from .managed_session_outcome import ManagedSessionOutcome
-from .managed_session_ownership import ManagedSessionOwnership
+from .interaction_block_kind import InteractionBlockKind
+from .interaction_body import InteractionBody
+from .interaction_content import InteractionContent
+from .interaction_message import InteractionMessage
 
 __all__ = [
-    'ManagedSessionFailure', 'ManagedSessionOutcome', 'ManagedSessionOwnership',
+    'InteractionBlockKind', 'InteractionBody', 'InteractionContent', 'InteractionMessage',
 ]
