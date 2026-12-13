@@ -521,7 +521,7 @@ fn security_event_engine_rejects_missing_security_plugin_and_does_not_emit() {
 }
 
 #[test]
-fn credential_broker_plugin_uses_matched_security_rule_metadata() {
+fn credential_broker_plugin_observes_tokens_without_saving_them() {
     let _lock = crate::credential_broker::TEST_ENV_LOCK.blocking_lock();
     let tmp = tempfile::tempdir().unwrap();
     let store_path = tmp.path().join("broker-store.json");
@@ -554,15 +554,17 @@ fn credential_broker_plugin_uses_matched_security_rule_metadata() {
     let credential_ref = returned
         .credential_ref
         .as_deref()
-        .expect("credential broker should return a broker reference");
-    assert!(capsem_logger::is_credential_reference(credential_ref));
-    assert!(!credential_ref.contains(raw));
+        .expect("credential broker should return a redacted observation reference");
     assert_eq!(
-        crate::credential_broker::resolve_broker_reference_for_provider(CredentialProvider::Github, credential_ref,)
-            .unwrap()
-            .as_deref(),
-        Some(raw)
+        credential_ref,
+        capsem_logger::credential_reference(CredentialProvider::Github.as_str(), raw)
     );
+    assert!(returned.credential_injections.is_empty());
+    assert!(!crate::credential_broker::broker_reference_replay_available(
+        Some(CredentialProvider::Github.as_str()),
+        credential_ref,
+    ));
+    assert!(!store_path.exists());
     assert_eq!(emitter.events.lock().unwrap().as_slice(), [returned]);
 }
 
@@ -638,7 +640,7 @@ fn security_event_log_sanitizer_logging_plugin_redacts_before_logger_emit() {
 }
 
 #[test]
-fn credential_broker_uses_ai_provider_hint_for_local_openai_compatible_headers() {
+fn credential_broker_uses_provider_hint_for_local_openai_compatible_observations() {
     let _lock = crate::credential_broker::TEST_ENV_LOCK.blocking_lock();
     let tmp = tempfile::tempdir().unwrap();
     let store_path = tmp.path().join("broker-store.json");
@@ -662,18 +664,21 @@ fn credential_broker_uses_ai_provider_hint_for_local_openai_compatible_headers()
 
     let returned = engine
         .apply_matching_rules_and_emit(&SecurityRuleSet::new(Vec::new()), event)
-        .expect("provider hint should let broker capture local OpenAI-compatible SDK keys");
+        .expect("provider hint should identify local OpenAI-compatible SDK keys for redaction");
 
     let credential_ref = returned
         .credential_ref
         .as_deref()
-        .expect("provider-hinted credential should be brokered");
-    assert!(capsem_logger::is_credential_reference(credential_ref));
+        .expect("provider-hinted credential should have a redacted observation reference");
     assert_eq!(
-        crate::credential_broker::resolve_broker_reference_for_provider(CredentialProvider::OpenAi, credential_ref,)
-            .unwrap()
-            .as_deref(),
-        Some(raw)
+        credential_ref,
+        capsem_logger::credential_reference(CredentialProvider::OpenAi.as_str(), raw)
     );
+    assert!(returned.credential_injections.is_empty());
+    assert!(!crate::credential_broker::broker_reference_replay_available(
+        Some(CredentialProvider::OpenAi.as_str()),
+        credential_ref,
+    ));
+    assert!(!store_path.exists());
     assert_eq!(emitter.events.lock().unwrap().as_slice(), [returned]);
 }
