@@ -50,6 +50,11 @@ pub enum ServiceToProcess {
         id: u64,
         request_id: u64,
     },
+    /// Listen for one explicit login result on this authenticated connection.
+    AwaitCredentialLogin {
+        id: u64,
+        ticket: crate::credential_login::LoginTicket,
+    },
     /// Ping the process to check if it's alive and responsive.
     Ping,
     /// Send input bytes to the guest PTY.
@@ -107,11 +112,6 @@ pub enum ServiceToProcess {
         id: u64,
         #[serde(with = "serde_bytes")]
         active_policy: Vec<u8>,
-    },
-    /// Seed host broker memory. This material must never cross the guest bridge.
-    InjectCredentials {
-        id: u64,
-        credentials: Vec<crate::credential_injection::CredentialMaterial>,
     },
     /// Start streaming terminal output to this IPC connection.
     StartTerminalStream,
@@ -307,6 +307,15 @@ pub enum ProcessToService {
     BrowserRequestAcknowledged {
         id: u64,
         acknowledged: bool,
+    },
+    CredentialLoginArmed {
+        id: u64,
+        armed: bool,
+    },
+    CredentialLoginFinished {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<crate::credential_login::LoginMaterial>,
     },
     /// Response to Ping.
     Pong,
@@ -536,11 +545,6 @@ pub enum ProcessToService {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
-    CredentialsInjected {
-        id: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
-    },
     /// Result of owner-side policy and primary-audit admission for an OCI pull.
     ContainerPullAdmission {
         id: u64,
@@ -559,6 +563,7 @@ impl ServiceToProcess {
         match self {
             Self::Exec { id, .. }
             | Self::AcknowledgeBrowserRequest { id, .. }
+            | Self::AwaitCredentialLogin { id, .. }
             | Self::ExecStream { id, .. }
             | Self::WriteFile { id, .. }
             | Self::ReadFile { id, .. }
@@ -579,8 +584,7 @@ impl ServiceToProcess {
             | Self::LinkAttach { id, .. }
             | Self::LinkDetach { id, .. }
             | Self::AdmitContainerPull { id, .. }
-            | Self::ReloadConfig { id, .. }
-            | Self::InjectCredentials { id, .. } => Some(*id),
+            | Self::ReloadConfig { id, .. } => Some(*id),
             _ => None,
         }
     }
@@ -596,6 +600,8 @@ impl ProcessToService {
         match self {
             Self::ExecResult { id, .. }
             | Self::BrowserRequestAcknowledged { id, .. }
+            | Self::CredentialLoginArmed { id, .. }
+            | Self::CredentialLoginFinished { id, .. }
             | Self::WriteFileResult { id, .. }
             | Self::ReadFileResult { id, .. }
             | Self::LogFileBoundaryResult { id, .. }
@@ -616,8 +622,7 @@ impl ProcessToService {
             | Self::LinkAttachResult { id, .. }
             | Self::LinkDetachResult { id, .. }
             | Self::ContainerPullAdmission { id, .. }
-            | Self::ConfigReloadResult { id, .. }
-            | Self::CredentialsInjected { id, .. } => Some(*id),
+            | Self::ConfigReloadResult { id, .. } => Some(*id),
             _ => None,
         }
     }

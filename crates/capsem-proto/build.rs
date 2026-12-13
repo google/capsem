@@ -43,7 +43,7 @@ fn main() {
         "handshake.rs",
         "router.rs",
         "exec_stream.rs",
-        "credential_injection.rs",
+        "credential_login.rs",
         "dns_session.rs",
         "approval.rs",
     ];
@@ -53,6 +53,7 @@ fn main() {
         "proxy_schema_hash.txt",
         &[
             "proxy_control.rs",
+            "proxy_credentials.rs",
             "proxy_policy.rs",
             "approval.rs",
             "upstream_grant.rs",

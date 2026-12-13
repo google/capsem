@@ -12,7 +12,7 @@
 pub mod approval;
 pub mod browser;
 pub mod catalogs;
-pub mod credential_injection;
+pub mod credential_login;
 pub mod credential_reference;
 pub mod dns_session;
 mod exec_stream;
@@ -775,6 +775,9 @@ pub enum GuestToHost {
     /// Request browser navigation on the attached client's machine, never
     /// arbitrary host commands. The owner validates it before publication.
     OpenUrl { url: browser::BrowserUrl },
+    CredentialLogin {
+        submission: credential_login::CredentialLoginSubmission,
+    },
     // -- Boot --
     /// Agent alive, waiting for boot config.
     Ready { version: String },
