@@ -177,7 +177,7 @@ def test_secret_stimulus_imports_no_literal_but_sends_exact_header(monkeypatch, 
 
 @pytest.mark.parametrize("invalid", ["raw-token", "malformed-reference", "truncated"])
 def test_public_capture_reference_requires_complete_redacted_archive(invalid):
-    from helpers.content_filter_session import captured_access_token_if_ready
+    from helpers.content_filter_session import redacted_access_token_if_ready
 
     reference = "credential:blake3:" + "a" * 64
     access = {"raw-token": "capsem_test_oauth_access_synthetic",
@@ -197,12 +197,12 @@ def test_public_capture_reference_requires_complete_redacted_archive(invalid):
             return {"bodies": [] if self.phase == 1 else [body]}
 
     client = Client()
-    assert captured_access_token_if_ready(client, "vm") is None
+    assert redacted_access_token_if_ready(client, "vm") is None
     client.phase = 1
-    assert captured_access_token_if_ready(client, "vm") is None
+    assert redacted_access_token_if_ready(client, "vm") is None
     client.phase = 2
     with pytest.raises(AssertionError):
-        captured_access_token_if_ready(client, "vm")
+        redacted_access_token_if_ready(client, "vm")
     body["truncated"] = False
     body["content"] = json.dumps({"access_token": reference})
-    assert captured_access_token_if_ready(client, "vm") == reference
+    assert redacted_access_token_if_ready(client, "vm") == reference

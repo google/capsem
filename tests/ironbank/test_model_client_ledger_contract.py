@@ -463,22 +463,10 @@ def _assert_openai_embeddings_and_image_ledger(model_client_env: ModelClientEnv)
             assert all(archive.security_payload(row["event_id"]) for row in security_rows)
         assert all(json.loads(row["rule_json"]) for row in security_rows)
 
-        substitution_rows = _eventually(
-            lambda: conn.execute(
-                """
-                SELECT *
-                FROM substitution_events
-                WHERE substitution_ref = ?
-                ORDER BY id
-                """,
-                (expected_credential_ref,),
-            ).fetchall(),
-            lambda rows: {"captured", "brokered"} <= {row["outcome"] for row in rows},
-        )
-        assert {"captured", "brokered"} <= {row["outcome"] for row in substitution_rows}, [
-            dict(row) for row in substitution_rows
-        ]
-        assert all(row["provider"] == "openai" for row in substitution_rows)
+        assert conn.execute(
+            "SELECT outcome FROM substitution_events WHERE substitution_ref = ?",
+            (expected_credential_ref,),
+        ).fetchall() == []
         _assert_raw_absent_from_db(conn, raw_secret)
     for log_path in model_client_env.log_paths:
         if log_path.exists():
@@ -614,16 +602,7 @@ def test_openai_two_tool_calls_have_exact_item_cardinality(
             """,
             (credential_ref,),
         ).fetchall()
-        assert substitution_rows, credential_ref
-        assert {"captured", "brokered"} <= {row["outcome"] for row in substitution_rows}, [
-            dict(row) for row in substitution_rows
-        ]
-        assert all(row["provider"] == "openai" for row in substitution_rows)
-        assert all(row["algorithm"] == "blake3" for row in substitution_rows)
-        assert all(row["material_class"] == "credential" for row in substitution_rows)
-        assert "http.header.authorization" in {
-            row["source"] for row in substitution_rows if row["outcome"] == "captured"
-        }
+        assert substitution_rows == []
         _assert_raw_absent_from_db(conn, raw_secret)
 
         dns_rows = conn.execute(

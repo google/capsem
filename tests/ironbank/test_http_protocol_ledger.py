@@ -835,7 +835,7 @@ def test_http_body_handling_matrix_pays_full_ledger_debt_blackbox() -> None:
             os.environ["CAPSEM_CORP_CONFIG"] = old_corp_config
 
 
-def test_brokered_http_rewrite_pays_full_ledger_debt_blackbox() -> None:
+def test_login_traffic_is_redacted_without_registering_a_credential() -> None:
     assert MOCK_SERVER_BINARY.exists(), f"{MOCK_SERVER_BINARY} missing"
     assert ASSETS_DIR.exists(), f"{ASSETS_DIR} missing; build VM assets before Ironbank"
 
@@ -887,7 +887,7 @@ def test_brokered_http_rewrite_pays_full_ledger_debt_blackbox() -> None:
                 action = "allow"
                 priority = -100
                 detection_level = "informational"
-                reason = "Allow the hermetic Ironbank credential-broker rewrite fixture."
+                reason = "Allow the hermetic Ironbank login telemetry fixture."
                 match = 'http.host == "127.0.0.1" && tcp.port == "3713" && (http.path == "/oauth/token" || http.path == "/echo")'
                 """
             ).strip()
@@ -937,7 +937,7 @@ def test_brokered_http_rewrite_pays_full_ledger_debt_blackbox() -> None:
             with urllib.request.urlopen(token_req, timeout=30) as response:
                 token_body = json.loads(response.read().decode())
             print("IRONBANK_HTTP_REWRITE_CAPTURE=" + json.dumps({{
-                "status": "captured",
+                "status": "received",
                 "kind": token_body["kind"],
                 "nonce": {json.dumps(nonce)},
             }}, sort_keys=True))
@@ -966,7 +966,7 @@ def test_brokered_http_rewrite_pays_full_ledger_debt_blackbox() -> None:
         assert capture_result == {
             "kind": "synthetic_oauth_token_fixture",
             "nonce": nonce,
-            "status": "captured",
+            "status": "received",
         }
 
         with closing(_connect_session_db(service, session_id)) as conn:
@@ -1004,337 +1004,38 @@ def test_brokered_http_rewrite_pays_full_ledger_debt_blackbox() -> None:
             )
             assert "credential:blake3:" in (token_net["request_body_preview"] or "")
             assert "credential:blake3:" in (token_net["response_body_preview"] or "")
-            response_access_token_refs = _eventually(
-                lambda: conn.execute(
-                    """
-                    SELECT *
-                    FROM substitution_events
-                    WHERE source = 'http.body.response.$.access_token'
-                      AND outcome = 'captured'
-                    ORDER BY id
-                    """
-                ).fetchall(),
-                lambda rows: len(rows) == 1,
-            )
-            credential_ref = _credential_ref(response_access_token_refs[0]["substitution_ref"])
-
-        # The direct read above stopped the VM to flush its ledger.
-        client.post(f"/vms/{session_id}/start", {}, timeout=90)
-        assert wait_exec_ready(client, session_id, timeout=EXEC_READY_TIMEOUT)
-
-        replay_script = textwrap.dedent(
-            f"""
-            import json
-            import urllib.parse
-            import urllib.request
-
-            cfg = {{
-                "credential_ref": {json.dumps(credential_ref)},
-                "echo_url": {json.dumps(ready["base_url"].rstrip("/") + "/echo")},
-                "nonce": {json.dumps(nonce)},
-            }}
-            header_req = urllib.request.Request(
-                cfg["echo_url"],
-                data=b"broker header rewrite",
-                method="POST",
-                headers={{
-                    "authorization": "Bearer " + cfg["credential_ref"],
-                    "content-type": "text/plain",
-                    "user-agent": "capsem-ironbank-http-rewrite-header/1",
-                    "x-ironbank-nonce": cfg["nonce"],
-                }},
-            )
-            with urllib.request.urlopen(header_req, timeout=30) as response:
-                header_echo = json.loads(response.read().decode())
-
-            query_url = cfg["echo_url"] + "?access_token=" + urllib.parse.quote(
-                cfg["credential_ref"],
-                safe="",
-            )
-            query_req = urllib.request.Request(
-                query_url,
-                data=b"broker query rewrite",
-                method="POST",
-                headers={{
-                    "content-type": "text/plain",
-                    "user-agent": "capsem-ironbank-http-rewrite-query/1",
-                    "x-ironbank-nonce": cfg["nonce"],
-                }},
-            )
-            with urllib.request.urlopen(query_req, timeout=30) as response:
-                query_echo = json.loads(response.read().decode())
-
-            print("IRONBANK_HTTP_REWRITE_REPLAY=" + json.dumps({{
-                "header_has_authorization": header_echo["has_authorization"],
-                "header_authorization_is_broker_ref": header_echo["authorization_is_broker_ref"],
-                "query_has_access_token": query_echo["query_has_access_token"],
-                "query_has_broker_ref": query_echo["query_has_broker_ref"],
-                "nonce": cfg["nonce"],
-            }}, sort_keys=True))
-            """
-        ).strip()
-        upload = client.post_bytes(
-            f"/vms/{session_id}/files/content?path=ironbank-http-rewrite-replay.py",
-            replay_script.encode(),
-            timeout=30,
-        )
-        assert upload is not None
-        assert upload["success"] is True
-        replay_exec = client.post(
-            f"/vms/{session_id}/exec",
-            {
-                "command": "python3 /root/ironbank-http-rewrite-replay.py",
-                "timeout_secs": 120,
-            },
-            timeout=150,
-        )
-        assert replay_exec is not None
-        assert replay_exec["exit_code"] == 0, replay_exec
-        replay_result = _one_json_line(
-            exec_output_text(replay_exec), "IRONBANK_HTTP_REWRITE_REPLAY="
-        )
-        assert replay_result == {
-            "header_authorization_is_broker_ref": False,
-            "header_has_authorization": True,
-            "nonce": nonce,
-            "query_has_access_token": True,
-            "query_has_broker_ref": False,
-        }
-
-        request_log_path = Path(ready["request_log"])
-        upstream_text = (
-            request_log_path.read_text(encoding="utf-8") if request_log_path.exists() else ""
-        )
-        upstream_records = [
-            json.loads(line) for line in upstream_text.splitlines() if line.strip()
-        ]
-        upstream_echo = [row for row in upstream_records if row["path"] == "/echo"]
-        assert len(upstream_echo) == 2, upstream_records
-        header_upstream = next(row for row in upstream_echo if row["query"] == "")
-        query_upstream = next(row for row in upstream_echo if "access_token=" in row["query"])
-        assert credential_ref not in header_upstream["headers"].get("authorization", "")
-        assert "credential:blake3:" not in header_upstream["headers"].get("authorization", "")
-        assert header_upstream["headers"]["authorization"].startswith("Bearer capsem_test_")
-        assert credential_ref not in query_upstream["query"]
-        assert "credential:blake3:" not in query_upstream["query"]
-        assert "access_token=capsem_test_" in query_upstream["query"]
-
-        with closing(_connect_session_db(service, session_id)) as conn:
-            assert _table_columns(conn, "net_events") == EXPECTED_NET_COLUMNS
-            assert _table_columns(conn, "security_rule_events") == EXPECTED_SECURITY_COLUMNS
-            assert _table_columns(conn, "substitution_events") == EXPECTED_SUBSTITUTION_COLUMNS
-
-            echo_rows = _eventually(
-                lambda: conn.execute(
-                    """
-                    SELECT *
-                    FROM net_events
-                    WHERE path = '/echo'
-                    ORDER BY id
-                    """
-                ).fetchall(),
-                lambda rows: len(rows) == 2,
-            )
-            header_net = dict(next(row for row in echo_rows if not row["query"]))
-            query_net = dict(next(row for row in echo_rows if row["query"]))
-            for net in (header_net, query_net):
-                event_id = _event_id(net["event_id"])
-                assert net["domain"] == "127.0.0.1"
-                assert net["port"] == 3713
-                assert net["method"] == "POST"
-                assert net["status_code"] == 200
-                assert net["decision"] == "allowed"
-                assert net["matched_rule"] == "corp.rules.allow_ironbank_mock_http_rewrite"
-                assert net["policy_action"] == "allow"
-                assert net["policy_rule"] == "corp.rules.allow_ironbank_mock_http_rewrite"
-                assert net["credential_ref"] == credential_ref
-                assert net["conn_type"] == "http-mitm"
-                assert isinstance(net["trace_id"], str) and net["trace_id"]
-                assert "capsem_test_oauth_access_" not in (net["request_headers"] or "")
-                assert "capsem_test_oauth_access_" not in (net["query"] or "")
-                assert "credential:blake3:" not in (net["request_headers"] or "")
-                assert "authorization: hash:" in (net["request_headers"] or "").lower() or net is query_net
-                assert "credential:blake3:" not in (net["response_body_preview"] or "")
-                response_preview = json.loads(net["response_body_preview"])
-                assert response_preview["path"] == "/echo"
-                assert response_preview["authorization_is_broker_ref"] is False
-                if net is header_net:
-                    assert response_preview["has_authorization"] is True
-                    assert response_preview["query_has_access_token"] is False
-                    assert response_preview["query_has_broker_ref"] is False
-                else:
-                    assert response_preview["has_authorization"] is False
-                    assert response_preview["query_has_access_token"] is True
-                    assert response_preview["query_has_broker_ref"] is False
-
-                security_rows = conn.execute(
-                    """
-                    SELECT *
-                    FROM security_rule_events
-                    WHERE event_id = ? AND event_type = 'http.request'
-                    ORDER BY id
-                    """,
-                    (event_id,),
-                ).fetchall()
-                assert security_rows, event_id
-                rewrite_rule = next(
-                    row
-                    for row in security_rows
-                    if row["rule_id"] == "corp.rules.allow_ironbank_mock_http_rewrite"
-                )
-                assert rewrite_rule["rule_action"] == "allow"
-                assert rewrite_rule["detection_level"] == "informational"
-                assert rewrite_rule["trace_id"] == net["trace_id"]
-                event_json = security_payload(conn, rewrite_rule["event_id"])
-                assert event_json["event_type"] == "http.request"
-                assert event_json["http"]["host"] == "127.0.0.1"
-                assert event_json["http"]["path"] == "/echo"
-                assert event_json["tcp"]["port"] == "3713"
-                assert event_json["ip"]["value"] == "127.0.0.1"
-
-            assert header_net["query"] in (None, "")
-            assert query_net["query"] == "[REDACTED]"
-            assert credential_ref not in query_net["query"]
-            assert "capsem_test_oauth_access_" not in query_net["query"]
-
-            substitutions = conn.execute(
-                """
-                SELECT *
-                FROM substitution_events
-                WHERE substitution_ref = ?
-                ORDER BY id
-                """,
-                (credential_ref,),
+            for table, columns in (
+                ("net_events", EXPECTED_NET_COLUMNS),
+                ("security_rule_events", EXPECTED_SECURITY_COLUMNS),
+                ("substitution_events", EXPECTED_SUBSTITUTION_COLUMNS),
+            ):
+                assert _table_columns(conn, table) == columns
+            assert conn.execute(
+                "SELECT outcome FROM substitution_events WHERE trace_id = ?",
+                (token_net["trace_id"],),
+            ).fetchall() == []
+            rules = conn.execute(
+                "SELECT rule_id, rule_action, detection_level FROM security_rule_events WHERE event_id = ?",
+                (token_net["event_id"],),
             ).fetchall()
-            assert substitutions
-            outcomes = {row["outcome"] for row in substitutions}
-            assert {"captured", "brokered", "injected"} <= outcomes
-            assert all(row["material_class"] == "credential" for row in substitutions)
-            assert all(row["algorithm"] == "blake3" for row in substitutions)
-            assert all(row["substitution_ref"] == credential_ref for row in substitutions)
-            assert all(row["provider"] == "google" for row in substitutions)
-            assert all(row["confidence"] is None for row in substitutions)
-            assert all(row["trace_id"] for row in substitutions)
-            sources_by_outcome = {
-                outcome: {
-                    row["source"] for row in substitutions if row["outcome"] == outcome
-                }
-                for outcome in outcomes
-            }
-            assert "http.body.response.$.access_token" in sources_by_outcome["captured"]
-            assert "http.body.response.$.access_token" in sources_by_outcome["brokered"]
-            assert "http.header.authorization" in sources_by_outcome["injected"]
-            assert "http.query.access_token" in sources_by_outcome["injected"]
+            assert (
+                "corp.rules.allow_ironbank_mock_http_rewrite", "allow", "informational"
+            ) in [tuple(row) for row in rules]
 
-            uds_rows = _query_rows(
-                client,
-                session_id,
-                """
-                SELECT event_id, path, query, status_code, decision, credential_ref,
-                       request_headers, response_body_preview, trace_id
-                FROM net_events
-                WHERE path = '/echo'
-                ORDER BY id
-                """,
+            rows = _query_rows(
+                client, session_id,
+                "SELECT event_id, credential_ref, request_body_preview, response_body_preview "
+                "FROM net_events WHERE path = '/oauth/token'",
             )
-            assert len(uds_rows) == 2
-            assert {row["credential_ref"] for row in uds_rows} == {credential_ref}
-            assert all("capsem_test_oauth_access_" not in (row["request_headers"] or "") for row in uds_rows)
-            assert all("credential:blake3:" not in (row["request_headers"] or "") for row in uds_rows)
-
-            broker_reload = client.post(
-                "/plugins/credential_broker/credentials/reload",
-                {},
-                timeout=30,
-            )
-            assert broker_reload["plugin_id"] == "credential_broker"
-            assert broker_reload["store"]["ready"] is True
-            assert any(
-                credential["credential_ref"] == credential_ref
-                and credential["provider"] == "google"
-                and credential["observed_count"] >= 1
-                and credential["injected_count"] >= 2
-                and credential["replay_available"] is True
-                for credential in broker_reload["inventory"]
-            ), broker_reload["inventory"]
-
-            plugins = client.get("/plugins/list", timeout=30)
-            assert plugins is not None
-            by_plugin = {plugin["id"]: plugin for plugin in plugins["plugins"]}
-            broker_list_runtime = by_plugin["credential_broker"]["runtime"]
-            assert broker_list_runtime["enabled"] is True
-            assert broker_list_runtime["execution_count"] == 0
-            assert broker_list_runtime["applied_count"] == 0
-            assert broker_list_runtime["detection_count"] == 0
-
-            # The plugin info route answers with the plugin's runtime across
-            # sessions.
-            broker_plugin = client.get("/plugins/credential_broker/info", timeout=30)
-            broker_runtime = broker_plugin["runtime"]
-            assert broker_plugin["id"] == "credential_broker"
-            assert broker_runtime["enabled"] is True
-            assert broker_runtime["execution_count"] >= 2
-            assert broker_runtime["applied_count"] == 0
-            assert broker_runtime["detection_count"] == 0
-            assert broker_runtime["total_duration_us"] >= broker_runtime["max_duration_us"]
-            assert broker_runtime["rewrite_count"] >= 2
-            assert any(
-                credential["credential_ref"] == credential_ref
-                and credential["provider"] == "google"
-                and credential["observed_count"] >= 1
-                and credential["injected_count"] >= 2
-                and credential["replay_available"] is True
-                for credential in broker_runtime["brokered_credentials"]
-            ), (
-                credential_ref,
-                [
-                    (
-                        credential["provider"],
-                        credential["credential_ref"][-12:],
-                        credential["observed_count"],
-                        credential["injected_count"],
-                        credential["replay_available"],
-                    )
-                    for credential in broker_runtime["brokered_credentials"]
-                ],
-            )
-
-            broker_info = client.get(
-                "/plugins/credential_broker/credentials/info",
-                timeout=30,
-            )
-            assert broker_info["plugin_id"] == "credential_broker"
-            assert broker_info["store"]["ready"] is True
-            assert any(
-                credential["credential_ref"] == credential_ref
-                and credential["provider"] == "google"
-                and credential["observed_count"] >= 1
-                and credential["injected_count"] >= 2
-                and credential["replay_available"] is True
-                for credential in broker_info["inventory"]
-            ), broker_info["inventory"]
-
-            security_latest = client.get(
-                f"/vms/{session_id}/security/latest?limit=2000",
-                timeout=30,
-            )
-            latest_echo = [
-                row
-                for row in security_latest
-                if row["rule_id"] == "corp.rules.allow_ironbank_mock_http_rewrite"
-                and row["event_type"] == "http.request"
-            ]
-            assert len(latest_echo) >= 2
-            assert {row["rule_action"] for row in latest_echo} == {"allow"}
-            assert "informational" in {row["detection_level"] for row in latest_echo}
-
-            security_status = client.get(f"/vms/{session_id}/security/status", timeout=30)
-            by_action = {row["rule_action"]: row["count"] for row in security_status["by_action"]}
-            by_event_type = {
-                row["event_type"]: row["count"] for row in security_status["by_event_type"]
-            }
-            assert by_action["allow"] >= 3
-            assert by_event_type["http.request"] >= 3
+            assert rows == [{key: token_net[key] for key in (
+                "event_id", "credential_ref", "request_body_preview", "response_body_preview",
+            )}]
+            for transport in (client, gateway_client):
+                broker = transport.get("/plugins/credential_broker/credentials/info")
+                assert broker["plugin_id"] == "credential_broker"
+                assert broker["store"]["ready"] is True
+                assert broker["store"]["cached_count"] == 0
+                assert all(not item["replay_available"] for item in broker["inventory"])
 
         service_log = service.stop_and_read_log()
         gateway_log = gateway.stop_and_read_log()

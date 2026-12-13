@@ -53,8 +53,8 @@ def plugin_execution_payloads(conn) -> dict:
     }
 
 
-def captured_access_token_if_ready(client, vm_id: str) -> str | None:
-    """Read a synthetic captured access reference through public ledger APIs."""
+def redacted_access_token_if_ready(client, vm_id: str) -> str | None:
+    """Read the ledger fingerprint of a synthetic login token through public APIs."""
     detail = client.get(f"/vms/{vm_id}/stats/detail")
     exchanges = [row for row in detail["http_events"] if row["domain"] == OAUTH_HOST
                  and row["path"] == "/oauth/token" and row["status_code"] == 200]

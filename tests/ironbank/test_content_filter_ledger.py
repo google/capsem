@@ -16,9 +16,9 @@ from helpers.body_archive import archived_bodies
 from helpers.content_filter_session import (
     FIXTURE_HOST,
     OAUTH_HOST,
-    captured_access_token_if_ready,
     filter_session,
     plugin_execution_payloads,
+    redacted_access_token_if_ready,
 )
 from helpers.session_ledger import open_session_ledger
 from ironbank.test_http_protocol_ledger import EXPECTED_NET_COLUMNS, _eventually
@@ -204,48 +204,45 @@ def test_utf8_guard_rejects_truncation_but_preserves_unicode_and_binary(
         )
 
 
-def test_secret_guard_preserves_authorized_broker_header_and_blocks_reference_copy(
+def test_secret_guard_blocks_copying_a_login_fingerprint_into_a_request(
     tmp_path,
 ):
     with filter_session(tmp_path, "secret_exfiltration", "block") as env:
         base = f"https://{FIXTURE_HOST}"
-        captured = env.python(f"""
+        login = env.python(f"""
 import json, urllib.request, urllib.parse
 request = urllib.request.Request("https://{OAUTH_HOST}/oauth/token", data=urllib.parse.urlencode({{"code": "capsem_test_oauth_code_content_proof"}}).encode(), headers={{"content-type": "application/x-www-form-urlencoded"}})
 with urllib.request.urlopen(request, timeout=30) as response:
     token_body = json.load(response)
 print("FILTER_RESULT=" + json.dumps({{"kind": token_body["kind"]}}))
 """)
-        assert captured == {"kind": "synthetic_oauth_token_fixture"}
-        # Capture protects the host ledger; the canonical broker does not
-        # replace arbitrary OAuth responses delivered to a guest.
+        assert login == {"kind": "synthetic_oauth_token_fixture"}
+        # The forensic body records a fingerprint for the observed token.
         reference = _eventually(
-            lambda: captured_access_token_if_ready(env.client, env.vm_id), bool
+            lambda: redacted_access_token_if_ready(env.client, env.vm_id), bool
         )
         result = env.python(f"""
 import json, urllib.request, urllib.error
 base = {base!r}
 token = {reference!r}
-assert token.startswith("credential:blake3:")
-request = urllib.request.Request(base + "/echo", data=b"authorized broker traffic", headers={{"authorization": "Bearer " + token, "content-type": "text/plain"}})
-with urllib.request.urlopen(request, timeout=30) as response:
-    echo = json.load(response)
-request = urllib.request.Request("https://{FIXTURE_HOST}/content/echo", data=token.encode(), headers={{"content-type": "text/plain"}})
-try:
-    urllib.request.urlopen(request, timeout=30)
-    raise AssertionError("reference copy was forwarded")
-except urllib.error.HTTPError as error:
-    status = error.code
-print("FILTER_RESULT=" + json.dumps({{"status": status, "has_authorization": echo["has_authorization"], "ref_at_upstream": echo["authorization_is_broker_ref"]}}))
+
+def refused(path, data, headers):
+    request = urllib.request.Request(base + path, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+print("FILTER_RESULT=" + json.dumps({{
+    "header": refused("/echo", b"login fingerprint", {{"authorization": "Bearer " + token}}),
+    "body": refused("/content/echo", token.encode(), {{"content-type": "text/plain"}}),
+}}))
 """)
-        assert result == {
-            "status": 403,
-            "has_authorization": True,
-            "ref_at_upstream": False,
-        }
+        assert result == {"header": 502, "body": 403}
         upstream = env.upstream(required_hosts=(FIXTURE_HOST, OAUTH_HOST))
         assert len([row for row in upstream if row["path"] == "/oauth/token"]) == 1
-        assert len([row for row in upstream if row["path"] == "/echo"]) == 1
+        assert not [row for row in upstream if row["path"] == "/echo"]
         assert not [row for row in upstream if row["path"] == "/content/echo"]
         assert_private_ledger(
             env,

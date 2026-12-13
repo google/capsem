@@ -74,8 +74,6 @@ EXPECTED_SECURITY_LATEST_FIELDS = {
     "credential_ref",
 }
 
-BROKER_OUTCOMES = {"captured", "brokered", "injected", "error"}
-HAPPY_PATH_BROKER_OUTCOMES = {"captured", "brokered", "injected"}
 RAW_SECRET_MARKERS = {
     "capsem_test_openai_api_key",
     "capsem_test_api_key",
@@ -545,43 +543,7 @@ def test_capsem_doctor_pays_protocol_and_security_ledger_debt():
         assert security_payload(conn, mcp_security["event_id"])
         assert json.loads(mcp_security["rule_json"])
 
-        broker_outcomes = {
-            row["outcome"]
-            for row in conn.execute("SELECT DISTINCT outcome FROM substitution_events").fetchall()
-        }
-        assert broker_outcomes
-        assert broker_outcomes <= BROKER_OUTCOMES
-        assert broker_outcomes <= HAPPY_PATH_BROKER_OUTCOMES
-        credential_sources = {
-            row["source"]
-            for row in conn.execute(
-                "SELECT DISTINCT source FROM substitution_events WHERE outcome = 'captured'"
-            ).fetchall()
-        }
-        assert "http.header.authorization" in credential_sources
-        assert "http.body.response.$.access_token" in credential_sources
-        assert "http.body.response.$.refresh_token" in credential_sources
-        credential_refs = [
-            row["substitution_ref"]
-            for row in conn.execute(
-                "SELECT substitution_ref FROM substitution_events WHERE outcome = 'captured'"
-            ).fetchall()
-        ]
-        assert credential_refs
-        assert all(ref.startswith("credential:blake3:") for ref in credential_refs)
-        assert all(len(ref.removeprefix("credential:blake3:")) == 64 for ref in credential_refs)
-        substitution_rows = conn.execute("SELECT * FROM substitution_events").fetchall()
-        assert all(row["material_class"] == "credential" for row in substitution_rows)
-        assert all(row["algorithm"] == "blake3" for row in substitution_rows)
-        assert all(
-            row["event_type"] in {"http.request", "http.response", "model.call"}
-            for row in substitution_rows
-        )
-        assert all(row["confidence"] is None for row in substitution_rows)
-        assert all(
-            json.loads(row["context_json"]) if row["context_json"] else True
-            for row in substitution_rows
-        )
+        assert conn.execute("SELECT * FROM substitution_events").fetchall() == []
 
         dns = _single(conn, "SELECT * FROM dns_events ORDER BY id DESC LIMIT 1")
         _assert_ledger_id(dns["event_id"])
