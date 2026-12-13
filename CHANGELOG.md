@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Security: The credential broker resolves an approved reference only at its exact HTTPS origin and header or query field. Normal workspace and HTTP activity keeps redacted audit evidence without saving credential material.
 
+- Changed: The installer requires the current ledger schema for in-place updates. Fresh installations use the 0.8.0 ledger schema.
+
 - Fixed: Start Antigravity Desktop in fresh workspaces where no previous scratch directory exists.
 
 - Fixed: Restore authenticated browser previews and Xpra session startup through the gateway.
