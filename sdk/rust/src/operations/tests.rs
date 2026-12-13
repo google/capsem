@@ -108,6 +108,25 @@ operation!(
 );
 operation!(get_image_inventory, "getImageInventory", GetImageInventoryParams);
 operation!(inject_credential, "injectCredential", InjectCredentialParams);
+operation!(list_credentials, "listCredentials");
+operation!(list_vm_credentials, "listVmCredentials", ListVmCredentialsParams);
+operation!(rotate_credential, "rotateCredential", RotateCredentialParams);
+operation!(revoke_credential, "revokeCredential", RevokeCredentialParams);
+operation!(
+    begin_credential_login,
+    "beginCredentialLogin",
+    BeginCredentialLoginParams
+);
+operation!(
+    get_credential_login_status,
+    "getCredentialLoginStatus",
+    GetCredentialLoginStatusParams
+);
+operation!(
+    request_credential_access,
+    "requestCredentialAccess",
+    RequestCredentialAccessParams
+);
 operation!(list_connections, "listConnections", ListConnectionsParams);
 operation!(list_security_asks, "listSecurityAsks", ListSecurityAsksParams);
 operation!(resolve_security_ask, "resolveSecurityAsk", ResolveSecurityAskParams);
