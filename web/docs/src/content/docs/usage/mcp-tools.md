@@ -82,6 +82,8 @@ All VM-scoped tools take the immutable `vm_id` returned by `capsem_create` or
 | `capsem_list` | — | List VMs and their typed lifecycle state. |
 | `capsem_create` | `name?`, `cpus?`, `memory?`, `env?`, `network_ids?`, `image?`, `command?`, `registry?` | Create a detached VM from the installed runtime image (default 4 CPUs, 12 GiB). Memory is GiB; an image selects OCI execution. |
 | `capsem_info` | `vm_id` | Read VM identity, resources, network, files, and telemetry. |
+| `capsem_list_credentials` | `session_id` | List credential binding metadata authorized by the live sandbox policy. |
+| `capsem_request_credential` | `session_id`, one of `binding_id` or `binding` | Request an existing credential or ask for one by exact HTTPS origin and placement. Repeating the request returns the same review or the approved opaque reference. |
 | `capsem_exec` | `vm_id`, `command`, `timeout_secs?` | Execute in an existing VM. |
 | `capsem_run` | `command`, `cpus?`, `memory?`, `env?`, `timeout_secs?` | Execute once in a temporary VM. |
 | `capsem_start` / `capsem_stop` | `vm_id` | Start or stop a VM. |

@@ -69,62 +69,23 @@ belongs to the VM.
 Read the file back and compare it with your input before starting the agent.
 Do not assume a file on your computer is mounted into the VM.
 
-## Supply an API key without copying it into the VM
+## Supply an API key through the host broker
 
-For the next VM, register the key on the host, then use its returned reference
-as the agent's environment value. These examples read an existing
-`ANTHROPIC_API_KEY` from the host environment:
+Register the key on the host with the service's HTTPS origin and credential
+placement. Add the returned binding ID to the saved environment that will
+use it. For example, if the client reads `TICKET_API_TOKEN`, put the following
+in the environment TOML and substitute the actual binding ID.
 
-<Tabs syncKey="sdk-language">
-<TabItem label="Python">
-
-```python
-import os
-
-credential = await capsem.credentials.inject("anthropic", os.environ["ANTHROPIC_API_KEY"])
-vm = await capsem.create(
-    name="agent-with-key", image="claude-code",
-    env={"ANTHROPIC_API_KEY": credential.credential_ref},
-)
+```toml
+[secrets.tickets]
+binding_id = "00000000-0000-4000-8000-000000000002"
+env_name = "TICKET_API_TOKEN"
 ```
 
-</TabItem>
-<TabItem label="TypeScript">
-
-```ts
-const credential = await capsem.credentials.inject('anthropic', process.env.ANTHROPIC_API_KEY ?? '');
-const vmWithKey = await capsem.create({
-  name: 'agent-with-key', image: 'claude-code',
-  env: {ANTHROPIC_API_KEY: credential.credential_ref},
-});
-```
-
-</TabItem>
-<TabItem label="Rust">
-
-```rust
-use capsem_sdk::{CreateOptions, models::{CredentialInjectProvider, CredentialStorage}};
-use std::collections::HashMap;
-
-let key = std::env::var("ANTHROPIC_API_KEY")?;
-let credential = capsem.credentials().inject(
-    CredentialInjectProvider::Anthropic, &key, CredentialStorage::File,
-).await?;
-let vm_with_key = capsem.create(CreateOptions {
-    name: Some("agent-with-key".into()),
-    image: Some("claude-code".into()),
-    env: Some(HashMap::from([("ANTHROPIC_API_KEY".into(), credential.credential_ref)])),
-    ..Default::default()
-}).await?;
-```
-
-</TabItem>
-</Tabs>
-
-The broker substitutes real material only for an admitted destination.
-The reference does not override policy. For connected accounts, authorization
-and a VM capability grant are separate steps; see
-[Credentials reference](/reference/credentials/) for ownership, expiry, and revocation.
+The VM receives the opaque reference in `TICKET_API_TOKEN`. The broker checks
+the sandbox's active binding and the HTTPS origin and placement before
+sending the material upstream. For details and the registration request shape,
+see the [Credentials reference](/reference/credentials/).
 
 ## Connect VMs or publish a service
 

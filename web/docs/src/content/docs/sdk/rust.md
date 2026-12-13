@@ -376,6 +376,16 @@ pub async fn authorize_google_connection(
 ) -> Result<AuthorizeGoogleResponse>
 ```
 
+## capsem_sdk::operations::begin_credential_login
+
+```rust
+pub async fn begin_credential_login(
+    transport: &Transport,
+    input: &BeginCredentialLoginParams,
+    options: CallOptions,
+) -> Result<CredentialLoginStarted>
+```
+
 ## capsem_sdk::operations::call_vm_mcp_tool
 
 ```rust
@@ -663,6 +673,16 @@ pub async fn get_connection_authorization(
     input: &GetConnectionAuthorizationParams,
     options: CallOptions,
 ) -> Result<AuthorizationTransaction>
+```
+
+## capsem_sdk::operations::get_credential_login_status
+
+```rust
+pub async fn get_credential_login_status(
+    transport: &Transport,
+    input: &GetCredentialLoginStatusParams,
+    options: CallOptions,
+) -> Result<CredentialLoginStatus>
 ```
 
 ## capsem_sdk::operations::get_environment_info
@@ -963,6 +983,15 @@ pub async fn list_connections(
 ) -> Result<ConnectionListResponse>
 ```
 
+## capsem_sdk::operations::list_credentials
+
+```rust
+pub async fn list_credentials(
+    transport: &Transport,
+    options: CallOptions,
+) -> Result<CredentialInventoryResponse>
+```
+
 ## capsem_sdk::operations::list_environment_plugins
 
 ```rust
@@ -1069,6 +1098,16 @@ pub async fn list_session_credential_grants(
     input: &ListSessionCredentialGrantsParams,
     options: CallOptions,
 ) -> Result<SessionGrantListResponse>
+```
+
+## capsem_sdk::operations::list_vm_credentials
+
+```rust
+pub async fn list_vm_credentials(
+    transport: &Transport,
+    input: &ListVmCredentialsParams,
+    options: CallOptions,
+) -> Result<CredentialInventoryResponse>
 ```
 
 ## capsem_sdk::operations::list_vm_exposures
@@ -1190,6 +1229,16 @@ pub async fn refresh_vm_mcp_server(
 ) -> Result<VmMcpRefreshResponse>
 ```
 
+## capsem_sdk::operations::request_credential_access
+
+```rust
+pub async fn request_credential_access(
+    transport: &Transport,
+    input: &RequestCredentialAccessParams,
+    options: CallOptions,
+) -> Result<CredentialAccessResponse>
+```
+
 ## capsem_sdk::operations::resolve_request
 
 ```rust
@@ -1239,6 +1288,16 @@ pub async fn revoke_agent_access(
 ) -> Result<VmActionResponse>
 ```
 
+## capsem_sdk::operations::revoke_credential
+
+```rust
+pub async fn revoke_credential(
+    transport: &Transport,
+    input: &RevokeCredentialParams,
+    options: CallOptions,
+) -> Result<CredentialBindingResponse>
+```
+
 ## capsem_sdk::operations::revoke_session_credential_grant
 
 ```rust
@@ -1257,6 +1316,16 @@ pub async fn revoke_vm_preview_sessions(
     input: &RevokeVmPreviewSessionsParams,
     options: CallOptions,
 ) -> Result<PreviewSessionsRevokedResponse>
+```
+
+## capsem_sdk::operations::rotate_credential
+
+```rust
+pub async fn rotate_credential(
+    transport: &Transport,
+    input: &RotateCredentialParams,
+    options: CallOptions,
+) -> Result<CredentialBindingResponse>
 ```
 
 ## capsem_sdk::operations::run_vm
@@ -1362,6 +1431,15 @@ pub struct AttachNetworkMemberParams {
 ```rust
 pub struct AuthorizeGoogleConnectionParams {
     pub body: AuthorizeGoogleRequest,
+}
+```
+
+## capsem_sdk::operations::BeginCredentialLoginParams
+
+```rust
+pub struct BeginCredentialLoginParams {
+    pub id: String,
+    pub body: CredentialLoginRequest,
 }
 ```
 
@@ -1607,6 +1685,14 @@ pub struct GetConnectionAuthorizationParams {
 ```rust
 pub struct GetConnectionParams {
     pub connection_id: String,
+}
+```
+
+## capsem_sdk::operations::GetCredentialLoginStatusParams
+
+```rust
+pub struct GetCredentialLoginStatusParams {
+    pub id: String,
 }
 ```
 
@@ -1963,6 +2049,14 @@ pub struct ListSessionCredentialGrantsParams {
 }
 ```
 
+## capsem_sdk::operations::ListVmCredentialsParams
+
+```rust
+pub struct ListVmCredentialsParams {
+    pub id: String,
+}
+```
+
 ## capsem_sdk::operations::ListVmExposuresParams
 
 ```rust
@@ -2064,6 +2158,15 @@ pub struct RefreshVmMcpServerParams {
 }
 ```
 
+## capsem_sdk::operations::RequestCredentialAccessParams
+
+```rust
+pub struct RequestCredentialAccessParams {
+    pub id: String,
+    pub body: CredentialAccessRequest,
+}
+```
+
 ## capsem_sdk::operations::ResolveRequestParams
 
 ```rust
@@ -2100,6 +2203,14 @@ pub struct RevokeAgentAccessParams {
 }
 ```
 
+## capsem_sdk::operations::RevokeCredentialParams
+
+```rust
+pub struct RevokeCredentialParams {
+    pub id: String,
+}
+```
+
 ## capsem_sdk::operations::RevokeSessionCredentialGrantParams
 
 ```rust
@@ -2115,6 +2226,15 @@ pub struct RevokeSessionCredentialGrantParams {
 pub struct RevokeVmPreviewSessionsParams {
     pub id: String,
     pub exposure_id: String,
+}
+```
+
+## capsem_sdk::operations::RotateCredentialParams
+
+```rust
+pub struct RotateCredentialParams {
+    pub id: String,
+    pub body: CredentialRotateRequest,
 }
 ```
 
@@ -2451,14 +2571,57 @@ pub struct Credentials<'a>(/* private fields */);
 
 // Register host credentials and supply their opaque references to workloads.
 
+pub async fn list(&self) -> Result<CredentialInventoryResponse>
+
+// List operators’ registered credential bindings.
+
+pub async fn list_for_vm(
+    &self,
+    session_id: &str,
+) -> Result<CredentialInventoryResponse>
+
+// List bindings authorized by the sandbox’s live policy.
+
+pub async fn begin_login(
+    &self,
+    session_id: &str,
+    binding: CredentialHttpBinding,
+    storage: CredentialStorage,
+) -> Result<CredentialLoginStarted>
+
+// Authorize one explicit credential login result from this running sandbox.
+
+pub async fn login_status(
+    &self,
+    session_id: &str,
+) -> Result<CredentialLoginStatus>
+
+// Read the running sandbox’s latest credential login status.
+
 pub async fn inject(
     &self,
-    provider: CredentialInjectProvider,
+    binding: CredentialHttpBinding,
     value: &str,
     storage: CredentialStorage,
 ) -> Result<CredentialInjectResponse>
 
-// Memory values last for the service lifetime. Supplied OAuth tokens are not automatically refreshed, and injection never initiates consent.
+// Register material for one HTTPS origin and request placement.
+
+pub async fn request_access(
+    &self,
+    session_id: &str,
+    binding_id: &str,
+) -> Result<CredentialAccessResponse>
+
+// Request an approved reference or obtain the sandbox’s review receipt.
+
+pub async fn request_access_to(
+    &self,
+    session_id: &str,
+    binding: CredentialHttpBinding,
+) -> Result<CredentialAccessResponse>
+
+// Request a reference for an exact HTTPS origin and request placement.
 ```
 
 ## capsem_sdk::DiagnosticOptions
@@ -3145,6 +3308,20 @@ pub enum ContainerSurfaceKind {
 // An Xpra websocket server: one application window, no desktop.
 ```
 
+## capsem_api::CredentialAccessResponse
+
+```rust
+pub enum CredentialAccessResponse {
+    Granted {
+        binding: CredentialHttpBinding,
+        credential_ref: String,
+    },
+    Review {
+        request: Box<EnvironmentMutationResponse>,
+    },
+}
+```
+
 ## capsem_api::CredentialErrorCode
 
 ```rust
@@ -3196,18 +3373,23 @@ Show 16 variants    HttpRequest,
 // Boundary that observed or injected credential material.
 ```
 
-## capsem_api::CredentialInjectProvider
+## capsem_api::CredentialLoginStatus
 
 ```rust
-pub enum CredentialInjectProvider {
-    Anthropic,
-    Google,
-    Openai,
-    Github,
-    Mcp,
+pub enum CredentialLoginStatus {
+    Pending {
+        login_id: String,
+    },
+    Registered {
+        login_id: String,
+        credential: CredentialInjectResponse,
+    },
+    Failed {
+        login_id: String,
+    },
 }
 
-pub fn as_str(self) -> &'static str
+pub fn login_id(&self) -> &str
 ```
 
 ## capsem_api::CredentialOutcome
@@ -3408,6 +3590,15 @@ pub enum HostLogSource {
 }
 
 // Symbolic host log streams. Paths supplied by clients are never accepted.
+```
+
+## capsem_api::HttpCredentialPlacement
+
+```rust
+pub enum HttpCredentialPlacement {
+    Header(String),
+    Query(String),
+}
 ```
 
 ## capsem_api::ImageCacheState
@@ -5023,6 +5214,18 @@ pub struct EnvironmentSavedSettingChange {
 pub struct EnvironmentSecretBinding {
     pub binding_id: String,
     pub env_name: Option<String>,
+    pub sandbox: Option<EnvironmentSecretSandbox>,
+}
+
+// A scoped approval is valid for the indicated running sandbox owner.
+```
+
+## capsem_api::environments::EnvironmentSecretSandbox
+
+```rust
+pub struct EnvironmentSecretSandbox {
+    pub session_id: String,
+    pub generation: String,
 }
 ```
 
@@ -5486,12 +5689,15 @@ pub struct RequestDetailResponse {
     pub proposed: EnvironmentReviewContent,
     pub targets: Vec<EnvironmentSandboxTarget>,
     pub applications: Vec<RequestTargetApplication>,
+    pub credential_registration: Option<CredentialBindingMetadata>,
     pub restart_required: Option<bool>,
 }
 
 // Immutable observation required when resolving the reviewed request.
 
 // Exact selected generations and their individual application outcomes.
+
+// A credential this review needs the operator to register.
 
 // Whether the reviewed change would need a restart on the requesting VM’s current boot revision. Absent when the live preview is unavailable.
 ```
@@ -6270,6 +6476,34 @@ pub struct CreateSessionGrantRequest {
 }
 ```
 
+## capsem_api::CredentialAccessRequest
+
+```rust
+pub struct CredentialAccessRequest {
+    pub binding_id: Option<String>,
+    pub binding: Option<CredentialHttpBinding>,
+}
+
+// Select an existing binding or supply the exact HTTPS binding below.
+```
+
+## capsem_api::CredentialBindingMetadata
+
+```rust
+pub struct CredentialBindingMetadata {
+    pub binding_id: String,
+    pub binding: CredentialHttpBinding,
+}
+```
+
+## capsem_api::CredentialBindingResponse
+
+```rust
+pub struct CredentialBindingResponse {
+    pub binding_id: String,
+}
+```
+
 ## capsem_api::CredentialEvent
 
 ```rust
@@ -6287,14 +6521,26 @@ pub struct CredentialEvent {
 }
 ```
 
+## capsem_api::CredentialHttpBinding
+
+```rust
+pub struct CredentialHttpBinding {
+    pub origin: String,
+    pub placement: HttpCredentialPlacement,
+}
+```
+
 ## capsem_api::CredentialInjectRequest
 
 ```rust
 pub struct CredentialInjectRequest {
-    pub provider: CredentialInjectProvider,
+    pub binding: CredentialHttpBinding,
+    pub binding_id: Option<String>,
     pub value: String,
     pub storage: CredentialStorage,
 }
+
+// Fill the binding reserved for this scope in a pending sandbox review.
 ```
 
 ## capsem_api::CredentialInjectResponse
@@ -6303,6 +6549,45 @@ pub struct CredentialInjectRequest {
 pub struct CredentialInjectResponse {
     pub credential_ref: String,
     pub storage: CredentialStorage,
+    pub binding_id: String,
+}
+```
+
+## capsem_api::CredentialInventoryResponse
+
+```rust
+pub struct CredentialInventoryResponse {
+    pub bindings: Vec<CredentialBindingMetadata>,
+}
+```
+
+## capsem_api::CredentialLoginRequest
+
+```rust
+pub struct CredentialLoginRequest {
+    pub binding: CredentialHttpBinding,
+    pub binding_id: Option<String>,
+    pub storage: CredentialStorage,
+}
+
+// Fill the binding reserved for this scope in a pending sandbox review.
+```
+
+## capsem_api::CredentialLoginStarted
+
+```rust
+pub struct CredentialLoginStarted {
+    pub login_id: String,
+    pub ticket: LoginTicket,
+    pub expires_in_seconds: u64,
+}
+```
+
+## capsem_api::CredentialRotateRequest
+
+```rust
+pub struct CredentialRotateRequest {
+    pub value: String,
 }
 ```
 

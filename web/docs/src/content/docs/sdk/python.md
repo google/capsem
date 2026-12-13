@@ -249,8 +249,23 @@ class Container():
 class Credentials():
     def __init__(self, transport: Transport) -> None:
         ...
-    async def inject(self, provider: str, value: str, *, storage: str='file', request_timeout: float | None=None) -> models.CredentialInjectResponse:
-        'Register host material and use its reference in a VM environment.\n\nMemory storage lasts for this service lifetime. This operation never\nretries or starts consent, and does not refresh supplied OAuth tokens.'
+    async def list(self, *, request_timeout: float | None=None) -> models.CredentialInventoryResponse:
+        'List registered credential binding metadata as the operator.'
+        ...
+    async def list_for_vm(self, session_id: str, *, request_timeout: float | None=None) -> models.CredentialInventoryResponse:
+        "List bindings authorized by the sandbox's live policy."
+        ...
+    async def begin_login(self, session_id: str, binding: models.CredentialHttpBinding, *, storage: str='file', binding_id: str | None=None, request_timeout: float | None=None) -> models.CredentialLoginStarted:
+        'Authorize one explicit credential result from this running sandbox.'
+        ...
+    async def login_status(self, session_id: str, *, request_timeout: float | None=None) -> models.CredentialLoginStatus:
+        "Read the running sandbox's latest credential login status."
+        ...
+    async def inject(self, binding: models.CredentialHttpBinding, value: str, *, storage: str='file', binding_id: str | None=None, request_timeout: float | None=None) -> models.CredentialInjectResponse:
+        'Register host material for the specified HTTPS origin and placement.'
+        ...
+    async def request_access(self, session_id: str, binding_id: str | None=None, *, binding: models.CredentialHttpBinding | None=None, request_timeout: float | None=None) -> models.CredentialAccessResponse:
+        'Return an approved sandbox reference or its operator review receipt.'
         ...
 ```
 
@@ -1052,6 +1067,46 @@ class CreateSessionGrantRequest(Model):
     request_id: UuidString
 ```
 
+## models.CredentialAccessRequest
+
+```python
+class CredentialAccessRequest(Model):
+    binding: CredentialHttpBinding | None = None
+    binding_id: UuidString | None = None
+```
+
+## models.CredentialAccessResponseGranted
+
+```python
+class CredentialAccessResponseGranted(Model):
+    binding: CredentialHttpBinding
+    credential_ref: StrictStr
+    kind: Literal['granted']
+```
+
+## models.CredentialAccessResponseReview
+
+```python
+class CredentialAccessResponseReview(Model):
+    kind: Literal['review']
+    request: EnvironmentMutationResponse
+```
+
+## models.CredentialBindingMetadata
+
+```python
+class CredentialBindingMetadata(Model):
+    binding: CredentialHttpBinding
+    binding_id: UuidString
+```
+
+## models.CredentialBindingResponse
+
+```python
+class CredentialBindingResponse(Model):
+    binding_id: UuidString
+```
+
 ## models.CredentialErrorCode
 
 ```python
@@ -1115,15 +1170,12 @@ class CredentialEventType(StrEnum):
     SECURITY_ASK = 'security.ask'
 ```
 
-## models.CredentialInjectProvider
+## models.CredentialHttpBinding
 
 ```python
-class CredentialInjectProvider(StrEnum):
-    ANTHROPIC = 'anthropic'
-    GOOGLE = 'google'
-    OPENAI = 'openai'
-    GITHUB = 'github'
-    MCP = 'mcp'
+class CredentialHttpBinding(Model):
+    origin: StrictStr
+    placement: HttpCredentialPlacement
 ```
 
 ## models.CredentialInjectRequest
@@ -1132,7 +1184,8 @@ class CredentialInjectProvider(StrEnum):
 class CredentialInjectRequest(Model):
     private_input = True
     nonnullable_optional = frozenset(['storage'])
-    provider: CredentialInjectProvider
+    binding: CredentialHttpBinding
+    binding_id: UuidString | None = None
     storage: CredentialStorage | None = None
     value: StrictStr = Field(repr=False)
 ```
@@ -1141,8 +1194,60 @@ class CredentialInjectRequest(Model):
 
 ```python
 class CredentialInjectResponse(Model):
+    binding_id: UuidString
     credential_ref: StrictStr
     storage: CredentialStorage
+```
+
+## models.CredentialInventoryResponse
+
+```python
+class CredentialInventoryResponse(Model):
+    bindings: list[CredentialBindingMetadata]
+```
+
+## models.CredentialLoginRequest
+
+```python
+class CredentialLoginRequest(Model):
+    nonnullable_optional = frozenset(['storage'])
+    binding: CredentialHttpBinding
+    binding_id: UuidString | None = None
+    storage: CredentialStorage | None = None
+```
+
+## models.CredentialLoginStarted
+
+```python
+class CredentialLoginStarted(Model):
+    expires_in_seconds: Annotated[StrictInt, Field(ge=0)]
+    login_id: UuidString
+    ticket: StrictStr
+```
+
+## models.CredentialLoginStatusFailed
+
+```python
+class CredentialLoginStatusFailed(Model):
+    kind: Literal['failed']
+    login_id: UuidString
+```
+
+## models.CredentialLoginStatusPending
+
+```python
+class CredentialLoginStatusPending(Model):
+    kind: Literal['pending']
+    login_id: UuidString
+```
+
+## models.CredentialLoginStatusRegistered
+
+```python
+class CredentialLoginStatusRegistered(Model):
+    credential: CredentialInjectResponse
+    kind: Literal['registered']
+    login_id: UuidString
 ```
 
 ## models.CredentialOutcome
@@ -1153,6 +1258,14 @@ class CredentialOutcome(StrEnum):
     BROKERED = 'brokered'
     INJECTED = 'injected'
     ERROR = 'error'
+```
+
+## models.CredentialRotateRequest
+
+```python
+class CredentialRotateRequest(Model):
+    private_input = True
+    value: StrictStr = Field(repr=False)
 ```
 
 ## models.CredentialStorage
@@ -1937,6 +2050,15 @@ class EnvironmentSavedSettingChange(Model):
 class EnvironmentSecretBinding(Model):
     binding_id: StrictStr
     env_name: StrictStr | None = None
+    sandbox: EnvironmentSecretSandbox | None = None
+```
+
+## models.EnvironmentSecretSandbox
+
+```python
+class EnvironmentSecretSandbox(Model):
+    generation: UuidString
+    session_id: UuidString
 ```
 
 ## models.EnvironmentSkillAvailability
@@ -2421,6 +2543,22 @@ class HostTriageResponse(Model):
     errors: list[ErrorEvent]
     panics: list[PanicEvent]
     slow_ops: list[SlowOpEvent]
+```
+
+## models.HttpCredentialPlacementHeader
+
+```python
+class HttpCredentialPlacementHeader(Model):
+    kind: Literal['header']
+    name: StrictStr
+```
+
+## models.HttpCredentialPlacementQuery
+
+```python
+class HttpCredentialPlacementQuery(Model):
+    kind: Literal['query']
+    name: StrictStr
 ```
 
 ## models.HttpEvent
@@ -3593,6 +3731,7 @@ class RequestDetailResponse(Model):
     nonnullable_optional = frozenset(['applications'])
     applications: list[RequestTargetApplication] | None = None
     base: EnvironmentReviewContent | None = None
+    credential_registration: CredentialBindingMetadata | None = None
     disposition: RequestDecisionDetails | None = None
     observed_revision: StrictStr
     proposed: EnvironmentReviewContent

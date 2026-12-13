@@ -350,9 +350,18 @@ export declare class CredentialGrants {
 /** Explicit host material; responses contain only opaque references. */
 export declare class Credentials {
     constructor(transport: Transport);
-    inject(provider: `${CredentialInjectProvider}`, value: string, options?: CallOptions & {
+    list(options?: CallOptions): Promise<CredentialInventoryResponse>;
+    listForVm(id: string, options?: CallOptions): Promise<CredentialInventoryResponse>;
+    beginLogin(id: string, binding: CredentialHttpBinding, options?: CallOptions & {
         storage?: `${CredentialStorage}`;
+        bindingId?: string;
+    }): Promise<CredentialLoginStarted>;
+    loginStatus(id: string, options?: CallOptions): Promise<CredentialLoginStatus>;
+    inject(binding: CredentialHttpBinding, value: string, options?: CallOptions & {
+        storage?: `${CredentialStorage}`;
+        bindingId?: string;
     }): Promise<CredentialInjectResponse>;
+    requestAccess(id: string, binding: string | CredentialHttpBinding, options?: CallOptions): Promise<CredentialAccessResponse>;
 }
 ```
 
@@ -906,6 +915,42 @@ export declare const CreateProxyResponseSchema: z.ZodType<CreateProxyResponse>;
 export declare const CreateSessionGrantRequestSchema: z.ZodType<CreateSessionGrantRequest>;
 ```
 
+## validation/CredentialAccessRequest
+
+```ts
+export declare const CredentialAccessRequestSchema: z.ZodType<CredentialAccessRequest>;
+```
+
+## validation/CredentialAccessResponse
+
+```ts
+export declare const CredentialAccessResponseSchema: z.ZodType<CredentialAccessResponse>;
+```
+
+## validation/CredentialAccessResponseGranted
+
+```ts
+export declare const CredentialAccessResponseGrantedSchema: z.ZodType<CredentialAccessResponseGranted>;
+```
+
+## validation/CredentialAccessResponseReview
+
+```ts
+export declare const CredentialAccessResponseReviewSchema: z.ZodType<CredentialAccessResponseReview>;
+```
+
+## validation/CredentialBindingMetadata
+
+```ts
+export declare const CredentialBindingMetadataSchema: z.ZodType<CredentialBindingMetadata>;
+```
+
+## validation/CredentialBindingResponse
+
+```ts
+export declare const CredentialBindingResponseSchema: z.ZodType<CredentialBindingResponse>;
+```
+
 ## validation/CredentialErrorCode
 
 ```ts
@@ -924,10 +969,10 @@ export declare const CredentialEventSchema: z.ZodType<CredentialEvent>;
 export declare const CredentialEventTypeSchema: z.ZodType<CredentialEventType>;
 ```
 
-## validation/CredentialInjectProvider
+## validation/CredentialHttpBinding
 
 ```ts
-export declare const CredentialInjectProviderSchema: z.ZodType<CredentialInjectProvider>;
+export declare const CredentialHttpBindingSchema: z.ZodType<CredentialHttpBinding>;
 ```
 
 ## validation/CredentialInjectRequest
@@ -942,10 +987,58 @@ export declare const CredentialInjectRequestSchema: z.ZodType<CredentialInjectRe
 export declare const CredentialInjectResponseSchema: z.ZodType<CredentialInjectResponse>;
 ```
 
+## validation/CredentialInventoryResponse
+
+```ts
+export declare const CredentialInventoryResponseSchema: z.ZodType<CredentialInventoryResponse>;
+```
+
+## validation/CredentialLoginRequest
+
+```ts
+export declare const CredentialLoginRequestSchema: z.ZodType<CredentialLoginRequest>;
+```
+
+## validation/CredentialLoginStarted
+
+```ts
+export declare const CredentialLoginStartedSchema: z.ZodType<CredentialLoginStarted>;
+```
+
+## validation/CredentialLoginStatus
+
+```ts
+export declare const CredentialLoginStatusSchema: z.ZodType<CredentialLoginStatus>;
+```
+
+## validation/CredentialLoginStatusFailed
+
+```ts
+export declare const CredentialLoginStatusFailedSchema: z.ZodType<CredentialLoginStatusFailed>;
+```
+
+## validation/CredentialLoginStatusPending
+
+```ts
+export declare const CredentialLoginStatusPendingSchema: z.ZodType<CredentialLoginStatusPending>;
+```
+
+## validation/CredentialLoginStatusRegistered
+
+```ts
+export declare const CredentialLoginStatusRegisteredSchema: z.ZodType<CredentialLoginStatusRegistered>;
+```
+
 ## validation/CredentialOutcome
 
 ```ts
 export declare const CredentialOutcomeSchema: z.ZodType<CredentialOutcome>;
+```
+
+## validation/CredentialRotateRequest
+
+```ts
+export declare const CredentialRotateRequestSchema: z.ZodType<CredentialRotateRequest>;
 ```
 
 ## validation/CredentialStorage
@@ -1440,6 +1533,12 @@ export declare const EnvironmentSavedSettingChangeSchema: z.ZodType<EnvironmentS
 export declare const EnvironmentSecretBindingSchema: z.ZodType<EnvironmentSecretBinding>;
 ```
 
+## validation/EnvironmentSecretSandbox
+
+```ts
+export declare const EnvironmentSecretSandboxSchema: z.ZodType<EnvironmentSecretSandbox>;
+```
+
 ## validation/EnvironmentSkillAvailability
 
 ```ts
@@ -1720,6 +1819,24 @@ export declare const HostLogsResponseSchema: z.ZodType<HostLogsResponse>;
 
 ```ts
 export declare const HostTriageResponseSchema: z.ZodType<HostTriageResponse>;
+```
+
+## validation/HttpCredentialPlacement
+
+```ts
+export declare const HttpCredentialPlacementSchema: z.ZodType<HttpCredentialPlacement>;
+```
+
+## validation/HttpCredentialPlacementHeader
+
+```ts
+export declare const HttpCredentialPlacementHeaderSchema: z.ZodType<HttpCredentialPlacementHeader>;
+```
+
+## validation/HttpCredentialPlacementQuery
+
+```ts
+export declare const HttpCredentialPlacementQuerySchema: z.ZodType<HttpCredentialPlacementQuery>;
 ```
 
 ## validation/HttpEvent
@@ -3721,6 +3838,57 @@ export interface CreateSessionGrantRequest {
 }
 ```
 
+## models/CredentialAccessRequest
+
+```ts
+export interface CredentialAccessRequest {
+    "binding"?: null | CredentialHttpBinding;
+    "binding_id"?: string | null;
+}
+```
+
+## models/CredentialAccessResponse
+
+```ts
+export type CredentialAccessResponse = CredentialAccessResponseGranted | CredentialAccessResponseReview;
+```
+
+## models/CredentialAccessResponseGranted
+
+```ts
+export interface CredentialAccessResponseGranted {
+    "binding": CredentialHttpBinding;
+    "credential_ref": string;
+    "kind": "granted";
+}
+```
+
+## models/CredentialAccessResponseReview
+
+```ts
+export interface CredentialAccessResponseReview {
+    "kind": "review";
+    "request": EnvironmentMutationResponse;
+}
+```
+
+## models/CredentialBindingMetadata
+
+```ts
+export interface CredentialBindingMetadata {
+    "binding": CredentialHttpBinding;
+    "binding_id": string;
+}
+```
+
+## models/CredentialBindingResponse
+
+```ts
+export interface CredentialBindingResponse {
+    "binding_id": string;
+}
+```
+
 ## models/CredentialErrorCode
 
 ```ts
@@ -3787,15 +3955,12 @@ export declare enum CredentialEventType {
 }
 ```
 
-## models/CredentialInjectProvider
+## models/CredentialHttpBinding
 
 ```ts
-export declare enum CredentialInjectProvider {
-    ANTHROPIC = "anthropic",
-    GOOGLE = "google",
-    OPENAI = "openai",
-    GITHUB = "github",
-    MCP = "mcp"
+export interface CredentialHttpBinding {
+    "origin": string;
+    "placement": HttpCredentialPlacement;
 }
 ```
 
@@ -3803,7 +3968,8 @@ export declare enum CredentialInjectProvider {
 
 ```ts
 export interface CredentialInjectRequest {
-    "provider": CredentialInjectProvider;
+    "binding": CredentialHttpBinding;
+    "binding_id"?: string | null;
     "storage"?: CredentialStorage;
     "value": string;
 }
@@ -3813,8 +3979,71 @@ export interface CredentialInjectRequest {
 
 ```ts
 export interface CredentialInjectResponse {
+    "binding_id": string;
     "credential_ref": string;
     "storage": CredentialStorage;
+}
+```
+
+## models/CredentialInventoryResponse
+
+```ts
+export interface CredentialInventoryResponse {
+    "bindings": Array<CredentialBindingMetadata>;
+}
+```
+
+## models/CredentialLoginRequest
+
+```ts
+export interface CredentialLoginRequest {
+    "binding": CredentialHttpBinding;
+    "binding_id"?: string | null;
+    "storage"?: CredentialStorage;
+}
+```
+
+## models/CredentialLoginStarted
+
+```ts
+export interface CredentialLoginStarted {
+    "expires_in_seconds": number;
+    "login_id": string;
+    "ticket": string;
+}
+```
+
+## models/CredentialLoginStatus
+
+```ts
+export type CredentialLoginStatus = CredentialLoginStatusPending | CredentialLoginStatusRegistered | CredentialLoginStatusFailed;
+```
+
+## models/CredentialLoginStatusFailed
+
+```ts
+export interface CredentialLoginStatusFailed {
+    "kind": "failed";
+    "login_id": string;
+}
+```
+
+## models/CredentialLoginStatusPending
+
+```ts
+export interface CredentialLoginStatusPending {
+    "kind": "pending";
+    "login_id": string;
+}
+```
+
+## models/CredentialLoginStatusRegistered
+
+```ts
+export interface CredentialLoginStatusRegistered {
+    "credential": CredentialInjectResponse;
+    "kind": "registered";
+    "login_id": string;
 }
 ```
 
@@ -3826,6 +4055,14 @@ export declare enum CredentialOutcome {
     BROKERED = "brokered",
     INJECTED = "injected",
     ERROR = "error"
+}
+```
+
+## models/CredentialRotateRequest
+
+```ts
+export interface CredentialRotateRequest {
+    "value": string;
 }
 ```
 
@@ -4700,6 +4937,16 @@ export interface EnvironmentSavedSettingChange {
 export interface EnvironmentSecretBinding {
     "binding_id": string;
     "env_name"?: string | null;
+    "sandbox"?: null | EnvironmentSecretSandbox;
+}
+```
+
+## models/EnvironmentSecretSandbox
+
+```ts
+export interface EnvironmentSecretSandbox {
+    "generation": string;
+    "session_id": string;
 }
 ```
 
@@ -5230,6 +5477,30 @@ export interface HostTriageResponse {
     "errors": Array<ErrorEvent>;
     "panics": Array<PanicEvent>;
     "slow_ops": Array<SlowOpEvent>;
+}
+```
+
+## models/HttpCredentialPlacement
+
+```ts
+export type HttpCredentialPlacement = HttpCredentialPlacementHeader | HttpCredentialPlacementQuery;
+```
+
+## models/HttpCredentialPlacementHeader
+
+```ts
+export interface HttpCredentialPlacementHeader {
+    "kind": "header";
+    "name": string;
+}
+```
+
+## models/HttpCredentialPlacementQuery
+
+```ts
+export interface HttpCredentialPlacementQuery {
+    "kind": "query";
+    "name": string;
 }
 ```
 
@@ -6484,6 +6755,7 @@ export interface RequestDecisionDetails {
 export interface RequestDetailResponse {
     "applications"?: Array<RequestTargetApplication>;
     "base"?: null | EnvironmentReviewContent;
+    "credential_registration"?: null | CredentialBindingMetadata;
     "disposition"?: null | RequestDecisionDetails;
     "observed_revision": string;
     "proposed": EnvironmentReviewContent;
@@ -7801,6 +8073,15 @@ export declare function authorizeGoogleConnection(transport: Transport, paramete
 }, options?: CallOptions): Promise<AuthorizeGoogleResponse>;
 ```
 
+## operations/beginCredentialLogin
+
+```ts
+export declare function beginCredentialLogin(transport: Transport, parameters: {
+    "id": string;
+    "body": CredentialLoginRequest;
+}, options?: CallOptions): Promise<CredentialLoginStarted>;
+```
+
 ## operations/callVmMcpTool
 
 ```ts
@@ -8050,6 +8331,14 @@ export declare function getConnection(transport: Transport, parameters: {
 export declare function getConnectionAuthorization(transport: Transport, parameters: {
     "transaction_id": string;
 }, options?: CallOptions): Promise<AuthorizationTransaction>;
+```
+
+## operations/getCredentialLoginStatus
+
+```ts
+export declare function getCredentialLoginStatus(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<CredentialLoginStatus>;
 ```
 
 ## operations/getEnvironmentInfo
@@ -8332,6 +8621,12 @@ export declare function listConnections(transport: Transport, parameters?: {
 }, options?: CallOptions): Promise<ConnectionListResponse>;
 ```
 
+## operations/listCredentials
+
+```ts
+export declare function listCredentials(transport: Transport, options?: CallOptions): Promise<CredentialInventoryResponse>;
+```
+
 ## operations/listEnvironmentPlugins
 
 ```ts
@@ -8427,6 +8722,14 @@ export declare function listSecurityAsks(transport: Transport, parameters: {
 export declare function listSessionCredentialGrants(transport: Transport, parameters: {
     "id": string;
 }, options?: CallOptions): Promise<SessionGrantListResponse>;
+```
+
+## operations/listVmCredentials
+
+```ts
+export declare function listVmCredentials(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<CredentialInventoryResponse>;
 ```
 
 ## operations/listVmExposures
@@ -8536,6 +8839,15 @@ export declare function refreshVmMcpServer(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<VmMcpRefreshResponse>;
 ```
 
+## operations/requestCredentialAccess
+
+```ts
+export declare function requestCredentialAccess(transport: Transport, parameters: {
+    "id": string;
+    "body": CredentialAccessRequest;
+}, options?: CallOptions): Promise<CredentialAccessResponse>;
+```
+
 ## operations/resolveRequest
 
 ```ts
@@ -8578,6 +8890,14 @@ export declare function revokeAgentAccess(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<VmActionResponse>;
 ```
 
+## operations/revokeCredential
+
+```ts
+export declare function revokeCredential(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<CredentialBindingResponse>;
+```
+
 ## operations/revokeSessionCredentialGrant
 
 ```ts
@@ -8594,6 +8914,15 @@ export declare function revokeVmPreviewSessions(transport: Transport, parameters
     "id": string;
     "exposure_id": string;
 }, options?: CallOptions): Promise<PreviewSessionsRevokedResponse>;
+```
+
+## operations/rotateCredential
+
+```ts
+export declare function rotateCredential(transport: Transport, parameters: {
+    "id": string;
+    "body": CredentialRotateRequest;
+}, options?: CallOptions): Promise<CredentialBindingResponse>;
 ```
 
 ## operations/runVm

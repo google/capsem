@@ -95,57 +95,45 @@ the Python gateway SDK (`SdkCapsemController`).
 
 ## Credential injection
 
-Supply host credentials through `credentials.inject`; it returns an opaque
-reference suitable for a workload's environment. The host broker substitutes
-the real value only on the approved outbound provider request. Existing network,
-provider and corp policy remains in force. Injection does not start consent or
-automatically refresh supplied OAuth tokens.
+Register material on the host with an exact HTTPS origin and a header or query
+parameter. The registry returns the binding ID, storage mode, and an opaque
+reference.
 
 ```python
 import os
 from capsem import Hypervisor
+from capsem.models import CredentialHttpBinding, HttpCredentialPlacementHeader
 
+binding = CredentialHttpBinding(
+    origin="https://tickets.example",
+    placement=HttpCredentialPlacementHeader(kind="header", name="authorization"),
+)
 async with Hypervisor(url, gateway_token) as hv:
     credential = await hv.credentials.inject(
-        "openai", os.environ["OPENAI_API_KEY"], storage="memory"
+        binding, os.environ["TICKET_API_TOKEN"], storage="memory"
     )
-    vm = await hv.create(env={"OPENAI_API_KEY": credential.credential_ref})
 ```
 
-TypeScript uses `hv.credentials.inject('openai', value, {storage: 'memory'})`;
-Rust uses `hv.credentials().inject(provider, value, storage)`. The authenticated
-HTTP operation is `POST /credentials/inject` with `provider`, `value` and
-`storage` (`file` by default, or `memory`). Responses contain only
-`credential_ref` and `storage`. Mutations are never replayed automatically.
+TypeScript uses `hv.credentials.inject(binding, value, {storage: 'memory'})`.
+Rust uses `hv.credentials().inject(binding, value, storage)`. The HTTP operation
+is `POST /credentials/inject` with `binding`, `value` and `storage`.
 
-File mode writes the existing owner-only atomic credential store. Memory mode
-keeps injected values in the service and active VM owners' host memory, seeds
-new/resumed owners through host IPC, and loses them when the service lifetime
-ends. It creates no new credential-store file and does not delete a copy that
-was previously persisted. No keychain or unlock prompt is involved.
+Add the binding ID to a saved environment to authorize its launches. An agent
+can request access for its running sandbox through `capsem_request_credential`.
+Repeat requests return the existing review or the approved reference. The proxy
+checks the active sandbox, origin, and placement whenever it uses the reference.
 
-For startup injection, explicitly select host variables with
-`CAPSEM_CREDENTIAL_INJECTION_ENV=OPENAI_API_KEY` (a comma-separated list).
-Supported names are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
-`GOOGLE_API_KEY`, `GITHUB_TOKEN` and `GH_TOKEN`; unselected variables are never
-imported. `CAPSEM_CREDENTIAL_INJECTION_STORAGE=memory` selects memory for
-these inputs; the default is `file`. Those variables are not passed to VM owner
-processes or guest environments. The startup log reports provider and opaque
-reference, which can be used in a subsequent create request.
+File mode uses an owner-only atomic store. Memory mode retains material for
+the service lifetime. Both modes keep material in the host credential store.
 
-Alternatively set `CAPSEM_CREDENTIAL_INJECTION_FILE` to an owner-only (0600)
-regular JSON file. Symlinks and special files are refused. Its shape is:
+Startup can import explicit bindings from an owner-only regular JSON file named
+by `CAPSEM_CREDENTIAL_INJECTION_FILE`. Reloading the same entry reuses its binding.
 
 ```json
-{"credentials":[{"provider":"openai","value":"HOST_SECRET","storage":"memory"}]}
+{"credentials":[{"binding":{"origin":"https://tickets.example","placement":{"kind":"header","name":"authorization"}},"value":"HOST_SECRET","storage":"memory"}]}
 ```
 
-Each file entry independently selects storage. Keep the input outside guest
-workspaces. Invalid startup inputs produce a redacted failure while the service
-continues starting. An unavailable active owner returns 503 from memory
-injection; material already accepted into service memory remains available for
-an explicit retry. This API registers credentials for the existing broker; the
-managed OAuth connection and per-session grant flow remains separate work.
+Each entry selects its storage mode. Keep the input outside guest workspaces.
 
 The long-term credential storage model remains open in
 [#343](https://github.com/google/capsem/issues/343), including Windows DPAPI,

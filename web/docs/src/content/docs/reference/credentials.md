@@ -25,14 +25,38 @@ sign-in does not by itself authorize every VM to use it.
 
 | Field | Values / requirement |
 | --- | --- |
-| `provider` | `anthropic`, `google`, `openai`, `github`, `mcp`. |
+| `binding` | Exact HTTPS `origin` and `placement` with a `kind` of `header` or `query` and the field `name`. |
 | `value` | Nonempty secret string; write-only input. |
 | `storage` | `file` (default) or `memory`. Memory lasts for the current service lifetime. |
-| Response | `credential_ref` and `storage`. |
+| Response | `binding_id`, `credential_ref`, and `storage`. |
 
-Injection does not start browser consent or refresh a supplied OAuth token.
-Use the returned reference in the workload configuration; do not print or
-write the original secret into the VM's files.
+Add the binding ID to a saved environment or request it for one running sandbox
+with `capsem_request_credential`. The tool also accepts an HTTPS origin and
+placement when the agent has no binding ID. The operator can enter the credential
+in the same review or supply it through a VM login using the reserved `binding_id`.
+Repeated calls return the same review or the approved reference. Operators can
+rotate material without changing the reference or revoke it to stop subsequent use.
+
+The operator can find registered binding IDs, origins, and placements at
+`GET /credentials`. For a running sandbox, `GET /vms/{id}/credentials` and
+`capsem_list_credentials` return only bindings approved by its live policy.
+The inventory contains metadata. Request access to retrieve an opaque reference.
+
+## Export a VM login result
+
+An operator starts a login handoff with `POST /vms/{id}/credentials/login`,
+specifying the exact HTTPS origin, placement, and storage. Pass the pending
+review's `binding_id` if the login should fulfill that request. Capsem arms the
+running VM's owner and returns a one-time `ticket`.
+
+After a login application succeeds, it can explicitly submit its result to
+`capsem-credential-login` over a private standard-input pipe.
+The JSON object has two string fields, `ticket` and `value`. Keep both fields
+out of command arguments, terminal output, and shared files.
+
+Check `GET /vms/{id}/credentials/login` for the result. A registered result
+contains the binding ID and opaque reference. It can then be authorized on
+a saved environment or requested for a running sandbox.
 
 ## Provider authorization
 
