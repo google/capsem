@@ -288,8 +288,7 @@ async fn handle_request(
         config.upstream_grants.as_deref(),
     )
     .await;
-    let credential_port =
-        (protocol == Protocol::Tls && target.protocol(upstream_protocol) == Protocol::Tls).then_some(upstream_port);
+    let upstream_transport = target.protocol(upstream_protocol);
     let upstream_ip = target.judged_ip(domain);
     let log_bodies = policy.log_bodies;
     let max_body = policy.max_body_capture;
@@ -651,7 +650,7 @@ async fn handle_request(
         domain,
         upstream_ip,
         upstream_port,
-        https_port: credential_port,
+        https_port: (protocol == Protocol::Tls && upstream_transport == Protocol::Tls).then_some(upstream_port),
         method: &method,
         path: &path,
         query: query.clone(),
@@ -1248,7 +1247,6 @@ async fn handle_request(
     let mut tcp_us = 0u64;
     let mut tls_us = 0u64;
     let mut handshake_us = 0u64;
-    let upstream_protocol = target.protocol(upstream_protocol);
     // What the sender reaches, pinned to the peer once connected: the cache key.
     let mut connected = target.clone();
 
@@ -1300,7 +1298,7 @@ async fn handle_request(
 
         // TLS path: wrap TCP in a TLS stream, time the handshake.
         // HTTP path: skip TLS, hand the bare TCP stream to hyper.
-        let (sender, hs_us) = match upstream_protocol {
+        let (sender, hs_us) = match upstream_transport {
             Protocol::Tls => {
                 let connector = tokio_rustls::TlsConnector::from(Arc::clone(upstream_tls));
                 let server_name = match rustls::pki_types::ServerName::try_from(domain.to_string()) {
@@ -1530,7 +1528,7 @@ async fn handle_request(
                     ));
                 }
             };
-            let upstream_io: TokioIo<Box<dyn TokioReadWrite + Unpin + Send>> = match upstream_protocol {
+            let upstream_io: TokioIo<Box<dyn TokioReadWrite + Unpin + Send>> = match upstream_transport {
                 Protocol::Tls => {
                     let connector = tokio_rustls::TlsConnector::from(Arc::clone(upstream_tls));
                     let server_name = match rustls::pki_types::ServerName::try_from(domain.to_string()) {
