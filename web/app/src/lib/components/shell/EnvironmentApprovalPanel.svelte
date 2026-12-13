@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import {
-    RequestApplicationState, RequestDecision, RequestReviewAvailability, RequestState,
+    CredentialStorage, RequestApplicationState, RequestDecision, RequestReviewAvailability, RequestState,
     type EnvironmentReviewContent, type RequestDetailResponse, type RequestSummary,
   } from '@capsem/sdk';
   import X from 'phosphor-svelte/lib/X';
-  import { getEnvironmentRequest, resolveEnvironmentRequest } from '../../api';
+  import { getEnvironmentRequest, injectCredential, resolveEnvironmentRequest } from '../../api';
 
   let { requests, names, changed, onclose, onresolved }: {
     requests: RequestSummary[];
@@ -21,6 +21,7 @@
   let phase = $state<'loading' | 'resolving' | null>(null);
   let error = $state<string | null>(null);
   let reason = $state('');
+  let credentialValue = $state('');
   let readEpoch = 0;
 
   let pending = $derived(detail?.summary.decision === RequestState.PENDING
@@ -28,6 +29,7 @@
   let reviewable = $derived(pending
     && detail?.proposed.availability === RequestReviewAvailability.COMPLETE
     && detail?.base?.availability === RequestReviewAvailability.COMPLETE);
+  let canApprove = $derived(reviewable && (!detail?.credential_registration || credentialValue.length > 0));
   type Specification = NonNullable<EnvironmentReviewContent['specification']>;
   const labels: Record<keyof Specification, string> = {
     name: 'Name', description: 'Description', image: 'Image', startup: 'Startup',
@@ -66,6 +68,7 @@
     phase = 'loading';
     error = null;
     reason = '';
+    credentialValue = '';
     try {
       const result = await getEnvironmentRequest(id);
       if (result.summary.request_id !== id) throw new Error('The gateway returned a different request');
@@ -87,12 +90,21 @@
   async function decide(decision: RequestDecision) {
     const current = detail;
     if (!current || phase || !reason.trim() || !pending) return;
-    if (decision === RequestDecision.APPROVE && !reviewable) return;
+    if (decision === RequestDecision.APPROVE && !canApprove) return;
     const epoch = readEpoch;
     phase = 'resolving';
     error = null;
     try {
       const id = current.summary.request_id;
+      const registration = current.credential_registration;
+      if (decision === RequestDecision.APPROVE && registration) {
+        const saving = injectCredential(
+          registration.binding, credentialValue, CredentialStorage.FILE, registration.binding_id,
+        );
+        credentialValue = '';
+        const registered = await saving;
+        if (registered.binding_id !== registration.binding_id) throw new Error('The gateway returned a different binding');
+      }
       const result = await resolveEnvironmentRequest(id, {
         decision, observed_revision: current.observed_revision, reason: reason.trim(),
       });
@@ -233,6 +245,17 @@
         </div>
       </details>
       {#if pending}
+        {#if detail.credential_registration}
+          {@const binding = detail.credential_registration.binding}
+          <label class="block space-y-1">
+            <span class="font-medium">Credential for {binding.origin}</span>
+            <span class="block text-xs text-muted-foreground-1">
+              {binding.placement.kind === 'header' ? 'Header' : 'Query parameter'} <code>{binding.placement.name}</code>
+            </span>
+            <input type="password" autocomplete="new-password" bind:value={credentialValue} maxlength={4096}
+              disabled={phase !== null} class="w-full rounded-lg border border-line-2 bg-layer px-3 py-2 focus:border-primary" />
+          </label>
+        {/if}
         <label class="block space-y-1">
           <span class="font-medium">Decision reason</span>
           <textarea bind:value={reason} rows={2} maxlength={4096} disabled={phase !== null}
@@ -240,7 +263,7 @@
         </label>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="rounded-lg bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50"
-            disabled={!reviewable || phase !== null || !reason.trim()} onclick={() => decide(RequestDecision.APPROVE)}>Approve fork</button>
+            disabled={!canApprove || phase !== null || !reason.trim()} onclick={() => decide(RequestDecision.APPROVE)}>Approve fork</button>
           <button type="button" class="rounded-lg border border-line-2 px-3 py-2 hover:bg-muted-hover disabled:opacity-50"
             disabled={phase !== null || !reason.trim()} onclick={() => decide(RequestDecision.DENY)}>Deny</button>
         </div>

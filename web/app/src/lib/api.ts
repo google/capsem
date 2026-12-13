@@ -5,7 +5,7 @@ import { Connections, CredentialGrants, Environments, HostLogSource, Images, Mcp
 import type { CatalogListOptions, CatalogSnapshot, EnvironmentListOptions, EnvironmentRevisionListOptions, EnvironmentRevisionReference, McpCatalogListResponse, RuleCatalogListResponse, SkillCatalogListResponse } from '@capsem/sdk';
 import type { AuthorizeGoogleRequest, CreateSessionGrantRequest } from '@capsem/sdk';
 import type { StopResponse, VmActionResponse, LogsResponse, VmStatsDetailResponse, EventBodiesResponse } from '@capsem/sdk';
-import type { ContainerStatusResponse, ImageListResponse, ImagePullResponse, CredentialInjectProvider, CredentialInjectResponse, CredentialStorage } from '@capsem/sdk';
+import type { ContainerStatusResponse, ImageListResponse, ImagePullResponse, CredentialHttpBinding, CredentialInjectResponse, CredentialStorage } from '@capsem/sdk';
 import { browserUrl } from './models/browser';
 import { gatewayBaseUrl } from './gateway-url';
 import { surfaceLaunchUrl, type SurfaceSession } from './models/surface';
@@ -999,8 +999,9 @@ export function revokeSessionCredentialGrant(id: string, grantId: string) {
 }
 
 /** Explicit host material; never replay this mutation or fabricate offline success. */
-export function injectCredential(provider: CredentialInjectProvider, value: string, storage: CredentialStorage): Promise<CredentialInjectResponse> {
-  return _sdk.call(transport => gateway.injectCredential(transport, {body: {provider, value, storage}}), false);
+export function injectCredential(binding: CredentialHttpBinding, value: string, storage: CredentialStorage, bindingId?: string): Promise<CredentialInjectResponse> {
+  const body = {binding, value, storage, ...(bindingId ? {binding_id: bindingId} : {})};
+  return _sdk.call(transport => gateway.injectCredential(transport, {body}), false);
 }
 
 export async function listPlugins(): Promise<PluginListResponse> {
