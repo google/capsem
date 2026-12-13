@@ -3,48 +3,29 @@ use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use capsem_core::credential_broker::{
-    BrokeredCredential, BrokeredUpstreamCredentials, CredentialObservation, CredentialProvider,
-};
+use capsem_core::credential_broker::BrokeredUpstreamCredentials;
 use capsem_core::net::ai_traffic::provider::ProviderKind;
 use capsem_core::net::proxy_engine::ProxyCredentials;
 use capsem_foundation::ipc_channel;
 use capsem_proto::proxy_control::ProxyChannelCloseReason;
-use capsem_proto::proxy_credentials::{
-    ProxyBrokeredCredential, ProxyCredentialObservation, ProxyCredentialProvider, ProxyCredentialRequest,
-    ProxyCredentialResponse, ProxyHeader, ProxyModelProvider,
-};
+use capsem_proto::proxy_credentials::{ProxyCredentialRequest, ProxyCredentialResponse, ProxyHeader};
 
 const COMMAND_CAPACITY: usize = 32;
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 
-type CaptureReply = mpsc::SyncSender<Result<BrokeredCredential, String>>;
 type SubstituteReply = mpsc::SyncSender<Result<(http::HeaderMap, BrokeredUpstreamCredentials), String>>;
 
-enum Command {
-    Capture {
-        observation: CredentialObservation,
-        reply: CaptureReply,
-    },
-    Substitute {
-        domain: String,
-        ai_provider: Option<ProviderKind>,
-        headers: http::HeaderMap,
-        query: Option<String>,
-        reply: SubstituteReply,
-    },
+struct Command {
+    domain: String,
+    https_port: Option<u16>,
+    headers: http::HeaderMap,
+    query: Option<String>,
+    reply: SubstituteReply,
 }
 
 impl Command {
     fn fail(self, error: String) {
-        match self {
-            Self::Capture { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
-            Self::Substitute { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
-        }
+        let _ = self.reply.send(Err(error));
     }
 }
 
@@ -96,29 +77,19 @@ impl CredentialClient {
 }
 
 impl ProxyCredentials for CredentialClient {
-    fn capture(&self, observation: &CredentialObservation) -> Result<BrokeredCredential, String> {
-        let (reply, response) = mpsc::sync_channel(1);
-        self.send(
-            Command::Capture {
-                observation: observation.clone(),
-                reply,
-            },
-            response,
-        )
-    }
-
     fn substitute_upstream(
         &self,
         domain: &str,
-        ai_provider: Option<ProviderKind>,
+        https_port: Option<u16>,
+        _ai_provider: Option<ProviderKind>,
         headers: &mut http::HeaderMap,
         query: Option<&str>,
     ) -> Result<BrokeredUpstreamCredentials, String> {
         let (reply, response) = mpsc::sync_channel(1);
         let (substituted_headers, result) = self.send(
-            Command::Substitute {
+            Command {
                 domain: domain.to_string(),
-                ai_provider,
+                https_port,
                 headers: headers.clone(),
                 query: query.map(str::to_string),
                 reply,
@@ -217,64 +188,31 @@ async fn dispatch(
             "proxy credential response id did not match request".to_string(),
         );
     }
-    finish(command, response)
+    finish(command, response);
+    Ok(())
 }
 
 fn request_for(request_id: u64, command: &Command) -> ProxyCredentialRequest {
-    match command {
-        Command::Capture { observation, .. } => ProxyCredentialRequest::Capture {
-            request_id,
-            observation: wire_observation(observation),
-        },
-        Command::Substitute {
-            domain,
-            ai_provider,
-            headers,
-            query,
-            ..
-        } => ProxyCredentialRequest::Substitute {
-            request_id,
-            domain: domain.clone(),
-            ai_provider: ai_provider.map(wire_model_provider),
-            headers: wire_headers(headers),
-            query: query.clone(),
-        },
+    ProxyCredentialRequest {
+        request_id,
+        domain: command.domain.clone(),
+        https_port: command.https_port,
+        headers: wire_headers(&command.headers),
+        query: command.query.clone(),
     }
 }
 
-fn finish(command: Command, response: ProxyCredentialResponse) -> Result<(), String> {
-    match (command, response) {
-        (Command::Capture { reply, .. }, ProxyCredentialResponse::Captured { credential, .. }) => {
-            let _ = reply.send(Ok(core_credential(credential)));
-            Ok(())
-        }
-        (
-            Command::Substitute { reply, .. },
-            ProxyCredentialResponse::Substituted {
-                headers,
-                query,
-                credential_ref,
-                ..
-            },
-        ) => {
-            let result =
-                core_headers(headers).map(|headers| (headers, BrokeredUpstreamCredentials { credential_ref, query }));
-            let _ = reply.send(result);
-            Ok(())
-        }
-        (Command::Capture { reply, .. }, ProxyCredentialResponse::Rejected { error, .. }) => {
-            let _ = reply.send(Err(error));
-            Ok(())
-        }
-        (Command::Substitute { reply, .. }, ProxyCredentialResponse::Rejected { error, .. }) => {
-            let _ = reply.send(Err(error));
-            Ok(())
-        }
-        (command, _) => fail(
-            command,
-            "proxy credential response kind did not match request".to_string(),
-        ),
-    }
+fn finish(command: Command, response: ProxyCredentialResponse) {
+    let result = match response {
+        ProxyCredentialResponse::Substituted {
+            headers,
+            query,
+            credential_ref,
+            ..
+        } => core_headers(headers).map(|headers| (headers, BrokeredUpstreamCredentials { credential_ref, query })),
+        ProxyCredentialResponse::Rejected { error, .. } => Err(error),
+    };
+    let _ = command.reply.send(result);
 }
 
 fn fail<T>(command: Command, error: String) -> Result<T, String> {
@@ -285,56 +223,6 @@ fn fail<T>(command: Command, error: String) -> Result<T, String> {
 fn fail_pending(commands: &mut tokio::sync::mpsc::Receiver<Command>, error: &str) {
     while let Ok(command) = commands.try_recv() {
         command.fail(error.to_string());
-    }
-}
-
-fn wire_observation(observation: &CredentialObservation) -> ProxyCredentialObservation {
-    ProxyCredentialObservation {
-        provider: wire_provider(observation.provider),
-        raw_value: observation.raw_value.clone(),
-        source: observation.source.clone(),
-        event_type: observation.event_type.clone(),
-        trace_id: observation.trace_id.clone(),
-        context_json: observation.context_json.clone(),
-    }
-}
-
-const fn wire_provider(provider: CredentialProvider) -> ProxyCredentialProvider {
-    match provider {
-        CredentialProvider::Anthropic => ProxyCredentialProvider::Anthropic,
-        CredentialProvider::Google => ProxyCredentialProvider::Google,
-        CredentialProvider::OpenAi => ProxyCredentialProvider::OpenAi,
-        CredentialProvider::Github => ProxyCredentialProvider::Github,
-        CredentialProvider::Mcp => ProxyCredentialProvider::Mcp,
-    }
-}
-
-const fn core_provider(provider: ProxyCredentialProvider) -> CredentialProvider {
-    match provider {
-        ProxyCredentialProvider::Anthropic => CredentialProvider::Anthropic,
-        ProxyCredentialProvider::Google => CredentialProvider::Google,
-        ProxyCredentialProvider::OpenAi => CredentialProvider::OpenAi,
-        ProxyCredentialProvider::Github => CredentialProvider::Github,
-        ProxyCredentialProvider::Mcp => CredentialProvider::Mcp,
-    }
-}
-
-const fn wire_model_provider(provider: ProviderKind) -> ProxyModelProvider {
-    match provider {
-        ProviderKind::Unknown => ProxyModelProvider::Unknown,
-        ProviderKind::Anthropic => ProxyModelProvider::Anthropic,
-        ProviderKind::OpenAi => ProxyModelProvider::OpenAi,
-        ProviderKind::Google => ProxyModelProvider::Google,
-        ProviderKind::Ollama => ProxyModelProvider::Ollama,
-    }
-}
-
-fn core_credential(credential: ProxyBrokeredCredential) -> BrokeredCredential {
-    BrokeredCredential {
-        provider: core_provider(credential.provider),
-        credential_ref: credential.credential_ref,
-        store_account: credential.store_account,
-        newly_captured: credential.newly_captured,
     }
 }
 
