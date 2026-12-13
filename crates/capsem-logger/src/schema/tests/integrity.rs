@@ -263,35 +263,36 @@ fn digest_columns_reject_nonhex_and_nul_suffixes_in_the_actual_schema() {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         for (column, required) in columns {
-            let (prefix, width) = match column.as_str() {
-                "credential_ref" | "substitution_ref" => ("credential:blake3:", 64),
-                "body_hash" | "content_hash" => ("xxh3-128:", 32),
-                "old_hash" | "new_hash" => ("blake3:", 64),
+            let (prefixes, width): (&[&str], _) = match column.as_str() {
+                "credential_ref" | "substitution_ref" => (&["credential:blake3:", "credential:http:"], 64),
+                "body_hash" | "content_hash" => (&["xxh3-128:"], 32),
+                "old_hash" | "new_hash" => (&["blake3:"], 64),
                 _ => continue,
             };
             checked += 1;
-            let valid = format!("{prefix}{}", "0123456789abcdef".repeat(width / 16));
             let update = format!("UPDATE {table} SET {column}=?1");
-            assert_eq!(conn.execute(&update, [&valid]).unwrap(), 1, "{table}.{column}");
             if !required {
                 assert_eq!(conn.execute(&update, [None::<String>]).unwrap(), 1);
-                conn.execute(&update, [&valid]).unwrap();
             }
-            for invalid in [
-                format!("{prefix}0{}g", "0".repeat(width - 2)),
-                format!("{prefix}0{}A", "0".repeat(width - 2)),
-                format!("{prefix}0{}é", "0".repeat(width - 2)),
-                format!("{prefix}0{}\n", "0".repeat(width - 2)),
-                format!("{valid}\0secret"),
-                format!("{prefix}0{}\0", "0".repeat(width - 2)),
-                format!("{prefix}{}", "0".repeat(width - 1)),
-                format!("{prefix}{}", "0".repeat(width + 1)),
-            ] {
-                let error = match conn.execute(&update, [&invalid]) {
-                    Err(error) => error,
-                    Ok(_) => panic!("{table}.{column} accepted a noncanonical digest: {invalid:?}"),
-                };
-                assert!(error.to_string().contains("CHECK"), "{table}.{column}: {error}");
+            for prefix in prefixes {
+                let valid = format!("{prefix}{}", "0123456789abcdef".repeat(width / 16));
+                assert_eq!(conn.execute(&update, [&valid]).unwrap(), 1, "{table}.{column}");
+                for invalid in [
+                    format!("{prefix}0{}g", "0".repeat(width - 2)),
+                    format!("{prefix}0{}A", "0".repeat(width - 2)),
+                    format!("{prefix}0{}é", "0".repeat(width - 2)),
+                    format!("{prefix}0{}\n", "0".repeat(width - 2)),
+                    format!("{valid}\0secret"),
+                    format!("{prefix}0{}\0", "0".repeat(width - 2)),
+                    format!("{prefix}{}", "0".repeat(width - 1)),
+                    format!("{prefix}{}", "0".repeat(width + 1)),
+                ] {
+                    let error = match conn.execute(&update, [&invalid]) {
+                        Err(error) => error,
+                        Ok(_) => panic!("{table}.{column} accepted a noncanonical digest: {invalid:?}"),
+                    };
+                    assert!(error.to_string().contains("CHECK"), "{table}.{column}: {error}");
+                }
             }
         }
     }
