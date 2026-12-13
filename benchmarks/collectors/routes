@@ -24,10 +24,9 @@ import json
 import sys
 import threading
 import time
+import tomllib
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
-
-import tomllib
 
 # Match pytest's roots for helpers that import `helpers.*` and `scripts.*`.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
@@ -44,6 +43,8 @@ from helpers.service import ServiceInstance
 from helpers.service_gateway import ServiceGateway
 from helpers.stopped_workspace import seed_stopped_workspace
 
+from benchmarks.helpers.credential_routes import ROUTES as CREDENTIAL_ROUTES
+from benchmarks.helpers.credential_routes import seed_credential_samples
 from benchmarks.helpers.route_measurements import route_metrics
 from benchmarks.helpers.route_requests import (
     AGENT_REVOKE_ID,
@@ -180,6 +181,7 @@ def main() -> int:
     try:
         seed_stopped_workspace(service.tmp_dir, service.assets_dir)
         environment = None
+        credentials = {}
         with redirect_stdout(sys.stderr):
             service.start()
             gateway.start()
@@ -188,10 +190,12 @@ def main() -> int:
                 grant = json.loads(body)
                 grant["request_id"] = AGENT_REVOKE_ID
                 service.client().post("/agent-access", grant)
-            if ENV_ROUTES.intersection(routes):
+            if (ENV_ROUTES | CREDENTIAL_ROUTES).intersection(routes):
                 client = TcpHttpClient(gateway.base_url, gateway.token)
                 try:
-                    environment = seed_environment(client, gateway.base_url, set(routes))
+                    if ENV_ROUTES.intersection(routes):
+                        environment = seed_environment(client, gateway.base_url, set(routes))
+                    credentials = seed_credential_samples(client, gateway, set(routes))
                 finally:
                     client.close()
         service_proc = psutil.Process(service.proc.pid)
@@ -207,6 +211,7 @@ def main() -> int:
                 "downstream_service": service_proc,
             },
             environment=environment,
+            credentials={sample.path: sample for sample in credentials.values()},
         )
         with ExitStack() as fixtures:
             live_id = None
@@ -215,7 +220,8 @@ def main() -> int:
                     debug_session(service, service.home_dir / "route-registry", "route-live-owner")
                 )
             for path in routes:
-                concrete_path = request_path(path, live_id, environment=environment)
+                sample = credentials.get(path)
+                concrete_path = sample.path if sample else request_path(path, live_id, environment=environment)
                 print(f"{target.label} {path}", file=sys.stderr)
                 latencies, cpu = sample_warm_route(target, concrete_path, samples)
                 cold_latencies = sample_cold_route(target, concrete_path, samples)

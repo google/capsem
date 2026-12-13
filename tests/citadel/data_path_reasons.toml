@@ -14,6 +14,8 @@ benchmark = "The benchmark collector subprocess contract and persisted benchmark
 config = "User and corporate configuration tooling exposes schema, lint, metadata and settings documents as JSON for its public configuration interfaces."
 durable = "Existing persisted management records, receipt files and replay inputs use JSON; changing them requires an explicit current format and regeneration of owned fixtures, not an internal transport shortcut."
 credentials = "OAuth/OIDC endpoint responses and existing durable credential metadata use JSON; token verification/storage compatibility requires preserving their specified shapes."
+credential-login-input = "Login applications submit a bounded JSON object on the guest helper's private stdin. The helper decodes it directly to the typed record used by the binary guest control protocol."
+hash-credential-request-id = "The existing approval ledger requires a UUID to reuse one review across retries for the same delegate, VM owner, base revision and stored binding. The derivation uses only those IDs."
 launch-controls = "The host-owned, bounded options.json document is the persisted Python workload-launcher contract. It carries approved startup, pinned HTTPS repositories, OCI options and qualified environment/session/generation metadata. Cold rebind validates the retained revision and rebuilds those controls."
 sandbox-mcp-launcher = "The existing guest workload launcher consumes one bounded length-prefixed JSON setup record on stdin before starting an approved OCI workload MCP executable. The host encodes it once for the boot definition. Subsequent MCP stdio bytes pass through framed exec unchanged."
 container = "OCI runtime configuration and seccomp profile documents consumed by runc are JSON; this is the external container-runtime format."
@@ -125,6 +127,9 @@ hash = { count = 4, reason = "hash-asset" }
 
 [sources."crates/capsem-agent/src/boot_timing.rs"]
 json = { count = 1, reason = "logging" }
+
+[sources."crates/capsem-agent/src/bin/capsem_sysutil.rs"]
+json = { count = 1, reason = "credential-login-input" }
 
 [sources."crates/capsem-agent/src/mcp_server.rs"]
 # Borrow external ID tokens without materializing params; emit local JSON-RPC
@@ -396,7 +401,7 @@ json = { count = 1, reason = "credentials" }
 json = { count = 2, reason = "credentials" }
 
 [sources."crates/capsem-credentials/src/durable.rs"]
-json = { count = 2, reason = "credentials" }
+json = { count = 4, reason = "credentials" }
 
 [sources."crates/capsem-credentials/src/oauth/google/connection/storage.rs"]
 json = { count = 2, reason = "credentials" }
@@ -1009,6 +1014,9 @@ hash = { count = 1, reason = "hash-policy" }
 [sources."crates/capsem-service/src/environment_routes/plugins.rs"]
 json = { count = 4, reason = "plugin-settings" }
 
+[sources."crates/capsem-service/src/environment_routes/proposals/credentials.rs"]
+hash = { count = 1, reason = "hash-credential-request-id" }
+
 [sources."crates/capsem-service/src/vm_lifecycle/resume.rs"]
 json = { count = 1, reason = "http" }
 
@@ -1075,3 +1083,24 @@ json = { count = 2, reason = "http" }
 [sources."sdk/rust/src/operations/generated/refresh_vm_mcp_server.rs"]
 # Decode the selected sandbox, generation and server identity returned by refresh.
 json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/begin_credential_login.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_credential_login_status.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_credentials.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_vm_credentials.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/request_credential_access.rs"]
+json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/revoke_credential.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/rotate_credential.rs"]
+json = { count = 2, reason = "http" }

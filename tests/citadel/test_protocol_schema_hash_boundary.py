@@ -21,7 +21,7 @@ REQUIRED_INPUTS = {
     "handshake.rs",
     "router.rs",
     "exec_stream.rs",
-    "credential_injection.rs",
+    "credential_login.rs",
     "dns_session.rs",
 }
 
@@ -62,6 +62,14 @@ def _rust_hash_inputs(source: str) -> set[str]:
     if declaration is None:
         return set()
     return _declared_hash_inputs("files = " + declaration.group(1))
+
+
+def test_proxy_credential_wire_changes_the_proxy_schema_hash() -> None:
+    source = (ROOT / "crates/capsem-proto/build.rs").read_text(encoding="utf-8")
+    declaration = re.search(r'^\s*write_hash\(\s*"proxy_schema_hash\.txt",\s*&(\[[^\]]*\])', source, re.MULTILINE)
+    assert declaration is not None, "missing proxy schema hash declaration"
+    actual = _declared_hash_inputs("files = " + declaration.group(1))
+    assert "proxy_credentials.rs" in actual, SCHEMA_HASH_RATIONALE
 
 
 def test_schema_hash_guard_accepts_rustfmt_lists_and_refuses_comments() -> None:

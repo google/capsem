@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 from helpers.gateway import TcpHttpClient
 from helpers.stopped_workspace import BODY_ROUTE, BODY_URL, VM_ID, assert_event_bodies
 
+from benchmarks.helpers.credential_routes import CredentialSample
+
 if TYPE_CHECKING:
     import psutil
     from helpers.http_transport import Transport
@@ -256,6 +258,7 @@ class Target:
     headers: dict[str, str]
     cpu_processes: dict[str, psutil.Process]
     environment: EnvironmentFixture | None = None
+    credentials: dict[str, CredentialSample] | None = None
 
 
 def request(transport: Transport, target: Target, path: str) -> None:
@@ -266,6 +269,11 @@ def request(transport: Transport, target: Target, path: str) -> None:
     if replay is not None:
         method, request_body = "POST", replay[0]
     headers = dict(target.headers)
+    credential = target.credentials.get(path) if target.credentials is not None else None
+    if credential is not None:
+        method, request_body = credential.method, credential.body
+        if credential.authorization is not None:
+            headers["Authorization"] = credential.authorization
     if request_body is not None:
         headers["Content-Type"] = "application/json"
     status, _, body = transport.request(
@@ -289,6 +297,8 @@ def request(transport: Transport, target: Target, path: str) -> None:
         if path.endswith("/validate"):
             raise RuntimeError(f"{path} did not return the validated draft from its original base")
         raise RuntimeError(f"{path} did not return the original applied receipt")
+    if credential is not None and payload != credential.expected:
+        raise RuntimeError(f"{path} did not return the expected credential result")
     if path.endswith("/mcps/local/tools/echo/call"):
         result = payload.get("result", {})
         if result.get("isError") or not any(

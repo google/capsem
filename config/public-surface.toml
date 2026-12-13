@@ -217,6 +217,10 @@ approved = [
   "POST /networks",
   "POST /vms/create",
   "POST /vms/{id}/exec",
+  "GET /vms/{id}/credentials",
+  "POST /vms/{id}/credentials/request",
+  "POST /vms/{id}/credentials/login",
+  "GET /vms/{id}/credentials/login",
   "POST /vms/{id}/files/content",
   "POST /vms/{id}/fork",
   "POST /vms/{id}/pause",
@@ -235,5 +239,8 @@ approved = [
   "GET /plugins/credential_broker/credentials/info",
   "POST /plugins/credential_broker/credentials/reload",
   # Explicit injection and file/memory storage requested by the user for 0.7.
+  "GET /credentials",
   "POST /credentials/inject",
+  "POST /credentials/{id}/rotate",
+  "DELETE /credentials/{id}",
 ]
