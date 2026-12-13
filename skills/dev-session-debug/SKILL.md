@@ -19,10 +19,8 @@ Copy, fork or delete them as a pair; either one alone is useless. The host
 ledger `~/.capsem/sessions/host.db` records what happened to every session
 (created, stopped, with its final counters) as a hash-chained event log.
 
-When upgrading from 0.7.2, the ledger writer checks for the published schema
-and updates it in one transaction under the writer lock. Existing archive
-bytes and recorded history stay available through the normal ledger routes.
-Other unsupported format versions fail to open.
+The ledger writer validates the active schema and archive before opening it.
+Unsupported format versions fail to open.
 
 ## Session identity invariant
 
