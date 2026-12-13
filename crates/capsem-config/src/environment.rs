@@ -171,6 +171,19 @@ pub struct EnvironmentSecretBinding {
     pub binding_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_name: Option<String>,
+    /// A scoped approval is valid for the indicated running sandbox owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<EnvironmentSecretSandbox>,
+}
+
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvironmentSecretSandbox {
+    #[cfg_attr(feature = "schema", schema(format = "uuid"))]
+    pub session_id: String,
+    #[cfg_attr(feature = "schema", schema(format = "uuid"))]
+    pub generation: String,
 }
 
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]

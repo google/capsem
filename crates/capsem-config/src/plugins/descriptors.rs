@@ -284,12 +284,22 @@ static DESCRIPTORS: LazyLock<Vec<PluginDescriptor>> = LazyLock::new(|| {
     ]);
     let mut broker = descriptor::<CredentialBrokerOptions>(
         "Credential Broker",
-        "Capture supported credentials and request authorized reference substitution.",
+        "Redact credential observations and substitute authorized HTTP references.",
         Preprocess,
     );
-    broker.event_families = vec![Http, Credential, File];
-    broker.fields.push(boolean("", "Configuration", "capture_enabled", "Capture credentials", "Persist supported observed credentials. Reference checks, substitution and sanitization remain active when capture is off.", CredentialBrokerOptions::default().capture_enabled));
-    broker.limitations = vec!["Captures recognized provider HTTP credential headers and supplied typed observations; not a universal credential detector.", "References require destination/binding admission and successful upstream substitution."];
+    broker.event_families = vec![Http, Credential];
+    broker.fields.push(boolean(
+        "",
+        "Configuration",
+        "capture_enabled",
+        "Save VM login credentials",
+        "Allow an operator-authorized login application to save a credential for an explicit HTTPS binding.",
+        CredentialBrokerOptions::default().capture_enabled,
+    ));
+    broker.limitations = vec![
+        "Saving credential material requires manual registration or an operator-authorized VM login.",
+        "Reference substitution requires the approved sandbox, exact HTTPS origin and request placement.",
+    ];
     broker.detail_capabilities = vec![PluginDetailCapability::CredentialInventory];
     let mut sanitizer = descriptor::<LogSanitizerOptions>(
         "Log Sanitizer",

@@ -324,6 +324,12 @@ pub(super) fn validate_values(
             crate::validate_identifier_shape(alias).is_ok() && canonical_uuid(&binding.binding_id),
             "invalid environment binding reference",
         )?;
+        if let Some(sandbox) = &binding.sandbox {
+            require(
+                canonical_uuid(&sandbox.session_id) && canonical_uuid(&sandbox.generation),
+                "invalid environment binding sandbox identity",
+            )?;
+        }
         if let Some(name) = &binding.env_name {
             require(
                 variable_name(name) && names.insert(name.as_str()),

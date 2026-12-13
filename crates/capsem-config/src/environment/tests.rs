@@ -151,6 +151,7 @@ fn environment_binding_references_never_collide_with_plain_variables() {
         EnvironmentSecretBinding {
             binding_id: "965fc048-6480-4d4b-b00b-fbdd6e81aa0d".into(),
             env_name: Some("API_KEY".into()),
+            sandbox: None,
         },
     );
     assert!(doc.to_toml().is_ok());
