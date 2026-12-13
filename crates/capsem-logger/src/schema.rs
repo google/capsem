@@ -18,7 +18,6 @@ const SECURITY_EVENT_TYPE_CHECK: &str =
 mod ddl;
 mod environment;
 mod integrity;
-pub(crate) mod v072;
 pub use ddl::CREATE_SCHEMA;
 
 mod memory_sync;
