@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use super::*;
-use crate::credential_broker::{BrokeredCredential, BrokeredUpstreamCredentials, CredentialObservation};
+use crate::credential_broker::{BrokeredUpstreamCredentials, CredentialObservation};
 use crate::net::policy::NetworkMechanics;
 use crate::net::policy_config::{
     DetectionLevel, ModelEndpointRegistry, PolicyActionId, SecurityPluginConfig, SecurityPluginMode,
@@ -175,19 +175,10 @@ struct RecordingCredentials {
 }
 
 impl ProxyCredentials for RecordingCredentials {
-    fn capture(&self, observation: &CredentialObservation) -> Result<BrokeredCredential, String> {
-        self.calls.lock().unwrap().push("capture");
-        Ok(BrokeredCredential {
-            provider: observation.provider,
-            credential_ref: observation.credential_ref(),
-            store_account: "scoped-test-account".to_string(),
-            newly_captured: true,
-        })
-    }
-
     fn substitute_upstream(
         &self,
         _domain: &str,
+        _https_port: Option<u16>,
         _ai_provider: Option<crate::net::ai_traffic::provider::ProviderKind>,
         headers: &mut http::HeaderMap,
         query: Option<&str>,
@@ -228,17 +219,6 @@ async fn engine_exposes_only_typed_ledger_and_credential_capabilities() {
         .await
         .unwrap();
 
-    let observation = CredentialObservation {
-        provider: CredentialProvider::Anthropic,
-        raw_value: "raw-secret-value".to_string(),
-        source: "test".to_string(),
-        event_type: None,
-        trace_id: None,
-        context_json: None,
-    };
-    let brokered = engine.capture_credential(observation.clone()).await.unwrap();
-    assert_eq!(brokered.credential_ref, observation.credential_ref());
-
     let mut event =
         SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http_request(HttpRequestSecurityEvent::new(
             "api.anthropic.com",
@@ -255,7 +235,7 @@ async fn engine_exposes_only_typed_ledger_and_credential_capabilities() {
     assert_eq!(materialized.credential_ref.as_deref(), Some("blake3:scoped-reference"));
 
     assert_eq!(*ledger.writes.lock().unwrap(), vec!["file"]);
-    assert_eq!(*credentials.calls.lock().unwrap(), vec!["capture", "substitute"]);
+    assert_eq!(*credentials.calls.lock().unwrap(), vec!["substitute"]);
 }
 
 #[test]
@@ -278,7 +258,7 @@ fn engine_redaction_never_returns_observed_secret() {
 }
 
 #[tokio::test]
-async fn engine_evaluation_uses_its_scoped_credential_capability() {
+async fn engine_evaluation_redacts_observations_without_using_credential_authority() {
     let credentials = Arc::new(RecordingCredentials::default());
     let engine = ProxyEngine::new(
         ProxyPolicyHandle::new(credential_revision()),
@@ -296,9 +276,9 @@ async fn engine_evaluation_uses_its_scoped_credential_capability() {
 
     let evaluated = engine.evaluate(&snapshot, event).await.unwrap();
 
-    assert_eq!(*credentials.calls.lock().unwrap(), vec!["capture"]);
+    assert!(credentials.calls.lock().unwrap().is_empty());
     assert_eq!(evaluated.event.credential_observations.len(), 1);
-    assert!(evaluated
+    assert!(!evaluated
         .event
         .action_trace
         .contains(&PolicyActionId::CredentialBrokerCapture));
@@ -322,20 +302,17 @@ impl GatedCredentials {
 }
 
 impl ProxyCredentials for GatedCredentials {
-    fn capture(&self, observation: &CredentialObservation) -> Result<BrokeredCredential, String> {
-        self.wait()?;
-        self.recording.capture(observation)
-    }
-
     fn substitute_upstream(
         &self,
         domain: &str,
+        https_port: Option<u16>,
         provider: Option<crate::net::ai_traffic::provider::ProviderKind>,
         headers: &mut http::HeaderMap,
         query: Option<&str>,
     ) -> Result<BrokeredUpstreamCredentials, String> {
         self.wait()?;
-        self.recording.substitute_upstream(domain, provider, headers, query)
+        self.recording
+            .substitute_upstream(domain, https_port, provider, headers, query)
     }
 }
 
@@ -356,21 +333,6 @@ fn gated_engine() -> (ProxyEngine, tokio::task::JoinHandle<()>) {
         }),
     );
     (engine, progress)
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn credential_evaluation_allows_independent_runtime_progress() {
-    let (engine, progress) = gated_engine();
-    let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_static("Bearer sk-scoped-engine-credential"),
-    );
-    let event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest)
-        .with_http_request(HttpRequestSecurityEvent::new("api.openai.com", None, headers, None));
-    let evaluated = engine.evaluate(&engine.policy().snapshot(), event).await.unwrap();
-    assert_eq!(evaluated.event.credential_observations.len(), 1);
-    progress.await.unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]

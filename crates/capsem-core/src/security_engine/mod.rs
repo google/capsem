@@ -614,21 +614,6 @@ pub fn evaluate_security_boundary(
     )
 }
 
-pub(crate) fn evaluate_security_boundary_with_credentials(
-    rules: &SecurityRuleSet,
-    plugin_policy: impl Into<SecurityPluginPolicy>,
-    credentials: Arc<dyn crate::net::proxy_engine::ProxyCredentials>,
-    event: SecurityEvent,
-) -> Result<SecurityBoundaryEvaluation, SecurityActionError> {
-    evaluate_security_boundary_with_registry(
-        rules,
-        SecurityActionRegistry::with_builtin_actions()
-            .with_proxy_credentials(credentials)
-            .with_plugin_policy(plugin_policy),
-        event,
-    )
-}
-
 fn evaluate_security_boundary_with_registry(
     rules: &SecurityRuleSet,
     action_registry: SecurityActionRegistry,

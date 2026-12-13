@@ -9,6 +9,7 @@ fn environment_policy_inputs_separate_boot_settings_from_live_access_without_cop
         EnvironmentSecretBinding {
             binding_id: "00000000-0000-4000-8000-000000000001".into(),
             env_name: None,
+            sandbox: None,
         },
     );
     boot.access.custom.insert(

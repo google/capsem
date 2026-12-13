@@ -288,6 +288,8 @@ async fn handle_request(
         config.upstream_grants.as_deref(),
     )
     .await;
+    let credential_port =
+        (protocol == Protocol::Tls && target.protocol(upstream_protocol) == Protocol::Tls).then_some(upstream_port);
     let upstream_ip = target.judged_ip(domain);
     let log_bodies = policy.log_bodies;
     let max_body = policy.max_body_capture;
@@ -629,9 +631,8 @@ async fn handle_request(
         }
     }
 
-    // MCP has separate argument/result ledger materialization. Until that rail
-    // can carry filtered facts without retaining its original previews, fail
-    // closed rather than claiming HTTP masking protects the duplicate payload.
+    // MCP writes its own argument and result previews. Refuse requests while
+    // those ledger previews cannot apply the configured HTTP body filter.
     if observed_mcp_request.is_some()
         && (semantic_body::inspection_enabled(&policy_snapshot, false)
             || semantic_body::inspection_enabled(&policy_snapshot, true))
@@ -650,6 +651,7 @@ async fn handle_request(
         domain,
         upstream_ip,
         upstream_port,
+        https_port: credential_port,
         method: &method,
         path: &path,
         query: query.clone(),

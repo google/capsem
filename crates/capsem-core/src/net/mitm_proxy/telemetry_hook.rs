@@ -29,8 +29,7 @@ use super::hooks::{ChunkCtx, ChunkEndFuture, ChunkHook};
 use super::interpreter_hook::LlmEventStream;
 use super::util::is_llm_api_path;
 use crate::credential_broker::{
-    broker_and_log_observations_with_credentials, detect_http_body_credentials, log_brokered_injections,
-    CredentialInjection, CredentialObservation,
+    detect_http_body_credentials, log_brokered_injections, CredentialInjection, CredentialObservation,
 };
 use crate::net::ai_traffic::events::{
     collect_summary, parse_non_streaming_response_summary, parse_non_streaming_tool_calls, parse_non_streaming_usage,
@@ -128,13 +127,11 @@ pub struct TelemetryHook {
 
 struct PendingTelemetryCompletion {
     db: Arc<DbWriter>,
-    credentials: Arc<dyn ProxyCredentials>,
     rules: Arc<SecurityRuleSet>,
     plugin_policy: PluginPolicySnapshot,
     net_event: NetEvent,
     net_security_event: SecurityEvent,
     model_call: Option<ModelCall>,
-    credential_observations: Vec<CredentialObservation>,
     credential_injections: Vec<CredentialInjection>,
     trace_hints: Option<(Arc<dyn TraceHintSink>, String, Vec<String>)>,
 }
@@ -143,13 +140,11 @@ impl PendingTelemetryCompletion {
     async fn run(self) {
         let Self {
             db,
-            credentials,
             rules,
             plugin_policy,
             net_event,
             net_security_event,
             model_call,
-            credential_observations,
             credential_injections,
             trace_hints,
         } = self;
@@ -194,9 +189,8 @@ impl PendingTelemetryCompletion {
             }
         }
 
-        if !credential_observations.is_empty() || !credential_injections.is_empty() {
+        if !credential_injections.is_empty() {
             log_brokered_injections(&db, &rules, credential_injections).await;
-            broker_and_log_observations_with_credentials(&db, &rules, credentials, credential_observations).await;
         }
     }
 }
@@ -400,7 +394,6 @@ impl ChunkHook for TelemetryHook {
 
         let stage_started = Instant::now();
         let db = Arc::clone(&self.deps.db);
-        let credentials = Arc::clone(&self.deps.credentials);
         let rules = Arc::clone(req_ctx.policy_snapshot.security_rules());
         let plugin_policy = req_ctx.policy_snapshot.plugins().clone();
         let credential_injections = req_ctx.credential_injections;
@@ -408,7 +401,7 @@ impl ChunkHook for TelemetryHook {
 
         let stage_started = Instant::now();
         let mut net_security_event = security_event_from_net_event(&net_event)
-            .with_credential_observations(credential_observations.clone())
+            .with_credential_observations(credential_observations)
             .with_credential_injections(credential_injections.clone());
         if let Some(evidence) = req_ctx.content_evidence.take() {
             net_security_event.detections.extend(evidence.detections);
@@ -425,13 +418,11 @@ impl ChunkHook for TelemetryHook {
         let has_model_call = model_call.is_some();
         *ctx.state::<Option<PendingTelemetryCompletion>>(|| None) = Some(PendingTelemetryCompletion {
             db,
-            credentials,
             rules,
             plugin_policy,
             net_event,
             net_security_event,
             model_call,
-            credential_observations,
             credential_injections,
             trace_hints,
         });

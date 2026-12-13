@@ -9,14 +9,10 @@
 //! crate's polling watcher walks with link-following hardcoded on and ignores
 //! the configuration that claims to turn it off, so one guest `ln -s /
 //! workspace/evil` turned every scan into a walk of the host's entire
-//! filesystem. Nothing here follows a link: a symlink is recorded as a symlink
-//! and never descended, and the one place that reads bytes (`.env` credential
-//! brokering) opens with `O_NOFOLLOW` and refuses anything that is not a
-//! regular file. The walk and that open both start from a workspace descriptor
-//! opened once, from the host-owned session directory: the workspace is an
-//! entry of the guest's share, and a guest that swaps it for a link to a host
-//! directory must not get that directory walked into its ledger or its `.env`
-//! files brokered. `tests/citadel/test_fs_monitor_has_no_exclusions.py` refuses
+//! filesystem. The monitor records symlinks as metadata and never follows
+//! them. The descriptor-relative walk starts from the workspace opened in
+//! the host-owned session directory. It records file metadata without
+//! opening file contents. `tests/citadel/test_fs_monitor_has_no_exclusions.py` refuses
 //! that watcher and that setting by name, which is why this paragraph spells
 //! neither.
 //!
@@ -26,18 +22,15 @@
 //! cycle instead of keeping the interval it was born with.
 
 use std::collections::HashMap;
-use std::io::Read;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
-use capsem_foundation::unix::contained::{ContainedDir, ContainedEntry, ContainedOpenOptions, EntryKind};
+use capsem_foundation::unix::contained::{ContainedDir, ContainedEntry, EntryKind};
 use capsem_logger::{DbWriter, FileAction, FileEvent, FileKind};
 
-use crate::credential_broker::{broker_and_log_observations, parse_env_credentials};
 use crate::net::ai_traffic::TraceState;
 use crate::net::policy_config::SecurityRuleSet;
 
@@ -77,7 +70,6 @@ const MAX_QUEUE_SIZE: usize = 100_000;
 const EMIT_CHUNK: usize = 1_000;
 
 /// Largest `.env` the credential broker will read.
-const MAX_ENV_BYTES: u64 = 1024 * 1024;
 
 /// The one place a listed entry becomes a ledger `kind`. A symlink is a
 /// symlink, never the thing it points at.
@@ -275,8 +267,6 @@ struct EmitContext<'a> {
     db: &'a DbWriter,
     security_rules: &'a Arc<std::sync::RwLock<Arc<SecurityRuleSet>>>,
     trace_state: &'a Arc<std::sync::Mutex<TraceState>>,
-    /// The watched tree; recorded paths are relative to it.
-    workspace: &'a ContainedDir,
 }
 
 /// Host-side file system monitor.
@@ -375,7 +365,6 @@ impl FsMonitor {
             db: &db,
             security_rules: &security_rules,
             trace_state: &trace_state,
-            workspace: &config.workspace,
         };
         let mut interval = config.interval;
         let mut stopping = false;
@@ -462,7 +451,6 @@ impl FsMonitor {
                 .lookup_file_path(&event.path)
                 .or_else(capsem_foundation::telemetry::ambient_capsem_trace_id)
         };
-        let credential_ref = Self::broker_env_file_credentials(ctx, &rules, event).await;
         crate::security_engine::emit_file_security_write_and_rules(
             ctx.db,
             &rules,
@@ -474,56 +462,11 @@ impl FsMonitor {
                 size: event.size,
                 kind: event.kind,
                 trace_id,
-                credential_ref,
+                credential_ref: None,
             },
         )
         .await;
     }
-
-    /// Broker credentials found in a `.env` the guest just wrote.
-    ///
-    /// Two conditions guard the only place the monitor reads guest-controlled
-    /// bytes, and both are about the same attack: a guest that plants `.env`
-    /// as a symlink to a host file (`~/.aws/credentials`, a private key) so
-    /// the host parses and stores what it points at. The kind comes from the
-    /// scan's own lstat, and every component is opened `O_NOFOLLOW` from the
-    /// workspace descriptor, regular-file-only for the last, so a link swapped
-    /// in after the scan -- at any depth -- is refused too.
-    async fn broker_env_file_credentials(
-        ctx: &EmitContext<'_>,
-        rules: &SecurityRuleSet,
-        event: &QueuedEvent,
-    ) -> Option<String> {
-        if event.action == FileAction::Deleted || event.kind != FileKind::File || !is_env_candidate(&event.path) {
-            return None;
-        }
-        let path = Path::new(&event.path);
-        let file = ctx
-            .workspace
-            .walk(path.parent()?)
-            .ok()?
-            .open_file(path.file_name()?, ContainedOpenOptions::read_only())
-            .ok()?;
-        // fstat on the open handle, so the size that is checked belongs to the
-        // same file that is about to be read.
-        if file.metadata().ok()?.len() > MAX_ENV_BYTES {
-            return None;
-        }
-        let mut content = String::new();
-        file.take(MAX_ENV_BYTES).read_to_string(&mut content).ok()?;
-        let observations = parse_env_credentials(&event.path, &content);
-        if observations.is_empty() {
-            return None;
-        }
-        broker_and_log_observations(ctx.db, rules, observations).await
-    }
-}
-
-fn is_env_candidate(path: &str) -> bool {
-    Path::new(path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name == ".env" || name.starts_with(".env."))
 }
 
 #[cfg(test)]

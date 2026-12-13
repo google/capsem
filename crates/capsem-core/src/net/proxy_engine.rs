@@ -17,7 +17,7 @@ use std::sync::{Arc, RwLock};
 
 use capsem_logger::{DbWriter, WriteOp};
 
-use crate::credential_broker::{BrokeredCredential, BrokeredUpstreamCredentials, CredentialObservation};
+use crate::credential_broker::{BrokeredUpstreamCredentials, CredentialObservation};
 use crate::mcp::policy::McpConfig;
 use crate::net::ai_traffic::provider::ProviderKind;
 use crate::security_engine::{
@@ -46,11 +46,10 @@ impl ProxyLedger for DbWriter {
 
 /// Credential operations available to a proxy worker, without store paths.
 pub trait ProxyCredentials: Send + Sync {
-    fn capture(&self, observation: &CredentialObservation) -> Result<BrokeredCredential, String>;
-
     fn substitute_upstream(
         &self,
         domain: &str,
+        https_port: Option<u16>,
         ai_provider: Option<ProviderKind>,
         headers: &mut http::HeaderMap,
         query: Option<&str>,
@@ -69,13 +68,10 @@ pub trait ProxyCredentials: Send + Sync {
 pub struct LocalProxyCredentials;
 
 impl ProxyCredentials for LocalProxyCredentials {
-    fn capture(&self, observation: &CredentialObservation) -> Result<BrokeredCredential, String> {
-        crate::credential_broker::broker_observed_credential(observation)
-    }
-
     fn substitute_upstream(
         &self,
         domain: &str,
+        _https_port: Option<u16>,
         ai_provider: Option<ProviderKind>,
         headers: &mut http::HeaderMap,
         query: Option<&str>,
@@ -165,11 +161,8 @@ impl ProxyEngine {
     ) -> Result<SecurityBoundaryEvaluation, SecurityActionError> {
         let rules = Arc::clone(snapshot.security_rules());
         let plugins = snapshot.plugins().clone();
-        let credentials = Arc::clone(&self.credentials);
-        let mut evaluation = off_runtime(move || {
-            crate::security_engine::evaluate_security_boundary_with_credentials(&rules, plugins, credentials, event)
-        })
-        .await??;
+        let mut evaluation =
+            off_runtime(move || crate::security_engine::evaluate_security_boundary(&rules, plugins, event)).await??;
         if evaluation.enforcement.action == crate::security_engine::SecurityEnforcementAction::Ask {
             let held_bytes = crate::security_engine::approval::enforcement::held_bytes(&evaluation.event)
                 .saturating_add(retained_bytes);
@@ -191,13 +184,6 @@ impl ProxyEngine {
             }
         }
         Ok(evaluation)
-    }
-
-    pub async fn capture_credential(&self, observation: CredentialObservation) -> Result<BrokeredCredential, String> {
-        let credentials = Arc::clone(&self.credentials);
-        off_runtime(move || credentials.capture(&observation))
-            .await
-            .map_err(|error| error.to_string())?
     }
 
     pub fn credentials(&self) -> Arc<dyn ProxyCredentials> {

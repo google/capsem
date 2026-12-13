@@ -101,7 +101,6 @@ fn environment_plugins_use_independent_directions_and_isolated_compiled_options(
 
 #[derive(Default)]
 struct Credentials {
-    captures: AtomicUsize,
     substitutions: AtomicUsize,
 }
 
@@ -140,13 +139,10 @@ fn environment_plugins_utf8_selection_uses_compiled_direction_without_reparsing(
     }
 }
 impl ProxyCredentials for Credentials {
-    fn capture(&self, _: &CredentialObservation) -> Result<crate::credential_broker::BrokeredCredential, String> {
-        self.captures.fetch_add(1, Ordering::SeqCst);
-        Err("capture must not run".into())
-    }
     fn substitute_upstream(
         &self,
         _: &str,
+        _: Option<u16>,
         _: Option<ProviderKind>,
         headers: &mut http::HeaderMap,
         query: Option<&str>,
@@ -170,7 +166,7 @@ fn environment_plugins_capture_off_keeps_substitution_and_sanitization() {
         ..Default::default()
     };
     let credentials = Arc::new(Credentials::default());
-    let registry = registry(&config, &EnvironmentPlugins::default()).with_proxy_credentials(credentials.clone());
+    let registry = registry(&config, &EnvironmentPlugins::default());
     let reference = format!("credential:blake3:{}", "a".repeat(64));
     for value in ["sk-ant-abcdefghijklmnopqrstuvwxyz0123456789", reference.as_str()] {
         let mut headers = http::HeaderMap::new();
@@ -209,7 +205,6 @@ fn environment_plugins_capture_off_keeps_substitution_and_sanitization() {
             assert_ne!(logged.http_request.unwrap().headers["x-api-key"], value);
         }
     }
-    assert_eq!(credentials.captures.load(Ordering::SeqCst), 0);
     assert_eq!(credentials.substitutions.load(Ordering::SeqCst), 1);
 }
 

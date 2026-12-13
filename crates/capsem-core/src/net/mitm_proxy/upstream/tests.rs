@@ -62,6 +62,7 @@ fn decision(target: &UpstreamTarget, domain: &str, port: u16) -> (String, Securi
         domain,
         upstream_ip: target.judged_ip(domain),
         upstream_port: port,
+        https_port: None,
         method: "GET",
         path: "/",
         query: None,

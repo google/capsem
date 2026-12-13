@@ -5,6 +5,7 @@ pub(super) struct HttpRequestSecurityEventInput<'a> {
     pub(super) domain: &'a str,
     pub(super) upstream_ip: Option<IpAddr>,
     pub(super) upstream_port: u16,
+    pub(super) https_port: Option<u16>,
     pub(super) method: &'a str,
     pub(super) path: &'a str,
     pub(super) query: Option<String>,
@@ -26,12 +27,15 @@ pub(super) fn http_request_security_event(input: HttpRequestSecurityEventInput<'
             status: None,
             body,
         })
-        .with_http_request(crate::security_engine::HttpRequestSecurityEvent::new(
-            input.domain,
-            input.ai_provider,
-            input.headers,
-            input.query,
-        ));
+        .with_http_request(
+            crate::security_engine::HttpRequestSecurityEvent::new(
+                input.domain,
+                input.ai_provider,
+                input.headers,
+                input.query,
+            )
+            .with_https_port(input.https_port),
+        );
     event.http_body_utf8_valid = input.body.map(|body| std::str::from_utf8(body).is_ok());
     security_event_with_transport(event, input.upstream_ip, input.upstream_port)
 }

@@ -1,9 +1,10 @@
-//! The single provider-scoped runtime credential materialization boundary.
+//! The runtime credential materialization boundary.
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpRequestSecurityEvent {
     pub domain: String,
+    pub(crate) https_port: Option<u16>,
     pub ai_provider: Option<ProviderKind>,
     pub headers: http::HeaderMap,
     pub query: Option<String>,
@@ -18,10 +19,16 @@ impl HttpRequestSecurityEvent {
     ) -> Self {
         Self {
             domain: domain.into(),
+            https_port: None,
             ai_provider,
             headers,
             query,
         }
+    }
+
+    pub(crate) fn with_https_port(mut self, port: Option<u16>) -> Self {
+        self.https_port = port;
+        self
     }
 }
 
@@ -67,6 +74,7 @@ pub(crate) fn materialize_http_request_for_upstream_with_credentials(
     let BrokeredUpstreamCredentials { credential_ref, query } = credentials
         .substitute_upstream(
             &request.domain,
+            request.https_port,
             request.ai_provider,
             &mut headers,
             request.query.as_deref(),
@@ -132,6 +140,13 @@ fn raw_header_value_substitution(original: &str, materialized: &str, credential_
     let materialized = materialized.trim();
     if original == credential_ref {
         return Some(materialized.to_string());
+    }
+    if let Some(userinfo) = crate::credential_broker::basic_userinfo(original) {
+        let (_, password) = userinfo.split_once(':')?;
+        if password == credential_ref {
+            let upstream = crate::credential_broker::basic_userinfo(materialized)?;
+            return upstream.split_once(':').map(|(_, password)| password.to_owned());
+        }
     }
     let original_bearer = original
         .strip_prefix("Bearer ")

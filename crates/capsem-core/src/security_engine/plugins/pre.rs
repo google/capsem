@@ -1,21 +1,12 @@
 use crate::credential_broker::{detect_brokered_http_references, detect_http_credential_with_provider};
 use crate::environment::{CompiledPluginConfiguration, CompiledPluginOptions};
 use crate::net::policy_config::{PolicyActionId, SecurityPluginMode};
-use crate::net::proxy_engine::ProxyCredentials;
 use crate::security_engine::{
     security_event_contains_text, SecurityActionError, SecurityEvent, SecurityPlugin, SecurityPluginResult,
     SecurityPluginStage, DUMMY_EICAR_TEST_STRING,
 };
 
-pub(in crate::security_engine) struct CredentialBrokerPlugin {
-    credentials: std::sync::Arc<dyn ProxyCredentials>,
-}
-
-impl CredentialBrokerPlugin {
-    pub(in crate::security_engine) fn new(credentials: std::sync::Arc<dyn ProxyCredentials>) -> Self {
-        Self { credentials }
-    }
-}
+pub(in crate::security_engine) struct CredentialBrokerPlugin;
 
 impl SecurityPlugin for CredentialBrokerPlugin {
     fn id(&self) -> &'static str {
@@ -31,7 +22,7 @@ impl SecurityPlugin for CredentialBrokerPlugin {
         mut event: SecurityEvent,
         config: &CompiledPluginConfiguration,
     ) -> Result<SecurityPluginResult, SecurityActionError> {
-        let CompiledPluginOptions::CredentialBroker { capture_enabled } = config.options else {
+        let CompiledPluginOptions::CredentialBroker { .. } = config.options else {
             return Err(SecurityActionError::new(
                 "credential broker received incompatible compiled options",
             ));
@@ -70,17 +61,11 @@ impl SecurityPlugin for CredentialBrokerPlugin {
             return Ok(SecurityPluginResult::skipped(event));
         }
 
-        for observation in event.credential_observations.iter().filter(|_| capture_enabled) {
-            let brokered = self
-                .credentials
-                .capture(observation)
-                .map_err(SecurityActionError::new)?;
-            if event.credential_ref.is_none() {
-                event.credential_ref = Some(brokered.credential_ref);
-            }
-        }
-        if capture_enabled && !event.credential_observations.is_empty() {
-            event.action_trace.push(PolicyActionId::CredentialBrokerCapture);
+        if event.credential_ref.is_none() {
+            event.credential_ref = event
+                .credential_observations
+                .first()
+                .map(|observation| observation.credential_ref());
         }
         if !event.credential_injections.is_empty() {
             event.action_trace.push(PolicyActionId::CredentialBrokerSubstitute);

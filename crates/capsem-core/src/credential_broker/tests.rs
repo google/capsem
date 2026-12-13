@@ -1,5 +1,88 @@
 use super::*;
 
+#[test]
+fn basic_auth_uses_the_reference_as_a_scoped_password() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use capsem_credentials::{CredentialPersistence, HttpCredentialBinding};
+
+    let store = CredentialStore::default();
+    let binding = HttpCredentialBinding::new(
+        "https://repo.example",
+        HttpCredentialPlacement::Header("authorization".into()),
+    )
+    .unwrap();
+    let metadata = store
+        .register_http(binding, "fixture-token", CredentialPersistence::Memory)
+        .unwrap();
+    let approved = [metadata.id];
+    let reference = store.http_reference(metadata.id, &approved).unwrap().unwrap();
+    let original = format!("Basic {}", STANDARD.encode(format!("ci:{reference}")));
+    let mut headers = http::HeaderMap::new();
+    headers.insert(http::header::AUTHORIZATION, original.parse().unwrap());
+    assert!(has_brokered_http_references(&headers, None));
+    let origin = reqwest::Url::parse("https://repo.example/work").unwrap();
+    let authority = HttpCredentialAuthority {
+        store: &store,
+        origin: &origin,
+        approved: &approved,
+    };
+    let mut substituted = headers.clone();
+    let result = substitute_scoped_upstream_credentials(&mut substituted, None, Some(&authority)).unwrap();
+    assert_eq!(result.credential_ref.as_deref(), Some(reference.as_str()));
+    assert_eq!(
+        substituted[http::header::AUTHORIZATION],
+        format!("Basic {}", STANDARD.encode("ci:fixture-token"))
+    );
+    let wrong = reqwest::Url::parse("https://repo.example:8443/work").unwrap();
+    let unrelated = HttpCredentialAuthority {
+        origin: &wrong,
+        ..authority
+    };
+    assert!(substitute_scoped_upstream_credentials(&mut headers, None, Some(&unrelated)).is_err());
+    assert_eq!(headers[http::header::AUTHORIZATION], original);
+}
+
+#[test]
+fn unlisted_https_destination_uses_only_its_approved_binding() {
+    use capsem_credentials::{CredentialPersistence, HttpCredentialBinding, HttpCredentialPlacement};
+
+    let store = CredentialStore::default();
+    let binding = HttpCredentialBinding::new(
+        "https://tickets.example",
+        HttpCredentialPlacement::Header("authorization".into()),
+    )
+    .unwrap();
+    let record = store
+        .register_http(binding, "fixture-value", CredentialPersistence::Memory)
+        .unwrap();
+    let approved = [record.id];
+    let reference = store.http_reference(record.id, &approved).unwrap().unwrap();
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::AUTHORIZATION,
+        format!("Bearer {reference}").parse().unwrap(),
+    );
+    let original = headers.clone();
+    let origin = reqwest::Url::parse("https://tickets.example").unwrap();
+    let authority = HttpCredentialAuthority {
+        store: &store,
+        origin: &origin,
+        approved: &approved,
+    };
+    let result = substitute_scoped_upstream_credentials(&mut headers, None, Some(&authority)).unwrap();
+    assert_eq!(headers[http::header::AUTHORIZATION], "Bearer fixture-value");
+    assert_eq!(result.credential_ref.as_deref(), Some(reference.as_str()));
+
+    let unrelated_origin = reqwest::Url::parse("https://other.example").unwrap();
+    let unrelated = HttpCredentialAuthority {
+        origin: &unrelated_origin,
+        ..authority
+    };
+    let mut headers = original.clone();
+    assert!(substitute_scoped_upstream_credentials(&mut headers, None, Some(&unrelated)).is_err());
+    assert_eq!(headers, original);
+}
+
 mod host_binding;
 
 #[cfg(unix)]
@@ -125,26 +208,6 @@ fn default_credential_store_writes_capsem_home_disk_file() {
         Some(v) => std::env::set_var(STORE_PATH_ENV, v),
         None => std::env::remove_var(STORE_PATH_ENV),
     }
-}
-
-#[test]
-fn env_parser_detects_ai_and_github_credentials() {
-    let found = parse_env_credentials(
-        "/workspace/.env",
-        r#"
-        OPENAI_API_KEY="sk-test-openai"
-        GEMINI_API_KEY=AIza-test-google
-        ANTHROPIC_API_KEY='sk-ant-test'
-        GITHUB_TOKEN=github_pat_test
-        EMPTY=
-        "#,
-    );
-    assert_eq!(found.len(), 4);
-    assert!(found.iter().all(|obs| !obs.raw_value.is_empty()));
-    assert!(found.iter().any(|obs| obs.provider == CredentialProvider::OpenAi));
-    assert!(found.iter().any(|obs| obs.provider == CredentialProvider::Google));
-    assert!(found.iter().any(|obs| obs.provider == CredentialProvider::Anthropic));
-    assert!(found.iter().any(|obs| obs.provider == CredentialProvider::Github));
 }
 
 #[test]

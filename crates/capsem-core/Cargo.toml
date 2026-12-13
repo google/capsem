@@ -15,6 +15,7 @@ capsem-api = { path = "../capsem-api" }
 capsem-mcp-transport = { path = "../capsem-mcp-transport" }
 capsem-crypto = { path = "../capsem-crypto", default-features = false, features = ["tls", "random", "secrets"] }
 anyhow = { workspace = true }
+base64.workspace = true
 thiserror = { workspace = true }
 tokio = { workspace = true }
 capsem-router = { path = "../capsem-router" }
@@ -77,7 +78,6 @@ core-foundation-sys = "0.8"
 workspace = true
 
 [dev-dependencies]
-base64.workspace = true
 hyper-util = { workspace = true, features = ["service"] }
 vt100 = "0.16.2"
 sse-stream = { workspace = true }

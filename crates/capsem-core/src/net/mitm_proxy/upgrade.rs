@@ -197,6 +197,7 @@ pub(super) async fn handle_upgrade(
         domain,
         upstream_ip: target.judged_ip(domain),
         upstream_port,
+        https_port: None,
         method: &method,
         path: &path,
         query: query.clone(),
@@ -220,6 +221,11 @@ pub(super) async fn handle_upgrade(
             format!("capsem: websocket upgrade blocked by security rule: {rule_id}\n"),
             upgrade_decision.enforcement.rule_id.clone(),
             &request_security_decision,
+        ));
+    }
+    if crate::credential_broker::has_brokered_http_references(&original_headers, query.as_deref()) {
+        return Ok(make_ws_error(
+            &"credential references are unavailable on WebSocket upgrades",
         ));
     }
     let matched_rule = upgrade_decision

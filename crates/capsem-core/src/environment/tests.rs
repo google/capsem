@@ -35,6 +35,7 @@ fn environment_change_impact_assigns_every_field_to_its_delivery_owner() {
                 EnvironmentSecretBinding {
                     binding_id: "00000000-0000-4000-8000-000000000001".into(),
                     env_name: None,
+                    sandbox: None,
                 },
             );
         }),

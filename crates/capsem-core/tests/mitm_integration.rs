@@ -591,7 +591,7 @@ where
 /// Drain an HTTP/1.1 request from a TCP stream until the request body
 /// (per Content-Length) has been fully read. Returns the raw bytes
 /// (head + body) the upstream observed.
-async fn read_http11_request(sock: &mut tokio::net::TcpStream) -> Vec<u8> {
+async fn read_http11_request(sock: &mut (impl tokio::io::AsyncRead + Unpin)) -> Vec<u8> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
     let mut head_end: Option<usize> = None;

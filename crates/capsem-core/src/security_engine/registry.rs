@@ -26,17 +26,6 @@ impl SecurityActionRegistry {
         self
     }
 
-    pub(super) fn with_proxy_credentials(
-        mut self,
-        credentials: Arc<dyn crate::net::proxy_engine::ProxyCredentials>,
-    ) -> Self {
-        Arc::make_mut(&mut self.plugins).insert(
-            "credential_broker".to_string(),
-            Arc::new(CredentialBrokerPlugin::new(credentials)),
-        );
-        self
-    }
-
     pub fn register_plugin(mut self, plugin: impl SecurityPlugin + 'static) -> Result<Self, SecurityActionError> {
         let id = plugin.id();
         if plugin
