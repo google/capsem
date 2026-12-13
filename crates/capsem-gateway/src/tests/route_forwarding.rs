@@ -237,6 +237,10 @@ async fn gateway_security_routes_are_explicitly_forwarded() {
         ("GET", "/vms/test-vm/status"),
         ("GET", "/vms/test-vm/logs"),
         ("POST", "/vms/test-vm/exec"),
+        ("GET", "/vms/test-vm/credentials"),
+        ("POST", "/vms/test-vm/credentials/request"),
+        ("POST", "/vms/test-vm/credentials/login"),
+        ("GET", "/vms/test-vm/credentials/login"),
         ("GET", "/vms/test-vm/files/list"),
         ("GET", "/vms/test-vm/files/content?path=/root/a.txt"),
         ("POST", "/vms/test-vm/files/content?path=/root/a.txt"),
@@ -262,6 +266,9 @@ async fn gateway_security_routes_are_explicitly_forwarded() {
         ("GET", "/environments/00000000-0000-4000-8000-000000000001/info"),
         ("POST", "/environments/create"),
         ("POST", "/credentials/inject"),
+        ("GET", "/credentials"),
+        ("POST", "/credentials/test-binding/rotate"),
+        ("DELETE", "/credentials/test-binding"),
         ("GET", "/plugins/dummy_pre_eicar/info"),
         ("PATCH", "/plugins/dummy_pre_eicar/edit"),
         ("GET", "/plugins/credential_broker/credentials/info"),
@@ -301,7 +308,7 @@ async fn credential_injection_forwards_exact_authenticated_material_once() {
     let listener = tokio::net::UnixListener::bind(&socket).unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let received = calls.clone();
-    let body = r#"{"provider":"google","value":"fixture-secret","storage":"memory"}"#;
+    let body = r#"{"binding":{"origin":"https://tickets.example","placement":{"kind":"header","name":"authorization"}},"value":"fixture-secret","storage":"memory"}"#;
     let service = axum::Router::new().route(
         "/credentials/inject",
         axum::routing::post(move |request: http::Request<Body>| {
