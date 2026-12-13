@@ -161,6 +161,7 @@ async fn request_access_owned(
         .map_err(mutation_error)?;
     let request = Box::new(job.wait().await.map_err(mutation_error)?);
     *review_id = Some(request.request_id.clone());
+    drop(review_id);
     Ok(Json(CredentialAccessResponse::Review { request }))
 }
 

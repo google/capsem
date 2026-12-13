@@ -27,7 +27,9 @@ async fn credential_request_by_origin_accepts_registration_into_the_same_review(
         );
         selected.acknowledged = true;
         instance.environment = Some(selected);
-        instance.generation.to_string()
+        let generation = instance.generation.to_string();
+        drop(instances);
+        generation
     };
     let (_, bearer) = delegate_sessions(
         &state,
@@ -267,7 +269,9 @@ async fn delegated_credential_request_reuses_one_review_for_the_bound_sandbox() 
         let binding = sibling.environment.as_mut().unwrap();
         binding.live_policy = applied.clone();
         binding.desired = applied;
-        sibling.generation.to_string()
+        let generation = sibling.generation.to_string();
+        drop(instances);
+        generation
     };
     let response = app.clone().operator_request(send(id(3), &bearer)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);

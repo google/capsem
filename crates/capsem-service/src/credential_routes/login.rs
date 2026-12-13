@@ -40,6 +40,7 @@ pub(crate) async fn begin(
         instance.credential_login = Some(CredentialLoginStatus::Pending {
             login_id: login_id.clone(),
         });
+        drop(instances);
         owner
     };
     let (armed_tx, armed_rx) = tokio::sync::oneshot::channel();
@@ -69,9 +70,9 @@ pub(crate) async fn status(
     actor.require_operator()?;
     let instances = state.instances.lock().unwrap();
     let instance = instances.get(&id).ok_or_else(|| AppError::vm_not_found(&id))?;
-    instance
-        .credential_login
-        .clone()
+    let status = instance.credential_login.clone();
+    drop(instances);
+    status
         .map(Json)
         .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "no credential login for this VM".into()))
 }

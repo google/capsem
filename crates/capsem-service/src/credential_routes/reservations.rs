@@ -34,6 +34,7 @@ impl PendingCredential {
         }
         let metadata = CredentialStore::global().register_http_for(self.id, binding, value, persistence)?;
         *complete = true;
+        drop(complete);
         Ok(metadata)
     }
 
@@ -115,6 +116,7 @@ fn track(
         review_id: tokio::sync::Mutex::new(None),
     });
     instance.pending_credentials.push(Arc::clone(&reservation));
+    drop(instances);
     Ok(reservation)
 }
 
