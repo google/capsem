@@ -103,6 +103,7 @@ impl CredentialStore {
                     return Err("HTTP credential store is full".into());
                 }
                 memory.insert(id, record);
+                drop(memory);
                 Ok(metadata)
             }
         }
@@ -116,15 +117,19 @@ impl CredentialStore {
         if approved.is_some_and(|approved| approved.is_empty()) {
             return Ok(Vec::new());
         }
-        let _guard = self.durable_lock.lock().map_err(|_| "credential store unavailable")?;
-        let mut entries = durable::list_http_metadata(approved)?;
-        let memory = self.http_memory.lock().map_err(|_| "credential store unavailable")?;
-        entries.extend(
-            memory
-                .iter()
-                .filter(|(id, _)| approved.is_none_or(|approved| approved.contains(id)))
-                .map(|(_, record)| record.metadata.clone()),
-        );
+        let mut entries = {
+            let _guard = self.durable_lock.lock().map_err(|_| "credential store unavailable")?;
+            let mut entries = durable::list_http_metadata(approved)?;
+            entries.extend(
+                self.http_memory
+                    .lock()
+                    .map_err(|_| "credential store unavailable")?
+                    .iter()
+                    .filter(|(id, _)| approved.is_none_or(|approved| approved.contains(id)))
+                    .map(|(_, record)| record.metadata.clone()),
+            );
+            entries
+        };
         entries.sort_unstable_by_key(|entry| entry.id);
         Ok(entries)
     }
