@@ -26,7 +26,7 @@ reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
-uuid = "1"
+uuid = { version = "1", features = ["serde"] }
 tracing = { workspace = true }
 
 [lints]

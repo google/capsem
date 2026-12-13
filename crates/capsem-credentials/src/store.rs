@@ -9,7 +9,10 @@ use crate::durable;
 use crate::provider::credential_provider_from_str;
 use crate::{is_broker_reference, CredentialProvider};
 
+mod http;
 mod injection;
+pub use http::HttpCredentialMetadata;
+pub(crate) use http::StoredHttpCredential;
 pub use injection::CredentialPersistence;
 
 #[cfg(test)]
@@ -26,6 +29,7 @@ static CREDENTIAL_STORE: OnceLock<CredentialStore> = OnceLock::new();
 pub struct CredentialStore {
     cache: Mutex<HashMap<String, String>>,
     memory_refs: Mutex<HashSet<String>>,
+    http_memory: Mutex<HashMap<uuid::Uuid, http::StoredHttpCredential>>,
     durable_lock: Mutex<()>,
     status: Mutex<CredentialStoreStatusState>,
 }
@@ -65,6 +69,7 @@ impl Default for CredentialStore {
         Self {
             cache: Mutex::new(HashMap::new()),
             memory_refs: Mutex::new(HashSet::new()),
+            http_memory: Mutex::new(HashMap::new()),
             durable_lock: Mutex::new(()),
             status: Mutex::new(CredentialStoreStatusState::default()),
         }
@@ -207,6 +212,7 @@ impl CredentialStore {
     pub fn clear_for_test(&self) {
         self.cache.lock().unwrap().clear();
         self.memory_refs.lock().unwrap().clear();
+        self.http_memory.lock().unwrap().clear();
         *self.status.lock().unwrap() = CredentialStoreStatusState::default();
     }
 

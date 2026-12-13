@@ -66,15 +66,7 @@ impl GrantTarget {
         if !matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS") {
             return Err(GrantError::Invalid);
         }
-        let url = url::Url::parse(destination).map_err(|_| GrantError::Invalid)?;
-        if url.scheme() != "https"
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.fragment().is_some()
-        {
-            return Err(GrantError::Invalid);
-        }
+        let url = crate::http_binding::parse_https_destination(destination).ok_or(GrantError::Invalid)?;
         Ok(Self {
             method: method.into(),
             url,
