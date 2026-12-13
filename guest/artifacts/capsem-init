@@ -616,6 +616,7 @@ if [ -x /newroot/run/capsem-sysutil ]; then
     ln -sf /run/capsem-sysutil /newroot/usr/local/bin/suspend
     ln -sf /run/capsem-sysutil /newroot/usr/local/bin/xdg-open
     ln -sf /run/capsem-sysutil /newroot/usr/local/bin/capsem-open
+    ln -sf /run/capsem-sysutil /newroot/usr/local/bin/capsem-credential-login
     echo "[capsem-init] capsem-sysutil deployed (halt/poweroff/reboot/suspend)"
 fi
 

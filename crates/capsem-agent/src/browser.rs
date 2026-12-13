@@ -1,4 +1,4 @@
-//! Workload browser helper -> the agent's existing serialized control writer.
+//! Explicit workload browser and login submissions on the serialized control writer.
 //! One bounded datagram, no per-request thread or terminal scanning.
 use crate::control_writer::CtrlSender;
 use capsem_proto::browser::{BROWSER_SOCKET, BROWSER_SOCKET_DIR, MAX_BROWSER_URL_BYTES};
@@ -16,8 +16,8 @@ pub(crate) fn start(sender: CtrlSender) -> io::Result<()> {
     let socket = UnixDatagram::bind(BROWSER_SOCKET)?;
     std::fs::set_permissions(BROWSER_SOCKET, std::fs::Permissions::from_mode(0o666))?;
     std::thread::spawn(move || {
-        let mut buffer = [0; MAX_BROWSER_URL_BYTES + 128];
-        while receive(&socket, &sender, &mut buffer).is_ok() {}
+        let mut buffer = capsem_crypto::secrets::Zeroizing::new([0; MAX_BROWSER_URL_BYTES + 128]);
+        while receive(&socket, &sender, &mut buffer[..]).is_ok() {}
     });
     Ok(())
 }
@@ -26,10 +26,17 @@ fn receive(socket: &UnixDatagram, sender: &CtrlSender, buffer: &mut [u8]) -> io:
     let size = socket.recv(buffer)?;
     // A full buffer may be truncated; valid records are smaller.
     if size < buffer.len() && size >= 4 && u32::from_be_bytes(buffer[..4].try_into().unwrap()) as usize == size - 4 {
-        if let Ok(capsem_proto::GuestToHost::OpenUrl { url }) = capsem_proto::decode_guest_msg(&buffer[4..size]) {
-            let _ = sender.send_browser(&url.0);
+        match capsem_proto::decode_guest_msg(&buffer[4..size]) {
+            Ok(capsem_proto::GuestToHost::OpenUrl { url }) => {
+                let _ = sender.send_browser(&url.0);
+            }
+            Ok(capsem_proto::GuestToHost::CredentialLogin { submission }) => {
+                let _ = sender.send_credential_login(submission);
+            }
+            _ => {}
         }
     }
+    buffer[..size].fill(0);
     Ok(())
 }
 

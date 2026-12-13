@@ -66,3 +66,18 @@ fn lifecycle_send_fails_cleanly_without_a_host_vsock() {
     let error = send_lifecycle_msg(&GuestToHost::ShutdownRequest).unwrap_err();
     assert_ne!(error.kind(), io::ErrorKind::InvalidData);
 }
+#[test]
+fn credential_login_export_uses_only_its_explicit_stdin_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("application.sock");
+    let receiver = std::os::unix::net::UnixDatagram::bind(&socket).unwrap();
+    receiver.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    let value = serde_json::json!({"ticket":"a".repeat(64), "value":"fixture-login-material"});
+    submit_credential_login(&socket, value.to_string().as_bytes()).unwrap();
+    let mut buffer = [0; 8192];
+    let size = receiver.recv(&mut buffer).unwrap();
+    let GuestToHost::CredentialLogin { submission } = capsem_proto::decode_guest_msg(&buffer[4..size]).unwrap() else {
+        panic!("expected an explicit login result");
+    };
+    assert_eq!(submission.value.as_str(), "fixture-login-material");
+}

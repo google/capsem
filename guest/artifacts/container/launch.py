@@ -346,6 +346,7 @@ def configure(unpacked, image, options, detached=False):
         }
         for destination, source, extra in (
             ("/usr/local/bin/xdg-open", "/run/capsem-sysutil", []),
+            ("/usr/local/bin/capsem-credential-login", "/run/capsem-sysutil", []),
             ("/run/capsem-browser", "/run/capsem-browser", ["noexec"]),
         )
     )

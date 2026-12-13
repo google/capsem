@@ -113,6 +113,7 @@ impl Queued {
 #[derive(Clone)]
 pub(crate) struct CtrlSender {
     browser_credit: std::sync::Arc<tokio::sync::Semaphore>,
+    login_credit: std::sync::Arc<tokio::sync::Semaphore>,
     tx: std::sync::mpsc::Sender<Queued>,
     pub(crate) pending: PendingResponses,
     pub(crate) network: std::sync::Arc<network::Reports>,
@@ -125,6 +126,7 @@ impl CtrlSender {
         let (tx, rx) = std::sync::mpsc::channel();
         let sender = Self {
             browser_credit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            login_credit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             tx,
             pending,
             network: std::sync::Arc::new(network::Reports::default()),
@@ -134,7 +136,10 @@ impl CtrlSender {
     }
 
     pub(crate) fn send(&self, mut msg: GuestToHost) -> Result<(), std::sync::mpsc::SendError<GuestToHost>> {
-        if matches!(msg, GuestToHost::PortClosed { .. } | GuestToHost::OpenUrl { .. }) {
+        if matches!(
+            msg,
+            GuestToHost::PortClosed { .. } | GuestToHost::OpenUrl { .. } | GuestToHost::CredentialLogin { .. }
+        ) {
             return Err(std::sync::mpsc::SendError(msg));
         }
         let queued = match Queued::prepare(&msg) {
@@ -169,14 +174,32 @@ impl CtrlSender {
 
     pub(crate) fn send_browser(&self, url: &str) -> std::io::Result<()> {
         let url = capsem_proto::browser::browser_url(url).map_err(std::io::Error::other)?;
-        let credit = self
-            .browser_credit
+        self.send_ephemeral(
+            &GuestToHost::OpenUrl {
+                url: capsem_proto::browser::BrowserUrl(url),
+            },
+            &self.browser_credit,
+        )
+    }
+
+    pub(crate) fn send_credential_login(
+        &self,
+        submission: capsem_proto::credential_login::CredentialLoginSubmission,
+    ) -> std::io::Result<()> {
+        submission.ticket.validate().map_err(std::io::Error::other)?;
+        self.send_ephemeral(&GuestToHost::CredentialLogin { submission }, &self.login_credit)
+    }
+
+    fn send_ephemeral(
+        &self,
+        message: &GuestToHost,
+        credit: &std::sync::Arc<tokio::sync::Semaphore>,
+    ) -> std::io::Result<()> {
+        let credit = credit
             .clone()
             .try_acquire_owned()
             .map_err(|_| std::io::Error::from(std::io::ErrorKind::WouldBlock))?;
-        let mut queued = Queued::prepare(&GuestToHost::OpenUrl {
-            url: capsem_proto::browser::BrowserUrl(url),
-        })?;
+        let mut queued = Queued::prepare(message)?;
         queued.credit = Some(std::sync::Arc::new(credit));
         self.tx
             .send(queued)
