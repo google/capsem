@@ -44,6 +44,7 @@ impl LoginInbox {
             ticket: ticket.clone(),
             sender: Some(sender),
         });
+        drop(pending);
         Some(ArmedLogin {
             inbox: self,
             ticket,
