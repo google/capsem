@@ -128,6 +128,9 @@ pub struct RequestDetailResponse {
     /// Exact selected generations and their individual application outcomes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub applications: Vec<RequestTargetApplication>,
+    /// A credential this review needs the operator to register.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_registration: Option<crate::CredentialBindingMetadata>,
     /// Whether the reviewed change would need a restart on the requesting
     /// VM's current boot revision. Absent when the live preview is unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]

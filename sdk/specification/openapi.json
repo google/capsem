@@ -382,6 +382,38 @@
         }
       }
     },
+    "/credentials": {
+      "get": {
+        "operationId": "listCredentials",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialInventoryResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/credentials/inject": {
       "post": {
         "operationId": "injectCredential",
@@ -402,6 +434,100 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CredentialInjectResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credentials/{id}": {
+      "delete": {
+        "operationId": "revokeCredential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialBindingResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credentials/{id}/rotate": {
+      "post": {
+        "operationId": "rotateCredential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialRotateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialBindingResponse"
                 }
               }
             }
@@ -3451,6 +3577,192 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RevokeSessionGrantResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vms/{id}/credentials": {
+      "get": {
+        "operationId": "listVmCredentials",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialInventoryResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vms/{id}/credentials/login": {
+      "get": {
+        "operationId": "getCredentialLoginStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialLoginStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "beginCredentialLogin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialLoginStarted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vms/{id}/credentials/request": {
+      "post": {
+        "operationId": "requestCredentialAccess",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialAccessResponse"
                 }
               }
             }
@@ -6774,6 +7086,104 @@
         },
         "additionalProperties": false
       },
+      "CredentialAccessRequest": {
+        "type": "object",
+        "properties": {
+          "binding": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CredentialHttpBinding"
+              }
+            ]
+          },
+          "binding_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Select an existing binding or supply the exact HTTPS binding below."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CredentialAccessResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "binding",
+              "credential_ref",
+              "kind"
+            ],
+            "properties": {
+              "binding": {
+                "$ref": "#/components/schemas/CredentialHttpBinding"
+              },
+              "credential_ref": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "granted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review"
+                ]
+              },
+              "request": {
+                "$ref": "#/components/schemas/EnvironmentMutationResponse"
+              }
+            }
+          }
+        ]
+      },
+      "CredentialBindingMetadata": {
+        "type": "object",
+        "required": [
+          "binding_id",
+          "binding"
+        ],
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/CredentialHttpBinding"
+          },
+          "binding_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CredentialBindingResponse": {
+        "type": "object",
+        "required": [
+          "binding_id"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "CredentialErrorCode": {
         "type": "string",
         "enum": [
@@ -6885,25 +7295,39 @@
           "security.ask"
         ]
       },
-      "CredentialInjectProvider": {
-        "type": "string",
-        "enum": [
-          "anthropic",
-          "google",
-          "openai",
-          "github",
-          "mcp"
-        ]
+      "CredentialHttpBinding": {
+        "type": "object",
+        "required": [
+          "origin",
+          "placement"
+        ],
+        "properties": {
+          "origin": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/HttpCredentialPlacement"
+          }
+        },
+        "additionalProperties": false
       },
       "CredentialInjectRequest": {
         "type": "object",
         "required": [
-          "provider",
+          "binding",
           "value"
         ],
         "properties": {
-          "provider": {
-            "$ref": "#/components/schemas/CredentialInjectProvider"
+          "binding": {
+            "$ref": "#/components/schemas/CredentialHttpBinding"
+          },
+          "binding_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Fill the binding reserved for this scope in a pending sandbox review."
           },
           "storage": {
             "$ref": "#/components/schemas/CredentialStorage"
@@ -6919,9 +7343,14 @@
         "type": "object",
         "required": [
           "credential_ref",
-          "storage"
+          "storage",
+          "binding_id"
         ],
         "properties": {
+          "binding_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "credential_ref": {
             "type": "string"
           },
@@ -6931,6 +7360,132 @@
         },
         "additionalProperties": false
       },
+      "CredentialInventoryResponse": {
+        "type": "object",
+        "required": [
+          "bindings"
+        ],
+        "properties": {
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CredentialBindingMetadata"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CredentialLoginRequest": {
+        "type": "object",
+        "required": [
+          "binding"
+        ],
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/CredentialHttpBinding"
+          },
+          "binding_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Fill the binding reserved for this scope in a pending sandbox review."
+          },
+          "storage": {
+            "$ref": "#/components/schemas/CredentialStorage"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CredentialLoginStarted": {
+        "type": "object",
+        "required": [
+          "login_id",
+          "ticket",
+          "expires_in_seconds"
+        ],
+        "properties": {
+          "expires_in_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "login_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CredentialLoginStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "login_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "pending"
+                ]
+              },
+              "login_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "login_id",
+              "credential",
+              "kind"
+            ],
+            "properties": {
+              "credential": {
+                "$ref": "#/components/schemas/CredentialInjectResponse"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "registered"
+                ]
+              },
+              "login_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "login_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              },
+              "login_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
+      },
       "CredentialOutcome": {
         "type": "string",
         "enum": [
@@ -6939,6 +7494,19 @@
           "injected",
           "error"
         ]
+      },
+      "CredentialRotateRequest": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false
       },
       "CredentialStorage": {
         "type": "string",
@@ -9208,6 +9776,35 @@
               "string",
               "null"
             ]
+          },
+          "sandbox": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvironmentSecretSandbox",
+                "description": "A scoped approval is valid for the indicated running sandbox owner."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EnvironmentSecretSandbox": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "generation"
+        ],
+        "properties": {
+          "generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -10343,6 +10940,46 @@
             }
           }
         }
+      },
+      "HttpCredentialPlacement": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "header"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "query"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
       },
       "HttpEvent": {
         "type": "object",
@@ -12997,6 +13634,17 @@
               },
               {
                 "$ref": "#/components/schemas/EnvironmentReviewContent"
+              }
+            ]
+          },
+          "credential_registration": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CredentialBindingMetadata",
+                "description": "A credential this review needs the operator to register."
               }
             ]
           },

@@ -216,7 +216,18 @@ pub fn openapi() -> OpenApi {
     );
     doc.get::<ContainerStatusResponse>("/vms/{id}/container", "getVmContainer");
     doc.images();
+    doc.get::<CredentialInventoryResponse>("/credentials", "listCredentials");
+    doc.get::<CredentialInventoryResponse>("/vms/{id}/credentials", "listVmCredentials");
     doc.post::<CredentialInjectRequest, CredentialInjectResponse>("/credentials/inject", "injectCredential");
+    doc.post::<CredentialRotateRequest, CredentialBindingResponse>("/credentials/{id}/rotate", "rotateCredential");
+    let revoke = doc.operation::<CredentialBindingResponse>("/credentials/{id}", "revokeCredential");
+    doc.add("/credentials/{id}", HttpMethod::Delete, revoke);
+    doc.post::<CredentialAccessRequest, CredentialAccessResponse>(
+        "/vms/{id}/credentials/request",
+        "requestCredentialAccess",
+    );
+    doc.post::<CredentialLoginRequest, CredentialLoginStarted>("/vms/{id}/credentials/login", "beginCredentialLogin");
+    doc.get::<CredentialLoginStatus>("/vms/{id}/credentials/login", "getCredentialLoginStatus");
     doc.connections();
     doc.exposures();
     doc.post::<ExecRequest, ExecResponse>("/vms/{id}/exec", "execVm");
