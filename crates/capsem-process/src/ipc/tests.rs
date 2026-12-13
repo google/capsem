@@ -259,6 +259,50 @@ impl Dispatcher {
 }
 
 #[tokio::test]
+async fn credential_login_result_answers_only_the_armed_connection() {
+    use capsem_proto::credential_login::CredentialLoginSubmission;
+
+    let directory = tempfile::tempdir().unwrap();
+    let (dispatcher, _) = Dispatcher::new(directory.path());
+    let (owner, service) = tokio::net::UnixStream::pair().unwrap();
+    let owner = dispatcher.connection(owner);
+    let mut service = service.into_std().unwrap();
+    let (tx, rx): (Sender<ServiceToProcess>, Receiver<ProcessToService>) = tokio::task::spawn_blocking(move || {
+        capsem_foundation::ipc_handshake::negotiate_initiator(&mut service, "capsem-credential-login", "").unwrap();
+        channel_from_std(service).unwrap()
+    })
+    .await
+    .unwrap();
+    let submission: CredentialLoginSubmission = serde_json::from_value(serde_json::json!({
+        "ticket": "a".repeat(64), "value": "fixture-login-material",
+    }))
+    .unwrap();
+    tx.send(ServiceToProcess::AwaitCredentialLogin {
+        id: 19,
+        ticket: submission.ticket.clone(),
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        rx.recv().await.unwrap(),
+        ProcessToService::CredentialLoginArmed { id: 19, armed: true }
+    ));
+    assert!(dispatcher.job_store.credential_login.deliver(submission.clone()));
+    assert!(!dispatcher.job_store.credential_login.deliver(submission));
+    let ProcessToService::CredentialLoginFinished {
+        id: 19,
+        value: Some(value),
+    } = rx.recv().await.unwrap()
+    else {
+        panic!("expected the owner's credential login result");
+    };
+    assert_eq!(value.as_str(), "fixture-login-material");
+    drop(tx);
+    drop(rx);
+    owner.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn negotiated_dispatcher_covers_stream_jobs_queries_and_lifecycle() {
     let temp = tempfile::tempdir().unwrap();
     let (dispatcher, mut ctrl_rx) = Dispatcher::new(temp.path());

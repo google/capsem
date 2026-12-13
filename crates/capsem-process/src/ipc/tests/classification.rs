@@ -7,6 +7,7 @@ pub(super) fn classify_ipc_message(msg: &ServiceToProcess) -> IpcAction {
         ServiceToProcess::StartTerminalStream | ServiceToProcess::StopTerminalStream => IpcAction::StreamSetup,
         ServiceToProcess::Ping => IpcAction::HealthCheck,
         ServiceToProcess::AcknowledgeBrowserRequest { .. } => IpcAction::BrowserMetadata,
+        ServiceToProcess::AwaitCredentialLogin { .. } => IpcAction::CredentialLogin,
         ServiceToProcess::TerminalInput { .. }
         | ServiceToProcess::TerminalResize { .. }
         | ServiceToProcess::TerminalFocus { .. } => IpcAction::Forward,
@@ -39,7 +40,7 @@ pub(super) fn classify_ipc_message(msg: &ServiceToProcess) -> IpcAction {
         | ServiceToProcess::AbortPorts { .. }
         | ServiceToProcess::PlugCable { .. }
         | ServiceToProcess::UnplugCable { .. } => IpcAction::Unexpected,
-        ServiceToProcess::ReloadConfig { .. } | ServiceToProcess::InjectCredentials { .. } => IpcAction::Reload,
+        ServiceToProcess::ReloadConfig { .. } => IpcAction::Reload,
         ServiceToProcess::Shutdown | ServiceToProcess::Suspend => IpcAction::Lifecycle,
     }
 }
@@ -49,6 +50,7 @@ pub(super) enum IpcAction {
     StreamSetup,
     HealthCheck,
     BrowserMetadata,
+    CredentialLogin,
     Forward,
     Job,
     Reload,

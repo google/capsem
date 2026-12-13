@@ -334,6 +334,10 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
                                 }
                             }
                             Some(Ok(msg)) => {
+                                if let GuestToHost::CredentialLogin { submission } = msg {
+                                    js.credential_login.deliver(submission);
+                                    continue;
+                                }
                                 if let GuestToHost::OpenUrl { url } = &msg {
                                     // Never log a login challenge or turn guest
                                     // browser requests into terminal output.

@@ -2,6 +2,7 @@ mod aggregator;
 mod browser;
 mod cables;
 mod control_queue;
+mod credential_login;
 mod guest_control;
 mod guest_env;
 mod helpers;

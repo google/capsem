@@ -16,7 +16,6 @@ use crate::runtime_config::RuntimePolicySource;
 use capsem_core::terminal::SessionTerminal;
 
 mod container_pull;
-mod credentials;
 mod exec;
 pub(crate) mod file_boundary;
 mod file_read;
@@ -270,6 +269,38 @@ pub(crate) async fn handle_ipc_connection(
             }
         };
         match msg {
+            ServiceToProcess::AwaitCredentialLogin { id, ticket } => {
+                let armed = if crate::credential_login::allowed(&mcp_runtime.plugin_policy.read().unwrap()) {
+                    job_store.credential_login.arm(ticket)
+                } else {
+                    None
+                };
+                capsem_core::try_send!(
+                    "ipc_credential_login_armed",
+                    ipc_tx_out
+                        .send(ProcessToService::CredentialLoginArmed {
+                            id,
+                            armed: armed.is_some()
+                        })
+                        .await
+                );
+                if let Some(mut armed) = armed {
+                    let timeout = Duration::from_secs(capsem_proto::credential_login::LOGIN_TIMEOUT_SECONDS);
+                    let mut value = tokio::select! {
+                        _ = rx.recv() => break,
+                        received = tokio::time::timeout(timeout, armed.receive()) => received.ok().flatten(),
+                    };
+                    if !crate::credential_login::allowed(&mcp_runtime.plugin_policy.read().unwrap()) {
+                        value = None;
+                    }
+                    capsem_core::try_send!(
+                        "ipc_credential_login_finished",
+                        ipc_tx_out
+                            .send(ProcessToService::CredentialLoginFinished { id, value })
+                            .await
+                    );
+                }
+            }
             ServiceToProcess::AcknowledgeBrowserRequest { id, request_id } => {
                 let acknowledged = session_browser.acknowledge(request_id);
                 capsem_core::try_send!(
@@ -278,13 +309,6 @@ pub(crate) async fn handle_ipc_connection(
                         .send(ProcessToService::BrowserRequestAcknowledged { id, acknowledged })
                         .await
                 );
-            }
-            ServiceToProcess::InjectCredentials {
-                id,
-                credentials: material,
-            } => {
-                let reply = credentials::apply(capsem_core::credential_broker::CredentialStore::global(), id, material);
-                capsem_core::try_send!("ipc_credentials_injected", ipc_tx_out.send(reply).await);
             }
             ServiceToProcess::StartTerminalStream => {
                 info!("Starting terminal stream for connection");
