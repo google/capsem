@@ -1,0 +1,68 @@
+apiVersion: policies.kyverno.io/v1beta1
+kind: ValidatingPolicy
+metadata:
+  name: capsem-sandbox-restricted-invariants
+  labels:
+    app.kubernetes.io/part-of: capsem
+spec:
+  failurePolicy: Fail
+  validationActions:
+    - Deny
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: capsem-sandboxes
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+  validations:
+    - expression: >-
+        has(object.spec.runtimeClassName) &&
+        object.spec.runtimeClassName in ['gvisor', 'kata-clh']
+      message: "Capsem sandbox Pods must declare runtimeClassName gvisor or kata-clh."
+    - expression: >-
+        has(object.spec.automountServiceAccountToken) &&
+        object.spec.automountServiceAccountToken == false
+      message: "Capsem sandbox Pods must set automountServiceAccountToken=false."
+    - expression: >-
+        (!has(object.spec.hostNetwork) || object.spec.hostNetwork == false) &&
+        (!has(object.spec.hostPID) || object.spec.hostPID == false) &&
+        (!has(object.spec.hostIPC) || object.spec.hostIPC == false) &&
+        (!has(object.spec.shareProcessNamespace) || object.spec.shareProcessNamespace == false)
+      message: "Capsem sandbox Pods must not share host or cross-container namespaces."
+    - expression: >-
+        !has(object.spec.volumes) ||
+        object.spec.volumes.all(v,
+          has(v.emptyDir) &&
+          !has(v.hostPath) &&
+          !has(v.projected) &&
+          !has(v.secret) &&
+          !has(v.csi) &&
+          !has(v.nfs) &&
+          !has(v.local) &&
+          !has(v.downwardAPI)
+        )
+      message: "Capsem sandbox Pods may mount emptyDir volumes only (no hostPath, projected, secret, csi, nfs, local, or downwardAPI)."
+    - expression: >-
+        (object.spec.containers +
+         (has(object.spec.initContainers) ? object.spec.initContainers : []) +
+         (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])
+        ).all(c,
+          c.image.matches('^[^\\s@]+@sha256:[0-9a-f]{64}$') &&
+          has(c.securityContext) &&
+          has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot == true &&
+          has(c.securityContext.runAsUser) && c.securityContext.runAsUser != 0 &&
+          has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
+          has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
+          (!has(c.securityContext.privileged) || c.securityContext.privileged == false) &&
+          has(c.securityContext.procMount) && c.securityContext.procMount == 'Default' &&
+          has(c.securityContext.capabilities) &&
+          has(c.securityContext.capabilities.drop) &&
+          'ALL' in c.securityContext.capabilities.drop &&
+          (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0) &&
+          has(c.securityContext.seccompProfile) &&
+          c.securityContext.seccompProfile.type == 'RuntimeDefault'
+        )
+      message: "All sandbox containers (including init and ephemeral) must be sha256 digest-pinned, non-root (runAsUser != 0), read-only rootfs, procMount Default, drop ALL capabilities with zero added capabilities, disallow privilege escalation, and use RuntimeDefault seccomp."

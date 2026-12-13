@@ -1,0 +1,48 @@
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: capsem-sandbox-runtime-guard
+  namespace: capsem-sandboxes
+  labels:
+    app.kubernetes.io/part-of: capsem
+spec:
+  # Defense-in-depth host kprobe monitoring against sandbox runtime breakout.
+  # Under gVisor (systrap) and Kata (kata-clh), guest syscalls stay inside the
+  # sandbox kernel; these selectors scope strictly to capsem-sandboxes Pods.
+  #
+  # Note: `sys_ptrace` defaults to `Post` (alert/audit) so clusters using gVisor
+  # in legacy `ptrace` fallback mode are not disrupted. Once every sandbox node is
+  # verified to run gVisor `systrap` or Kata (`kata-clh`), operators may harden
+  # `sys_ptrace` to `action: Sigkill`.
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: sandbox
+  kprobes:
+    - call: "sys_ptrace"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+      selectors:
+        - matchNamespaces:
+            - namespace: Pid
+              operator: NotIn
+              values:
+                - "host_ns"
+          matchActions:
+            - action: Post
+    - call: "sys_mount"
+      syscall: true
+      args:
+        - index: 0
+          type: "string"
+        - index: 1
+          type: "string"
+      selectors:
+        - matchNamespaces:
+            - namespace: Mnt
+              operator: NotIn
+              values:
+                - "host_ns"
+          matchActions:
+            - action: Post

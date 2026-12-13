@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: capsem-sa-example
+  namespace: capsem-sandboxes
+  labels:
+    app.kubernetes.io/managed-by: capsem
+    app.kubernetes.io/component: sandbox
+    capsem.dev/session: s-example
+    capsem.dev/runtime: gvisor
+    capsem.dev/quarantined: "false"
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: capsem-sbx-example
+  namespace: capsem-sandboxes
+  labels:
+    app.kubernetes.io/managed-by: capsem
+    app.kubernetes.io/component: sandbox
+    capsem.dev/session: s-example
+    capsem.dev/runtime: gvisor
+    capsem.dev/quarantined: "false"
+  annotations:
+    capsem.dev/runtime-class: gvisor
+spec:
+  runtimeClassName: gvisor
+  serviceAccountName: capsem-sa-example
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  shareProcessNamespace: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 3600
+  terminationGracePeriodSeconds: 5
+  hostNetwork: false
+  hostPID: false
+  hostIPC: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: sandbox
+      image: ghcr.io/example/capsem-sandbox@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      imagePullPolicy: IfNotPresent
+      workingDir: /workspace
+      stdin: false
+      tty: false
+      env:
+        - name: CAPSEM_SESSION_ID
+          value: example
+        - name: CAPSEM_BACKEND
+          value: kubernetes
+        - name: HOME
+          value: /workspace
+        - name: TMPDIR
+          value: /tmp
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1024Mi
+          ephemeral-storage: 256Mi
+        limits:
+          cpu: 2000m
+          memory: 2048Mi
+          ephemeral-storage: 4Gi
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        privileged: false
+        procMount: Default
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+      volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: workspace
+      emptyDir:
+        sizeLimit: 2Gi
+    - name: tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 256Mi

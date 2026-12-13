@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add a Kubernetes sandbox backend (`capsem_core::hypervisor::kubernetes`) and reference manifests under `integrations/kubernetes/` running ephemeral Pod-Security-`restricted` agent Pods on gVisor (`runsc`) or Kata (`kata-clh`) with per-session zero-RBAC ServiceAccounts, default-deny NetworkPolicies, and label-triggered quarantine.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.

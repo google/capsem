@@ -326,4 +326,4 @@ tests = ["fast.integrations.inspect-ai.tests", "fast.integrations.inspect-ai.bui
 ci = ["fast-gate", "test", "pr-gate"]
 coverage = "codecov inspect-ai flag; 90 percent line and branch floor"
 debt = "none: standalone integration package"
-reason = "First-party framework integrations (Inspect AI sandbox provider) live under integrations/ and depend on the gateway SDK."
+reason = "First-party framework and orchestration integrations (Inspect AI sandbox provider, Kubernetes Pod sandbox manifests) live under integrations/."

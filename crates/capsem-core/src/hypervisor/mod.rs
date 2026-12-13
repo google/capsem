@@ -11,6 +11,8 @@ pub mod apple_vz;
 #[allow(dead_code, unused_imports, unused_variables)]
 pub mod kvm;
 
+pub mod kubernetes;
+
 #[cfg(unix)]
 #[allow(dead_code)] // types/constants consumed only by kvm::virtio_fs (linux-gated)
 pub(crate) mod fuse;

@@ -39,6 +39,8 @@ forensic-mcp = "The security engine serializes existing durable rule/event foren
 forensic-oracle = "The logger counter oracle reads persisted provider usage and forensic JSON records through its DB owner to independently compare committed counters; it is not an event transport or an encoded-size admission check."
 metric-fixture = "The opt-in mock collector exposes a bounded normalized summary as its test HTTP JSON response. Original OTLP ingestion remains protobuf through the production admission owner; raw payloads and headers are never converted to JSON."
 mock-readiness = "The doctor launcher reads the mock-server subprocess's existing stdout JSON readiness record to verify its service identity and obtain its listening URL. This preserves the diagnostic subprocess format."
+kubernetes-api = "The Kubernetes REST API v1 and networking.k8s.io/v1 require external JSON resource and merge-patch payloads; never used for guest data forwarding."
+kubernetes-name-disambiguation = "Deterministic 48-bit BLAKE3 suffixes derived from raw session IDs prevent RFC-1123 normalization or 63-char truncation collisions across Kubernetes Pod, ServiceAccount, and NetworkPolicy names."
 
 [sources."crates/capsem/src/client/gateway.rs"]
 json = { count = 5, reason = "http" }
@@ -866,6 +868,15 @@ json = { count = 1, reason = "oci" }
 
 [sources."crates/capsem-core/src/net/mitm_proxy/mcp_frame/memory.rs"]
 json = { count = 1, reason = "mcp-memory" }
+
+[sources."crates/capsem-core/src/hypervisor/kubernetes/client.rs"]
+json = { count = 3, reason = "kubernetes-api" }
+
+[sources."crates/capsem-core/src/hypervisor/kubernetes/config.rs"]
+hash = { count = 1, reason = "kubernetes-name-disambiguation" }
+
+[sources."crates/capsem-core/src/hypervisor/kubernetes/manifest.rs"]
+json = { count = 25, reason = "kubernetes-api" }
 
 [sources."crates/capsem-core/src/net/mitm_proxy/request_security.rs"]
 json = { count = 2, reason = "provider" }
