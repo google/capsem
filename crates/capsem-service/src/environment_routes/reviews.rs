@@ -45,6 +45,20 @@ pub(crate) async fn info(
             detail.proposed.specification.as_deref(),
         ) {
             detail.restart_required = super::application::preview_restart(&state, target, base, proposed).await;
+            let pending = {
+                let instances = state.instances.lock().unwrap();
+                instances
+                    .get(&target.session_id)
+                    .filter(|instance| instance.generation.to_string() == target.generation)
+                    .map(|instance| instance.pending_credentials.clone())
+                    .unwrap_or_default()
+            };
+            for entry in pending {
+                if entry.review_id.lock().await.as_deref() == Some(id.as_str()) {
+                    detail.credential_registration = entry.registration();
+                    break;
+                }
+            }
         }
     }
     Ok(Json(detail))

@@ -88,6 +88,8 @@ pub(super) fn setup_vm_with_workspace_and_uds(
             terminal: None,
             browser_request: None,
             browser_revision: 0,
+            credential_login: None,
+            pending_credentials: Vec::new(),
             generation: capsem_crypto::uuid_v4(),
             authority: Default::default(),
             upstream_policy: upstream_broker::test_policy_publisher(),

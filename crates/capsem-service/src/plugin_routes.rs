@@ -181,7 +181,7 @@ static PLUGIN_CATALOG: LazyLock<BTreeMap<String, PluginCatalogEntry>> = LazyLock
             "credential_broker".to_string(),
             PluginCatalogEntry {
                 name: "Credential Broker",
-                description: "captures observed credentials into brokered credential references",
+                description: "controls the use of approved credential references and redacts observed material",
                 default_config: default_plugin_config(SecurityPluginMode::Rewrite),
                 stage: PluginStage::Preprocess,
                 version: "1",

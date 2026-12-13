@@ -117,6 +117,7 @@ impl EnvironmentRevisions {
             proposed,
             targets,
             applications,
+            credential_registration: None,
             restart_required: None,
         })
     }

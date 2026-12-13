@@ -4,6 +4,7 @@ use crate::{caller_auth::session::denied, owner_connection::OwnerConnection};
 use capsem_api::environments::EnvironmentChangeRequest;
 use capsem_api::environments::EnvironmentRevisionReference;
 use capsem_service::environment_revisions::EnvironmentProposalOrigin;
+pub(crate) mod credentials;
 
 pub(crate) fn permits_submit(actor: &AuthenticatedActor) -> bool {
     actor
@@ -16,6 +17,9 @@ pub(super) async fn submit_create(
     state: Arc<ServiceState>,
     mut request: EnvironmentCreateRequest,
 ) -> Result<EnvironmentMutationResponse, AppError> {
+    if !request.specification.secrets.is_empty() {
+        return Err(credential_proposal_required());
+    }
     let target = request.requesting_sandbox.take().ok_or_else(denied)?;
     if !actor.bind_session(&state, &target.session_id, AgentOperation::Propose) {
         return Err(denied());
@@ -40,7 +44,7 @@ pub(super) async fn submit(
     mut actor: AuthenticatedActor,
     state: Arc<ServiceState>,
     environment_id: String,
-    request: EnvironmentChangeRequest,
+    mut request: EnvironmentChangeRequest,
 ) -> Result<EnvironmentMutationResponse, AppError> {
     let base = EnvironmentRevisionReference {
         environment_id,
@@ -73,6 +77,25 @@ pub(super) async fn submit(
         return Err(denied());
     }
     let owner = actor.session_owner(&state, &session, AgentOperation::Propose)?;
+    if !request.specification.secrets.is_empty() {
+        authorize(&actor, &state, &owner, &base).map_err(mutation_error)?;
+        let original = state
+            .environments
+            .load_revision(&base.environment_id, &base.revision_id)
+            .await
+            .map_err(EnvironmentMutationError::Publication)
+            .map_err(mutation_error)?;
+        authorize(&actor, &state, &owner, &base).map_err(mutation_error)?;
+        if request
+            .specification
+            .secrets
+            .iter()
+            .any(|(name, binding)| original.specification.secrets.get(name) != Some(binding))
+        {
+            return Err(credential_proposal_required());
+        }
+        scope_inherited_credentials(&mut request.specification, &owner);
+    }
     let origin = EnvironmentProposalOrigin::delegated(access_id, session, owner.generation());
     let coordinator = Arc::new(coordinator(&state));
     let job = coordinator
@@ -85,6 +108,27 @@ pub(super) async fn submit(
         )
         .map_err(mutation_error)?;
     job.wait().await.map_err(mutation_error)
+}
+
+fn credential_proposal_required() -> AppError {
+    AppError::new(
+        StatusCode::FORBIDDEN,
+        "request new credential access for the running sandbox".into(),
+    )
+}
+
+fn scope_inherited_credentials(
+    specification: &mut capsem_config::environment::EnvironmentDraft,
+    owner: &OwnerConnection,
+) {
+    for binding in specification.secrets.values_mut() {
+        binding
+            .sandbox
+            .get_or_insert_with(|| capsem_config::environment::EnvironmentSecretSandbox {
+                session_id: owner.id().to_owned(),
+                generation: owner.generation().to_string(),
+            });
+    }
 }
 
 fn authorize(
@@ -111,6 +155,16 @@ fn bound_base(
     state: &ServiceState,
     owner: &OwnerConnection,
 ) -> Result<EnvironmentRevisionReference, EnvironmentMutationError> {
+    bound_revision(state, owner, |binding| &binding.desired)
+}
+
+fn bound_revision(
+    state: &ServiceState,
+    owner: &OwnerConnection,
+    revision: impl FnOnce(
+        &crate::environment_launch::EnvironmentBinding,
+    ) -> &capsem_logger::events::EnvironmentRevisionParent,
+) -> Result<EnvironmentRevisionReference, EnvironmentMutationError> {
     use EnvironmentMutationError::Refused;
     let instances = state.instances.lock().unwrap();
     let instance = instances
@@ -122,9 +176,10 @@ fn bound_base(
         .as_ref()
         .filter(|binding| binding.acknowledged)
         .ok_or(Refused)?;
+    let revision = revision(binding);
     let base = EnvironmentRevisionReference {
-        environment_id: binding.desired.environment_id.clone(),
-        revision_id: binding.desired.revision_id.clone(),
+        environment_id: revision.environment_id.clone(),
+        revision_id: revision.revision_id.clone(),
     };
     drop(instances);
     Ok(base)

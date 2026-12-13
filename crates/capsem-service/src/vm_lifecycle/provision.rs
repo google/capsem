@@ -359,7 +359,9 @@ impl ServiceState {
             let _reaper = instance_reaper::kill_and_reap(child, retirement);
             return Err(error);
         }
-        if let Err(error) = tokio::runtime::Handle::current().block_on(self.grant_proxy_credentials(&proxy)) {
+        if let Err(error) =
+            tokio::runtime::Handle::current().block_on(self.grant_proxy_credentials(&proxy, Some((id, generation))))
+        {
             let _reaper = instance_reaper::kill_and_reap(child, retirement);
             return Err(error);
         }
@@ -437,6 +439,8 @@ impl ServiceState {
                 terminal: None,
                 browser_request: None,
                 browser_revision: 0,
+                credential_login: None,
+                pending_credentials: Vec::new(),
                 generation,
                 authority,
                 upstream_policy,

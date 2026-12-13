@@ -802,9 +802,18 @@ impl ServiceState {
         Ok(())
     }
 
-    pub(crate) async fn grant_proxy_credentials(&self, worker: &ProxyWorker) -> Result<()> {
+    pub(crate) async fn grant_proxy_credentials(
+        self: &std::sync::Arc<Self>,
+        worker: &ProxyWorker,
+        sandbox: Option<(&str, uuid::Uuid)>,
+    ) -> Result<()> {
         let (service, proxy) = UnixStream::pair().context("create proxy credential capability")?;
-        let serving = tokio::spawn(crate::proxy_credentials::serve(service));
+        let owner = sandbox.map(|(vm_id, generation)| crate::proxy_credentials::HttpCredentialOwner {
+            state: std::sync::Arc::downgrade(self),
+            vm_id: vm_id.to_owned(),
+            generation,
+        });
+        let serving = tokio::spawn(crate::proxy_credentials::serve(service, owner));
         if let Err(error) = worker.grant(ProxyCapability::Credential, proxy.into()).await {
             serving.abort();
             let _ = serving.await;

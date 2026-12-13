@@ -41,10 +41,6 @@ pub(crate) fn validate_preparation(specification: &EnvironmentSpecification) -> 
         specification.repositories.is_empty() || specification.image.is_some(),
         "environment repositories require an OCI image"
     );
-    ensure!(
-        specification.secrets.is_empty(),
-        "environment secret access requires credential bindings"
-    );
     capsem_core::environment::validate_environment_mcp_launch(&specification.mcps, specification.image.is_some())
         .map_err(anyhow::Error::msg)?;
     Ok(())
@@ -105,6 +101,7 @@ impl ServiceState {
         };
         let live = live.as_ref().unwrap_or(&boot);
         validate_preparation(&boot.specification)?;
+        let variables = environment_variables(&boot.specification, &live.specification)?;
         if admit_boot_skills {
             runtime
                 .block_on(crate::environment_routes::admit_boot_skills(
@@ -125,18 +122,58 @@ impl ServiceState {
             .context("admit and compile selected environment rule catalogs")?;
         Ok((
             crate::active_policy::publish_active_policy(session_dir, &policy)?,
-            capsem_core::container::session_env(
-                Some(
-                    boot.specification
-                        .variables
-                        .iter()
-                        .map(|(name, value)| (name.clone(), value.clone()))
-                        .collect(),
-                ),
-                boot.specification.image.is_some(),
-            ),
+            capsem_core::container::session_env(Some(variables), boot.specification.image.is_some()),
         ))
     }
+}
+
+pub(crate) fn binding_ids(
+    specification: &EnvironmentSpecification,
+    owner: Option<(&str, uuid::Uuid)>,
+) -> Result<Vec<uuid::Uuid>> {
+    let owner = owner.map(|(id, generation)| (id, generation.to_string()));
+    specification
+        .secrets
+        .values()
+        .filter(|binding| {
+            binding.sandbox.as_ref().is_none_or(|sandbox| {
+                owner
+                    .as_ref()
+                    .is_some_and(|(id, generation)| sandbox.session_id == *id && sandbox.generation == *generation)
+            })
+        })
+        .map(|binding| uuid::Uuid::parse_str(&binding.binding_id).context("invalid environment credential binding"))
+        .collect()
+}
+
+fn environment_variables(
+    boot: &EnvironmentSpecification,
+    live: &EnvironmentSpecification,
+) -> Result<HashMap<String, String>> {
+    let store = capsem_credentials::CredentialStore::global();
+    let approved = binding_ids(live, None)?;
+    for id in &approved {
+        ensure!(
+            store.http_metadata(*id).map_err(anyhow::Error::msg)?.is_some(),
+            "approved environment credential binding is unavailable"
+        );
+    }
+    let mut variables: HashMap<_, _> = boot
+        .variables
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    for binding in boot.secrets.values() {
+        let Some(name) = &binding.env_name else { continue };
+        let id = uuid::Uuid::parse_str(&binding.binding_id).context("invalid environment credential binding")?;
+        if let Some(reference) = store.http_reference(id, &approved).map_err(anyhow::Error::msg)? {
+            ensure!(
+                variables.insert(name.clone(), reference).is_none(),
+                "duplicate environment credential variable"
+            );
+        }
+    }
+    Ok(variables)
 }
 
 /// Initial application records are written only after all original-generation

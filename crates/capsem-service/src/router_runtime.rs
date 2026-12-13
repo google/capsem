@@ -172,6 +172,18 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         )
         .route("/vms/{id}/logs", get(handle_logs))
         .route("/vms/{id}/exec", post(handle_exec))
+        .route(
+            "/vms/{id}/credentials",
+            get(crate::environment_routes::proposals::credentials::list),
+        )
+        .route(
+            "/vms/{id}/credentials/request",
+            post(crate::environment_routes::proposals::credentials::request_access),
+        )
+        .route(
+            "/vms/{id}/credentials/login",
+            post(credential_routes::login::begin).merge(get(credential_routes::login::status)),
+        )
         .route("/vms/{id}/stop", post(handle_stop))
         .route("/vms/{id}/pause", post(handle_suspend))
         .route("/vms/{id}/delete", delete(handle_delete))
@@ -215,7 +227,10 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/assets/status", get(asset_routes::handle_asset_status))
         .route("/assets/ensure", post(asset_routes::handle_asset_ensure))
         .route("/plugins/list", get(plugin_routes::handle_plugins))
+        .route("/credentials", get(credential_routes::list))
         .route("/credentials/inject", post(credential_routes::inject))
+        .route("/credentials/{id}/rotate", post(credential_routes::rotate))
+        .route("/credentials/{id}", delete(credential_routes::revoke))
         .route(
             "/plugins/credential_broker/credentials/info",
             get(plugin_routes::handle_credential_broker_credentials_info),

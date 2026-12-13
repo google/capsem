@@ -138,7 +138,7 @@ impl ServiceState {
             let _ = worker.shutdown().await;
             return Err(error);
         }
-        if let Err(error) = self.grant_proxy_credentials(&worker).await {
+        if let Err(error) = self.grant_proxy_credentials(&worker, None).await {
             let _ = worker.shutdown().await;
             let _ = self.ledger_workers.shutdown(session_id).await;
             return Err(error);

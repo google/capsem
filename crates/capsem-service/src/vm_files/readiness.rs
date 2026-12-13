@@ -48,9 +48,6 @@ pub(crate) async fn wait_for_vm_ready(
     }
     match res {
         Ok(()) => {
-            if let Some(state) = state {
-                crate::credential_routes::sync_memory(state, uds_path).await?;
-            }
             ready_span.record("status", "ok");
             Ok(())
         }
@@ -69,7 +66,7 @@ pub(crate) fn vm_ready_poll_opts(timeout_secs: u64) -> capsem_foundation::poll::
     }
 }
 
-/// Exec retains one admitted generation across readiness and credential sync.
+/// Exec retains one admitted generation across readiness.
 pub(crate) async fn wait_for_owner_ready(
     state: &Arc<ServiceState>,
     owner: &owner_connection::OwnerConnection,
@@ -80,6 +77,5 @@ pub(crate) async fn wait_for_owner_ready(
         result = wait_for_vm_ready(&owner.uds_path, timeout_secs, None, None) => result?,
         () = owner.revoked() => return Err("VM owner ended before signalling ready".into()),
     }
-    owner.validate(state, false)?;
-    crate::credential_routes::sync_owner_memory(state, owner).await
+    owner.validate(state, false)
 }

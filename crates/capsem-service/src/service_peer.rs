@@ -113,6 +113,7 @@ pub(crate) async fn restrict_owner_routes(
                             path.as_str(),
                             "/vms/{id}/skills/list"
                                 | "/vms/{id}/skills/{skill_id}/info"
+                                | "/vms/{id}/credentials"
                                 | "/vms/{id}/mcps"
                                 | "/vms/{id}/mcps/{server_id}/tools"
                         )
@@ -148,7 +149,12 @@ pub(crate) async fn restrict_owner_routes(
                 && request
                     .extensions()
                     .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| matches!(path.as_str(), "/environments/create" | "/environments/{id}/changes"))
+                    .is_some_and(|path| {
+                        matches!(
+                            path.as_str(),
+                            "/environments/create" | "/environments/{id}/changes" | "/vms/{id}/credentials/request"
+                        )
+                    })
                 && crate::environment_routes::proposals::permits_submit(&actor);
             let environment_listing = request.method() == axum::http::Method::GET
                 && request

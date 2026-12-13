@@ -613,6 +613,8 @@ async fn failed_resume_teardown_clears_running_instance() {
             terminal: None,
             browser_request: None,
             browser_revision: 0,
+            credential_login: None,
+            pending_credentials: Vec::new(),
             id: vm_id.clone(),
             name: "resume-vm".into(),
             uds_path: uds_path.clone(),

@@ -302,6 +302,8 @@ pub(crate) fn test_instance() -> InstanceInfo {
         terminal: None,
         browser_request: None,
         browser_revision: 0,
+        credential_login: None,
+        pending_credentials: Vec::new(),
         generation: capsem_crypto::uuid_v4(),
         authority: Default::default(),
         upstream_policy: upstream_broker::test_policy_publisher(),
@@ -416,15 +418,6 @@ async fn answer_fake_process_connection(
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return None,
         Err(error) => panic!("fake owner request failed: {error}"),
     };
-    if let ServiceToProcess::InjectCredentials { id, .. } = &message {
-        if let Err(error) = tx
-            .send(ProcessToService::CredentialsInjected { id: *id, error: None })
-            .await
-        {
-            eprintln!("fake owner credential peer closed: {error}");
-        }
-        return None;
-    }
     let sequence = sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if let Some(reply) = handler(&message).await {
         if let Err(error) = tx.send(reply).await {
@@ -551,6 +544,8 @@ pub(crate) fn insert_fake_instance_with_session_dir(state: &ServiceState, id: &s
             terminal: None,
             browser_request: None,
             browser_revision: 0,
+            credential_login: None,
+            pending_credentials: Vec::new(),
             id: id.to_string(),
             name: id.to_string(),
             pid,
