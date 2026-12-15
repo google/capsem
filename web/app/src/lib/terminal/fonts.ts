@@ -20,3 +20,17 @@ export async function loadTerminalFont(fonts: FontLoader, fontFamily: string, fo
     // Fall back to the next family in the list.
   }
 }
+
+/** The iframe can close while a webfont or the initial layout is pending. */
+export async function withTerminalFont(
+  fonts: FontLoader & { readonly ready: Promise<unknown> },
+  family: string,
+  size: number,
+  lifetime: AbortSignal,
+  startup: boolean,
+  apply: () => void | Promise<void>,
+): Promise<void> {
+  await loadTerminalFont(fonts, family, size);
+  if (startup) await fonts.ready;
+  if (!lifetime.aborted) await apply();
+}

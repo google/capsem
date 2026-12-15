@@ -9,7 +9,7 @@
   import { WebLinksAddon } from '@xterm/addon-web-links';
   import '@xterm/xterm/css/xterm.css';
   import { TERMINAL_OPTIONS } from '../../terminal/terminal-config';
-  import { loadTerminalFont } from '../../terminal/fonts';
+  import { withTerminalFont } from '../../terminal/fonts';
   import { getTheme, DEFAULT_THEME } from '../../terminal/themes';
   import { TerminalInputCoalescer } from '../../terminal/io-coalescer';
   import { SessionProjection } from '../../terminal/session-projection';
@@ -31,7 +31,7 @@
   let ws: WebSocket | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempt = $state(0);
-  let destroyed = false;
+  const lifetime = new AbortController();
   let connectionGeneration = 0;
   let everConnected = false;
   let projection: SessionProjection | null = null;
@@ -111,7 +111,7 @@
   }
 
   function scheduleReconnect(reason: string): void {
-    if (destroyed) return;
+    if (lifetime.signal.aborted) return;
     postToParent({ type: 'disconnected', reason });
     if (reconnectAttempt >= MAX_RECONNECT) {
       showOverlay('Connection failed');
@@ -135,7 +135,7 @@
   }
 
   async function connect(): Promise<void> {
-    if (destroyed) return;
+    if (lifetime.signal.aborted) return;
     const generation = ++connectionGeneration;
     inputCoalescer?.reset();
     if (!vmId) {
@@ -149,7 +149,7 @@
     }
 
     const connection = await fetchConnection();
-    if (destroyed || generation !== connectionGeneration) return;
+    if (lifetime.signal.aborted || generation !== connectionGeneration) return;
     if (!connection) {
       scheduleReconnect('token fetch failed');
       return;
@@ -168,7 +168,7 @@
     socket.binaryType = 'arraybuffer';
 
     socket.onopen = () => {
-      if (socket !== ws || destroyed) return;
+      if (socket !== ws || lifetime.signal.aborted) return;
       console.log('[terminal] ws-open vmId=%s', vmId);
       reconnectAttempt = 0;
       postToParent({ type: 'connected' });
@@ -242,7 +242,8 @@
     if (fontFamily && fontFamily !== terminal.options.fontFamily) {
       // Measure only once the font is here; see lib/terminal/fonts.ts.
       const target = terminal;
-      void loadTerminalFont(document.fonts, fontFamily, target.options.fontSize ?? initialFontSize).then(() => {
+      const size = target.options.fontSize ?? initialFontSize;
+      void withTerminalFont(document.fonts, fontFamily, size, lifetime.signal, false, () => {
         if (terminal !== target || wantedFontFamily !== fontFamily) return;
         target.options.fontFamily = fontFamily;
         requestDimensions();
@@ -275,13 +276,17 @@
     window.addEventListener('message', onMessage);
     window.addEventListener('focus', onWindowFocus);
 
-    await loadTerminalFont(
+    await withTerminalFont(
       document.fonts,
       initialFontFamily || (TERMINAL_OPTIONS.fontFamily ?? 'monospace'),
       initialFontSize,
+      lifetime.signal,
+      true,
+      openTerminal,
     );
-    await document.fonts.ready;
+  });
 
+  async function openTerminal(): Promise<void> {
     terminal = new Terminal({
       ...TERMINAL_OPTIONS,
       theme: getTheme(initialTheme),
@@ -328,10 +333,10 @@
     void initialMode;
 
     await connect();
-  });
+  }
 
   onDestroy(() => {
-    destroyed = true;
+    lifetime.abort();
     connectionGeneration++;
     window.removeEventListener('message', onMessage);
     window.removeEventListener('focus', onWindowFocus);
