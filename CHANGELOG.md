@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Extended the build-only exception for unmaintained proc-macro-error (RUSTSEC-2024-0370) through 2027-01-12. Only the Linux GTK compiler plugins use it.
+
 - Security: Updated the desktop URL pattern parser to remove five unmaintained Unicode dependencies.
 
 - Added: Operators can register a credential manually or save the result of a VM application login. An agent can request access once per sandbox by binding ID or exact HTTPS origin and request field, then reuse the approved reference.

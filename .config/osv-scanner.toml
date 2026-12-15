@@ -15,8 +15,8 @@ reason = "glib 0.18 VariantStrIter unsoundness via the gtk-rs 0.18 stack Tauri, 
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0370"
-ignoreUntil = 2026-12-15T00:00:00Z
-reason = "proc-macro-error unmaintained, a build-time macro of glib-macros 0.18 in the same pinned GTK stack; nothing shipped links it"
+ignoreUntil = 2027-01-13T00:00:00Z
+reason = "proc-macro-error 1.0.4 is used only by the glib-macros 0.18.5 and gtk3-macros 0.18.2 compiler plugins in the Linux GTK stack. Neither plugin ships in the product. Cargo tree, crates.io and RustSec checked 2026-12-15. No patched version exists. Recheck by 2027-01-13."
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"

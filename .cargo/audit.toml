@@ -24,7 +24,7 @@ ignore = [
   "RUSTSEC-2024-0429",
 
   # --- proc-macro-error unmaintained (RUSTSEC-2024-0370) -----------------
-  # A build-time proc macro of glib-macros 0.18, the same pinned GTK stack.
+  # Only glib-macros and gtk3-macros 0.18 depend on it. Review by 2027-01-13.
   # It runs in the compiler, not in anything we ship.
   "RUSTSEC-2024-0370",
 
