@@ -8,12 +8,16 @@ does not become a cycle.
 
 from __future__ import annotations
 
-from . import hostimage, installbuilder, sourcecapture
+from pathlib import Path
+
+from . import hostimage, installbuilder, platforminputs, sourcecapture
 from .actions import Call
 from .cachecontrol import CacheControl
 from .command import GateCommand
 from .config import GateConfig
+from .content import InstallContent, LocalInstallContent, RuntimeContent, SelectedInstallContent
 from .execution import Kind, Needs, Requires, Speed, Step, step
+from .install import install_step
 from .installimage import (
     InstallImageStep,
     RequireInstallImage,
@@ -170,4 +174,37 @@ class InstallImageCommand(
     def plan(self) -> Plan:
         plan = Plan(self.name)
         fragment(plan, self._config)
+        return plan
+
+
+class InstallCommand(
+    GateCommand,
+    name="install",
+    help="install the exact release package and prove it works",
+):
+    exclusive = True
+
+    @classmethod
+    def add_arguments(cls, parser) -> None:
+        parser.add_argument(
+            "--selected-content-root",
+            help="content root already selected from a release manifest",
+        )
+
+    def plan(self) -> Plan:
+        plan = Plan(self.name)
+        # The complete plan shares the image from preflight. A standalone
+        # install declares the same prerequisite here.
+        image = fragment(plan, self._config)
+        platforms = plan.shared(platforminputs.prepare_step(self._config))
+        selected = getattr(self._args, "selected_content_root", None)
+        if selected:
+            root = Path(selected)
+            root = root if root.is_absolute() else self._config.path(str(root))
+            content: InstallContent = SelectedInstallContent(
+                RuntimeContent.isolated(self._config, root)
+            )
+        else:
+            content = LocalInstallContent(RuntimeContent.standalone(self._config))
+        plan.add(install_step(self._config, content=content), after=(image, platforms))
         return plan

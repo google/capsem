@@ -99,6 +99,16 @@ fn main() -> Result<()> {
         }
     }
 
+    // tray-icon needs GTK initialised on this thread before it builds the
+    // icon. GTK cannot start without a display, which is the normal state of
+    // a headless host or a service started before anyone logged in: there is
+    // no tray to draw, so leave quietly rather than report a failure.
+    #[cfg(target_os = "linux")]
+    if let Err(error) = gtk::init() {
+        info!(%error, "no graphical session for the tray; exiting 0");
+        return Ok(());
+    }
+
     // Channel: async poller -> main thread (std mpsc is fine for non-tokio main thread)
     let (poll_tx, poll_rx) = mpsc::channel::<PollResult>();
     // Channel: main thread -> async runtime (tokio mpsc for async recv)
@@ -125,9 +135,11 @@ fn main() -> Result<()> {
     let initial_state = TrayState::Idle;
     let initial_menu = menu::build_unavailable_menu();
 
-    let tray = TrayIconBuilder::new()
-        .with_icon(icon_idle.clone())
-        .with_icon_as_template(true)
+    #[cfg(target_os = "macos")]
+    let builder = TrayIconBuilder::new().with_icon_templated(icon_idle.clone());
+    #[cfg(not(target_os = "macos"))]
+    let builder = TrayIconBuilder::new().with_icon(icon_idle.clone());
+    let tray = builder
         .with_menu(Box::new(initial_menu))
         .with_tooltip("Capsem")
         .build()
@@ -164,6 +176,13 @@ fn main() -> Result<()> {
     // tray-icon uses winit/tao-compatible event handling.
     let menu_channel = MenuEvent::receiver();
 
+    let update_icon = |icon| {
+        #[cfg(target_os = "macos")]
+        let result = tray.set_icon_templated(Some(icon));
+        #[cfg(not(target_os = "macos"))]
+        let result = tray.set_icon(Some(icon));
+        result.unwrap_or_else(|e| warn!(error = %e, "failed to set icon"));
+    };
     let mut last_state = Some(initial_state);
     let mut last_status: Option<gateway::StatusResponse> = None;
     let mut feedback = feedback::ActionFeedback::default();
@@ -187,8 +206,7 @@ fn main() -> Result<()> {
                         } else {
                             icon_error.clone()
                         };
-                        tray.set_icon_with_as_template(Some(icon), true)
-                            .unwrap_or_else(|e| warn!(error = %e, "failed to set icon"));
+                        update_icon(icon);
                         last_state = Some(desired_state);
                     }
 
@@ -200,8 +218,7 @@ fn main() -> Result<()> {
                 }
                 PollResult::Unavailable(reason) => {
                     if last_state != Some(TrayState::Error) {
-                        tray.set_icon_with_as_template(Some(icon_error.clone()), true)
-                            .unwrap_or_else(|e| warn!(error = %e, "failed to set icon"));
+                        update_icon(icon_error.clone());
                         tray.set_menu(Some(Box::new(menu::build_unavailable_menu_with_error(
                             feedback.message(),
                         ))));
@@ -271,6 +288,13 @@ fn main() -> Result<()> {
                     None => break,
                 }
             }
+        }
+        // tray-icon's Linux backend lives on the GTK main loop: without
+        // iterating it the icon is never registered and menu clicks never
+        // arrive. Drain what is pending, then sleep like the other platforms.
+        #[cfg(target_os = "linux")]
+        while gtk::events_pending() {
+            gtk::main_iteration_do(false);
         }
         #[cfg(not(target_os = "macos"))]
         std::thread::sleep(std::time::Duration::from_millis(16));

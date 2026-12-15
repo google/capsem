@@ -2,17 +2,55 @@
 
 use std::io;
 use std::os::unix::net::UnixStream;
+use std::sync::Weak;
 
+use capsem_core::credential_broker::{CredentialStore, HttpCredentialAuthority};
 use capsem_foundation::ipc_channel;
 use capsem_proto::proxy_credentials::{
-    ProxyBrokeredCredential, ProxyCredentialObservation, ProxyCredentialProvider, ProxyCredentialRequest,
-    ProxyCredentialResponse, ProxyHeader, ProxyModelProvider, MAX_CREDENTIAL_ERROR_BYTES,
+    ProxyCredentialRequest, ProxyCredentialResponse, ProxyHeader, MAX_CREDENTIAL_ERROR_BYTES,
 };
 
-use capsem_core::credential_broker::{BrokeredCredential, CredentialObservation, CredentialProvider};
-use capsem_core::net::ai_traffic::provider::ProviderKind;
+pub(crate) struct HttpCredentialOwner {
+    pub state: Weak<crate::ServiceState>,
+    pub vm_id: String,
+    pub generation: uuid::Uuid,
+}
 
-pub(crate) async fn serve(stream: UnixStream) -> Result<(), String> {
+impl HttpCredentialOwner {
+    async fn approved_bindings(&self) -> Vec<uuid::Uuid> {
+        let Some(state) = self.state.upgrade() else {
+            return Vec::new();
+        };
+        let current_revision = || {
+            state
+                .instances
+                .lock()
+                .unwrap()
+                .get(&self.vm_id)
+                .filter(|instance| instance.generation == self.generation && !instance.authority.grant().is_revoked())
+                .and_then(|instance| instance.environment.as_ref())
+                .filter(|binding| binding.acknowledged)
+                .map(|binding| binding.live_policy.clone())
+        };
+        let Some(revision) = current_revision() else {
+            return Vec::new();
+        };
+        let Ok(snapshot) = state
+            .environments
+            .load_revision(&revision.environment_id, &revision.revision_id)
+            .await
+        else {
+            return Vec::new();
+        };
+        if current_revision() != Some(revision) {
+            return Vec::new();
+        }
+        crate::environment_launch::binding_ids(&snapshot.specification, Some((&self.vm_id, self.generation)))
+            .unwrap_or_default()
+    }
+}
+
+pub(crate) async fn serve(stream: UnixStream, owner: Option<HttpCredentialOwner>) -> Result<(), String> {
     let (sender, receiver) =
         ipc_channel::channel_from_std::<ProxyCredentialResponse, ProxyCredentialRequest>(stream).map_err(io_string)?;
     loop {
@@ -25,7 +63,16 @@ pub(crate) async fn serve(stream: UnixStream) -> Result<(), String> {
         let response = if let Err(error) = request.validate() {
             rejected(request_id, error.to_string())
         } else {
-            match tokio::task::spawn_blocking(move || dispatch(request)).await {
+            let bindings = match (&owner, &request) {
+                (
+                    Some(owner),
+                    ProxyCredentialRequest {
+                        https_port: Some(_), ..
+                    },
+                ) => owner.approved_bindings().await,
+                _ => Vec::new(),
+            };
+            match tokio::task::spawn_blocking(move || dispatch(request, &bindings)).await {
                 Ok(Ok(response)) => response,
                 Ok(Err(error)) => rejected(request_id, error),
                 Err(error) => rejected(request_id, format!("credential broker task failed: {error}")),
@@ -38,91 +85,54 @@ pub(crate) async fn serve(stream: UnixStream) -> Result<(), String> {
     }
 }
 
-fn dispatch(request: ProxyCredentialRequest) -> Result<ProxyCredentialResponse, String> {
-    match request {
-        ProxyCredentialRequest::Capture {
-            request_id,
-            observation,
-        } => {
-            let credential =
-                capsem_core::credential_broker::broker_observed_credential(&core_observation(observation))?;
-            Ok(ProxyCredentialResponse::Captured {
-                request_id,
-                credential: wire_credential(credential),
-            })
-        }
-        ProxyCredentialRequest::Substitute {
-            request_id,
-            domain,
-            ai_provider,
-            headers,
-            query,
-        } => {
-            let mut headers = core_headers(headers)?;
-            let substituted = capsem_core::credential_broker::substitute_brokered_upstream_credentials(
-                &domain,
-                ai_provider.map(core_model_provider),
-                &mut headers,
-                query.as_deref(),
-            )?;
-            Ok(ProxyCredentialResponse::Substituted {
-                request_id,
-                headers: wire_headers(&headers),
-                query: substituted.query,
-                credential_ref: substituted.credential_ref,
-            })
-        }
-    }
+fn dispatch(request: ProxyCredentialRequest, approved: &[uuid::Uuid]) -> Result<ProxyCredentialResponse, String> {
+    let ProxyCredentialRequest {
+        request_id,
+        domain,
+        https_port,
+        headers,
+        query,
+    } = request;
+    let mut headers = core_headers(headers)?;
+    let origin = https_port
+        .filter(|_| !approved.is_empty())
+        .map(|port| credential_origin(&domain, port))
+        .transpose()?;
+    let authority = origin.as_ref().map(|origin| HttpCredentialAuthority {
+        store: CredentialStore::global(),
+        origin,
+        approved,
+    });
+    let substituted = capsem_core::credential_broker::substitute_scoped_upstream_credentials(
+        &mut headers,
+        query.as_deref(),
+        authority.as_ref(),
+    )?;
+    Ok(ProxyCredentialResponse::Substituted {
+        request_id,
+        headers: wire_headers(&headers),
+        query: substituted.query,
+        credential_ref: substituted.credential_ref,
+    })
 }
 
-fn core_observation(observation: ProxyCredentialObservation) -> CredentialObservation {
-    CredentialObservation {
-        provider: core_provider(observation.provider),
-        raw_value: observation.raw_value,
-        source: observation.source,
-        event_type: observation.event_type,
-        trace_id: observation.trace_id,
-        context_json: observation.context_json,
+fn credential_origin(domain: &str, port: u16) -> Result<reqwest::Url, &'static str> {
+    let host = match domain.parse::<std::net::Ipv6Addr>() {
+        Ok(ip) => format!("[{ip}]"),
+        Err(_) => domain.to_owned(),
+    };
+    let origin =
+        reqwest::Url::parse(&format!("https://{host}:{port}")).map_err(|_| "invalid credential request origin")?;
+    if origin.path() != "/"
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.port_or_known_default() != Some(port)
+    {
+        return Err("invalid credential request origin");
     }
-}
-
-const fn core_provider(provider: ProxyCredentialProvider) -> CredentialProvider {
-    match provider {
-        ProxyCredentialProvider::Anthropic => CredentialProvider::Anthropic,
-        ProxyCredentialProvider::Google => CredentialProvider::Google,
-        ProxyCredentialProvider::OpenAi => CredentialProvider::OpenAi,
-        ProxyCredentialProvider::Github => CredentialProvider::Github,
-        ProxyCredentialProvider::Mcp => CredentialProvider::Mcp,
-    }
-}
-
-const fn wire_provider(provider: CredentialProvider) -> ProxyCredentialProvider {
-    match provider {
-        CredentialProvider::Anthropic => ProxyCredentialProvider::Anthropic,
-        CredentialProvider::Google => ProxyCredentialProvider::Google,
-        CredentialProvider::OpenAi => ProxyCredentialProvider::OpenAi,
-        CredentialProvider::Github => ProxyCredentialProvider::Github,
-        CredentialProvider::Mcp => ProxyCredentialProvider::Mcp,
-    }
-}
-
-const fn core_model_provider(provider: ProxyModelProvider) -> ProviderKind {
-    match provider {
-        ProxyModelProvider::Unknown => ProviderKind::Unknown,
-        ProxyModelProvider::Anthropic => ProviderKind::Anthropic,
-        ProxyModelProvider::OpenAi => ProviderKind::OpenAi,
-        ProxyModelProvider::Google => ProviderKind::Google,
-        ProxyModelProvider::Ollama => ProviderKind::Ollama,
-    }
-}
-
-fn wire_credential(credential: BrokeredCredential) -> ProxyBrokeredCredential {
-    ProxyBrokeredCredential {
-        provider: wire_provider(credential.provider),
-        credential_ref: credential.credential_ref,
-        store_account: credential.store_account,
-        newly_captured: credential.newly_captured,
-    }
+    Ok(origin)
 }
 
 fn core_headers(headers: Vec<ProxyHeader>) -> Result<http::HeaderMap, String> {

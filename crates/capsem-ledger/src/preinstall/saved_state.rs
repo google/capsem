@@ -8,7 +8,7 @@ use anyhow::{ensure, Context, Result};
 use capsem_foundation::unix::{contained::ContainedDir, process};
 use capsem_logger::host_admission::HostSchemaAdmission;
 
-/// Only an already admitted current HOST ledger can use an in-service update.
+/// An in-service update requires an admitted current HOST ledger.
 /// An absent HOST ledger permits no retained default session namespace. This
 /// observes names without reading legacy registry/session data or creating any
 /// state. Installers must repeat admission after draining the old producers:

@@ -290,6 +290,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713" && ip.value == "127.0.0.
         domain: "127.0.0.1",
         upstream_ip: Some(IpAddr::from([127, 0, 0, 1])),
         upstream_port: 3713,
+        https_port: None,
         method: "POST",
         path: "/echo",
         query: Some("case=plain-json".to_string()),

@@ -351,20 +351,20 @@ fn oversized_model_string_rejected() {
 #[test]
 fn reviewed_trial_model_is_priced_and_output_only_usage_is_retained() {
     let table = PricingTable::load();
-    assert!(
-        (table
-            .estimate_cost(
+    let trial_cost = |timestamp| {
+        table
+            .estimate_cost_at(
                 "google",
                 Some("gemini-4-argon-trial"),
                 Some(34298),
                 Some(250),
-                &no_details()
+                &no_details(),
+                timestamp,
             )
             .unwrap()
-            - 0.071096)
-            .abs()
-            < 1e-10
-    );
+    };
+    assert!((trial_cost(at(2026, 11, 30)) - 0.071096).abs() < 1e-10);
+    assert!((trial_cost(at(2026, 12, 1)) - 0.142192).abs() < 1e-10);
     assert!(
         table
             .estimate_cost(

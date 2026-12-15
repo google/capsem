@@ -179,12 +179,11 @@ endpoint immediately.
 
 ## Configuration files
 
-MCP servers are declared in the `[mcp]` table of `~/.capsem/settings.toml`;
-the corp config's `[mcp]` is laid over it (a corp server replaces the user's
-server of the same name, and a corp `server_enabled` entry wins). Tool
-permissions are set through the `/mcp/default/edit` and
-`/mcp/servers/{server_id}/tools/{tool_id}/edit` routes, which compile to
-security rules in `settings.toml` instead of exposing raw rule text to the UI.
+A saved environment selects each sandbox's MCP servers. For a sandbox created
+with the default host configuration, the `[mcp]` table in
+`~/.capsem/settings.toml` supplies its server definitions. Corporate MCP server
+definitions and availability settings take precedence. Set server defaults and
+per-tool permissions under **Settings → Environments**.
 
 ```toml
 [mcp]

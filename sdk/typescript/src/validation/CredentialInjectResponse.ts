@@ -5,6 +5,7 @@ import type {CredentialInjectResponse} from "../models/CredentialInjectResponse.
 import {CredentialStorageSchema} from "./CredentialStorage.js";
 
 export const CredentialInjectResponseSchema: z.ZodType<CredentialInjectResponse> = z.strictObject({
+  "binding_id": z.uuid(),
   "credential_ref": z.string(),
   "storage": z.lazy(() => CredentialStorageSchema),
 });

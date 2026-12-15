@@ -35,6 +35,13 @@ impl std::fmt::Display for RestartDenied {
 impl std::error::Error for RestartDenied {}
 
 impl VmLifecycle {
+    pub fn check_accepting_launches(&self) -> Result<(), RestartDenied> {
+        if self.admission.lock().unwrap().restarting {
+            return Err(RestartDenied::AlreadyRequested);
+        }
+        Ok(())
+    }
+
     /// Seal admission before observing children for service-wide teardown.
     /// Existing workers keep their permits until registration is published.
     pub fn begin_shutdown(&self) {

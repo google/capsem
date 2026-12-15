@@ -5,6 +5,7 @@
 //! module is behavior -- creation, the writer's memory schema -- and this is the
 //! contract those behaviors operate on.
 //!
+//! This batch includes the environment declarations in `environment.sql`.
 //! It is the only place a session table is defined. `schema::migrate` used to
 //! be a second one: seventy `let _ = conn.execute("ALTER TABLE ... ADD COLUMN
 //! ...")` statements whose results were discarded, which on an older file
@@ -14,7 +15,38 @@
 
 // Digest checks use exact byte lengths and 64 individual hex characters.
 // GLOB '[0-9a-f]*' checks only the first character; text length ignores a NUL suffix.
-pub const CREATE_SCHEMA: &str = "
+macro_rules! credential_reference_check {
+    ($column:literal) => {
+        concat!(
+            "((length(CAST(",
+            $column,
+            " AS BLOB)) = 82 AND ",
+            $column,
+            " GLOB 'credential:blake3:",
+            hex64!(),
+            "') OR (length(CAST(",
+            $column,
+            " AS BLOB)) = 80 AND ",
+            $column,
+            " GLOB 'credential:http:",
+            hex64!(),
+            "'))"
+        )
+    };
+}
+
+macro_rules! hex64 {
+    () => {
+        concat!(
+            "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]",
+            "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]",
+            "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]",
+            "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]",
+        )
+    };
+}
+
+pub const CREATE_SCHEMA: &str = concat!("
     CREATE TABLE IF NOT EXISTS net_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         event_id TEXT NOT NULL DEFAULT (lower(hex(randomblob(6)))) CHECK (length(CAST(event_id AS BLOB)) = 12 AND event_id GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
@@ -46,7 +78,7 @@ pub const CREATE_SCHEMA: &str = "
         policy_reason TEXT,
         trace_id TEXT,
         turn_id TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
 
     CREATE TABLE IF NOT EXISTS model_calls (
@@ -79,7 +111,7 @@ pub const CREATE_SCHEMA: &str = "
         trace_id TEXT,
         turn_id TEXT,
         usage_details TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
 
     -- The one generation selected by this SQLite snapshot. Its UUID fields
@@ -125,8 +157,8 @@ pub const CREATE_SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS event_body_blobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         event_id TEXT NOT NULL CHECK (length(CAST(event_id AS BLOB)) = 12 AND event_id GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
-        event_type TEXT NOT NULL CHECK (event_type IN ('http.request', 'model.call', 'mcp.tool_call', 'mcp.tool_list', 'mcp.event', 'dns.query', 'file.event', 'file.import', 'file.export', 'process.exec', 'process.exec_complete', 'process.audit', 'credential.substitution', 'security.rule', 'security.decision', 'security.ask')),
-        source_table TEXT NOT NULL CHECK (source_table IN ('net_events', 'model_calls', 'tool_calls', 'tool_responses', 'exec_events', 'security_rule_events', 'security_decision_events', 'security_ask_events')),
+        event_type TEXT NOT NULL CHECK (event_type IN ('http.request', 'model.call', 'mcp.tool_call', 'mcp.tool_list', 'mcp.event', 'dns.query', 'file.event', 'file.import', 'file.export', 'process.exec', 'process.exec_complete', 'process.audit', 'credential.substitution', 'security.rule', 'security.decision', 'security.ask', 'environment.revision', 'environment.request')),
+        source_table TEXT NOT NULL CHECK (source_table IN ('net_events', 'model_calls', 'tool_calls', 'tool_responses', 'exec_events', 'security_rule_events', 'security_decision_events', 'security_ask_events', 'environment_revisions', 'environment_requests')),
         direction TEXT NOT NULL CHECK (direction IN ('request', 'response', 'payload', 'stdout', 'stderr')),
         content_type TEXT,
         original_bytes INTEGER NOT NULL CHECK (original_bytes >= 0),
@@ -179,7 +211,7 @@ pub const CREATE_SCHEMA: &str = "
         policy_reason TEXT,
         trace_id TEXT,
         turn_id TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
 
     CREATE TABLE IF NOT EXISTS tool_responses (
@@ -191,7 +223,7 @@ pub const CREATE_SCHEMA: &str = "
         is_error INTEGER DEFAULT 0,
         trace_id TEXT,
         turn_id TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
 
     CREATE INDEX IF NOT EXISTS idx_net_events_domain
@@ -237,7 +269,7 @@ pub const CREATE_SCHEMA: &str = "
         arguments TEXT,
         content TEXT,
         content_hash TEXT NOT NULL CHECK (length(CAST(content_hash AS BLOB)) = 41 AND content_hash GLOB 'xxh3-128:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')),
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), "),
         UNIQUE(trace_id, kind, content_hash, call_id)
     );
     CREATE INDEX IF NOT EXISTS idx_model_items_trace_id
@@ -264,7 +296,7 @@ pub const CREATE_SCHEMA: &str = "
         kind TEXT NOT NULL DEFAULT 'file' CHECK (kind IN ('file','dir','symlink','other')),
         trace_id TEXT,
         turn_id TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
 
     CREATE INDEX IF NOT EXISTS idx_fs_events_timestamp
@@ -291,7 +323,7 @@ pub const CREATE_SCHEMA: &str = "
         turn_id TEXT,
         process_name TEXT,
         pid INTEGER,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
     CREATE INDEX IF NOT EXISTS idx_exec_events_timestamp
         ON exec_events(timestamp);
@@ -322,7 +354,7 @@ pub const CREATE_SCHEMA: &str = "
         policy_action TEXT,
         policy_rule TEXT,
         policy_reason TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
     CREATE INDEX IF NOT EXISTS idx_dns_events_timestamp
         ON dns_events(timestamp);
@@ -354,7 +386,7 @@ pub const CREATE_SCHEMA: &str = "
         parent_exe TEXT,
         trace_id TEXT,
         turn_id TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'))
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), ")
     );
     CREATE INDEX IF NOT EXISTS idx_audit_events_timestamp
         ON audit_events(timestamp);
@@ -373,7 +405,7 @@ pub const CREATE_SCHEMA: &str = "
         source TEXT NOT NULL,
         event_type TEXT,
         algorithm TEXT NOT NULL,
-        substitution_ref TEXT NOT NULL CHECK (length(CAST(substitution_ref AS BLOB)) = 82 AND substitution_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+        substitution_ref TEXT NOT NULL CHECK ", credential_reference_check!("substitution_ref"), ",
         outcome TEXT NOT NULL CHECK (outcome IN ('captured', 'brokered', 'injected', 'error')),
         provider TEXT,
         confidence REAL,
@@ -422,7 +454,7 @@ pub const CREATE_SCHEMA: &str = "
         -- in RAM.
         trace_id TEXT,
         turn_id TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')),
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), "),
         CHECK ((rule_json IS NOT NULL AND json_valid(rule_json) AND run_id IS NULL)
             OR (rule_json IS NULL AND run_id IS NOT NULL))
     );
@@ -483,7 +515,7 @@ pub const CREATE_SCHEMA: &str = "
         -- mirrored in RAM.
         trace_id TEXT,
         turn_id TEXT,
-        credential_ref TEXT CHECK (credential_ref IS NULL OR (length(CAST(credential_ref AS BLOB)) = 82 AND credential_ref GLOB 'credential:blake3:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]')),
+        credential_ref TEXT CHECK (credential_ref IS NULL OR ", credential_reference_check!("credential_ref"), "),
         run_id INTEGER REFERENCES security_decision_runs(id),
         CHECK ((run_id IS NULL AND stage IS NOT NULL AND actor IS NOT NULL
                 AND previous_decision IS NOT NULL AND requested_decision IS NOT NULL AND effective_decision IS NOT NULL)
@@ -553,8 +585,9 @@ pub const CREATE_SCHEMA: &str = "
         kind TEXT NOT NULL CHECK (kind IN (
             'session_created', 'session_started', 'session_stopped', 'session_restarted',
             'session_forked', 'session_destroyed', 'session_suspended', 'session_resumed',
-            'image_admitted', 'image_denied', 'grant_minted', 'grant_revoked',
-            'settings_changed', 'service_started', 'service_stopped'
+            'image_admitted', 'image_denied', 'grant_minted', 'grant_revoked', 'access_denied',
+            'settings_changed', 'service_started', 'service_stopped',
+            'environment_revision_prepared', 'environment_revision_committed', 'environment_revision_recovered', 'environment_request_prepared', 'environment_request_decided', 'environment_request_invalidated', 'environment_request_result_bound', 'environment_reference_changed', 'environment_application_changed', 'environment_variable_purge_prepared', 'environment_variable_purge_changed'
         )),
         session_id TEXT,
         actor TEXT NOT NULL,
@@ -599,7 +632,7 @@ pub const CREATE_SCHEMA: &str = "
     CREATE INDEX IF NOT EXISTS idx_dns_events_event_id ON dns_events(event_id);
     CREATE INDEX IF NOT EXISTS idx_audit_events_event_id ON audit_events(event_id);
     CREATE INDEX IF NOT EXISTS idx_substitution_events_event_id ON substitution_events(event_id);
-";
+", include_str!("environment.sql"));
 
 /// The transport ledger, created once and thereafter only asserted.
 ///

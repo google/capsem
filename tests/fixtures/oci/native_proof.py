@@ -201,6 +201,7 @@ def built(config, receipt, *, directory=None):
     candidate = ["--candidate-image", receipt.image] if receipt.build is not None else []
     if receipt.section not in ("debug_image", "reference_image") and not candidate:
         raise ValueError("native app producer requires original build binding")
+    invocation = ["capsem-gate", command, "--candidate-receipt", *candidate]
     expected = uv_run(
         config,
         "python",
@@ -213,8 +214,8 @@ def built(config, receipt, *, directory=None):
         *candidate,
     )
     found = []
-    for directory in directories:
-        path = candidates.contained(directory.parent, directory / config.runlog.events)
+    for journal_dir in directories:
+        path = candidates.contained(journal_dir.parent, journal_dir / config.runlog.events)
         if not path.exists():
             continue
         data = producer_evidence.read_file(path, settings.journal_max_bytes)
@@ -224,7 +225,12 @@ def built(config, receipt, *, directory=None):
             raise ValueError("native producer journal torn") from error
         if start.get("command") != command or start.get("head") != receipt.source.commit:
             continue
-        recovered = runhistory.recover(directory, config.runlog)
+        # Earlier images in the same CI job also use the reference-image command.
+        if start.get("argv") != invocation:
+            if directory is not None:
+                raise ValueError("native producer invocation differs")
+            continue
+        recovered = runhistory.recover(journal_dir, config.runlog)
         rows = recovered.events
         if recovered.torn or (rows[-1].get("event"), rows[-1].get("status")) != ("run.end", "ok"):
             raise ValueError("native producer did not complete")
@@ -235,8 +241,6 @@ def built(config, receipt, *, directory=None):
             raise ValueError("native producer journal must contain one complete run")
         if (start.get("platform"), start.get("machine")) != (settings.system, settings.machine):
             raise ValueError("native producer host differs")
-        if start.get("argv") != ["capsem-gate", command, "--candidate-receipt", *candidate]:
-            raise ValueError("native producer invocation differs")
         executions = [
             row
             for row in rows

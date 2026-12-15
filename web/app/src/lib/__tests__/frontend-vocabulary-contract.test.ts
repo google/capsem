@@ -52,10 +52,12 @@ describe('frontend vocabulary contract', () => {
     expect(enumTypes).not.toContain('PolicySource');
   });
 
-  it('does not silently hide retired policy settings sections in the UI', () => {
+  it('keeps policy out of generic settings and exposes a dedicated environment panel', () => {
     const settingsPage = read('components/shell/SettingsPage.svelte');
 
-    expect(settingsPage).toContain("!['ai', 'repository', 'security', 'vm', 'mcp', 'plugins'].includes(s.key)");
+    expect(settingsPage).toContain("!['ai', 'repository', 'security', 'vm', 'mcp', 'plugins', 'environments'].includes(s.key)");
+    expect(settingsPage).toContain("{ key: 'environments', label: 'Environments'");
+    expect(settingsPage).toContain('<EnvironmentPicker');
     expect(settingsPage).not.toContain("'policy'].includes(s.key)");
   });
 

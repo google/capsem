@@ -92,6 +92,14 @@ pub const LAUNCHER: &[u8] = include_bytes!("../../../guest/artifacts/container/l
 /// before its modules. Staging and saved-session refresh share this inventory.
 pub const LAUNCHER_FILES: &[(&str, &[u8])] = &[
     (
+        "runtime_limits.py",
+        include_bytes!("../../../guest/artifacts/container/runtime_limits.py"),
+    ),
+    (
+        "runtime_preparation.py",
+        include_bytes!("../../../guest/artifacts/container/runtime_preparation.py"),
+    ),
+    (
         "runtime_console.py",
         include_bytes!("../../../guest/artifacts/container/runtime_console.py"),
     ),
@@ -117,18 +125,18 @@ pub const LAUNCHER_FILES: &[(&str, &[u8])] = &[
     ),
     ("launch.py", LAUNCHER),
 ];
-/// The launcher's stage in the VM workspace: its options, the launcher itself
-/// and its markers, nothing else. The image's bytes are never here; the
-/// launcher reads them from the read-only image share
+/// The launcher's runtime markers in the VM workspace. Trusted options,
+/// controllers and image bytes live on the read-only image share
 /// ([`crate::session::IMAGE_SHARE_TAG`]).
 pub const STAGE: &str = ".capsem-image";
-/// The launcher's marker in [`STAGE`] that an image is staged: every boot
-/// (capsem-init) launches what it marks.
+/// Controls and image inputs are staged. This is not readiness; the service
+/// starts or restores the workload only after policy admission.
 pub const STAGE_READY: &str = "ready";
-/// The launcher's marker in [`STAGE`] that runc started the workload, written
-/// by runc's poststart hook. `ready` says only that the image is staged: it is
-/// written before runc creates anything, and a boot relaunches what it marks.
+/// Workload readiness: ordinary images use runc's poststart hook; prepared
+/// images require the private startup-success record followed by exec EOF.
 pub const STAGE_RUNNING: &str = "running";
+/// Required startup is running; this is not workload readiness.
+pub const STAGE_PREPARING: &str = "preparing";
 /// The launcher's marker in [`STAGE`] that a launch ended without starting
 /// the workload.
 pub const STAGE_FAILED: &str = "failed";
@@ -147,7 +155,9 @@ macro_rules! launcher_in_moved_root {
     ($args:literal) => {
         concat!(
             "chroot /proc/1/root /bin/busybox unshare -m /bin/sh -ec 'mount --make-rprivate /; cd /newroot; ",
-            "mount --move . /; exec chroot . /usr/bin/python3 /root/.capsem-image/launch.py ",
+            "mount --move . /; mkdir -p run/capsem-image; ",
+            "mount -t virtiofs -o ro,nosuid,nodev,noexec capsem-image run/capsem-image; ",
+            "exec chroot . /usr/bin/python3 -I /run/capsem-image/launch.py ",
             $args,
             "'"
         )
@@ -157,6 +167,9 @@ macro_rules! launcher_in_moved_root {
 /// The launcher with the client attached: `capsem run --image` streams its
 /// stdio, so the workload's command reads and writes the client's.
 pub const LAUNCH_COMMAND: &str = launcher_in_moved_root!("/root/.capsem-image");
+
+/// Fixed owner-only launcher. Approved process data is supplied on stdin.
+pub const MCP_LAUNCH_COMMAND: &str = launcher_in_moved_root!("--mcp-stdio");
 
 /// The launcher with nothing attached: a detached create, a relaunch. The
 /// workload's command runs on a terminal the launcher holds, so an

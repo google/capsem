@@ -163,10 +163,16 @@ jobs:
       - name: Verify Cloudflare Pages project
         env:
           RELEASE_CHANNEL_PROJECT: release
+          ACTIVATE_PRODUCTION: ${{ inputs.activate_production }}
+          DEPLOY_BRANCH: ${{ inputs.deploy_branch || 'main' }}
         run: |
+          branch_option=--preview-branch
+          if [ "$ACTIVATE_PRODUCTION" = "true" ]; then
+            branch_option=--production-branch
+          fi
           python build_system/scripts/web/check-cloudflare-pages-project.py \
             --project "$RELEASE_CHANNEL_PROJECT" \
-            --production-branch "${{ inputs.deploy_branch || 'main' }}"
+            "$branch_option" "$DEPLOY_BRANCH"
 
       - name: Capture current production deployment
         if: ${{ inputs.activate_production }}

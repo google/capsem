@@ -163,53 +163,6 @@ export interface DetailSelection {
 // ---------------------------------------------------------------------------
 
 /** MCP tool annotations (per MCP spec 2024-11-05). */
-export interface ToolAnnotations {
-  title?: string | null;
-  read_only_hint: boolean;
-  destructive_hint: boolean;
-  idempotent_hint: boolean;
-  open_world_hint: boolean;
-}
-
-/** Info about a configured MCP server. */
-export interface McpServerInfo {
-  name: string;
-  url: string;
-  has_auth_credential: boolean;
-  custom_header_count: number;
-  source: 'builtin' | 'config';
-  enabled: boolean;
-  running: boolean;
-  tool_count: number;
-  is_stdio: boolean;
-}
-
-/** Where an MCP permission comes from: corp config, the user's settings.toml, or the built-in default. */
-export type McpPermissionSource = 'corp' | 'settings' | 'default';
-
-/** Default MCP tool permission and where it comes from. */
-export interface McpDefaultPermission {
-  action: ToolPermission;
-  source: McpPermissionSource;
-  rule_id: string | null;
-}
-
-/** Info about a discovered MCP tool. */
-export interface McpToolInfo {
-  namespaced_name: string;
-  original_name: string;
-  description: string | null;
-  server_name: string;
-  annotations: ToolAnnotations | null;
-  pin_hash: string | null;
-  pin_changed: boolean;
-  permission_action: ToolPermission;
-  permission_source: McpPermissionSource;
-}
-
-/** Per-tool permission decision. */
-export type ToolPermission = 'allow' | 'ask' | 'block';
-
 /** Settings sub-section identifier (dynamic, derived from TOML tree). */
 export type SettingsSection = string;
 

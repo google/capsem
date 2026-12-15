@@ -17,6 +17,7 @@ pub(super) async fn spawn(
         id,
         namespaced_name,
         arguments_json,
+        caller,
     } = request
     else {
         unreachable!("MCP call handler received another request")
@@ -61,7 +62,7 @@ pub(super) async fn spawn(
             Arc::clone(&mcp.endpoint),
             Arc::clone(&mcp.db),
             request,
-            "capsem-service".to_string(),
+            caller.unwrap_or_else(|| "capsem-service".to_string()),
             capsem_core::net::mitm_proxy::McpTransport::Direct,
             cancellation,
         )

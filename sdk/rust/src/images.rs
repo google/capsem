@@ -23,6 +23,7 @@ impl Images<'_> {
         api::pull_image(
             &self.0.transport,
             &api::PullImageParams {
+                refresh: None,
                 body: models::ImagePullRequest {
                     image: image.into(),
                     registry: registry.map(Into::into),

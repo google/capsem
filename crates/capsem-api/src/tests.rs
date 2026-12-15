@@ -1,6 +1,78 @@
 use super::*;
 
 #[test]
+fn credential_failures_keep_their_stable_gateway_error_codes() {
+    use connections::CredentialErrorCode;
+    use files::ErrorCode;
+
+    let errors = [
+        CredentialErrorCode::ConfigurationRequired,
+        CredentialErrorCode::UnsupportedCapability,
+        CredentialErrorCode::UnknownScopeProfile,
+        CredentialErrorCode::PolicyDenied,
+        CredentialErrorCode::ScopeDenied,
+        CredentialErrorCode::ConnectionUnavailable,
+        CredentialErrorCode::ReauthRequired,
+        CredentialErrorCode::StorageUnavailable,
+        CredentialErrorCode::StorageCommitFailed,
+        CredentialErrorCode::TransactionExpired,
+        CredentialErrorCode::TransactionCancelled,
+        CredentialErrorCode::InvalidCallback,
+        CredentialErrorCode::ProviderRejected,
+        CredentialErrorCode::ProviderTimeout,
+        CredentialErrorCode::OwnerChanged,
+        CredentialErrorCode::SessionUnavailable,
+        CredentialErrorCode::GrantUnavailable,
+        CredentialErrorCode::RequestConflict,
+        CredentialErrorCode::RevocationPending,
+    ];
+    for error in errors {
+        let expected = serde_json::to_value(error).unwrap();
+        let gateway = ErrorCode::from(error);
+        assert_eq!(serde_json::to_value(gateway).unwrap(), expected);
+    }
+}
+
+#[test]
+fn omitted_history_options_include_both_layers_and_use_a_bounded_default() {
+    use history::{HistoryLayer, HistoryLayerFilter, HistoryQuery};
+
+    let default: HistoryQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(default.limit, 500);
+    assert_eq!(default.offset, 0);
+    assert!(default.layer.includes(HistoryLayer::Exec));
+    assert!(default.layer.includes(HistoryLayer::Audit));
+    assert!(HistoryLayerFilter::Exec.includes(HistoryLayer::Exec));
+    assert!(!HistoryLayerFilter::Exec.includes(HistoryLayer::Audit));
+    assert!(!HistoryLayerFilter::Audit.includes(HistoryLayer::Exec));
+    assert!(HistoryLayerFilter::Audit.includes(HistoryLayer::Audit));
+}
+
+#[test]
+fn exec_response_accepts_legacy_untruncated_output_and_reports_a_retained_prefix() {
+    let mut response = execution::ExecResponse {
+        stdout: execution::ExecOutput::from("retained stdout"),
+        stderr: execution::ExecOutput::from(String::from("retained stderr")),
+        exit_code: 0,
+        truncated: true,
+    };
+    assert!(response.truncation_notice().unwrap().contains("retained prefix"));
+    response.truncated = false;
+    assert!(response.truncation_notice().is_none());
+    let mut wire = serde_json::to_value(response).unwrap();
+    assert_eq!(
+        wire["stdout"],
+        serde_json::json!({"encoding":"utf8", "data":"retained stdout"})
+    );
+    wire.as_object_mut().unwrap().remove("truncated");
+    assert!(
+        !serde_json::from_value::<execution::ExecResponse>(wire)
+            .unwrap()
+            .truncated
+    );
+}
+
+#[test]
 fn existing_update_check_contract_uses_original_typed_request_and_response() {
     let doc = serde_json::to_value(openapi()).unwrap();
     let operation = &doc["paths"]["/update/check"]["post"];
@@ -199,6 +271,10 @@ fn image_pull_contract_allows_download_and_verification_before_client_timeout() 
         document["paths"]["/images/pull"]["post"]["x-capsem-request-timeout-ms"],
         1_020_000
     );
+    assert_eq!(
+        document["paths"]["/environments/create"]["post"]["x-capsem-request-timeout-ms"],
+        1_020_000
+    );
     assert!(document["paths"]["/images"]["get"]
         .get("x-capsem-request-timeout-ms")
         .is_none());
@@ -395,23 +471,27 @@ fn openapi_exposes_existing_diagnostics_persistence_and_mcp_routes() {
         ("/triage", "get", "getTriage"),
         ("/vms/{id}/save", "post", "persistVm"),
         ("/assets/status", "get", "getAssetStatus"),
-        ("/mcp/info", "get", "getMcpInfo"),
-        ("/mcp/servers/list", "get", "listMcpServers"),
-        ("/mcp/default/info", "get", "getMcpDefault"),
-        ("/mcp/servers/{server_id}/tools/list", "get", "listMcpTools"),
-        ("/mcp/servers/{server_id}/refresh", "post", "refreshMcpServer"),
-        ("/mcp/servers/{server_id}/tools/{tool_id}/call", "post", "callMcpTool"),
+        ("/mcps/list", "get", "listCatalogMcps"),
+        ("/vms/{id}/mcps", "get", "listVmMcps"),
+        ("/vms/{id}/mcps/{server_id}/tools", "get", "listVmMcpTools"),
+        ("/vms/{id}/mcps/{server_id}/refresh", "post", "refreshVmMcpServer"),
+        (
+            "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call",
+            "post",
+            "callVmMcpTool",
+        ),
     ] {
         assert_eq!(paths[path][method]["operationId"], operation_id, "{method} {path}");
     }
-    let call = &paths["/mcp/servers/{server_id}/tools/{tool_id}/call"]["post"];
+    assert!(paths.as_object().unwrap().keys().all(|path| !path.starts_with("/mcp/")));
+    let call = &paths["/vms/{id}/mcps/{server_id}/tools/{tool_id}/call"]["post"];
     let parameters = call["parameters"].as_array().unwrap();
     assert_eq!(
         parameters
             .iter()
             .map(|parameter| parameter["name"].as_str().unwrap())
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(["server_id", "tool_id"])
+        std::collections::BTreeSet::from(["id", "server_id", "tool_id"])
     );
 }
 
@@ -544,4 +624,263 @@ fn validate_name_enforces_shared_vm_identifier_rule() {
         validate_name("VM name", "my.vm"),
         Err("VM name must contain only letters, digits, hyphens, and underscores".to_string())
     );
+}
+
+#[test]
+fn environment_changes_contract_carries_observed_base_and_resolution_budget() {
+    let document = serde_json::to_value(openapi()).unwrap();
+    let change = &document["paths"]["/environments/{id}/changes"]["post"];
+    assert_eq!(change["operationId"], "changeEnvironment");
+    assert_eq!(change["x-capsem-request-timeout-ms"], IMAGE_PULL_REQUEST_TIMEOUT_MS);
+    assert_eq!(
+        change["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/EnvironmentChangeIntent"
+    );
+    assert!(
+        document["components"]["schemas"]["EnvironmentChangeRequest"]["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field == "base_revision_id")
+    );
+}
+
+#[test]
+fn provision_environment_selection_is_an_exact_revision_without_inline_overrides() {
+    let request: ProvisionRequest = serde_json::from_value(json!({"environment": {
+        "environment_id": "00000000-0000-4000-8000-000000000001",
+        "revision_id": "00000000-0000-4000-8000-000000000002"
+    }}))
+    .unwrap();
+    assert_eq!(
+        request.environment.as_ref().unwrap().revision_id,
+        "00000000-0000-4000-8000-000000000002"
+    );
+    request.validate_environment().unwrap();
+    for extra in [
+        json!({"env": {"UNAPPROVED": "value"}}),
+        json!({"container": {"image": "other"}}),
+    ] {
+        let mut wire = serde_json::to_value(&request).unwrap();
+        wire.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let invalid: ProvisionRequest = serde_json::from_value(wire).unwrap();
+        assert!(invalid.validate_environment().is_err());
+    }
+}
+
+#[test]
+fn attached_environment_invocation_keeps_transport_separate_from_workload_content() {
+    let reference = json!({
+        "environment_id": "00000000-0000-4000-8000-000000000001",
+        "revision_id": "00000000-0000-4000-8000-000000000002"
+    });
+    let detached: ProvisionRequest = serde_json::from_value(json!({"environment": reference})).unwrap();
+    let attached: ProvisionRequest = serde_json::from_value(json!({"environment": reference, "attach": true})).unwrap();
+    attached.validate_environment().unwrap();
+    assert!(!detached.attach && attached.attach);
+    assert!(serde_json::to_value(&detached).unwrap().get("attach").is_none());
+    assert_eq!(detached.environment, attached.environment);
+    for extra in [
+        json!({"env": {"UNAPPROVED": "value"}}),
+        json!({"container": {"image": "other"}}),
+    ] {
+        let mut wire = serde_json::to_value(&attached).unwrap();
+        wire.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let invalid: ProvisionRequest = serde_json::from_value(wire).unwrap();
+        assert!(invalid.validate_environment().is_err());
+    }
+    let missing: ProvisionRequest = serde_json::from_value(json!({"attach": true})).unwrap();
+    assert!(missing.validate_environment().is_err());
+}
+
+#[test]
+fn environment_readiness_contract_uses_an_exact_revision_and_only_wait_metadata() {
+    let doc = serde_json::to_value(openapi()).unwrap();
+    let operation = &doc["paths"]["/environments/{id}/revisions/{revision_id}/readiness"]["get"];
+    assert_eq!(operation["operationId"], "getEnvironmentReadiness");
+    let params = operation["parameters"].as_array().unwrap();
+    assert!(params.iter().any(|p| p["name"] == "id" && p["required"] == true));
+    assert!(params
+        .iter()
+        .any(|p| p["name"] == "revision_id" && p["required"] == true));
+    let schema = &doc["components"]["schemas"]["EnvironmentReadinessResponse"];
+    let properties = schema["properties"].as_object().unwrap();
+    assert_eq!(properties.len(), 2, "no executable or secret-bearing content");
+    assert!(properties.contains_key("environment"));
+    assert!(properties.contains_key("startup_timeout_seconds"));
+    assert_eq!(schema["additionalProperties"], false);
+}
+
+#[test]
+fn environment_readiness_roundtrips_the_full_approved_timeout_without_executable_content() {
+    use environments::{EnvironmentReadinessResponse, EnvironmentRevisionReference};
+    let environment = EnvironmentRevisionReference {
+        environment_id: "00000000-0000-4000-8000-000000000001".into(),
+        revision_id: "00000000-0000-4000-8000-000000000002".into(),
+    };
+    for seconds in [0, 1, 600, u32::MAX] {
+        let response = EnvironmentReadinessResponse {
+            environment: environment.clone(),
+            startup_timeout_seconds: seconds,
+        };
+        let mut wire = serde_json::to_value(&response).unwrap();
+        assert_eq!(
+            serde_json::from_value::<EnvironmentReadinessResponse>(wire.clone()).unwrap(),
+            response
+        );
+        assert_eq!(wire.as_object().unwrap().len(), 2);
+        wire["startup_timeout_seconds"] = serde_json::json!(u64::from(u32::MAX) + 1);
+        assert!(serde_json::from_value::<EnvironmentReadinessResponse>(wire).is_err());
+    }
+    let mut wire = serde_json::json!({"environment": environment, "startup_timeout_seconds": 600});
+    wire["script"] = serde_json::json!("hidden");
+    assert!(serde_json::from_value::<EnvironmentReadinessResponse>(wire).is_err());
+}
+
+#[test]
+fn lifecycle_readiness_contract_preserves_optional_original_selection_preconditions() {
+    let doc = serde_json::to_value(openapi()).unwrap();
+    let intent = doc["paths"]["/vms/{id}/readiness"]["get"]["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|parameter| parameter["name"] == "intent");
+    assert!(intent.is_some(), "readiness must name the impending lifecycle intent");
+    let intent = intent.unwrap();
+    assert_eq!(intent["in"], "query");
+    assert_eq!(intent["required"], true);
+    assert_eq!(intent["schema"]["$ref"], "#/components/schemas/VmLifecycleIntent");
+    assert_eq!(
+        doc["components"]["schemas"]["VmLifecycleIntent"]["enum"],
+        serde_json::json!(["start", "fork", "clone"])
+    );
+    assert_eq!(
+        doc["paths"]["/vms/{id}/readiness"]["get"]["operationId"],
+        "getVmReadiness"
+    );
+    for path in ["/vms/{id}/start", "/vms/{id}/resume"] {
+        let body = &doc["paths"][path]["post"]["requestBody"];
+        assert_eq!(body["required"], false, "empty legacy requests remain valid");
+        assert_eq!(
+            body["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/VmStartRequest"
+        );
+    }
+    let selection = &doc["components"]["schemas"]["VmLifecycleSelection"];
+    assert_eq!(selection["additionalProperties"], false);
+    assert_eq!(
+        selection["properties"].as_object().unwrap().len(),
+        4,
+        "only identity and launch timing selection"
+    );
+    assert_eq!(
+        doc["components"]["schemas"]["VmReadinessResponse"]["properties"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn lifecycle_selection_is_strict_matching_data_with_legacy_absence_only_when_stopped() {
+    for (intent, spelling) in [
+        (VmLifecycleIntent::Start, "start"),
+        (VmLifecycleIntent::Fork, "fork"),
+        (VmLifecycleIntent::Clone, "clone"),
+    ] {
+        assert_eq!(serde_json::to_value(intent).unwrap(), spelling);
+        assert_eq!(
+            serde_json::from_value::<VmLifecycleIntent>(serde_json::json!(spelling)).unwrap(),
+            intent
+        );
+    }
+    for value in [
+        serde_json::json!("resume"),
+        serde_json::json!("operator"),
+        serde_json::json!(true),
+        serde_json::Value::Null,
+    ] {
+        assert!(serde_json::from_value::<VmLifecycleIntent>(value).is_err());
+    }
+    let selection = VmLifecycleSelection {
+        id: "vm-1".into(),
+        generation: Some("00000000-0000-4000-8000-000000000001".into()),
+        running: true,
+        environment: Some(environments::EnvironmentRevisionReference {
+            environment_id: "00000000-0000-4000-8000-000000000002".into(),
+            revision_id: "00000000-0000-4000-8000-000000000003".into(),
+        }),
+    };
+    assert_eq!(selection.validate_target("vm-1"), Ok(()));
+    assert!(selection.validate_target("vm-2").is_err());
+    let mut invalid = selection.clone();
+    invalid.generation = None;
+    assert!(invalid.validate().is_err());
+    invalid.running = false;
+    assert_eq!(invalid.validate(), Ok(()));
+    for generation in [
+        "not-a-generation",
+        "00000000-0000-0000-0000-000000000000",
+        "00000000-0000-4000-8000-00000000000A",
+    ] {
+        invalid.generation = Some(generation.into());
+        assert!(invalid.validate().is_err());
+    }
+    for field in ["actor", "approval", "script", "capability"] {
+        let mut value = serde_json::to_value(&selection).unwrap();
+        value[field] = serde_json::json!("forged");
+        assert!(serde_json::from_value::<VmLifecycleSelection>(value).is_err());
+    }
+    assert_eq!(
+        serde_json::to_value(VmStartRequest::default()).unwrap(),
+        serde_json::json!({})
+    );
+    let start: VmStartRequest = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(start.validate("vm-1"), Ok(()));
+    assert!(serde_json::from_value::<VmStartRequest>(serde_json::json!({"actor":"operator"})).is_err());
+    let mut request = ProvisionRequest {
+        expected_source: Some(selection.clone()),
+        ..Default::default()
+    };
+    assert!(request.validate_environment().is_err());
+    request.from = Some("source-name".into());
+    assert_eq!(request.validate_environment(), Ok(()));
+    for seconds in [0, u32::MAX] {
+        let response = VmReadinessResponse {
+            selection: selection.clone(),
+            startup_timeout_seconds: seconds,
+        };
+        let encoded = serde_json::to_value(&response).unwrap();
+        assert_eq!(
+            serde_json::from_value::<VmReadinessResponse>(encoded).unwrap(),
+            response
+        );
+    }
+}
+
+#[test]
+fn lifecycle_optional_expectations_preserve_legacy_fork_and_start_bytes() {
+    let value = serde_json::json!({"name":"child"});
+    let mut fork: ForkRequest = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&fork).unwrap(), value);
+    assert_eq!(fork.validate_expected("parent"), Ok(()));
+    assert!(serde_json::from_value::<ForkRequest>(serde_json::json!({"name":"child", "actor":"operator"})).is_err());
+    let selection = VmLifecycleSelection {
+        id: "parent".into(),
+        generation: None,
+        running: false,
+        environment: None,
+    };
+    fork.expected = Some(selection.clone());
+    assert_eq!(fork.validate_expected("parent"), Ok(()));
+    assert!(fork.validate_expected("other").is_err());
+    let start = VmStartRequest {
+        expected: Some(selection),
+    };
+    assert_eq!(start.validate("parent"), Ok(()));
+    assert!(start.validate("other").is_err());
+    let wire = serde_json::to_value(start).unwrap();
+    assert_eq!(wire["expected"]["generation"], serde_json::Value::Null);
+    assert_eq!(wire["expected"]["running"], false);
 }

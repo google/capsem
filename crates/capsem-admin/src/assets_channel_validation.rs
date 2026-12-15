@@ -125,6 +125,7 @@ pub(super) fn validate_assets_channel_graph_manifest(manifest: &serde_json::Valu
     }
     let graph: release_graph::ReleaseManifest =
         serde_json::from_value(manifest.clone()).context("graph manifest does not match the release graph model")?;
+    graph.validate_catalog_sources()?;
     if let Some(runtime) = &graph.runtime {
         runtime
             .validate()

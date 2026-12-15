@@ -7,7 +7,7 @@ import yaml
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKSPACES = ("web/app", "web/docs", "web/marketing", "build_system/release_site")
+WORKSPACES = ("web/app", "web/docs", "web/marketing", "build_system/release_site", "mcp/typescript", "sdk/typescript")
 SECURITY_FLOORS = {
     "astro": "7.2.8",  # GHSA-26w7-cxv4-gfx2
     "sharp": "0.35.4",  # GHSA-rgj7-g3m4-5g8c
@@ -15,6 +15,7 @@ SECURITY_FLOORS = {
     "@vitest/mocker": "4.1.11",
     "js-yaml": "4.3.2",  # GHSA-2883-xcg3-v3hh; this repo overrides to v4
     "svgo": "4.1.0",  # GHSA-w27v-7q3p-w38r; this repo uses v4
+    "semver": "7.8.6",  # GHSA-rfgr-cjwv-66j6
 }
 SECURITY_COHORT_RATIONALE = (
     "The September 2026 macOS baseline stopped at dependency auditing. "

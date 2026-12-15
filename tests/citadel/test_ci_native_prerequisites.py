@@ -69,6 +69,19 @@ def test_source_install_ci_qualifies_its_runtime_without_a_prior_release() -> No
     assert not any(step.get("uses") == "./.github/actions/fetch-release-inputs" for step in job["steps"])
 
 
+def test_install_and_native_image_proof_get_independent_runner_budgets() -> None:
+    jobs = workflow_jobs(ROOT / ".github/workflows/ci.yaml")
+    install, native = jobs["test-install"], jobs["test-native-images"]
+    assert install["needs"] == native["needs"] == ["scope", "fast-gate"]
+    assert install["if"] == native["if"]
+    assert "Prepare the exact Linux host builder" in {step.get("name") for step in install["steps"]}
+    assert "Prove live sibling VM isolation" in {step.get("name") for step in native["steps"]}
+    cache = "./.github/actions/private-image-cache"
+    for job in (install, native):
+        assert any(step.get("uses") == cache for step in job["steps"])
+    assert {"test-install", "test-native-images"} <= set(jobs["pr-gate"]["needs"])
+
+
 def _assert_install_bootstrap(steps) -> None:
     proof = next(index for index, step in enumerate(steps) if step.get("id") == "install_e2e")
     bootstraps = [

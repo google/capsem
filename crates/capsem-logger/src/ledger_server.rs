@@ -18,6 +18,7 @@ use crate::ledger_protocol::{
 };
 use crate::{DbHandle, ReadCacheDomain, StoredBody};
 
+mod environment;
 mod queries;
 
 type ServerSender = ipc_channel::Sender<LedgerServerMessage>;
@@ -65,6 +66,13 @@ impl LedgerServer {
         })
     }
 
+    /// Observe fresh committed network denials for this worker's ledger.
+    /// Establish the baseline before the coordinator can attach any clients.
+    pub async fn subscribe_denials(&self) -> Result<tokio::sync::watch::Receiver<()>, String> {
+        self.db.ledger_counters().await?;
+        Ok(self.db.subscribe_denials())
+    }
+
     /// Serve one descriptor whose expected authority came from the trusted
     /// coordinator. Other clients may call this concurrently on the same
     /// server; SQLite and archive ownership remain in this process.
@@ -107,13 +115,13 @@ impl LedgerServer {
                 continue;
             }
             if grant.role() != capsem_proto::ledger::LedgerClientRole::Coordinator
-                && contains_ask_resolution(request.operation())
+                && requires_coordinator(request.operation())
             {
                 send_failure(
                     &sender,
                     request_id,
                     LedgerFailureCode::UnauthorizedOperation,
-                    "only the trusted coordinator can attest an approval resolution",
+                    "only the trusted coordinator can mutate environment authority or attest an approval resolution",
                 )
                 .await?;
                 continue;
@@ -183,6 +191,17 @@ impl LedgerServer {
                 Ok(sets) => send_success(sender, request_id, LedgerReply::Query { sets }).await,
                 Err(error) => Err(storage(error)),
             },
+            LedgerCommand::EnvironmentRead { query } => match environment::execute(&self.db, query).await {
+                Ok(reply) => {
+                    send_success(
+                        sender,
+                        request_id,
+                        LedgerReply::EnvironmentRead { reply: Box::new(reply) },
+                    )
+                    .await
+                }
+                Err(error) => Err(storage(error)),
+            },
             LedgerCommand::ReadBodies { event_id } => match self.db.read_bodies(&event_id).await {
                 Ok(bodies) => self.send_bodies(sender, request_id, bodies).await,
                 Err(error) => Err(storage(error)),
@@ -205,6 +224,21 @@ impl LedgerServer {
                 Ok(outcome) => send_success(sender, request_id, LedgerReply::Retained { outcome }).await,
                 Err(error) => Err(storage(error)),
             },
+            LedgerCommand::PurgeVariableHistory { execution } => {
+                match self.db.purge_variable_history(execution).await {
+                    Ok(record) => {
+                        send_success(
+                            sender,
+                            request_id,
+                            LedgerReply::VariableHistoryPurged {
+                                record: Box::new(record),
+                            },
+                        )
+                        .await
+                    }
+                    Err(error) => Err(storage(error)),
+                }
+            }
             LedgerCommand::ExportWarc => self.send_warc(sender, request_id).await,
             LedgerCommand::Snapshot { snapshot_id } => {
                 let destination = self.session_dir.join(snapshot_directory_name(snapshot_id));
@@ -317,14 +351,39 @@ impl LedgerServer {
     }
 }
 
-fn contains_ask_resolution(operation: &LedgerCommand) -> bool {
-    let terminal = |event: &crate::WriteOp| {
-        matches!(event,
-        crate::WriteOp::SecurityAskEvent(ask) if ask.status != crate::SecurityAskStatus::Pending)
+fn requires_coordinator(operation: &LedgerCommand) -> bool {
+    let trusted_metadata = |event: &crate::WriteOp| match event {
+        crate::WriteOp::ObserveCatalogRevocation(_)
+        | crate::WriteOp::PrepareEnvironmentRevision(_)
+        | crate::WriteOp::EnvironmentRevisionTransition(_)
+        | crate::WriteOp::PrepareEnvironmentRequest(_)
+        | crate::WriteOp::EnvironmentRequestDecision(_)
+        | crate::WriteOp::EnvironmentRequestResult(_)
+        | crate::WriteOp::EnvironmentRequestInvalidation(_)
+        | crate::WriteOp::EnvironmentSandboxReference(_)
+        | crate::WriteOp::EnvironmentApplication(_)
+        | crate::WriteOp::EnvironmentApplicationBoot(_)
+        | crate::WriteOp::PrepareEnvironmentVariablePurge(_) => true,
+        crate::WriteOp::HostEvent(event) => matches!(
+            event.kind,
+            crate::HostEventKind::EnvironmentRevisionPrepared
+                | crate::HostEventKind::EnvironmentRevisionCommitted
+                | crate::HostEventKind::EnvironmentRevisionRecovered
+                | crate::HostEventKind::EnvironmentRequestPrepared
+                | crate::HostEventKind::EnvironmentRequestDecided
+                | crate::HostEventKind::EnvironmentRequestInvalidated
+                | crate::HostEventKind::EnvironmentRequestResultBound
+                | crate::HostEventKind::EnvironmentReferenceChanged
+                | crate::HostEventKind::EnvironmentApplicationChanged
+                | crate::HostEventKind::EnvironmentVariablePurgePrepared
+                | crate::HostEventKind::EnvironmentVariablePurgeChanged
+        ),
+        crate::WriteOp::SecurityAskEvent(ask) => ask.status != crate::SecurityAskStatus::Pending,
+        _ => false,
     };
     match operation {
-        LedgerCommand::Admit { event } => terminal(event),
-        LedgerCommand::AdmitBatch { events } => events.iter().any(terminal),
+        LedgerCommand::Admit { event } => trusted_metadata(event),
+        LedgerCommand::AdmitBatch { events } => events.iter().any(trusted_metadata),
         _ => false,
     }
 }

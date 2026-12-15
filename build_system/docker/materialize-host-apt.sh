@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${WORKSPACE_APT_PACKAGES:?native apt packages are required}"
-: "${WORKSPACE_CROSS_APT_PACKAGES:?cross apt packages are required}"
 : "${APT_SNAPSHOT_ID:?apt snapshot ID is required}"
-: "${APT_UPDATE_TIMEOUT_SECONDS:?apt update timeout is required}"
 : "${APT_INSTALL_TIMEOUT_SECONDS:?apt install timeout is required}"
 : "${APT_REQUEST_TIMEOUT_SECONDS:?apt request timeout is required}"
 : "${APT_RETRIES:?apt retry count is required}"
@@ -12,25 +9,49 @@ set -euo pipefail
 : "${APT_SNAPSHOT_BASE:?apt snapshot base is required}"
 [[ "$APT_DOWNLOAD_CONCURRENCY" =~ ^[1-9][0-9]*$ ]] && \
     [[ "$APT_DOWNLOAD_CONCURRENCY" -le 16 ]] || exit 1
-read -r -a native_packages <<<"$WORKSPACE_APT_PACKAGES"
-read -r -a cross_packages <<<"$WORKSPACE_CROSS_APT_PACKAGES"
-
 rm -f /etc/apt/apt.conf.d/docker-clean
 rm -f /var/lib/apt/lists/lock /var/cache/apt/archives/lock
 # A fresh BuildKit parent cache hides the image's archive directories.
 mkdir -p /var/cache/apt/archives/partial
 
-marker="/var/lib/apt/lists/.capsem-${APT_SNAPSHOT_ID}-complete"
-if [[ ! -f "$marker" ]]; then
-    attempt=0
-    while ! timeout --signal=TERM --kill-after=5s "${APT_UPDATE_TIMEOUT_SECONDS}s" apt-get \
-        -o Acquire::https::Timeout="${APT_REQUEST_TIMEOUT_SECONDS}" \
-        -o Acquire::Retries="${APT_RETRIES}" update; do
-        attempt=$((attempt + 1))
-        [[ "$attempt" -lt "$APT_RETRIES" ]] || exit 1
-    done
-    touch "$marker"
+if [[ "${1:-}" == --archives-only ]]; then
+    shift
+    [[ "$#" -gt 0 ]] || exit 2
+else
+    : "${WORKSPACE_APT_PACKAGES:?native apt packages are required}"
+    : "${WORKSPACE_CROSS_APT_PACKAGES:?cross apt packages are required}"
+    : "${APT_UPDATE_TIMEOUT_SECONDS:?apt update timeout is required}"
+    read -r -a native_packages <<<"$WORKSPACE_APT_PACKAGES"
+    read -r -a cross_packages <<<"$WORKSPACE_CROSS_APT_PACKAGES"
+    marker="/var/lib/apt/lists/.capsem-${APT_SNAPSHOT_ID}-complete"
+    if [[ ! -f "$marker" ]]; then
+        attempt=0
+        while ! timeout --signal=TERM --kill-after=5s "${APT_UPDATE_TIMEOUT_SECONDS}s" apt-get \
+            -o Acquire::https::Timeout="${APT_REQUEST_TIMEOUT_SECONDS}" \
+            -o Acquire::Retries="${APT_RETRIES}" update; do
+            attempt=$((attempt + 1))
+            [[ "$attempt" -lt "$APT_RETRIES" ]] || exit 1
+        done
+        touch "$marker"
+    fi
+    set -- "${native_packages[@]}" "${cross_packages[@]}" curl wget ca-certificates git sqlite3 python3-venv
 fi
+
+# Retry transient snapshot errors after the worker's own short retry window.
+# The same URL, digest and size remain mandatory on each attempt.
+download_archive() {
+    local attempt=1 output
+    while ! output=$(LC_ALL=C /usr/lib/apt/apt-helper \
+        -o Acquire::https::Timeout="${APT_REQUEST_TIMEOUT_SECONDS}" \
+        -o Acquire::Retries="${APT_RETRIES}" download-file "$@" 2>&1); do
+        printf '%s\n' "$output" >&2
+        [[ "$attempt" -lt "$APT_RETRIES" ]] || return 1
+        grep -Eq '^E: Failed to fetch .*[[:space:]]50[0234][[:space:]]' <<<"$output" || return 1
+        sleep "$((attempt * APT_REQUEST_TIMEOUT_SECONDS))"
+        attempt=$((attempt + 1))
+    done
+    printf '%s\n' "$output"
+}
 
 # APT serializes requests to one host. Hundreds of snapshot requests exhausted
 # all three retry windows despite retaining most archives. Resolve once from
@@ -56,9 +77,7 @@ materialize_archives() {
             failed=1
             break
         fi
-        /usr/lib/apt/apt-helper \
-            -o Acquire::https::Timeout="${APT_REQUEST_TIMEOUT_SECONDS}" \
-            -o Acquire::Retries="${APT_RETRIES}" download-file \
+        download_archive \
             "$uri" "/var/cache/apt/archives/$filename" "$digest" \
             "Checksum-FileSize:$size" &
         pids+=("$!")
@@ -75,8 +94,6 @@ materialize_archives() {
     [[ "$failed" == 0 ]] || return 1
     apt-get --no-download install -y --no-install-recommends "$@"
 }
-export -f materialize_archives
+export -f materialize_archives download_archive
 timeout --signal=TERM --kill-after=5s "${APT_INSTALL_TIMEOUT_SECONDS}s" \
-    bash -c 'materialize_archives "$@"' host-apt \
-    "${native_packages[@]}" "${cross_packages[@]}" \
-    curl wget ca-certificates git sqlite3 python3-venv
+    bash -c 'materialize_archives "$@"' host-apt "$@"

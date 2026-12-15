@@ -456,3 +456,16 @@ pub(super) fn insert_host_event(conn: &Connection, event: &HostEvent, target: Wr
     )?;
     Ok(())
 }
+
+/// Reserve the common insertion order and publish the whole pending prefix.
+/// Publishing only the new audit would let cursor readers advance past older
+/// buffered events before those events become visible. Reuse the regular
+/// memory-to-disk flush inside the control transaction; rollback restores both.
+pub(super) fn insert_durable_host_event(conn: &Connection, event: &HostEvent) -> rusqlite::Result<()> {
+    insert_host_event(conn, event, WriteTarget::Memory)?;
+    // The memory schema contains only unpublished rows. A local zero watermark
+    // moves that entire prefix without changing the writer's regular watermark;
+    // subsequent flushes see only later memory rows and advance it normally.
+    crate::schema::flush_memory_tables_to_disk(conn, ["host_events"], &Default::default())?;
+    Ok(())
+}

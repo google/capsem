@@ -10,6 +10,7 @@ script and inputs, in the disposable install container.
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from capsem_builder.gate import transition
 from capsem_builder.gate.actions import Script
 from capsem_builder.gate.config import for_root
 from capsem_builder.gate.execution import Needs
+from capsem_builder.gate.installfixture import PreviewInstallFixture
 from capsem_builder.release.tools.fetch_release_artifacts import fetch_release_inputs
 from capsem_builder.release.tools.verify_release_inputs import verify_release_inputs
 from helpers.gate import RecordingRunner, built_command
@@ -105,7 +107,8 @@ def _gate(monkeypatch) -> tuple[transition.TransitionGate, list[tuple[str, dict]
 def test_the_glowup_gets_the_release_lanes_pairing(monkeypatch) -> None:
     gate, shells = _gate(monkeypatch)
     before = Path("/before/Capsem_0.6.3_amd64.deb")
-    gate._glowup(before, "/src/evidence")
+    preview = "https://staging.release-eq7.pages.dev/qualification/test-fixture"
+    gate._glowup(before, "/src/evidence", ("--replay-preview", "--preview-url", preview))
 
     ((command, env),) = shells
     pairing = CONFIG.modules.release_pairing
@@ -126,6 +129,7 @@ def test_the_glowup_gets_the_release_lanes_pairing(monkeypatch) -> None:
     assert f"--source-commit {COMMIT}" in command
     assert '--evidence-dir "/src/evidence"' in command
     assert CONFIG.install.suite.glowup_script in command
+    assert shlex.split(command)[-3:] == ["--replay-preview", "--preview-url", preview]
 
 
 def test_a_first_release_has_nothing_to_update_from(monkeypatch, tmp_path) -> None:
@@ -135,3 +139,75 @@ def test_a_first_release_has_nothing_to_update_from(monkeypatch, tmp_path) -> No
     gate._container.boots_a_guest = True
     gate.run()
     assert shells == []
+
+
+def test_transition_keeps_the_owned_preview_relay_alive_through_container_cleanup(monkeypatch, tmp_path) -> None:
+    gate, _ = _gate(monkeypatch)
+    package = tmp_path / "before.deb"
+    preview_url = "https://1234abcd.release-eq7.pages.dev/qualification/test-fixture"
+    monkeypatch.setenv(CONFIG.install.preview.release_url, preview_url)
+    monkeypatch.delenv(CONFIG.install.preview.release_socket, raising=False)
+    monkeypatch.setattr(gate, "_before_package", lambda: package)
+    monkeypatch.setattr(gate._container, "runtime_options", list)
+    monkeypatch.setattr(transition, "make_dir", lambda _path: None)
+    monkeypatch.setattr(transition, "remove", lambda _path: None)
+    gate._container.boots_a_guest = True
+    observed: list[tuple[str, Path]] = []
+
+    def record(phase: str) -> None:
+        fixture = gate._container._release_fixture
+        assert isinstance(fixture, PreviewInstallFixture)
+        path = Path(fixture.socket.source)
+        assert path.is_socket()
+        observed.append((phase, path))
+
+    def replay(before_package: Path, _evidence: str, arguments: tuple[str, ...]) -> None:
+        assert before_package == package
+        assert arguments == ("--replay-preview", "--preview-url", preview_url)
+        record("replay")
+        raise RuntimeError("stop after replay")
+
+    monkeypatch.setattr(gate._container, "start", lambda *, options: record("start"))
+    monkeypatch.setattr(gate._container, "return_paths", lambda: record("hand back"))
+    monkeypatch.setattr(gate._container, "stop", lambda: record("stop"))
+    monkeypatch.setattr(gate, "_glowup", replay)
+    with pytest.raises(RuntimeError, match="stop after replay"):
+        gate.run()
+    assert [phase for phase, _ in observed] == ["start", "replay", "hand back", "stop"]
+    assert len({path for _, path in observed}) == 1
+    assert not observed[0][1].exists()
+
+
+def test_glowup_uses_the_paths_mounted_from_a_shared_worktree_cache(monkeypatch, tmp_path) -> None:
+    checkout = tmp_path / "worktree"
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (checkout / "cache").mkdir(parents=True)
+    (checkout / "cache" / "target").symlink_to(shared, target_is_directory=True)
+    (checkout / "Cargo.toml").write_text('[workspace.package]\nversion = "0.7.3"\n')
+    config = CONFIG.model_copy(update={"root": checkout})
+    monkeypatch.setattr(transition.gate_config, "for_root", lambda _root: config)
+    monkeypatch.setattr(transition.referenceimage, "inputs", lambda _config: ())
+    monkeypatch.setattr(transition.referenceimage, "environment", lambda _config: {})
+    gate, shells = _gate(monkeypatch)
+    baseline = next(path for path in gate._container._inputs if path.name == "public-before")
+    package = baseline / "packages" / f"Capsem_0.7.2_{config.host_arch().dpkg}.deb"
+    package.parent.mkdir(parents=True)
+    package.touch()
+
+    before_package = gate._before_package()
+    assert before_package is not None
+    gate._glowup(before_package, "/src/evidence", ())
+
+    ((command, env),) = shells
+    arguments = shlex.split(command)
+    mounts = gate._container._inputs
+    pairing = config.modules.release_pairing
+    assert Path(env[pairing.before_manifest]) == baseline / "runtime" / "manifest.json"
+    assert Path(env[pairing.before_release_inputs]) == baseline / "runtime"
+    assert Path(env[pairing.after_manifest]).parent in mounts
+    assert Path(env[pairing.after_release_inputs]) in mounts
+    assert Path(arguments[arguments.index("--before-package") + 1]) == package
+    assert Path(arguments[arguments.index("--input-deb") + 1]).parent in mounts
+    assets = Path(arguments[arguments.index("--assets-dir") + 1])
+    assert assets == gate._content.root.resolve() / gate._content.assets_path

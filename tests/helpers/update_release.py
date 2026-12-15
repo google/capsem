@@ -5,13 +5,16 @@ import json
 import os
 import re
 import shutil
-import socketserver
-import threading
 import tomllib
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
+
+from capsem_builder.release.tools.release_fixture_server import (
+    ReleaseFixtureTLS,
+    serve_release_handler,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -57,6 +60,12 @@ class _HealthHandler(http.server.BaseHTTPRequestHandler):
 
 
 @contextmanager
+def _serve_installed_release(handler: type[http.server.BaseHTTPRequestHandler]):
+    with serve_release_handler(handler, tls=ReleaseFixtureTLS.from_environment()) as base:
+        yield base
+
+
+@contextmanager
 def _serve_manifest_release(
     files: dict[str, bytes] | Callable[[str], dict[str, bytes]],
 ):
@@ -66,17 +75,9 @@ def _serve_manifest_release(
         (_HealthHandler,),
         {"body": b"", "files": files, "requests": requests},
     )
-    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    handler.files = files if isinstance(files, dict) else files(base)
-    thread.start()
-    try:
+    with _serve_installed_release(handler) as base:
+        handler.files = files if isinstance(files, dict) else files(base)
         yield base, requests
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 

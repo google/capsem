@@ -1,6 +1,7 @@
 //! The SQL half of generation publication, exercised on a real ledger.
 
 use super::*;
+use crate::writer::retention_faults::RetentionFault;
 
 const FIRST: i64 = capsem_archive::FILE_HEADER_BYTES as i64;
 const SECOND: i64 = FIRST + 84; // An unreferenced gap separates the source blocks.
@@ -34,6 +35,7 @@ fn ledger_with_two_blocks(path: &std::path::Path) -> Connection {
     }
     conn.execute("UPDATE archive_state SET committed_end = ?1", [SECOND + 40])
         .unwrap();
+    crate::writer::environment_retention::prepare(&conn, "2026-03-01T00:00:00Z").unwrap();
     conn
 }
 
@@ -148,3 +150,5 @@ fn uncertain_commit_is_typed_for_either_authoritative_generation() {
         assert_eq!(offsets(&conn) == vec![(FIRST, FIRST)], published);
     }
 }
+
+mod environment;

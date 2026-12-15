@@ -11,21 +11,27 @@ import json
 import os
 import platform
 import shutil
-import socketserver
 import subprocess
-import threading
 import tomllib
-import urllib.request
-from collections.abc import Callable
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from blake3 import blake3
+from helpers.install_update_publisher import (
+    CANDIDATE_BINARY,
+    CANDIDATE_RUNTIME,
+    CATALOG,
+    CORPORATE_MANIFEST,
+    DECLARED_LINUX_PAYLOAD,
+    INSTALLED_RUNTIME,
+    LINUX_PAYLOAD,
+    MACOS_PAYLOAD,
+    MANIFEST,
+    published_update,
+    release_graph,
+)
 from helpers.update_release import (
     _copy_user_dir_capsem,
-    _HealthHandler,
-    _serve_manifest_release,
     _update_release_graph,
     _write_manifest_metadata,
 )
@@ -56,82 +62,12 @@ def _workspace_version() -> str:
     return str(workspace["workspace"]["package"]["version"])
 
 
-#: A floor the binary under test satisfies: itself.
-COMPATIBLE_MINIMUM = _workspace_version()
-
 TEST_ASSET_MANIFEST = os.environ.get("CAPSEM_TEST_ASSET_MANIFEST")
 
 
 def _default_release_graph() -> dict:
-    """Return a small production-shaped graph for standalone update tests."""
-    package_version = tomllib.loads(
-        (REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8")
-    )["workspace"]["package"]["version"]
-    machine = platform.machine().lower()
-    architecture = "arm64" if machine in {"aarch64", "arm64"} else "x86_64"
-    package_architecture = "arm64" if architecture == "arm64" else "amd64"
-    if platform.system() == "Darwin":
-        package_name = f"Capsem-{package_version}-arm64.pkg"
-        package_kind = "macos_pkg"
-        package_platform = "macos"
-    else:
-        package_name = f"Capsem_{package_version}_{package_architecture}.deb"
-        package_kind = "debian_package"
-        package_platform = "linux"
-
-    images = [
-        _artifact_record(
-            kind,
-            name,
-            f"/runtime/releases/stable/2026.0627.8/{architecture}/{name}",
-            f"standalone-{architecture}-{kind}".encode(),
-        )
-        for kind, name in [
-            ("kernel", "vmlinuz"),
-            ("initrd", "initrd.img"),
-            ("rootfs", "rootfs.erofs"),
-        ]
-    ]
-    return {
-        "version": "1.0.0",
-        "channel": "stable",
-        "status": "current",
-        "packages": [
-            {
-                "id": "standalone-current-package",
-                "name": package_name,
-                "url": f"/releases/download/v{package_version}/{package_name}",
-                "version": package_version,
-                "kind": package_kind,
-                "platform": package_platform,
-                "architecture": package_architecture,
-                "status": "current",
-                "bytes": 1,
-                "digest": {
-                    "sha256": "1" * 64,
-                    "blake3": "2" * 64,
-                },
-                "binaries": [],
-                "evidence": [],
-            }
-        ],
-        "runtime": {
-            "revision": "2026.0627.8",
-            "status": "current",
-            "min_capsem_version": COMPATIBLE_MINIMUM,
-            "max_capsem_version": None,
-            "architectures": [
-                {
-                    "architecture": architecture,
-                    "package_inventory_revision": "2026.0627.8",
-                    "image_revision": "2026.0627.8",
-                    "images": images,
-                    "evidence": [],
-                    "software": [],
-                }
-            ],
-        },
-    }
+    version = _workspace_version()
+    return release_graph(version, INSTALLED_RUNTIME, minimum=version)
 
 
 def _load_test_asset_manifest() -> dict:
@@ -149,139 +85,6 @@ def _load_test_asset_manifest() -> dict:
             f"install tests require an authoritative release graph, got {path}"
         )
     return manifest
-
-
-
-
-@contextmanager
-def _serve_health(body: bytes):
-    manifest = _manifest_bytes(_health_body_to_manifest(body))
-    manifest_path = "/assets/stable/manifest.json"
-    handler = type(
-        "HealthHandler",
-        (_HealthHandler,),
-        {"body": b"", "files": {manifest_path: manifest}, "requests": []},
-    )
-    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}{manifest_path}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
-@contextmanager
-def _serve_release(health: dict | Callable[[str], dict], files: dict[str, bytes]):
-    handler = type(
-        "ReleaseHandler",
-        (_HealthHandler,),
-        {"body": b"", "files": {}, "requests": []},
-    )
-    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    health_payload = health if isinstance(health, dict) else health(base)
-    manifest_path = "/assets/stable/manifest.json"
-    served_files = {
-        **files,
-        manifest_path: _manifest_bytes(_health_to_manifest(health_payload)),
-    }
-    handler.files = served_files
-    thread.start()
-    try:
-        yield base, f"{base}{manifest_path}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
-
-
-def _health_body_to_manifest(body: bytes) -> dict:
-    return _health_to_manifest(json.loads(body))
-
-
-def _health_to_manifest(health: dict, *, asset_base: str | None = None) -> dict:
-    updates = health.get("updates", {})
-    binary = updates.get("binary", {}) if isinstance(updates, dict) else {}
-    assets = updates.get("assets", {}) if isinstance(updates, dict) else {}
-    return _update_manifest(
-        binary.get("latest") or binary.get("current") or "0.0.0",
-        assets.get("latest") or assets.get("current") or "2026.0627.8",
-        min_binary=(assets.get("compatibility") or {}).get("min_binary"),
-        binary_files=binary.get("files", []),
-        asset_base=asset_base,
-    )
-
-
-def _update_manifest(
-    binary_version: str,
-    asset_version: str,
-    *,
-    min_binary: str | None = None,
-    binary_files: list[dict] | None = None,
-    asset_base: str | None = None,
-) -> dict:
-    manifest = _load_test_asset_manifest()
-    if isinstance(manifest.get("packages"), list) and "runtime" in manifest:
-        return _update_release_graph(
-            manifest,
-            binary_version,
-            asset_version,
-            min_binary=min_binary,
-            binary_files=binary_files,
-            asset_base=asset_base,
-        )
-
-    if asset_base is not None:
-        manifest["asset_base"] = asset_base
-    manifest["binaries"]["current"] = binary_version
-    manifest["binaries"]["releases"][binary_version] = {
-        "date": "2030-01-01",
-        "deprecated": False,
-        "min_assets": asset_version,
-        "files": binary_files or [],
-    }
-    template_asset = next(iter(manifest["assets"]["releases"].values()))
-    manifest["assets"]["current"] = asset_version
-    manifest["assets"]["releases"][asset_version] = {
-        **template_asset,
-        "date": "2030-01-01",
-        "deprecated": False,
-        "min_binary": min_binary or COMPATIBLE_MINIMUM,
-    }
-    return manifest
-
-
-
-
-
-
-def _manifest_bytes(manifest: dict) -> bytes:
-    return json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-
-
-def _channels_catalog_bytes(manifests: dict[str, bytes]) -> bytes:
-    channels = {}
-    for channel, body in manifests.items():
-        channels[channel] = {
-            "manifests": [
-                {
-                    "version": "1.0.0",
-                    "status": "current",
-                    "url": f"/assets/{channel}/manifest.json",
-                    "digest": {
-                        "sha256": hashlib.sha256(body).hexdigest(),
-                        "blake3": blake3(body).hexdigest(),
-                    },
-                }
-            ]
-        }
-    return _manifest_bytes({"version": 1, "channels": channels})
 
 
 
@@ -346,86 +149,35 @@ def _deb_arch() -> str:
     return "arm64" if machine in {"aarch64", "arm64"} else "amd64"
 
 
-def _binary_update_health(base_url: str, installer_name: str, payload: bytes) -> dict:
-    return {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": "99.99.99",
-                "current": "0.0.0",
-                "files": [
-                    {
-                        "name": installer_name,
-                        "url": f"{base_url}/{installer_name}",
-                        "sha256": hashlib.sha256(payload).hexdigest(),
-                        "blake3": blake3(payload).hexdigest(),
-                        "size": len(payload),
-                    }
-                ],
-            },
-            "assets": {
-                "latest": "2030.0101.1",
-                "current": "2030.0101.1",
-            },
-        },
-    }
-
-
-def test_binary_update_fixture_preserves_runtime_transport_authority(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A binary-only fixture may not manufacture a runtime update.
-
-    Installed-package CI supplies the selected public graph through
-    ``CAPSEM_TEST_ASSET_MANIFEST``.  Repointing that graph's ``asset_base`` at
-    the fixture server changes every relative runtime image URL, so a binary
-    test unexpectedly stages the runtime and then 404s on bytes it never meant
-    to serve.  The package URL is already absolute; runtime transport must
-    remain byte-for-byte under the selected graph's authority.
-    """
+def test_binary_update_fixture_preserves_runtime_transport_authority() -> None:
+    """Adding a package record leaves the selected runtime transport intact."""
     selected = _default_release_graph()
     selected["asset_base"] = "https://release.example.invalid/assets-v1"
-    runtime = selected["runtime"]
-    runtime["revision"] = "2030.0101.1"
-    runtime["min_capsem_version"] = "99.99.98"
-    for architecture in runtime["architectures"]:
-        architecture["package_inventory_revision"] = "2030.0101.1"
-        architecture["image_revision"] = "2030.0101.1"
-    manifest = tmp_path / "selected-manifest.json"
-    manifest.write_text(json.dumps(selected), encoding="utf-8")
-    monkeypatch.setitem(globals(), "TEST_ASSET_MANIFEST", str(manifest))
-    package = b"binary-only"
-
-    with (
-        _serve_release(
-            lambda base: _binary_update_health(base, "Capsem_99.99.99_amd64.deb", package),
-            {"/Capsem_99.99.99_amd64.deb": package},
-        ) as (_, manifest_url),
-        urllib.request.urlopen(manifest_url, timeout=5) as response,
-    ):
-        served = json.load(response)
-
-    assert served["asset_base"] == selected["asset_base"]
-    assert served["runtime"] == selected["runtime"]
+    original_runtime = json.loads(json.dumps(selected["runtime"]))
+    updated = _update_release_graph(
+        selected,
+        CANDIDATE_BINARY,
+        INSTALLED_RUNTIME,
+        min_binary=None,
+        binary_files=[{
+            "name": f"Capsem_{CANDIDATE_BINARY}_amd64.deb",
+            "url": f"https://packages.example.invalid/Capsem_{CANDIDATE_BINARY}_amd64.deb",
+            "sha256": hashlib.sha256(LINUX_PAYLOAD).hexdigest(),
+            "blake3": blake3(LINUX_PAYLOAD).hexdigest(),
+            "size": len(LINUX_PAYLOAD),
+        }],
+        asset_base=None,
+    )
+    assert updated["asset_base"] == "https://release.example.invalid/assets-v1"
+    assert updated["runtime"] == original_runtime
 
 
-def _artifact_record(kind: str, name: str, url: str, payload: bytes) -> dict:
-    return {
-        "kind": kind,
-        "name": name,
-        "url": url,
-        "bytes": len(payload),
-        "digest": {
-            "sha256": hashlib.sha256(payload).hexdigest(),
-            "blake3": blake3(payload).hexdigest(),
-        },
-        "status": "current",
-    }
-
-
-def _write_installed_asset_manifest(capsem_home: Path, current_assets: str) -> None:
-    manifest = _load_test_asset_manifest()
+def _write_installed_asset_manifest(
+    capsem_home: Path, current_assets: str, *, synthetic: bool = False
+) -> None:
+    manifest = (
+        release_graph(_workspace_version(), current_assets) if synthetic else _load_test_asset_manifest()
+    )
     if "runtime" in manifest:
         manifest["runtime"]["revision"] = current_assets
         for architecture in manifest["runtime"].get("architectures", []):
@@ -458,682 +210,230 @@ def _fresh_capsem_binary() -> Path:
     return fresh_capsem_binary()
 
 
+def _assert_publisher_requests(requests: list[str] | None, scenario: str, *paths: str) -> None:
+    if requests is not None:
+        assert requests == [f"/{scenario}{path}" for path in paths]
+
+
+def _run_published_update(
+    capsem: Path,
+    capsem_home: Path,
+    *arguments: str,
+    catalog_url: str | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    env = {
+        **os.environ,
+        "CAPSEM_HOME": str(capsem_home),
+        "CAPSEM_RUN_DIR": str(capsem_home / "run"),
+        **(extra_env or {}),
+    }
+    if catalog_url is not None:
+        env["CAPSEM_RELEASE_CHANNELS_URL"] = catalog_url
+    return subprocess.run(
+        [str(capsem), "update", *arguments],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=env,
+    )
+
+
+def _checked_publisher_manifest(capsem_home: Path, url: str, body: bytes) -> dict:
+    metadata = json.loads((capsem_home / "assets" / "manifest-metadata.json").read_bytes())
+    assert metadata["schema"] == "capsem.manifest_metadata.v1"
+    assert metadata["checked_url"] == url
+    assert metadata["channel_hash"] == hashlib.sha256(body).hexdigest()
+    assert metadata["validation_status"] == "valid"
+    assert metadata.get("validation_error") is None
+    return metadata
+
+
 def test_update_fetches_release_manifest_and_writes_channel_cache(
-    tmp_path: Path,
-    installed_layout,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    body = _manifest_bytes(_update_manifest("99.99.99", "2030.0101.1"))
-
-    with _serve_manifest_release({"/assets/stable/manifest.json": body}) as (
-        base_url,
-        requests,
-    ):
-        manifest_url = f"{base_url}/assets/stable/manifest.json"
-        _write_manifest_metadata(capsem_home, manifest_url)
-        result = subprocess.run(
-            [str(capsem), "update"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
-        )
-
-    assert result.returncode == 0, (
-        f"capsem update failed\nstdout={result.stdout}\nstderr={result.stderr}"
-    )
-    assert "Binary update available" in result.stdout
-    assert "Run `capsem update --assets` separately" not in result.stdout
-    assert all(not path.endswith("/health.json") for path in requests)
-
-    cache = json.loads((capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8"))
-    assert cache["checked_url"] == manifest_url
-    assert cache["channel_hash"] == hashlib.sha256(body).hexdigest()
-    assert cache["validation_status"] == "valid"
-    assert cache.get("validation_error") is None
-    assert cache["latest_version"] == "99.99.99"
-    assert cache["update_available"] is True
-    assert cache["latest_assets"]
-    assert cache.get("current_assets") is None
-    assert cache["images_state"] == "current"
+    capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
+    with published_update("both", update_preview_url) as (base, documents, requests):
+        url = f"{base}{MANIFEST}"
+        _write_manifest_metadata(capsem_home, url)
+        result = _run_published_update(capsem, capsem_home)
+        assert result.returncode == 0, result.stderr
+        assert "Binary update available" in result.stdout
+        assert "Run `capsem update --assets` separately" not in result.stdout
+        cache = _checked_publisher_manifest(capsem_home, url, documents[MANIFEST])
+        assert cache["latest_version"] == CANDIDATE_BINARY
+        assert cache["update_available"] is True
+        assert cache["latest_assets"] == CANDIDATE_RUNTIME
+        assert cache.get("current_assets") is None
+        assert cache["images_state"] == "current"
+    _assert_publisher_requests(requests, "both", MANIFEST)
 
 
 def test_compiled_cli_switches_named_channels_and_records_latest_check_in_metadata(
-    tmp_path: Path,
-    installed_layout,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    stable = _manifest_bytes(_update_manifest("99.99.98", "2030.0101.1"))
-    nightly = _manifest_bytes(_update_manifest("99.99.99", "2030.0101.2"))
-    catalog = _channels_catalog_bytes({"stable": stable, "nightly": nightly})
-
-    with _serve_manifest_release(
-        {
-            "/channels.json": catalog,
-            "/assets/stable/manifest.json": stable,
-            "/assets/nightly/manifest.json": nightly,
-        }
-    ) as (base_url, requests):
-        env = {
-            **os.environ,
-            "CAPSEM_HOME": str(capsem_home),
-            "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            "CAPSEM_RELEASE_CHANNELS_URL": f"{base_url}/channels.json",
-        }
-        nightly_result = subprocess.run(
-            [str(capsem), "update", "--check", "--channel", "nightly"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env=env,
-        )
-        stable_result = subprocess.run(
-            [str(capsem), "update", "--check", "--channel", "stable"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env=env,
-        )
-
-    assert nightly_result.returncode == 0, nightly_result.stderr
-    assert stable_result.returncode == 0, stable_result.stderr
-    assert requests == [
-        "/channels.json",
-        "/assets/nightly/manifest.json",
-        "/channels.json",
-        "/assets/stable/manifest.json",
-    ]
-    metadata = json.loads(
-        (capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8")
-    )
-    assert metadata["schema"] == "capsem.manifest_metadata.v1"
-    assert metadata["checked_url"] == f"{base_url}/assets/stable/manifest.json"
-    assert metadata["channel_hash"] == hashlib.sha256(stable).hexdigest()
+    capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
+    nightly = "/assets/nightly/manifest.json"
+    with published_update("named-channels", update_preview_url) as (base, documents, requests):
+        for channel, path in (("nightly", nightly), ("stable", MANIFEST)):
+            result = _run_published_update(
+                capsem, capsem_home, "--check", "--channel", channel, catalog_url=f"{base}{CATALOG}"
+            )
+            assert result.returncode == 0, result.stderr
+            _checked_publisher_manifest(capsem_home, f"{base}{path}", documents[path])
+    _assert_publisher_requests(requests, "named-channels", CATALOG, nightly, CATALOG, MANIFEST)
     assert not (capsem_home / "update-checks").exists()
 
 
 def test_compiled_cli_rejects_tampered_named_channel_manifest(
-    tmp_path: Path,
-    installed_layout,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    declared = _manifest_bytes(_update_manifest("99.99.99", "2030.0101.2"))
-    tampered = _manifest_bytes(_update_manifest("99.99.100", "2030.0101.3"))
-    catalog = _channels_catalog_bytes({"nightly": declared})
-
-    with _serve_manifest_release(
-        {
-            "/channels.json": catalog,
-            "/assets/nightly/manifest.json": tampered,
-        }
-    ) as (base_url, requests):
-        result = subprocess.run(
-            [str(capsem), "update", "--check", "--channel", "nightly"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-                "CAPSEM_RELEASE_CHANNELS_URL": f"{base_url}/channels.json",
-            },
+    capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
+    with published_update("mismatched-manifest", update_preview_url) as (base, _, requests):
+        result = _run_published_update(
+            capsem, capsem_home, "--check", "--channel", "nightly", catalog_url=f"{base}{CATALOG}"
         )
-
-    assert result.returncode != 0
-    assert "manifest SHA-256 mismatch" in result.stderr
-    assert requests == ["/channels.json", "/assets/nightly/manifest.json"]
+        assert result.returncode != 0
+        assert "manifest SHA-256 mismatch" in result.stderr
+    _assert_publisher_requests(requests, "mismatched-manifest", CATALOG, "/assets/nightly/manifest.json")
     assert not (capsem_home / "assets" / "manifest-metadata.json").exists()
 
 
 def test_explicit_channel_selects_verified_lower_package_for_downgrade(
-    tmp_path: Path,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    fresh_capsem = _fresh_capsem_binary()
-    assert fresh_capsem is not None
-    capsem = _copy_layout_capsem(fresh_capsem, tmp_path, "linux_deb")
-    installer_name = f"Capsem_1.0.0_{_deb_arch()}.deb"
-    package = b"verified lower-version package"
-
-    def release_files(base_url: str) -> dict[str, bytes]:
-        manifest = _manifest_bytes(
-            _update_manifest(
-                "1.0.0",
-                "2030.0101.1",
-                binary_files=[
-                    {
-                        "name": installer_name,
-                        "url": f"{base_url}/{installer_name}",
-                        "sha256": hashlib.sha256(package).hexdigest(),
-                        "blake3": blake3(package).hexdigest(),
-                        "size": len(package),
-                    }
-                ],
-            )
+    capsem = _copy_layout_capsem(_fresh_capsem_binary(), tmp_path, "linux_deb")
+    with published_update("downgrade", update_preview_url) as (base, documents, requests):
+        result = _run_published_update(
+            capsem, capsem_home, "--check", "--channel", "stable", catalog_url=f"{base}{CATALOG}"
         )
-        return {
-            "/channels.json": _channels_catalog_bytes({"stable": manifest}),
-            "/assets/stable/manifest.json": manifest,
-            f"/{installer_name}": package,
-        }
-
-    with _serve_manifest_release(release_files) as (base_url, requests):
-        result = subprocess.run(
-            [str(capsem), "update", "--check", "--channel", "stable"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-                "CAPSEM_RELEASE_CHANNELS_URL": f"{base_url}/channels.json",
-            },
-        )
-
-    assert result.returncode == 0, result.stderr
-    assert "-> 1.0.0" in result.stdout
-    assert installer_name in result.stdout
-    assert requests == ["/channels.json", "/assets/stable/manifest.json"]
+        assert result.returncode == 0, result.stderr
+        assert "-> 0.0.1" in result.stdout
+        assert f"Capsem_0.0.1_{_deb_arch()}.deb" in result.stdout
+        _checked_publisher_manifest(capsem_home, f"{base}{MANIFEST}", documents[MANIFEST])
+    _assert_publisher_requests(requests, "downgrade", CATALOG, MANIFEST)
 
 
 def test_corporate_manifest_metadata_uses_manifest_endpoint_for_update_check(
-    tmp_path: Path,
-    installed_layout,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    _write_installed_asset_manifest(capsem_home, "2026.0627.8")
-
-    body = _manifest_bytes(_update_manifest("99.99.99", "2030.0101.1"))
-
-    with _serve_manifest_release({"/corp/assets/internal/manifest.json": body}) as (
-        base_url,
-        requests,
-    ):
-        manifest_url = f"{base_url}/corp/assets/internal/manifest.json"
-        (capsem_home / "assets" / "manifest-metadata.json").write_text(
-            json.dumps(
-                {
-                    "schema": "capsem.manifest_metadata.v1",
-                    "origin": "package",
-                    "manifest_url": manifest_url,
-                    "packaged_at": "2026-06-28T00:00:00Z",
-                },
-                sort_keys=True,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-        result = subprocess.run(
-            [str(capsem), "update", "--check"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **{
-                    key: value
-                    for key, value in os.environ.items()
-                    if key != "CAPSEM_RELEASE_HEALTH_URL"
-                },
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
-        )
-
-    assert result.returncode == 0, (
-        f"capsem update --check failed\nstdout={result.stdout}\nstderr={result.stderr}"
-    )
-    assert "Binary update available" in result.stdout
-    assert "/corp/assets/internal/manifest.json" in requests
-    assert all(not path.endswith("/health.json") for path in requests)
-
-    cache = json.loads((capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8"))
-    assert cache["checked_url"] == manifest_url
-    assert cache["channel_hash"] == hashlib.sha256(body).hexdigest()
-    assert cache["validation_status"] == "valid"
-    assert cache.get("validation_error") is None
-    assert cache["latest_version"] == "99.99.99"
-    assert cache["update_available"] is True
-    assert cache["latest_assets"]
-    assert cache["current_assets"]
-    assert cache["latest_assets"] != cache["current_assets"]
-    assert cache["assets_update_available"] is True
-    assert cache["images_state"] == "current"
-    assert (
-        f"VM asset update available: {cache['current_assets']} -> {cache['latest_assets']}."
-        in result.stdout
-    )
-    assert f"VM image update available: {cache['latest_images']}." in result.stdout
+    capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
+    _write_installed_asset_manifest(capsem_home, INSTALLED_RUNTIME)
+    with published_update("corporate", update_preview_url) as (base, documents, requests):
+        url = f"{base}{CORPORATE_MANIFEST}"
+        (capsem_home / "assets" / "manifest-metadata.json").write_text(json.dumps({
+            "schema": "capsem.manifest_metadata.v1",
+            "origin": "package",
+            "manifest_url": url,
+            "packaged_at": "2026-06-28T00:00:00Z",
+        }), encoding="utf-8")
+        result = _run_published_update(capsem, capsem_home, "--check")
+        assert result.returncode == 0, result.stderr
+        assert "Binary update available" in result.stdout
+        cache = _checked_publisher_manifest(capsem_home, url, documents[CORPORATE_MANIFEST])
+        assert cache["latest_version"] == CANDIDATE_BINARY
+        assert cache["update_available"] is True
+        assert cache["latest_assets"] == CANDIDATE_RUNTIME
+        assert cache["current_assets"] == INSTALLED_RUNTIME
+        assert cache["assets_update_available"] is True
+        assert cache["images_state"] == "current"
+        assert f"VM asset update available: {INSTALLED_RUNTIME} -> {CANDIDATE_RUNTIME}." in result.stdout
+        assert f"VM image update available: {cache['latest_images']}." in result.stdout
+    _assert_publisher_requests(requests, "corporate", CORPORATE_MANIFEST)
 
 
 def test_update_check_reports_binary_asset_and_image_tracks(
-    tmp_path: Path,
-    installed_layout,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    health = {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": "99.99.99",
-                "current": "99.99.98",
-                "files": [],
-            },
-            "assets": {
-                "latest": "2030.0101.1",
-                "current": "2030.0101.0",
-            },
-            "images": {
-                "latest": None,
-                "state": "not_published",
-            },
-        },
-    }
-    body = json.dumps(health, sort_keys=True, separators=(",", ":")).encode()
-
-    with _serve_health(body) as health_url:
-        _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--check"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
+    capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
+    with published_update("both", update_preview_url) as (base, documents, _):
+        url = f"{base}{MANIFEST}"
+        _write_manifest_metadata(capsem_home, url)
+        result = _run_published_update(capsem, capsem_home, "--check")
+        assert result.returncode == 0, result.stderr
+        assert "Binary update available" in result.stdout
+        cache = _checked_publisher_manifest(capsem_home, url, documents[MANIFEST])
+        assert cache["latest_assets"] == CANDIDATE_RUNTIME
+        assert (
+            f"VM asset state unknown: installed manifest not found; latest release is {CANDIDATE_RUNTIME}."
+            in result.stdout
         )
-
-    assert result.returncode == 0, (
-        f"capsem update --check failed\nstdout={result.stdout}\nstderr={result.stderr}"
-    )
-    assert "Binary update available" in result.stdout
-    cache = json.loads(
-        (capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8")
-    )
-    assert cache["latest_assets"]
-    assert (
-        "VM asset state unknown: installed manifest not found; "
-        f"latest release is {cache['latest_assets']}." in result.stdout
-    )
-    assert f"VM image track latest: {cache['latest_images']}." in result.stdout
-
-
-def test_binary_update_state_does_not_claim_asset_update(
-    tmp_path: Path,
-    installed_layout,
-) -> None:
-    capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2026.0627.8")
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    health = {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": "99.99.99",
-                "current": "99.99.98",
-                "files": [],
-            },
-            "assets": {
-                "latest": "2026.0627.8",
-                "current": "2026.0627.8",
-            },
-            "images": {
-                "latest": None,
-                "state": "not_published",
-            },
-        },
-    }
-    body = json.dumps(health, sort_keys=True, separators=(",", ":")).encode()
-
-    with _serve_health(body) as health_url:
-        _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--check"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
-        )
-
-    assert result.returncode == 0, (
-        f"capsem update --check failed\nstdout={result.stdout}\nstderr={result.stderr}"
-    )
-    assert "Binary update available" in result.stdout
-    assert "VM asset update available" not in result.stdout
-    assert "VM asset state unknown" not in result.stdout
-
-    cache = json.loads((capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8"))
-    assert cache["update_available"] is True
-    assert cache["assets_update_available"] is False
-    assert cache["latest_assets"]
-    assert cache["latest_assets"] == cache["current_assets"]
-
-
-def test_runtime_update_state_does_not_claim_binary_update(
-    tmp_path: Path,
-    installed_layout,
-) -> None:
-    capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2026.0627.8")
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    health = {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": "0.0.0",
-                "current": "0.0.0",
-                "files": [],
-            },
-            "assets": {
-                "latest": "2030.0101.1",
-                "current": "2026.0627.8",
-            },
-            "images": {
-                "latest": None,
-                "state": "not_published",
-            },
-        },
-    }
-    body = json.dumps(health, sort_keys=True, separators=(",", ":")).encode()
-
-    with _serve_health(body) as health_url:
-        _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--check"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
-        )
-
-    assert result.returncode == 0, (
-        f"capsem update --check failed\nstdout={result.stdout}\nstderr={result.stderr}"
-    )
-    assert "Capsem binary is current" in result.stdout
-    assert "Binary update available" not in result.stdout
-
-    cache = json.loads((capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8"))
-    assert cache["update_available"] is False
-    assert cache["assets_update_available"] is True
-    assert cache["images_update_available"] is True
-    assert cache["latest_assets"]
-    assert cache["current_assets"]
-    assert cache["latest_assets"] != cache["current_assets"]
-    assert (
-        f"VM asset update available: {cache['current_assets']} -> {cache['latest_assets']}."
-        in result.stdout
-    )
-    assert f"VM image update available: {cache['latest_images']}." in result.stdout
+        assert f"VM image track latest: {cache['latest_images']}." in result.stdout
 
 
 def test_runtime_update_requiring_newer_binary_is_rejected_before_apply(
-    tmp_path: Path,
-    installed_layout,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2026.0627.8")
+    capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
+    _write_installed_asset_manifest(capsem_home, INSTALLED_RUNTIME)
     installed_manifest = capsem_home / "assets" / "manifest.json"
-    before_manifest = installed_manifest.read_bytes()
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    health = {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": "0.0.0",
-                "current": "0.0.0",
-                "files": [],
-            },
-            "assets": {
-                "latest": "2030.0101.1",
-                "current": "2030.0101.1",
-                "state": "published",
-                "compatibility": {
-                    "min_binary": "99.99.99",
-                },
-            },
-            "images": {
-                "latest": None,
-                "state": "not_published",
-            },
-        },
-    }
-    body = json.dumps(health, sort_keys=True, separators=(",", ":")).encode()
-
-    with _serve_health(body) as health_url:
-        _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--yes"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
-        )
-
-    assert result.returncode != 0
-    assert "requires Capsem 99.99.99 or newer" in result.stderr
-    assert installed_manifest.read_bytes() == before_manifest
-
-
-def test_mixed_binary_and_runtime_update_state_reports_both_tracks(
-    tmp_path: Path,
-    installed_layout,
-) -> None:
-    capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2026.0627.8")
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-    health = {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": "99.99.99",
-                "current": "99.99.98",
-                "files": [],
-            },
-            "assets": {
-                "latest": "2030.0101.1",
-                "current": "2026.0627.8",
-            },
-            "images": {
-                "latest": None,
-                "state": "not_published",
-            },
-        },
-    }
-    body = json.dumps(health, sort_keys=True, separators=(",", ":")).encode()
-
-    with _serve_health(body) as health_url:
-        _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--check"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
-        )
-
-    assert result.returncode == 0, (
-        f"capsem update --check failed\nstdout={result.stdout}\nstderr={result.stderr}"
-    )
-    assert "Binary update available" in result.stdout
-
-    cache = json.loads((capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8"))
-    assert cache["update_available"] is True
-    assert cache["assets_update_available"] is True
-    assert cache["images_update_available"] is True
-    assert (
-        f"VM asset update available: {cache['current_assets']} -> {cache['latest_assets']}."
-        in result.stdout
-    )
-    assert f"VM image update available: {cache['latest_images']}." in result.stdout
+    original = installed_manifest.read_bytes()
+    with published_update("incompatible-runtime", update_preview_url) as (base, _, _):
+        _write_manifest_metadata(capsem_home, f"{base}{MANIFEST}")
+        result = _run_published_update(capsem, capsem_home, "--yes")
+        assert result.returncode != 0
+        assert f"requires Capsem {CANDIDATE_BINARY} or newer" in result.stderr
+        assert installed_manifest.read_bytes() == original
 
 
 @pytest.mark.parametrize(
-    "case",
-    [
-        {
-            "id": "binary-only",
-            "binary_latest": "99.99.99",
-            "runtime_revision": "2026.0627.8",
-            "binary_update": True,
-            "runtime_update": False,
-        },
-        {
-            "id": "runtime-only",
-            "binary_latest": "0.0.0",
-            "runtime_revision": "2030.0101.1",
-            "binary_update": False,
-            "runtime_update": True,
-        },
-        {
-            "id": "runtime-then-binary",
-            "binary_latest": "99.99.99",
-            "runtime_revision": "2030.0101.1",
-            "binary_update": True,
-            "runtime_update": True,
-        },
-    ],
-    ids=lambda case: case["id"],
+    ("scenario", "binary", "runtime"),
+    [("binary-only", True, False), ("runtime-only", False, True), ("both", True, True)],
 )
 def test_staged_update_state_matrix_keeps_cli_tracks_separated(
-    tmp_path: Path,
-    installed_layout,
-    case: dict,
+    tmp_path: Path, update_preview_url: str | None, scenario: str, binary: bool, runtime: bool
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2026.0627.8")
-
-    health = {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": case["binary_latest"],
-                "current": "0.0.0",
-                "files": [],
-            },
-            "assets": {
-                "latest": case["runtime_revision"],
-                "current": "2026.0627.8",
-            },
-            "images": {
-                "latest": None,
-                "state": "not_published",
-            },
-        },
-    }
-
-    fresh_capsem = _fresh_capsem_binary()
-    source_capsem = fresh_capsem if fresh_capsem is not None else installed_layout / "capsem"
-    capsem = _copy_user_dir_capsem(source_capsem, capsem_home)
-
-    with _serve_release(health, {}) as (_, health_url):
-        _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--check"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
-            },
-        )
-
-    assert result.returncode == 0, (
-        f"capsem update --check failed\nstdout={result.stdout}\nstderr={result.stderr}"
-    )
-
-    cache = json.loads((capsem_home / "assets" / "manifest-metadata.json").read_text(encoding="utf-8"))
-    assert cache["update_available"] is case["binary_update"]
-    assert cache["assets_update_available"] is case["runtime_update"]
-    assert cache["images_update_available"] is case["runtime_update"]
-    if case["binary_update"]:
-        assert "Binary update available" in result.stdout
-    else:
-        assert "Capsem binary is current" in result.stdout
-        assert "Binary update available" not in result.stdout
-    if case["runtime_update"]:
-        assert "VM asset update available" in result.stdout
-        assert "VM image update available" in result.stdout
-    else:
-        assert "VM asset update available" not in result.stdout
-        assert "VM image update available" not in result.stdout
+    capsem = _copy_user_dir_capsem(_fresh_capsem_binary(), capsem_home)
+    _write_installed_asset_manifest(capsem_home, INSTALLED_RUNTIME)
+    with published_update(scenario, update_preview_url) as (base, documents, _):
+        url = f"{base}{MANIFEST}"
+        _write_manifest_metadata(capsem_home, url)
+        result = _run_published_update(capsem, capsem_home, "--check")
+        assert result.returncode == 0, result.stderr
+        cache = _checked_publisher_manifest(capsem_home, url, documents[MANIFEST])
+        assert cache["update_available"] is binary
+        assert cache["assets_update_available"] is runtime
+        assert cache["images_update_available"] is runtime
+        assert cache["current_assets"] == INSTALLED_RUNTIME
+        assert cache["latest_assets"] == (CANDIDATE_RUNTIME if runtime else INSTALLED_RUNTIME)
+        assert ("Binary update available" in result.stdout) is binary
+        assert ("Capsem binary is current" in result.stdout) is not binary
+        assert ("VM asset update available" in result.stdout) is runtime
+        assert "VM asset state unknown" not in result.stdout
+        if runtime:
+            assert f"VM asset update available: {INSTALLED_RUNTIME} -> {CANDIDATE_RUNTIME}." in result.stdout
+            assert f"VM image update available: {cache['latest_images']}." in result.stdout
+        else:
+            assert "VM image update available" not in result.stdout
 
 
 def test_macos_update_yes_applies_verified_pkg_with_package_manager(
-    tmp_path: Path,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2030.0101.1")
-    fresh_capsem = _fresh_capsem_binary()
-    assert fresh_capsem is not None
-    capsem = _copy_layout_capsem(fresh_capsem, tmp_path, "macos_pkg")
+    _write_installed_asset_manifest(capsem_home, CANDIDATE_RUNTIME, synthetic=True)
+    capsem = _copy_layout_capsem(_fresh_capsem_binary(), tmp_path, "macos_pkg")
     fake_bin = tmp_path / "fake-bin"
     sudo_log = tmp_path / "sudo.log"
     _write_fake_sudo(fake_bin, sudo_log)
-    installer_name = "Capsem-99.99.99.pkg"
-    payload = b"verified macos package payload"
+    installer_name = f"Capsem-{CANDIDATE_BINARY}-arm64.pkg"
+    payload = MACOS_PAYLOAD
 
-    with _serve_release(
-        lambda base_url: _binary_update_health(base_url, installer_name, payload),
-        {f"/{installer_name}": payload},
-    ) as (_, health_url):
+    with published_update("package-install", update_preview_url) as (base, _, _):
+        health_url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--yes"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
+        result = _run_published_update(
+            capsem, capsem_home, "--yes",
+            extra_env={
                 "CAPSEM_FAKE_SUDO_LOG": str(sudo_log),
                 "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
             },
@@ -1149,33 +449,23 @@ def test_macos_update_yes_applies_verified_pkg_with_package_manager(
 
 
 def test_linux_update_yes_applies_verified_deb_with_package_manager(
-    tmp_path: Path,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2030.0101.1")
-    fresh_capsem = _fresh_capsem_binary()
-    assert fresh_capsem is not None
-    capsem = _copy_layout_capsem(fresh_capsem, tmp_path, "linux_deb")
+    _write_installed_asset_manifest(capsem_home, CANDIDATE_RUNTIME, synthetic=True)
+    capsem = _copy_layout_capsem(_fresh_capsem_binary(), tmp_path, "linux_deb")
     fake_bin = tmp_path / "fake-bin"
     sudo_log = tmp_path / "sudo.log"
     _write_fake_sudo(fake_bin, sudo_log)
-    installer_name = f"Capsem_99.99.99_{_deb_arch()}.deb"
-    payload = b"verified linux package payload"
+    installer_name = f"Capsem_{CANDIDATE_BINARY}_{_deb_arch()}.deb"
+    payload = LINUX_PAYLOAD
 
-    with _serve_release(
-        lambda base_url: _binary_update_health(base_url, installer_name, payload),
-        {f"/{installer_name}": payload},
-    ) as (_, health_url):
+    with published_update("package-install", update_preview_url) as (base, _, _):
+        health_url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--yes"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
+        result = _run_published_update(
+            capsem, capsem_home, "--yes",
+            extra_env={
                 "CAPSEM_FAKE_SUDO_LOG": str(sudo_log),
                 "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
             },
@@ -1222,53 +512,23 @@ def test_linux_update_yes_applies_verified_deb_with_package_manager(
 
 
 def test_linux_update_yes_records_failed_installer_verification(
-    tmp_path: Path,
+    tmp_path: Path, update_preview_url: str | None
 ) -> None:
     capsem_home = tmp_path / ".capsem"
-    _write_installed_asset_manifest(capsem_home, "2030.0101.1")
-    fresh_capsem = _fresh_capsem_binary()
-    assert fresh_capsem is not None
-    capsem = _copy_layout_capsem(fresh_capsem, tmp_path, "linux_deb")
+    _write_installed_asset_manifest(capsem_home, CANDIDATE_RUNTIME, synthetic=True)
+    capsem = _copy_layout_capsem(_fresh_capsem_binary(), tmp_path, "linux_deb")
     fake_bin = tmp_path / "fake-bin"
     sudo_log = tmp_path / "sudo.log"
     _write_fake_sudo(fake_bin, sudo_log)
-    installer_name = f"Capsem_99.99.99_{_deb_arch()}.deb"
-    declared_payload = b"declared linux package payload"
-    served_payload = b"corrupt linux package payload"
-    health = {
-        "schema": "capsem.assets_channel.health.v1",
-        "updates": {
-            "binary": {
-                "latest": "99.99.99",
-                "current": "0.0.0",
-                "files": [
-                    {
-                        "name": installer_name,
-                        "url": f"/{installer_name}",
-                        "sha256": hashlib.sha256(declared_payload).hexdigest(),
-                        "blake3": blake3(declared_payload).hexdigest(),
-                        "size": len(declared_payload),
-                    }
-                ],
-            },
-            "assets": {
-                "latest": "2030.0101.1",
-                "current": "2030.0101.1",
-            },
-        },
-    }
+    installer_name = f"Capsem_{CANDIDATE_BINARY}_{_deb_arch()}.deb"
+    declared_payload = DECLARED_LINUX_PAYLOAD
 
-    with _serve_release(health, {f"/{installer_name}": served_payload}) as (_, health_url):
+    with published_update("package-rejection", update_preview_url) as (base, _, _):
+        health_url = f"{base}{MANIFEST}"
         _write_manifest_metadata(capsem_home, health_url)
-        result = subprocess.run(
-            [str(capsem), "update", "--yes"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={
-                **os.environ,
-                "CAPSEM_HOME": str(capsem_home),
-                "CAPSEM_RUN_DIR": str(capsem_home / "run"),
+        result = _run_published_update(
+            capsem, capsem_home, "--yes",
+            extra_env={
                 "CAPSEM_FAKE_SUDO_LOG": str(sudo_log),
                 "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
             },

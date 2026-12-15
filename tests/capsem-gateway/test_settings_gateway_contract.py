@@ -1,6 +1,6 @@
 """Settings-scope UI route contract through the real HTTP gateway.
 
-The asset, plugin and MCP pages talk to capsem-service through
+The asset and plugin pages talk to capsem-service through
 capsem-gateway, not directly over the service UDS. These tests keep that
 boundary honest: a service route that is not explicitly forwarded by the
 gateway is a user-visible 404.
@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 
 import pytest
-from helpers.gateway import GatewayInstance, TcpHttpClient
+from helpers.gateway import TcpHttpClient
+from helpers.route_matrix import RETIRED_GLOBAL_MCP_ROUTES
 from helpers.service import ServiceInstance
+from helpers.service_gateway import ServiceGateway
 
 pytestmark = [pytest.mark.gateway, pytest.mark.integration]
 
@@ -25,10 +27,10 @@ def _json_status(client: TcpHttpClient, path: str) -> tuple[int, object]:
 
 def test_settings_routes_are_forwarded_through_gateway() -> None:
     svc = ServiceInstance()
-    gw: GatewayInstance | None = None
+    gw: ServiceGateway | None = None
     try:
         svc.start()
-        gw = GatewayInstance(uds_path=svc.uds_path)
+        gw = ServiceGateway(svc)
         gw.start()
         client = TcpHttpClient(gw.base_url, gw.token)
 
@@ -42,8 +44,6 @@ def test_settings_routes_are_forwarded_through_gateway() -> None:
                 "grants",
                 "corp_constraints",
             },
-            "/mcp/info": {"server_count", "manual_server_count", "builtin_local_enabled"},
-            "/mcp/default/info": {"action", "source", "rule_id"},
         }
         for path, required_keys in route_expectations.items():
             status, payload = _json_status(client, path)
@@ -51,9 +51,9 @@ def test_settings_routes_are_forwarded_through_gateway() -> None:
             assert isinstance(payload, dict), (path, payload)
             assert required_keys <= payload.keys(), (path, payload.keys())
 
-        status, servers = _json_status(client, "/mcp/servers/list")
-        assert status == 200, servers
-        assert isinstance(servers, list)
+        for method, path in RETIRED_GLOBAL_MCP_ROUTES:
+            status, payload = client.call_json(method, path, None if method == "GET" else {})
+            assert status == 404, (method, path, status, payload)
 
         status, payload = client.call_json(
             "POST", "/plugins/credential_broker/credentials/reload", {}, timeout=30

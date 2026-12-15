@@ -84,7 +84,20 @@ async fn service(dir: &std::path::Path, admissions: Arc<AtomicUsize>) -> std::pa
                     StatusCode::UNAUTHORIZED
                 }
             }),
-        );
+        )
+        .layer(axum::middleware::from_fn(
+            |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                if request
+                    .headers()
+                    .get(http::header::AUTHORIZATION)
+                    .is_some_and(|value| value == BEARER.1)
+                {
+                    next.run(request).await
+                } else {
+                    StatusCode::UNAUTHORIZED.into_response()
+                }
+            },
+        ));
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     path
 }

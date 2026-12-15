@@ -10,9 +10,12 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+# Reuse the validated public delegated scope rather than translate or reparse it.
+capsem-api = { path = "../capsem-api" }
 capsem-mcp-transport = { path = "../capsem-mcp-transport" }
 capsem-crypto = { path = "../capsem-crypto", default-features = false, features = ["tls", "random", "secrets"] }
 anyhow = { workspace = true }
+base64.workspace = true
 thiserror = { workspace = true }
 tokio = { workspace = true }
 capsem-router = { path = "../capsem-router" }
@@ -28,7 +31,6 @@ capsem-logger = { path = "../capsem-logger" }
 capsem-telemetry = { path = "../capsem-telemetry" }
 libc = "0.2"
 toml = { workspace = true }
-humantime = { workspace = true }
 time = { workspace = true }
 rustls = { workspace = true }
 tokio-rustls = { workspace = true }
@@ -76,6 +78,7 @@ core-foundation-sys = "0.8"
 workspace = true
 
 [dev-dependencies]
+hyper-util = { workspace = true, features = ["service"] }
 vt100 = "0.16.2"
 sse-stream = { workspace = true }
 rusqlite = { workspace = true }

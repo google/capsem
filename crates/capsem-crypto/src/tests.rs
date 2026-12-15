@@ -28,6 +28,12 @@ fn random_tokens_keep_their_shape_and_fallible_entropy_contract() {
     assert_eq!(first.len(), 64);
     assert!(first.bytes().all(|byte| byte.is_ascii_alphanumeric()));
     assert_ne!(first, crate::random::alphanumeric(64));
+    let token = crate::random::hex_token().unwrap();
+    assert_eq!(token.len(), 64);
+    assert!(token
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+    assert_ne!(token, crate::random::hex_token().unwrap());
     let mut entropy = [0; 32];
     crate::random::fill(&mut entropy).unwrap();
     assert_ne!(entropy, [0; 32]);

@@ -30,12 +30,18 @@ fn proxy_app(uds_path: &str) -> Router {
         .route("/created", any(handle_proxy))
         .route("/custom", any(handle_proxy))
         .route("/vms/{id}/delete", any(handle_proxy))
+        .route("/vms/{id}/start", any(handle_proxy))
+        .route("/vms/{id}/resume", any(handle_proxy))
         .route("/echo", any(handle_proxy))
         .route("/empty", any(handle_proxy))
         .route("/err", any(handle_proxy))
         .route("/headers", any(handle_proxy))
         .route("/health", any(handle_proxy))
         .route("/images/pull", any(handle_proxy))
+        .route("/environments/create", any(handle_proxy))
+        .route("/environments/{id}/changes", any(handle_proxy))
+        .route("/environments/{id}/apply", any(handle_proxy))
+        .route("/environments/{id}/promote", any(handle_proxy))
         .route("/item", any(handle_proxy))
         .route("/vms/list", any(handle_proxy))
         .route("/ok", any(handle_proxy))
@@ -85,6 +91,9 @@ async fn status_of(app: Router, method: &str, uri: &str) -> StatusCode {
 
 #[tokio::test]
 async fn pending_proxy_poll_does_not_leave_request_span_entered() {
+    // Dispatcher callsite interests are process-global, just like the two
+    // router privacy captures that already share this ownership lock.
+    let _trace = crate::tests::HTTP_TRACE_LOCK.lock().await;
     use std::future::Future;
     use std::task::{Context, Waker};
 
@@ -418,7 +427,7 @@ async fn oversized_unsized_json_response_is_rejected() {
 }
 
 #[tokio::test]
-async fn preserves_client_headers_except_auth_and_host() {
+async fn preserves_credentials_for_service_validation_and_strips_identity_claims() {
     let mock = axum::Router::new().route(
         "/headers",
         axum::routing::get(|req: axum::extract::Request| async move {
@@ -426,11 +435,15 @@ async fn preserves_client_headers_except_auth_and_host() {
             let has_x_custom = req.headers().contains_key("x-custom");
             let has_auth = req.headers().contains_key("authorization");
             let has_host = req.headers().contains_key("host");
+            let has_actor = req.headers().contains_key("x-capsem-actor");
+            let has_gateway = req.headers().contains_key("x-capsem-gateway");
             axum::Json(serde_json::json!({
                 "has_accept": has_accept,
                 "has_x_custom": has_x_custom,
                 "has_auth": has_auth,
                 "has_host": has_host,
+                "has_actor": has_actor,
+                "has_gateway": has_gateway,
             }))
         }),
     );
@@ -444,6 +457,8 @@ async fn preserves_client_headers_except_auth_and_host() {
                 .header("accept", "application/json")
                 .header("x-custom", "should-be-preserved")
                 .header("authorization", "Bearer test-token")
+                .header("x-capsem-actor", "operator")
+                .header("x-capsem-gateway", "true")
                 .header("host", "example.com")
                 .body(Body::empty())
                 .unwrap(),
@@ -455,7 +470,9 @@ async fn preserves_client_headers_except_auth_and_host() {
 
     assert_eq!(json["has_accept"], true);
     assert_eq!(json["has_x_custom"], true);
-    assert_eq!(json["has_auth"], false);
+    assert_eq!(json["has_auth"], true);
+    assert_eq!(json["has_actor"], false);
+    assert_eq!(json["has_gateway"], false);
     assert_eq!(json["has_host"], false);
     h.abort();
 }
@@ -750,47 +767,61 @@ fn exec_deadline_covers_the_exec_timeout_ceiling() {
 }
 
 #[tokio::test]
-async fn image_pull_waits_for_download_and_verification_without_replaying() {
-    let received = Arc::new(tokio::sync::Notify::new());
-    let calls = Arc::new(AtomicUsize::new(0));
-    let handler_received = received.clone();
-    let handler_calls = calls.clone();
-    let upstream = Router::new().route(
+async fn image_backed_mutations_wait_for_download_and_verification_without_replaying() {
+    for image_path in [
         "/images/pull",
-        any(move || {
-            let received = handler_received.clone();
-            let calls = handler_calls.clone();
-            async move {
-                calls.fetch_add(1, Ordering::SeqCst);
-                received.notify_one();
-                tokio::time::sleep(Duration::from_secs(910)).await;
-                axum::Json(serde_json::json!({"image":"dev", "resolved":"verified-pin"}))
-            }
-        }),
-    );
-    let (path, server, _dir) = mock_uds(upstream).await;
-    let request = tokio::spawn(
-        proxy_app(&path).oneshot(
-            axum::http::Request::builder()
-                .method("POST")
-                .uri("/images/pull")
-                .body(Body::from(r#"{"image":"dev"}"#))
-                .unwrap(),
-        ),
-    );
-    received.notified().await;
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(910)).await;
-    tokio::time::resume();
-    let response = request.await.unwrap().unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-        serde_json::json!({"image":"dev", "resolved":"verified-pin"})
-    );
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(upstream_deadline("/images"), REQUEST_TIMEOUT);
-    assert_eq!(upstream_deadline("/images/pull/extra"), REQUEST_TIMEOUT);
-    server.abort();
+        "/environments/create",
+        "/environments/00000000-0000-4000-8000-000000000001/changes",
+        "/environments/00000000-0000-4000-8000-000000000001/apply",
+        "/environments/00000000-0000-4000-8000-000000000001/promote",
+    ] {
+        let received = Arc::new(tokio::sync::Notify::new());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let handler_received = received.clone();
+        let handler_calls = calls.clone();
+        let upstream = Router::new().route(
+            image_path,
+            any(move || {
+                let received = handler_received.clone();
+                let calls = handler_calls.clone();
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    received.notify_one();
+                    tokio::time::sleep(Duration::from_secs(910)).await;
+                    axum::Json(serde_json::json!({"image":"dev", "resolved":"verified-pin"}))
+                }
+            }),
+        );
+        let (path, server, _dir) = mock_uds(upstream).await;
+        let request = tokio::spawn(
+            proxy_app(&path).oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(image_path)
+                    .body(Body::from(r#"{"image":"dev"}"#))
+                    .unwrap(),
+            ),
+        );
+        tokio::time::timeout(Duration::from_secs(5), received.notified())
+            .await
+            .unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(910)).await;
+        tokio::time::resume();
+        let response = request.await.unwrap().unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"image":"dev", "resolved":"verified-pin"})
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(upstream_deadline("/environments/known/info"), REQUEST_TIMEOUT);
+        assert_eq!(upstream_deadline("/environments/known/changes/extra"), REQUEST_TIMEOUT);
+        assert_eq!(upstream_deadline("/images"), REQUEST_TIMEOUT);
+        assert_eq!(upstream_deadline("/images/pull/extra"), REQUEST_TIMEOUT);
+        server.abort();
+    }
 }
+
+mod readiness;

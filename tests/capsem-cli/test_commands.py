@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from helpers.constants import BIN_DIR, DEFAULT_CPUS, DEFAULT_RAM_MB
-from helpers.service import wait_exec_ready
+from helpers.service import vm_route_id, wait_exec_ready
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 #: Where this lane's binaries are, built or pulled. A release qualifies from
@@ -29,10 +29,8 @@ def run_cli(*args, uds_path=None, timeout=60, env=None):
 pytestmark = pytest.mark.integration
 
 
-def _provision_vm(uds_path, name, persistent=False):
-    """Provision a VM via the service API (non-blocking, for test setup)."""
-    from helpers.uds_client import UdsHttpClient
-    client = UdsHttpClient(uds_path)
+def _provision_vm(client, name, persistent=False):
+    """Provision a VM through the authenticated gateway for test setup."""
     body = {
         "name": name,
         "ram_mb": DEFAULT_RAM_MB,
@@ -45,15 +43,13 @@ def _provision_vm(uds_path, name, persistent=False):
     return response
 
 
-def test_provision_vm_surfaces_api_error(monkeypatch, tmp_path):
+def test_provision_vm_surfaces_api_error():
     class RefusingClient:
         def post(self, _path, _body):
             return {"error": "VM assets are not ready: missing initrd.img"}
 
-    monkeypatch.setattr("helpers.uds_client.UdsHttpClient", lambda _path: RefusingClient())
-
     with pytest.raises(AssertionError, match=r"VM assets are not ready: missing initrd\.img"):
-        _provision_vm(tmp_path / "service.sock", "refused-vm")
+        _provision_vm(RefusingClient(), "refused-vm")
 
 
 class TestRun:
@@ -72,9 +68,9 @@ class TestList:
         _stdout, stderr, rc = run_cli("list", uds_path=uds_path)
         assert rc == 0, f"list failed: {stderr}"
 
-    def test_list_shows_created_vm(self, uds_path):
+    def test_list_shows_created_vm(self, uds_path, gateway_client):
         name = f"lsi-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        _provision_vm(gateway_client, name)
         try:
             stdout, _, rc = run_cli("list", uds_path=uds_path)
             assert rc == 0
@@ -85,13 +81,11 @@ class TestList:
 
 class TestExec:
 
-    def test_exec_echo(self, uds_path):
+    def test_exec_echo(self, uds_path, gateway_client):
         name = f"ex1-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        vm = _provision_vm(gateway_client, name)
         try:
-            from helpers.uds_client import UdsHttpClient
-            client = UdsHttpClient(uds_path)
-            assert wait_exec_ready(client, name), f"VM {name} never exec-ready"
+            assert wait_exec_ready(gateway_client, vm["id"]), f"VM {name} never exec-ready"
 
             stdout, stderr, rc = run_cli("exec", name, "echo cli-works", uds_path=uds_path)
             assert rc == 0, f"exec failed: {stderr}"
@@ -99,13 +93,11 @@ class TestExec:
         finally:
             run_cli("delete", name, uds_path=uds_path)
 
-    def test_exec_nonzero_exit(self, uds_path):
+    def test_exec_nonzero_exit(self, uds_path, gateway_client):
         name = f"ex1-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        vm = _provision_vm(gateway_client, name)
         try:
-            from helpers.uds_client import UdsHttpClient
-            client = UdsHttpClient(uds_path)
-            assert wait_exec_ready(client, name)
+            assert wait_exec_ready(gateway_client, vm["id"])
 
             _, _, rc = run_cli("exec", name, "exit 42", uds_path=uds_path)
             assert rc == 42
@@ -115,9 +107,9 @@ class TestExec:
 
 class TestInfo:
 
-    def test_info_json(self, uds_path):
+    def test_info_json(self, uds_path, gateway_client):
         name = f"ex1-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        _provision_vm(gateway_client, name)
         try:
             stdout, stderr, rc = run_cli("info", name, uds_path=uds_path)
             assert rc == 0, f"info failed: {stderr}"
@@ -128,9 +120,9 @@ class TestInfo:
 
 class TestDelete:
 
-    def test_delete(self, uds_path):
+    def test_delete(self, uds_path, gateway_client):
         name = f"ex1-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        _provision_vm(gateway_client, name)
         _stdout, stderr, rc = run_cli("delete", name, uds_path=uds_path)
         assert rc == 0, f"delete failed: {stderr}"
         # Verify gone from list
@@ -144,19 +136,19 @@ class TestDelete:
 
 class TestAliases:
 
-    def test_rm_alias(self, uds_path):
+    def test_rm_alias(self, uds_path, gateway_client):
         """capsem rm <id> deletes a VM (alias for delete)."""
         name = f"rmal-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        _provision_vm(gateway_client, name)
         _stdout, stderr, rc = run_cli("rm", name, uds_path=uds_path)
         assert rc == 0, f"rm alias failed: {stderr}"
         list_out, _, _ = run_cli("list", uds_path=uds_path)
         assert name not in list_out
 
-    def test_ls_alias(self, uds_path):
+    def test_ls_alias(self, uds_path, gateway_client):
         """capsem ls returns same data as capsem list."""
         name = f"lsal-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        _provision_vm(gateway_client, name)
         try:
             list_out, _, list_rc = run_cli("list", uds_path=uds_path)
             ls_out, _, ls_rc = run_cli("ls", uds_path=uds_path)
@@ -170,18 +162,18 @@ class TestAliases:
 
 class TestPurge:
 
-    def test_purge_via_cli(self, uds_path):
+    def test_purge_via_cli(self, uds_path, gateway_client):
         """capsem purge kills temporary VMs."""
         name = f"prg-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        _provision_vm(gateway_client, name)
         stdout, stderr, rc = run_cli("purge", uds_path=uds_path)
         assert rc == 0, f"purge failed: {stderr}"
         assert "Purged" in stdout or "purged" in stdout.lower()
 
-    def test_purge_all_requires_confirmation(self, uds_path):
+    def test_purge_all_requires_confirmation(self, uds_path, gateway_client):
         """capsem purge --all must prompt and abort on 'n'."""
         name = f"prc-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name, persistent=True)
+        vm = _provision_vm(gateway_client, name, persistent=True)
         # Pipe "n" to stdin -- should abort without destroying
         cmd = [str(CLI_BINARY), "--uds-path", str(uds_path), "purge", "--all"]
         result = subprocess.run(cmd, input="n\n", capture_output=True, text=True, timeout=30, check=False)
@@ -190,37 +182,31 @@ class TestPurge:
             f"purge --all should print 'Aborted' when user says no, got: {result.stdout}"
         )
         # VM should still exist
-        from helpers.uds_client import UdsHttpClient
-        client = UdsHttpClient(uds_path)
-        listing = client.get("/vms/list")
+        listing = gateway_client.get("/vms/list")
         names = [s.get("name") for s in listing["sandboxes"]]
         assert name in names, f"Persistent VM {name} was destroyed despite user saying 'n'"
-        # Cleanup must not silently poison the session-scoped service for the
-        # next test. The UDS helper returns JSON error bodies for HTTP 500s.
-        assert client.delete(f"/vms/{name}/delete") == {"success": True}
+        assert gateway_client.delete(f"/vms/{vm['id']}/delete") == {"success": True}
 
-    def test_purge_all_confirmed_destroys(self, uds_path):
+    def test_purge_all_confirmed_destroys(self, uds_path, gateway_client):
         """capsem purge --all with 'y' should destroy persistent VMs."""
         name = f"pry-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name, persistent=True)
+        _provision_vm(gateway_client, name, persistent=True)
         cmd = [str(CLI_BINARY), "--uds-path", str(uds_path), "purge", "--all"]
         result = subprocess.run(cmd, input="y\n", capture_output=True, text=True, timeout=30, check=False)
         assert result.returncode == 0, f"purge --all with 'y' failed: {result.stderr}"
         assert "Purged" in result.stdout
         # VM should be gone
-        from helpers.uds_client import UdsHttpClient
-        client = UdsHttpClient(uds_path)
-        listing = client.get("/vms/list")
+        listing = gateway_client.get("/vms/list")
         names = [s.get("name") for s in listing["sandboxes"]]
         assert name not in names, f"Persistent VM {name} survived purge --all with 'y'"
 
 
 class TestListQuiet:
 
-    def test_list_quiet(self, uds_path):
+    def test_list_quiet(self, uds_path, gateway_client):
         """capsem list -q prints only IDs, one per line."""
         name = f"lsq-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        _provision_vm(gateway_client, name)
         try:
             stdout, _, rc = run_cli("list", "-q", uds_path=uds_path)
             assert rc == 0
@@ -241,14 +227,12 @@ class TestListQuiet:
 
 class TestExecTimeout:
 
-    def test_exec_with_custom_timeout(self, uds_path):
+    def test_exec_with_custom_timeout(self, uds_path, gateway_client):
         """capsem exec --timeout passes timeout to service."""
         name = f"eto-{uuid.uuid4().hex[:4]}"
-        _provision_vm(uds_path, name)
+        vm = _provision_vm(gateway_client, name)
         try:
-            from helpers.uds_client import UdsHttpClient
-            client = UdsHttpClient(uds_path)
-            assert wait_exec_ready(client, name)
+            assert wait_exec_ready(gateway_client, vm["id"])
 
             stdout, stderr, rc = run_cli("exec", "--timeout", "60", name, "echo timeout-works", uds_path=uds_path)
             assert rc == 0, f"exec with timeout failed: {stderr}"
@@ -319,20 +303,16 @@ class TestUpdate:
 
 class TestEnv:
 
-    def test_create_with_env(self, uds_path):
+    def test_create_with_env(self, uds_path, gateway_client):
         """capsem create -e FOO=bar injects env into guest."""
         name = f"env-{uuid.uuid4().hex[:4]}"
-        # Use the service API directly to provision with env
-        from helpers.uds_client import UdsHttpClient
-        client = UdsHttpClient(uds_path)
-        resp = client.post("/vms/create", {
-            "name": name,
-            "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
-            "persistent": True, "env": {"CAPSEM_TEST_VAR": "hello_from_host"}
-        })
-        assert resp is not None, "provision with env failed"
+        _, stderr, rc = run_cli(
+            "create", "--name", name, "--ram", str(DEFAULT_RAM_MB // 1024),
+            "--cpu", str(DEFAULT_CPUS), "-e", "CAPSEM_TEST_VAR=hello_from_host", uds_path=uds_path,
+        )
+        assert rc == 0, f"provision with env failed: {stderr}"
         try:
-            assert wait_exec_ready(client, name)
+            assert wait_exec_ready(gateway_client, vm_route_id(gateway_client, name))
             stdout, stderr, rc = run_cli("exec", name, "echo $CAPSEM_TEST_VAR", uds_path=uds_path)
             assert rc == 0, f"exec failed: {stderr}"
             assert "hello_from_host" in stdout, f"env var not visible in guest: {stdout}"

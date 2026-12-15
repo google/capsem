@@ -1,4 +1,5 @@
 use super::*;
+mod environment_catalogs;
 mod inventory;
 mod progress;
 use std::collections::BTreeMap;
@@ -848,6 +849,47 @@ async fn catalog_is_fetched_verified_and_identified_by_manifest_digest() {
     let (again, _) = puller.fetch_catalog(&pinned, parent.path()).await.unwrap();
     assert_eq!(again, identity);
     assert_eq!(registry.blob_requests(), 1);
+}
+
+#[tokio::test]
+async fn catalog_software_version_config_is_verified_and_applied_to_its_exact_image() {
+    let registry = catalog_registry(CATALOG_MEDIA_TYPE, CATALOG_DOCUMENT.as_bytes().to_vec(), None).await;
+    let reference =
+        "ghcr.io/google/capsem/codex@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let config = serde_json::to_vec(&json!({"schema_version":1,"versions":{(reference):"1.4.2"}})).unwrap();
+    let config_digest = digest(&config);
+    let manifest_digest = {
+        let mut blobs = registry.blobs.lock().unwrap();
+        let mut manifest: Value = serde_json::from_slice(&blobs["/v2/team/image/manifests/stable"]).unwrap();
+        manifest["config"] = descriptor("application/vnd.capsem.image-versions.v1+json", &config);
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let manifest_digest = digest(&bytes);
+        blobs.insert("/v2/team/image/manifests/stable".into(), bytes);
+        blobs.insert(format!("/v2/team/image/blobs/{config_digest}"), config);
+        drop(blobs);
+        manifest_digest
+    };
+    let parent = tempfile::tempdir().unwrap();
+    let (identity, catalog) = registry
+        .puller()
+        .fetch_catalog(&registry.catalog(), parent.path())
+        .await
+        .unwrap();
+    assert_eq!(identity.as_str(), manifest_digest);
+    let selected = &catalog.entry("codex").unwrap().versions()[0];
+    assert_eq!(selected.image().to_string(), reference);
+    assert_eq!(selected.software_version(), Some("1.4.2"));
+    assert_eq!(registry.blob_requests(), 2);
+    registry.blobs.lock().unwrap().insert(
+        format!("/v2/team/image/blobs/{config_digest}"),
+        serde_json::to_vec(&json!({"schema_version":1,"versions":{(reference):"9.9.9"}})).unwrap(),
+    );
+    let error = registry
+        .puller()
+        .fetch_catalog(&registry.catalog(), parent.path())
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").to_lowercase().contains("digest"), "{error:#}");
 }
 
 #[tokio::test]

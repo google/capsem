@@ -48,22 +48,32 @@ class TestCrossTableForeignKeys:
         ).fetchall()
         assert rows == []
 
-    def test_all_tables_have_one_integer_primary_key(self, exhaust_db):
-        """Every session.db row is addressed by one INTEGER PRIMARY KEY.
-
-        Event tables call it `id`; a table keyed by what it stores names it
-        for that (`body_blocks.block_offset`, `archive_state.singleton`).
-        """
+    def test_session_tables_have_expected_primary_keys(self, exhaust_db):
+        """Event rows use integer keys and environment relationships use their identities."""
+        environment_keys = {
+            "environment_request_invalidations": ("request_id",),
+            "environment_revision_references": ("owner_kind", "owner_id", "owner_generation"),
+            "environment_revision_purges": ("purge_id", "revision_id"),
+            "environment_request_purges": ("purge_id", "request_id"),
+            "environment_catalog_revocations": ("catalog_kind", "source_repository", "entry_id", "version"),
+        }
         tables = [
             r[0] for r in exhaust_db.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
+                "SELECT name FROM sqlite_master WHERE type='table' AND name!='sqlite_sequence'"
             ).fetchall()
         ]
+        assert environment_keys.keys() <= set(tables)
         for table in tables:
-            if table == "sqlite_sequence":
+            key = [
+                (name, column_type.upper())
+                for name, column_type in exhaust_db.execute(
+                    "SELECT name,type FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
+                    (table,),
+                )
+            ]
+            if table in environment_keys:
+                assert key == [(name, "TEXT") for name in environment_keys[table]], (table, key)
                 continue
-            info = exhaust_db.execute(f"PRAGMA table_info({table})").fetchall()
-            key = [(r[1], r[2].upper()) for r in info if r[5]]
             assert len(key) == 1 and key[0][1] == "INTEGER", (
-                f"Table {table} is not keyed by one INTEGER PRIMARY KEY: {key}"
+                f"Table {table} must have one integer primary key: {key}"
             )

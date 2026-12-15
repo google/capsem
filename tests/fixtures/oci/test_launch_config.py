@@ -123,7 +123,7 @@ def test_default_command_user_and_workdir_survive_hardening(launcher):
     assert set(config["hooks"]) == {"prestart", "poststart"}
     hooks = config["hooks"]["prestart"]
     assert len(hooks) == 1 and hooks[0]["path"] == "/usr/bin/python3"
-    assert hooks[0]["args"] == ["/usr/bin/python3", str(SOURCE), "--network-ready"]
+    assert hooks[0]["args"] == ["/usr/bin/python3", "-I", str(SOURCE), "--network-ready"]
     assert hooks[0]["timeout"] == 5
     assert {ns["type"] for ns in config["linux"]["namespaces"]} == {
         "user",
@@ -154,7 +154,7 @@ def test_the_workload_is_marked_running_by_runc_once_it_started(launcher, tmp_pa
     assert config["hooks"]["poststart"] == [
         {
             "path": "/usr/bin/python3",
-            "args": ["/usr/bin/python3", str(SOURCE), "--started"],
+            "args": ["/usr/bin/python3", "-I", str(SOURCE), "--started"],
             "env": ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
             "timeout": 5,
         }
@@ -198,13 +198,17 @@ def test_container_trusts_capsem_ca_and_resolves_through_the_gateway(launcher):
     }
     # Only these VM files ever enter a container, and only read-only; the
     # image's own volumes are its state (test_image_volumes_live_on_...).
-    assert set(binds) == {"/etc/resolv.conf", "/etc/hosts", launcher.CA_BUNDLE, "/usr/local/bin/xdg-open", "/run/capsem-browser"}
+    assert set(binds) == {
+        "/etc/resolv.conf", "/etc/hosts", launcher.CA_BUNDLE,
+        "/usr/local/bin/xdg-open", "/usr/local/bin/capsem-credential-login", "/run/capsem-browser",
+    }
     assert binds["/etc/hosts"]["source"] == str(launcher.RUNTIME / "hosts")
     assert binds[launcher.CA_BUNDLE]["source"] == launcher.CA_BUNDLE
     assert binds["/etc/resolv.conf"]["source"] == str(launcher.RUNTIME / "resolv.conf")
+    assert binds["/usr/local/bin/capsem-credential-login"]["source"] == "/run/capsem-sysutil"
     for mount in binds.values():
         assert {"bind", "ro", "nosuid", "nodev"} <= set(mount["options"])
-        if mount["destination"] != "/usr/local/bin/xdg-open":
+        if mount["destination"] not in {"/usr/local/bin/xdg-open", "/usr/local/bin/capsem-credential-login"}:
             assert "noexec" in mount["options"]
     env = dict(entry.split("=", 1) for entry in config["process"]["env"])
     assert env["SSL_CERT_FILE"] == launcher.CA_BUNDLE
@@ -753,10 +757,13 @@ def test_run_selects_its_root_and_releases_overlay_before_published_lower(
     monkeypatch.setattr(launcher, "VOLUMES", tmp_path / "volumes")
     stage = tmp_path / "stage"
     stage.mkdir()
+    share = tmp_path / "share"
+    share.mkdir()
+    monkeypatch.setattr(launcher, "IMAGE_SHARE", share)
     options = {**SECURITY, "manifest": "sha256:" + "a" * 64, "args": [], "env": {}}
     if published:
         options["rootfs"] = {"digest": "sha256:" + "b" * 64, "size": 123}
-    (stage / "options.json").write_text(json.dumps(options))
+    (share / "options.json").write_text(json.dumps(options))
     events = []
 
     def result():

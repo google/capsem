@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 pub mod builtin_ledger;
+pub mod json_rpc_wire;
 
 pub use crate::mcp::{McpAuthConfig, McpAuthKind};
 use serde::{Deserialize, Serialize};
@@ -19,9 +20,20 @@ pub const BUILTIN_SERVER_NAME: &str = "local";
 /// Namespace separator for MCP tool/prompt/resource names.
 pub const NS_SEP: &str = "__";
 
+/// Admit external MCP correlation metadata before dispatch. The string bound
+/// reserves room for an escaped error response; it never sizes tool content.
+pub fn is_valid_mcp_request_id(id: &serde_json::Value) -> bool {
+    match id {
+        serde_json::Value::String(value) => value.len() <= crate::MCP_REQUEST_ID_MAX_BYTES,
+        serde_json::Value::Number(value) => value.is_i64() || value.is_u64(),
+        _ => false,
+    }
+}
+
 /// A host-side MCP server definition (from user config or auto-detected).
 ///
 /// Transport is determined by which fields are set:
+/// - `sandbox_slot` is Some => stdio through the VM owner's spawn capability
 /// - `command` is Some => stdio transport (spawn subprocess)
 /// - `url` is non-empty => HTTP transport
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +45,9 @@ pub struct McpServerDef {
     /// Binary path for stdio-transport servers (None for HTTP servers).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// Slot in the VM owner's boot snapshot. No executable or arguments cross the worker wire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox_slot: Option<u32>,
     /// Command-line arguments for stdio-transport servers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
@@ -69,7 +84,7 @@ pub struct McpServerDef {
 impl McpServerDef {
     /// True if this server uses stdio transport (subprocess).
     pub fn is_stdio(&self) -> bool {
-        self.command.is_some()
+        self.command.is_some() || self.sandbox_slot.is_some()
     }
 }
 

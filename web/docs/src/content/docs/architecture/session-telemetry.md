@@ -21,7 +21,8 @@ generation-bound channels with role-specific operations. See
 The trusted service separately keeps durable producer checkpoints under
 `~/.capsem/ledger-commitments/`; the ledger worker cannot open or change them.
 
-The session ledger has no migrations. A ledger written by an older build fails to open, by name, instead of being upgraded in place.
+The ledger writer validates the current schema and active body archive before
+opening a ledger. Incompatible schemas fail validation with a diagnostic.
 
 ## Session Identity
 

@@ -15,22 +15,25 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::mcp_contracts::{McpPromptDef, McpResourceDef, McpServerDef, McpToolDef};
+use crate::mcp_contracts::{McpPromptDef, McpResourceDef, McpToolDef};
 
 // ── Length-prefixed MessagePack framing ────────────────────────────
 //
 // Wire format: [4 bytes big-endian payload length] [N bytes msgpack]
-// Max frame size: 16 MB.
-
-const MAX_FRAME_SIZE: u32 = 16 * 1024 * 1024;
+// This binary control envelope is larger than the usable external JSON-RPC
+// payload: short JSON floating-point values can expand into nine-byte binary
+// values, and typed discovery records include routing metadata. Preserve the
+// existing 16 MiB allowance for a 1 MiB payload, deriving both from one owner.
+pub const MAX_FRAME_SIZE: u32 = (crate::MCP_PAYLOAD_MAX_BYTES * 16) as u32;
 
 /// A frame refused before any bytes are written, so the stream stays aligned.
+/// The length is a lower bound: encoding stops at the first excessive write.
 #[derive(Debug)]
 pub struct AggregatorFrameTooLarge(pub usize);
 
 impl std::fmt::Display for AggregatorFrameTooLarge {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "frame too large: {} bytes (max {MAX_FRAME_SIZE})", self.0)
+        write!(f, "frame too large: at least {} bytes (max {MAX_FRAME_SIZE})", self.0)
     }
 }
 
@@ -42,16 +45,16 @@ where
     W: AsyncWriteExt + Unpin,
     T: Serialize,
 {
-    let payload = rmp_serde::to_vec_named(msg).context("msgpack serialize")?;
-    if payload.len() > MAX_FRAME_SIZE as usize {
-        return Err(AggregatorFrameTooLarge(payload.len()).into());
-    }
-    let len = payload.len() as u32;
-    writer
-        .write_all(&len.to_be_bytes())
-        .await
-        .context("write frame length")?;
-    writer.write_all(&payload).await.context("write frame payload")?;
+    // Reuse the shared final-frame writer: stop traversal/allocation at the
+    // transport ceiling, with no sizing pass or payload-to-frame copy.
+    let frame = crate::framing::encode_frame(msg, MAX_FRAME_SIZE).map_err(|error| {
+        if crate::framing::is_frame_too_large(&error) {
+            anyhow::Error::new(AggregatorFrameTooLarge(MAX_FRAME_SIZE as usize + 1))
+        } else {
+            anyhow::Error::new(error).context("msgpack serialize")
+        }
+    })?;
+    writer.write_all(&frame).await.context("write frame")?;
     writer.flush().await.context("flush frame")?;
     Ok(())
 }
@@ -146,12 +149,12 @@ pub enum AggregatorMethod {
         timeout_ms: Option<u64>,
     },
 
-    /// Disconnect from all servers, reload definitions, and reconnect.
-    #[serde(rename = "refresh")]
-    Refresh {
-        /// New server definitions to use (replaces the current set).
-        servers: Vec<McpServerDef>,
-    },
+    /// Refresh discovery of one enabled server from the applied definition set.
+    #[serde(rename = "refresh_server")]
+    RefreshServer { server_id: String },
+    /// Update only availability of the existing boot slots.
+    #[serde(rename = "sandbox_enabled")]
+    SandboxEnabled { enabled: Vec<bool> },
 
     /// Shut down all connections and exit.
     #[serde(rename = "shutdown")]
@@ -188,14 +191,26 @@ pub enum AggregatorResult {
     Prompts {
         prompts: Vec<McpPromptDef>,
     },
+    ServerRefresh {
+        outcome: McpServerRefreshOutcome,
+    },
     /// Result of a tool call, resource read, or prompt get.
     CallResult {
         result: serde_json::Value,
     },
-    /// Acknowledgement (refresh, shutdown).
+    /// Acknowledgement (sandbox enablement, shutdown).
     Ok {
         ok: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpServerRefreshOutcome {
+    Refreshed,
+    NotConfigured,
+    Disabled,
+    Failed,
 }
 
 /// Status of a single MCP server as reported by the aggregator.
@@ -361,12 +376,19 @@ impl AggregatorClient {
         }
     }
 
-    /// Refresh: disconnect from all servers and reconnect with new definitions.
-    pub async fn refresh(&self, servers: Vec<McpServerDef>) -> Result<()> {
-        match self.request(AggregatorMethod::Refresh { servers }).await? {
-            AggregatorResult::Ok { .. } => Ok(()),
+    pub async fn refresh_server(&self, server_id: String) -> Result<McpServerRefreshOutcome> {
+        match self.request(AggregatorMethod::RefreshServer { server_id }).await? {
+            AggregatorResult::ServerRefresh { outcome } => Ok(outcome),
             AggregatorResult::Error { error } => Err(anyhow::anyhow!(error)),
-            other => Err(anyhow::anyhow!("unexpected response: {:?}", other)),
+            other => Err(anyhow::anyhow!("unexpected response: {other:?}")),
+        }
+    }
+
+    pub async fn sandbox_enabled(&self, enabled: Vec<bool>) -> Result<()> {
+        match self.request(AggregatorMethod::SandboxEnabled { enabled }).await? {
+            AggregatorResult::Ok { ok: true } => Ok(()),
+            AggregatorResult::Error { error } => Err(anyhow::anyhow!(error)),
+            other => Err(anyhow::anyhow!("unexpected sandbox slot response: {other:?}")),
         }
     }
 

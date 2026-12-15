@@ -26,7 +26,7 @@ def test_native_candidate_output_is_one_literal_shell_argument(tmp_path, attack_
     import subprocess
     import sys
 
-    step = next(step for step in workflow_jobs(ROOT / ".github/workflows/ci.yaml")["test-install"]["steps"]
+    step = next(step for step in workflow_jobs(ROOT / ".github/workflows/ci.yaml")["test-native-images"]["steps"]
                 if step.get("name") == "Qualify exact native capsem-debug candidate")
     marker = tmp_path / "injected-command-ran"
     attack = (f'"; touch {shlex.quote(str(marker))}; #' if attack_kind == "quote"

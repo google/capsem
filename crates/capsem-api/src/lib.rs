@@ -1,7 +1,27 @@
 //! HTTP wire contracts shared by the gateway and service.
 //! No VM runtime, filesystem, or service dependencies belong here.
 
+mod agent_access;
 mod approvals;
+pub mod environments;
+pub use environments::{
+    CatalogSnapshot, EnvironmentApplyIntent, EnvironmentApplyPreviewRequest, EnvironmentApplyPreviewResponse,
+    EnvironmentApplyRequest, EnvironmentApplyResponse, RuleCatalogDetailResponse, RuleCatalogListResponse,
+    SkillCatalogDetailResponse, SkillCatalogListResponse,
+};
+pub use environments::{
+    EnvironmentChangeIntent, EnvironmentChangeRequest, EnvironmentCreateRequest, EnvironmentCurrentResponse,
+    EnvironmentListResponse, EnvironmentMutationResponse, EnvironmentPluginListResponse, EnvironmentPromotionRequest,
+    EnvironmentReadinessResponse, EnvironmentRevisionDetailResponse, EnvironmentRevisionListResponse,
+    EnvironmentRuleListResponse, EnvironmentTomlValidationRequest, EnvironmentTomlValidationResponse,
+};
+pub use environments::{
+    EnvironmentSkillDetailResponse, EnvironmentSkillListResponse, VmSkillDetailResponse, VmSkillListResponse,
+};
+pub use environments::{McpCatalogDetailResponse, McpCatalogListResponse};
+pub mod requests;
+pub use agent_access::*;
+pub use requests::{RequestDetailResponse, RequestListResponse, RequestResolveRequest};
 mod browser;
 pub use browser::*;
 mod credentials;
@@ -28,6 +48,8 @@ pub use images::*;
 mod cost;
 pub use cost::*;
 mod lifecycle;
+mod lifecycle_readiness;
+pub use lifecycle_readiness::*;
 mod managed_sessions;
 pub use managed_sessions::*;
 pub mod stream;

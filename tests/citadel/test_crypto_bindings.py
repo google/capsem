@@ -42,15 +42,22 @@ def node_provider(source: str) -> bool:
 
 def test_native_bindings_own_first_party_tooling_providers():
     paths = subprocess.run(
-        ["git", "ls-files", "--", "build_system", "images/ci", "sdk", "mcp", "web", "tests/helpers"],
+        [
+            "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
+            "build_system", "images/ci", "sdk", "mcp", "web", "tests/helpers",
+        ],
         cwd=ROOT,
         check=True,
         text=True,
         capture_output=True,
-    ).stdout.splitlines()
+    ).stdout.rstrip("\0").split("\0")
     violations = []
     for name in paths:
         path = ROOT / name
+        # A focused gate can overlay working-tree additions and deletions onto
+        # the base revision while leaving that revision's Git index in place.
+        if not path.is_file():
+            continue
         if (
             path.suffix == ".py"
             and name.startswith(("build_system/", "images/ci/"))

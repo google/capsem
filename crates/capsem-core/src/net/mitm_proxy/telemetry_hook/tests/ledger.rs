@@ -45,7 +45,7 @@ async fn hook_keeps_query_values_out_of_the_network_ledger() {
 }
 
 #[tokio::test]
-async fn hook_writes_substitution_event_and_shared_credential_ref() {
+async fn hook_retains_redacted_header_evidence_without_a_substitution() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("session.db");
     let capsem_home = dir.path().join("capsem-home");
@@ -69,6 +69,7 @@ async fn hook_writes_substitution_event_and_shared_credential_ref() {
     let credential_ref = credential_reference("anthropic", raw);
     let mut req_ctx = anthropic_req_ctx();
     req_ctx.credential_ref = Some(credential_ref.clone());
+    req_ctx.request_headers = Some(format!("x-api-key: {raw}"));
     let observation = CredentialObservation {
         provider: CredentialProvider::Anthropic,
         raw_value: raw.to_string(),
@@ -87,34 +88,24 @@ async fn hook_writes_substitution_event_and_shared_credential_ref() {
     }
     complete_response(&hook, &mut state, &conn).await;
 
-    let seen = wait_for_db(&db, &db_path, |conn| {
-        let net_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM net_events WHERE credential_ref = ?1",
+    assert!(
+        wait_for_db(&db, &db_path, |conn| {
+            conn.query_row(
+                "SELECT request_headers FROM net_events WHERE credential_ref = ?1",
                 [&credential_ref],
-                |row| row.get(0),
+                |row| row.get::<_, String>(0),
             )
-            .unwrap();
-        let captured_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM substitution_events WHERE substitution_ref = ?1 AND outcome = 'captured'",
-                [&credential_ref],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let brokered_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM substitution_events WHERE substitution_ref = ?1 AND outcome = 'brokered'",
-                [&credential_ref],
-                |row| row.get(0),
-            )
-            .unwrap();
-        net_count == 1 && captured_count == 1 && brokered_count == 1
-    })
-    .await;
-
-    assert!(seen, "expected net and substitution rows with shared credential_ref");
+            .is_ok_and(|headers| headers.contains("x-api-key:") && !headers.contains(raw))
+        })
+        .await
+    );
     db.shutdown_blocking();
+    let ledger = rusqlite::Connection::open(&db_path).unwrap();
+    let substitutions: i64 = ledger
+        .query_row("SELECT COUNT(*) FROM substitution_events", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(substitutions, 0);
+    assert!(!test_store.exists());
     let db_bytes = std::fs::read(&db_path).unwrap();
     assert!(
         !String::from_utf8_lossy(&db_bytes).contains(raw),
@@ -123,7 +114,7 @@ async fn hook_writes_substitution_event_and_shared_credential_ref() {
 }
 
 #[tokio::test]
-async fn hook_does_not_repay_capture_ledger_for_repeated_identical_credential() {
+async fn hook_records_repeated_observations_without_registering_material() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("session.db");
     let capsem_home = dir.path().join("capsem-home");
@@ -167,60 +158,29 @@ async fn hook_does_not_repay_capture_ledger_for_repeated_identical_credential() 
         complete_response(&hook, &mut state, &conn).await;
     }
 
-    let seen = wait_for_db(&db, &db_path, |conn| {
-        let net_count: i64 = conn
-            .query_row(
+    assert!(
+        wait_for_db(&db, &db_path, |conn| {
+            conn.query_row(
                 "SELECT COUNT(*) FROM net_events WHERE credential_ref = ?1",
                 [&credential_ref],
-                |row| row.get(0),
+                |row| row.get::<_, i64>(0),
             )
-            .unwrap();
-        let captured_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM substitution_events WHERE substitution_ref = ?1 AND outcome = 'captured'",
-                [&credential_ref],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let brokered_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM substitution_events WHERE substitution_ref = ?1 AND outcome = 'brokered'",
-                [&credential_ref],
-                |row| row.get(0),
-            )
-            .unwrap();
-        net_count == 2 && captured_count == 1 && brokered_count == 1
-    })
-    .await;
-
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    let net_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM net_events WHERE credential_ref = ?1",
-            [&credential_ref],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let captured_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM substitution_events WHERE substitution_ref = ?1 AND outcome = 'captured'",
-            [&credential_ref],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let brokered_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM substitution_events WHERE substitution_ref = ?1 AND outcome = 'brokered'",
-            [&credential_ref],
-            |row| row.get(0),
-        )
-        .unwrap();
-
-    assert!(
-        seen,
-        "repeated request rows must keep credential_ref, but capture/broker ledger identity emits once; net={net_count} captured={captured_count} brokered={brokered_count}"
+            .unwrap()
+                == 2
+        })
+        .await
     );
     db.shutdown_blocking();
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let substitutions: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM substitution_events WHERE substitution_ref = ?1",
+            [&credential_ref],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(substitutions, 0);
+    assert!(!test_store.exists());
 }
 
 #[tokio::test]
@@ -423,7 +383,7 @@ async fn hook_writes_injected_substitution_event_for_broker_ref_replay() {
 }
 
 #[tokio::test]
-async fn hook_detects_response_body_token_exchange_and_redacts_preview() {
+async fn hook_redacts_observed_material_without_registering_it() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("session.db");
     let capsem_home = dir.path().join("capsem-home");
@@ -493,9 +453,10 @@ async fn hook_detects_response_body_token_exchange_and_redacts_preview() {
         assert!(credential_ref.starts_with("credential:blake3:"));
         assert!(preview.contains("credential:blake3:"));
         assert!(!preview.contains(raw));
-        outcomes == ["brokered", "captured"]
+        outcomes.is_empty()
     })
     .await;
 
-    assert!(seen, "expected token exchange response to be brokered and redacted");
+    assert!(seen, "expected observed material to be redacted without registration");
+    assert!(!test_store.exists());
 }

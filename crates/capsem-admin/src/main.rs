@@ -20,6 +20,7 @@ mod assets_channel_validation;
 mod channel_bootstrap;
 mod config_checks;
 mod image_build;
+mod manifest_command;
 mod manifest_generation;
 mod package_inspection;
 mod release_github;
@@ -56,7 +57,7 @@ enum Commands {
     Settings(SettingsCommand),
     Enforcement(RuleFileCommand),
     Detection(RuleFileCommand),
-    Manifest(ManifestCommand),
+    Manifest(manifest_command::ManifestCommand),
     Assets(AssetsCommand),
     Image(ImageCommand),
 }
@@ -81,20 +82,6 @@ struct RuleFileCommand {
 #[derive(Debug, Subcommand)]
 enum RuleFileSubcommand {
     Validate(RuleFileArgs),
-}
-
-#[derive(Debug, Parser)]
-struct ManifestCommand {
-    #[command(subcommand)]
-    command: ManifestSubcommand,
-}
-
-#[derive(Debug, Subcommand)]
-enum ManifestSubcommand {
-    Check(ManifestCheckArgs),
-    Generate(ManifestGenerateArgs),
-    /// Author a corporation-owned manifest from official packages and an owned runtime.
-    Corporate(ManifestCorporateArgs),
 }
 
 #[derive(Debug, Parser)]
@@ -217,15 +204,6 @@ struct RuleFileArgs {
     #[arg(long, value_enum, default_value_t = RuleFileSourceArg::User)]
     source: RuleFileSourceArg,
     /// Emit a machine-readable validation report.
-    #[arg(long)]
-    json: bool,
-}
-
-#[derive(Debug, Parser)]
-struct ManifestCheckArgs {
-    /// Manifest JSON file to validate.
-    path: PathBuf,
-    /// Emit a machine-readable manifest report.
     #[arg(long)]
     json: bool,
 }
@@ -896,11 +874,7 @@ fn main() -> Result<()> {
         Commands::Detection(command) => match command.command {
             RuleFileSubcommand::Validate(args) => validate_rule_file_command("detection", args),
         },
-        Commands::Manifest(command) => match command.command {
-            ManifestSubcommand::Check(args) => manifest_check_command(args),
-            ManifestSubcommand::Generate(args) => manifest_generate_command(args),
-            ManifestSubcommand::Corporate(args) => corporate_manifest_command(args),
-        },
+        Commands::Manifest(command) => command.run(),
         Commands::Assets(command) => match command.command {
             AssetsSubcommand::Channel(command) => match command.command {
                 AssetsChannelSubcommand::Build(args) => assets_channel_build_command(args),
@@ -1445,21 +1419,6 @@ fn validate_rule_file_command(kind: &'static str, args: RuleFileArgs) -> Result<
             "valid: {kind} {} ({} compiled rules)",
             args.path.display(),
             report.compiled_rules
-        );
-    }
-    Ok(())
-}
-
-fn manifest_check_command(args: ManifestCheckArgs) -> Result<()> {
-    let manifest = load_manifest(&args.path)?;
-    let report = manifest_report(&args.path, &manifest, None, None)?;
-    if args.json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-    } else {
-        println!(
-            "valid: manifest {} ({} asset releases)",
-            args.path.display(),
-            report.releases
         );
     }
     Ok(())

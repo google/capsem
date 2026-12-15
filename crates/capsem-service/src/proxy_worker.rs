@@ -32,10 +32,8 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(2);
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg(all(test, not(feature = "native-acceptance")))]
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(2);
-#[cfg(any(not(test), feature = "native-acceptance"))]
+// Reaping a real child includes scheduler and process-exit latency even in tests.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
-#[cfg(all(test, not(feature = "native-acceptance")))]
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(200);
 const COMMAND_QUEUE_CAPACITY: usize = 16;
 
 type ControlSender = DescriptorSender<PROXY_CONTROL_FRAME_SIZE, PROXY_CONTROL_MAX_FDS>;
@@ -802,9 +800,18 @@ impl ServiceState {
         Ok(())
     }
 
-    pub(crate) async fn grant_proxy_credentials(&self, worker: &ProxyWorker) -> Result<()> {
+    pub(crate) async fn grant_proxy_credentials(
+        self: &std::sync::Arc<Self>,
+        worker: &ProxyWorker,
+        sandbox: Option<(&str, uuid::Uuid)>,
+    ) -> Result<()> {
         let (service, proxy) = UnixStream::pair().context("create proxy credential capability")?;
-        let serving = tokio::spawn(crate::proxy_credentials::serve(service));
+        let owner = sandbox.map(|(vm_id, generation)| crate::proxy_credentials::HttpCredentialOwner {
+            state: std::sync::Arc::downgrade(self),
+            vm_id: vm_id.to_owned(),
+            generation,
+        });
+        let serving = tokio::spawn(crate::proxy_credentials::serve(service, owner));
         if let Err(error) = worker.grant(ProxyCapability::Credential, proxy.into()).await {
             serving.abort();
             let _ = serving.await;

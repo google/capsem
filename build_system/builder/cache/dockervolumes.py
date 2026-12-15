@@ -1,4 +1,4 @@
-"""Inventory persistent Capsem compiler volumes through Docker's native API."""
+"""Read compiler volumes and BuildKit storage from one verbose Docker snapshot."""
 
 from __future__ import annotations
 
@@ -6,12 +6,32 @@ import json
 
 from .dockerformat import parse_size, timestamp
 from .runtimeexec import CommandRunner
-from .runtimemodels import DockerRuntimePolicy, ResourceKind, RuntimeResource
+from .runtimemodels import DockerRuntimePolicy, ResourceKind, RuntimeCategory, RuntimeResource
+
+
+def _build_bytes(build: RuntimeCategory | None, rows: object) -> int:
+    """Match BuildKit's prune budget, which excludes layers shared with images."""
+    if build is None:
+        return 0
+    # Summary and verbose inventory are separate snapshots. Charge the full
+    # amount if Docker has incomplete records or the count changed mid-scan.
+    if not isinstance(rows, list) or not rows or len(rows) != build.count:
+        return build.logical_bytes
+    private = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            return build.logical_bytes
+        shared = str(row.get("Shared")).lower()
+        if shared == "false":
+            private += parse_size(str(row["Size"]))
+        elif shared != "true":
+            return build.logical_bytes
+    return private
 
 
 def inventory(
-    policy: DockerRuntimePolicy, *, runner: CommandRunner
-) -> tuple[RuntimeResource, ...]:
+    policy: DockerRuntimePolicy, *, build: RuntimeCategory | None, runner: CommandRunner
+) -> tuple[tuple[RuntimeResource, ...], int]:
     result = runner(
         (policy.command, "system", "df", "-v", "--format", "{{json .}}"),
         policy.timeout_seconds,
@@ -40,4 +60,5 @@ def inventory(
                 protected=links > 0,
             )
         )
-    return tuple(sorted(resources, key=lambda resource: resource.identity))
+    volumes_by_id = tuple(sorted(resources, key=lambda resource: resource.identity))
+    return volumes_by_id, _build_bytes(build, raw.get("BuildCache"))

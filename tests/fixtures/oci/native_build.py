@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from contextlib import contextmanager
 
@@ -104,13 +105,10 @@ def shared_base(config, platform):
         binding = BaseBinding.capture(
             layout, entry["digest"], platform, key, maximum=settings.receipt_max_bytes
         )
-        manifest, selected = binding.decoded(platform)
-        tag = spec.local_name + ":" + platform.split("/")[1]
-        dockercurrent.record(
-            paths, tag=tag, checkout=config.root, slot="native-base-" + platform.split("/")[1]
-        )
-        subprocess.run([*common, "--load", "--tag", tag, context], check=True, timeout=3600)
-        yield loaded(tag, platform, manifest, selected, subject=binding.subject), binding
+        yield layout, binding
+        # Cache retention uses the generation's access time. Refresh it before
+        # dropping the build lease so post-build pruning sees the base's use.
+        os.utime(target, follow_symlinks=False)
     finally:
         release_path(lease)
 
@@ -121,7 +119,7 @@ def produce(config, name, platform):
         raise ValueError("native candidate requires the actual configured native host")
     image = candidate(config, name)
     maximum = config.functional.native_images.receipt_max_bytes
-    with shared_base(config, platform) as (base, binding):
+    with shared_base(config, platform) as (base_layout, binding):
         inputs = BuildBinding(
             input_key=workflow_key(config.root, name, binding.subject), base=binding
         )
@@ -149,7 +147,11 @@ def produce(config, name, platform):
                 _, _, manifest, selected = metadata(layout, digest, platform, maximum)
                 loaded(selected_tag, platform, manifest, selected, subject=digest)
 
-            digest = image_build.build(image, platform, base_image=base, validate=validate)
+            digest = image_build.build(
+                image, platform,
+                base_oci_context=f"oci-layout://{base_layout}@{binding.subject}",
+                validate=validate,
+            )
             if held is None:
                 raise ValueError("native producer did not validate its original output")
             inputs.require(config.root, name, image.layout_path(digest), digest, platform, maximum)

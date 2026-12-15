@@ -7,6 +7,7 @@ version command in a `capsem run --image` session, as the image's
 unprivileged user.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -74,6 +75,17 @@ def test_codex_uses_the_managed_image_update_policy(service, tmp_path):
         "assert config['mcp_servers']['capsem']['url'] == 'http://mcp.capsem.internal/mcp'; "
         "print('managed updates; MCP configured')"
     )], "managed updates; MCP configured")
+
+
+def test_codex_skill_discovery_path_uses_the_bundled_source(service, tmp_path):
+    source = Path(__file__).resolve().parents[2] / "images/base/skills/capsem-sandbox/SKILL.md"
+    expected = hashlib.sha256(source.read_bytes()).hexdigest()
+    _run_in_image(service, tmp_path, "codex-cli", ["python3", "-c", (
+        "import hashlib; from pathlib import Path; "
+        "skill = Path.home() / '.agents/skills/capsem-sandbox/SKILL.md'; "
+        "assert skill.resolve() == Path('/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md'); "
+        "print(hashlib.sha256(skill.read_bytes()).hexdigest())"
+    )], expected)
 
 
 def test_antigravity_is_the_agent_first_app(service, tmp_path):

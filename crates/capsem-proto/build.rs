@@ -6,8 +6,14 @@
 //! refuse each other. Serde attributes, field names, variants and framing
 //! constants remain in the token stream and change the hash.
 
+#[path = "build/agent_access_limits.rs"]
+mod agent_access_limits;
 #[path = "build/approval_limits.rs"]
 mod approval_limits;
+#[path = "build/catalog_limits.rs"]
+mod catalog_limits;
+#[path = "build/environment_limits.rs"]
+mod environment_limits;
 #[path = "build/runtime_limits.rs"]
 mod runtime_limits;
 #[path = "build/update_limits.rs"]
@@ -37,7 +43,7 @@ fn main() {
         "handshake.rs",
         "router.rs",
         "exec_stream.rs",
-        "credential_injection.rs",
+        "credential_login.rs",
         "dns_session.rs",
         "approval.rs",
     ];
@@ -47,6 +53,7 @@ fn main() {
         "proxy_schema_hash.txt",
         &[
             "proxy_control.rs",
+            "proxy_credentials.rs",
             "proxy_policy.rs",
             "approval.rs",
             "upstream_grant.rs",

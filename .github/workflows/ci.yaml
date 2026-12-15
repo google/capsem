@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Qualify the exact candidate branch without requiring a push to main.
+  workflow_dispatch:
 
 # A new PR push supersedes the older run for that PR. Main runs are never
 # cancelled: each merged commit keeps its own post-merge signal.
@@ -558,52 +560,66 @@ jobs:
     needs: [scope, fast-gate]
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    # Both source-built Linux installer architectures share this runner.
+    timeout-minutes: 360
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      - &qualification_checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
 
-      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - &qualification_just
+        uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b
+      - &qualification_uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
         with:
           python-version: "3.14"
-      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
+      - &qualification_rust
+        uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
         with:
           toolchain: 1.97.1
           targets: aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu,aarch64-unknown-linux-musl,x86_64-unknown-linux-musl
-      - uses: ./.github/actions/rust-cache
+      - &qualification_rust_cache
+        uses: ./.github/actions/rust-cache
 
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+      - &qualification_pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
         with:
           version: 10.34.5
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - &qualification_node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24
 
-      - name: Select the declared tool set
+      - &qualification_select_tools
+        name: Select the declared tool set
         id: gate_tools
         run: |
           list=$(python3 build_system/scripts/ci/gate-tool-list.py --sets complete)
           echo "list=$list" >> "$GITHUB_OUTPUT"
-      - name: Install prebuilt Rust gate tools
+      - &qualification_prebuilt_tools
+        name: Install prebuilt Rust gate tools
         uses: taiki-e/install-action@07b4745e0c39a41822af610387492e3e53aa222b
         with:
           tool: ${{ steps.gate_tools.outputs.list }}
 
-      - name: Bootstrap complete install qualification host
+      - &qualification_host_bootstrap
+        name: Bootstrap complete install qualification host
         env:
           CAPSEM_SKIP_ASSET_CHECK: "1"
         run: sh bootstrap.sh --yes
 
-      - name: Prove Linux sandbox boundary
+      - &qualification_linux_sandbox
+        name: Prove Linux sandbox boundary
         run: python3 build_system/scripts/bootstrap/prepare-linux-sandbox.py --repair-hosted-runner
 
-      - name: Enable required KVM and vsock devices
+      - &qualification_vm_devices
+        name: Enable required KVM and vsock devices
         run: |
           sudo bash build_system/packaging/shared/install-vm-device-access "$USER" build_system/packaging/linux/99-capsem-vm-devices.rules
           test -c /dev/kvm
           test -c /dev/vhost-vsock
 
-      - name: Materialize locked qualification dependencies
+      - &qualification_dependencies
+        name: Materialize locked qualification dependencies
         run: |
           uv sync --project build_system --frozen
           python3 build_system/scripts/ci/run-bounded-command.py --timeout-seconds 300 -- uv sync --project sdk/python --frozen --no-install-project
@@ -612,16 +628,85 @@ jobs:
             pnpm --dir "$workspace" install --frozen-lockfile
           done
 
-      # A source candidate must be installable before its first runtime is
-      # published. The canonical local owner constructs and proves that cohort;
-      # publication lanes still consume manifest-selected immutable inputs.
+      - &qualification_private_images
+        uses: ./.github/actions/private-image-cache
+        with:
+          token: ${{ github.token }}
+
+      # Resolve the exact host builder before the cross-architecture VM builds.
+      - name: Prepare the exact Linux host builder
+        run: uv run --project build_system --frozen capsem-gate host-image --slow
+
+      # Only repository-owned runs can publish test metadata to the release preview.
+      - name: Build the exact install candidate
+        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: uv run --project build_system --frozen capsem-gate test-glowup --slow --until glowup.install
+
+      - name: Publish the install test metadata
+        id: install_preview
+        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: ./.github/actions/release-pairing-preview
+        with:
+          source-commit: ${{ github.sha }}
+          install-test: 'true'
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Run install e2e tests
         id: install_e2e
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-        run: uv run --project build_system --frozen capsem-gate test-glowup --slow
+          INSTALL_PREVIEW_OUTCOME: ${{ steps.install_preview.outcome }}
+          CAPSEM_INSTALL_PREVIEW_URL: ${{ steps.install_preview.outputs.install-preview-url }}
+          INSTALL_PAIRING_ENVIRONMENT: ${{ steps.install_preview.outputs.install-environment }}
+        run: |
+          if [[ "$INSTALL_PREVIEW_OUTCOME" == success ]]; then
+            : "${CAPSEM_INSTALL_PREVIEW_URL:?missing verified install preview}"
+            # shellcheck disable=SC1090
+            source "$INSTALL_PAIRING_ENVIRONMENT"
+            uv run --project build_system --frozen capsem-gate install --slow
+          else
+            uv run --project build_system --frozen capsem-gate test-glowup --slow
+          fi
+
+      - name: Upload install and glow-up evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: install-glowup-evidence-${{ github.run_attempt }}
+          path: |
+            cache/target/gate-runs/
+            cache/target/tests/evidence/
+          retention-days: 7
+          if-no-files-found: ${{ steps.install_e2e.outcome == 'failure' && 'error' || 'warn' }}
+
+  test-native-images:
+    needs: [scope, fast-gate]
+    if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+    runs-on: ubuntu-24.04
+    # Keeps the original base and all six images on one runner during verification.
+    timeout-minutes: 360
+    steps:
+      - *qualification_checkout
+      - *qualification_just
+      - *qualification_uv
+      - *qualification_rust
+      - *qualification_rust_cache
+      - *qualification_pnpm
+      - *qualification_node
+      - *qualification_select_tools
+      - *qualification_prebuilt_tools
+      - *qualification_host_bootstrap
+      - *qualification_linux_sandbox
+      - *qualification_vm_devices
+      - *qualification_dependencies
+      - *qualification_private_images
 
       # The unit lane checks the CID filter, but only two live KVM guests can
       # prove a sibling cannot hold the other's listener or see its workspace.
@@ -635,12 +720,21 @@ jobs:
       # One original native subject at a time. The same finite handoff owner
       # retains source/base and both copies until official action return and
       # independent original-evidence verification. No registry publication.
+      - name: Set up the native OCI exporter
+        id: native_oci_builder
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c
+        with:
+          driver: docker-container
+          use: false
+
       - name: Read bounded native transfer configuration
         id: native_transfer_limits
         run: uv run --project build_system --frozen python -m tests.fixtures.oci.native_handoff configure
 
       - name: Build native capsem-debug candidate
         id: build_debug_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate debug-image --candidate-receipt
 
       - name: Select exact capsem-debug candidate receipt
@@ -682,12 +776,10 @@ jobs:
         id: download_debug_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_debug_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_debug_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_debug_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original capsem-debug download before normal release
         id: release_debug_candidate
@@ -705,6 +797,8 @@ jobs:
 
       - name: Build native dev candidate
         id: build_dev_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image dev
 
       - name: Retain original native shared base
@@ -756,12 +850,10 @@ jobs:
         id: download_dev_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_dev_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_dev_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_dev_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original dev download before normal release
         id: release_dev_candidate
@@ -779,6 +871,8 @@ jobs:
 
       - name: Build native codex-cli candidate
         id: build_codex_cli_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image codex-cli
 
       - name: Select exact codex-cli candidate receipt
@@ -820,12 +914,10 @@ jobs:
         id: download_codex_cli_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_codex_cli_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_codex_cli_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_codex_cli_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original codex-cli download before normal release
         id: release_codex_cli_candidate
@@ -843,6 +935,8 @@ jobs:
 
       - name: Build native claude-code candidate
         id: build_claude_code_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image claude-code
 
       - name: Select exact claude-code candidate receipt
@@ -884,12 +978,10 @@ jobs:
         id: download_claude_code_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_claude_code_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_claude_code_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_claude_code_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original claude-code download before normal release
         id: release_claude_code_candidate
@@ -907,6 +999,8 @@ jobs:
 
       - name: Build native agy candidate
         id: build_agy_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image agy
 
       - name: Select exact agy candidate receipt
@@ -948,12 +1042,10 @@ jobs:
         id: download_agy_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_agy_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_agy_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_agy_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original agy download before normal release
         id: release_agy_candidate
@@ -969,8 +1061,13 @@ jobs:
           NATIVE_TRANSFER_SETTLE_SECONDS: ${{ steps.native_transfer_limits.outputs.settle_seconds }}
         run: uv run --project build_system --frozen python build_system/scripts/ci/run-bounded-command.py --timeout-seconds "${NATIVE_TRANSFER_SETTLE_SECONDS}" -- uv run --project build_system --frozen python -m tests.fixtures.oci.native_handoff abort agy --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
 
+      - name: Install browser for graphical image qualification
+        run: uv run --project build_system --frozen --group docs python -m playwright install --with-deps chromium
+
       - name: Build native antigravity-desktop candidate
         id: build_antigravity_desktop_candidate
+        env:
+          BUILDX_BUILDER: ${{ steps.native_oci_builder.outputs.name }}
         run: uv run --project build_system --frozen capsem-gate reference-image --candidate-receipt --candidate-image antigravity-desktop
 
       - name: Select exact antigravity-desktop candidate receipt
@@ -1012,12 +1109,10 @@ jobs:
         id: download_antigravity_desktop_candidate
         if: ${{ success() }}
         timeout-minutes: ${{ fromJSON(steps.native_transfer_limits.outputs.download_minutes) }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        uses: ./.github/actions/download-native-artifact
         with:
-          artifact-ids: ${{ steps.upload_antigravity_desktop_candidate.outputs.artifact-id }}
+          artifact-id: ${{ steps.upload_antigravity_desktop_candidate.outputs.artifact-id }}
           path: ${{ steps.retain_antigravity_desktop_candidate.outputs.download_path }}
-          merge-multiple: true
-          digest-mismatch: error
 
       - name: Verify original antigravity-desktop download before normal release
         id: release_antigravity_desktop_candidate
@@ -1061,16 +1156,16 @@ jobs:
           NATIVE_TRANSFER_SETTLE_SECONDS: ${{ steps.native_transfer_limits.outputs.settle_seconds }}
         run: uv run --project build_system --frozen python build_system/scripts/ci/run-bounded-command.py --timeout-seconds "${NATIVE_TRANSFER_SETTLE_SECONDS}" -- uv run --project build_system --frozen python -m tests.fixtures.oci.native_handoff abort base --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
 
-      - name: Upload install and glow-up evidence on failure
+      - name: Upload native qualification evidence on failure
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: install-glowup-evidence-${{ github.run_attempt }}
+          name: native-image-evidence-${{ github.run_attempt }}
           path: |
             cache/target/gate-runs/
             cache/target/tests/evidence/
           retention-days: 7
-          if-no-files-found: ${{ steps.install_e2e.outcome == 'failure' && 'error' || 'warn' }}
+          if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
   # Web: build docs and marketing before pr-gate can pass
@@ -1178,7 +1273,7 @@ jobs:
   # ---------------------------------------------------------------------------
   pr-gate:
     runs-on: ubuntu-latest
-    needs: [scope, fast-gate, test-linux, test, test-install, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, docs-build, site-build, release-site-build]
     if: ${{ always() }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -1191,12 +1286,14 @@ jobs:
           TEST_LINUX_RESULT: ${{ needs.test-linux.result }}
           TEST_MACOS_RESULT: ${{ needs.test.result }}
           TEST_INSTALL_RESULT: ${{ needs.test-install.result }}
+          TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}
           DOCS_BUILD_RESULT: ${{ needs.docs-build.result }}
           SITE_BUILD_RESULT: ${{ needs.site-build.result }}
           RELEASE_SITE_BUILD_RESULT: ${{ needs.release-site-build.result }}
           TEST_LINUX_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-linux') }}
           TEST_MACOS_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test') }}
           TEST_INSTALL_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+          TEST_NATIVE_IMAGES_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           DOCS_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'docs-build') }}
           SITE_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'site-build') }}
           RELEASE_SITE_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'release-site-build') }}

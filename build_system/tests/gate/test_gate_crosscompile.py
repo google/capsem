@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from capsem_builder.cache.views import ViewReceipt
 from capsem_builder.gate import cachelayout, crosscompile
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.content import RuntimeContent
+from capsem_builder.gate.context import Context
 from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.packageinputs import pinned_toolchain, resolve_channel
 from capsem_builder.gate.packagerail import PackageRail
@@ -453,7 +455,13 @@ def test_package_helper_materializes_locked_inputs_and_runtime_is_offline() -> N
     assert script.index("pnpm --dir sdk/typescript run build") < script.index(
         "check-web-surface.sh frontend-build"
     )
-    assert script.count("cargo build --release --locked --offline") == 2
+    cargo_builds = [
+        line.strip() for line in script.splitlines()
+        if re.match(r"^(?:\w+=\S+ )?cargo build\b", line.strip())
+    ]
+    assert len(cargo_builds) == 3
+    assert all("cargo build --release --locked --offline --target " in command for command in cargo_builds)
+    assert any(command.endswith("-p capsem-ledger") for command in cargo_builds)
     assert "cargo tauri build" in script
     assert "--locked --offline" in script
     assert '"${CARGO_HOME:?}"' in script
@@ -582,6 +590,14 @@ def _stubbed_swap(tmp_path: Path, *, native: str, remove_status: int = 0):
         encoding="utf-8",
     )
     apt_get.chmod(0o755)
+    materializer = binary / "materialize-host-apt"
+    materializer.write_text(
+        "#!/bin/sh\n"
+        'test "$1" = --archives-only || exit 2\n'
+        'printf \'materialize-host-apt %s\\n\' "$*" >> "$CAPSEM_STUB_LOG"\n',
+        encoding="utf-8",
+    )
+    materializer.chmod(0o755)
     environment = {
         **os.environ,
         "PATH": f"{binary}:/usr/bin:/bin",
@@ -660,7 +676,7 @@ def test_native_package_swap_reinstalls_dev_libraries_from_the_snapshot(tmp_path
 
     assert result.returncode == 0, result.stderr
     recorded = log.read_text(encoding="utf-8")
-    assert recorded.index("apt-get update -qq") < recorded.index("apt-get install")
+    assert recorded.index("apt-get update -qq") < recorded.index("materialize-host-apt --archives-only")
     assert "apt-get remove" not in recorded
     assert "--reinstall" in recorded
     assert "--allow-downgrades" in recorded
@@ -682,7 +698,7 @@ def test_foreign_package_swap_updates_then_removes_then_installs(tmp_path: Path)
     assert result.returncode == 0, result.stderr
     recorded = log.read_text(encoding="utf-8")
     assert recorded.index("apt-get update -qq") < recorded.index("apt-get remove")
-    assert recorded.index("apt-get remove") < recorded.index("apt-get install")
+    assert recorded.index("apt-get remove") < recorded.index("materialize-host-apt --archives-only")
     assert "libssl-dev:arm64" in recorded
     assert "python3:amd64" in recorded
 
@@ -701,7 +717,7 @@ def test_foreign_package_swap_stops_when_native_removal_fails(tmp_path: Path) ->
     assert result.returncode == 19
     recorded = log.read_text(encoding="utf-8")
     assert "apt-get remove" in recorded
-    assert "apt-get install" not in recorded
+    assert "materialize-host-apt" not in recorded
 
 
 @pytest.mark.parametrize(
@@ -754,6 +770,7 @@ def test_package_helper_is_host_native_and_target_specific(
     assert f"DPKG_ARCH={target.dpkg}" in build
     assert f"APT_SNAPSHOT_BASE={config.apt_snapshot.base}" in build
     assert f"APT_SNAPSHOT_ID={config.apt_snapshot.id}" in build
+    assert f"APT_DOWNLOAD_CONCURRENCY={config.apt_snapshot.download_concurrency}" in build
     assert "HOST_PACKAGES=" + " ".join(config.toolchain.linux.cross_host_packages) in build
     assert f"CARGO_STORE={config.package.builder.cargo_store}" in build
     assert f"PNPM_STORE={config.package.builder.pnpm_store}" in build
@@ -1289,6 +1306,31 @@ def test_the_standalone_plan_keeps_the_exact_package_proof() -> None:
 
     assert "prove that exact package in systemd + KVM" in rendered
     assert "defer exact package proof" not in rendered
+
+
+@pytest.mark.parametrize("host_arch", ["arm64", "x86_64"])
+def test_standalone_content_is_a_prerequisite_of_the_builder(
+    host_arch: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("capsem_builder.gate.host.system", lambda: "Linux")
+    monkeypatch.setattr("capsem_builder.gate.host.machine", lambda: host_arch)
+    root = _checkout(tmp_path)
+    runner = RecordingRunner(root)
+    command = crosscompile.CrossCompileCommand(
+        runner,
+        Namespace(arch=TARGET.name, content_root=None, defer_proof=False),
+    )
+    plan = command.plan()
+    content = f"package.{TARGET.name}.content-preflight"
+
+    assert content in plan.after_of("host-image")
+    assert not plan.after_of(content)
+    if host_arch == TARGET.name:
+        assert content in plan.after_of("install.cache")
+
+    config = gate_config.load(root)
+    plan.validate(config)
+    plan.step_named(content).actions[0].perform(Context(runner, config, observing=True))
 
 
 def test_a_cross_target_skips_the_proof_and_says_why(

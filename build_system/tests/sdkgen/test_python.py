@@ -138,7 +138,22 @@ def test_generation_is_deterministic_and_compact() -> None:
     first = render_models(SCHEMAS)
     assert first == render_models(dict(reversed(list(SCHEMAS.items()))))
     assert max(len(source.splitlines()) for source in first.values()) <= 300
-    assert len(first) == len(SCHEMAS) + 2 + (len(SCHEMAS) + 79) // 80
+    assert "import *" not in first["__init__.py"]
+    assert "# noqa" not in first["__init__.py"]
+
+
+def test_public_exports_preserve_every_model_and_no_private_names(models: ModuleType) -> None:
+    expected = {*SCHEMAS, "KeywordRecord"}
+    assert set(models.__all__) == expected
+    assert len(models.__all__) == len(expected)
+    assert all(getattr(models, name) is not None for name in expected)
+
+
+def test_explicit_exports_keep_numeric_suffixes_in_lint_order() -> None:
+    files = render_models({name: Schema(type="string") for name in ("Item10", "Item2")})
+    assert "from ._part000 import Item2, Item10" in files["__init__.py"]
+    assert "'Item2', 'Item10'," in files["__init__.py"]
+    assert files["_part000.py"].index("from .item2 import") < files["_part000.py"].index("from .item10 import")
 
 
 def test_ipv4_is_a_validated_address_value() -> None:
@@ -189,3 +204,10 @@ def test_generated_text_and_collection_budgets_reject_oversize_values() -> None:
         assert adapter.validate_python(valid) == valid
         with pytest.raises(ValidationError):
             adapter.validate_python(oversized)
+
+
+def test_reexport_imports_follow_module_paths_for_generic_schema_names() -> None:
+    schemas = {name: Schema.model_validate({"type": "string"})
+               for name in ["ImageSelection", "Image_Pin"]}
+    exports = render_models(schemas)["_part000.py"]
+    assert exports.index("from .image__pin import") < exports.index("from .image_selection import")

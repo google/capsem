@@ -251,6 +251,10 @@ def test_kingslanding_is_a_hermetic_owned_suite_after_fixture_preparation() -> N
     prepared = "kingslanding.prefetch"
     label = "kingslanding.pytest.kingslanding"
     assert prepared in plan.after_of(label)
+    assert "kingslanding.sdk.python.package-prewarm" in plan.after_of(label)
+    assert "fast.sdk.python.build" in plan.after_of("kingslanding.sdk.python.package-prewarm")
+    assert "fast.sdk.typescript.package-prewarm" in plan.after_of(label)
+    assert "fast.sdk.typescript.build" in plan.after_of("fast.sdk.typescript.package-prewarm")
     rendered = plan.describe()
     assert "tests/ironbank/kingslanding" in rendered
     assert "--platform linux/" in rendered

@@ -22,6 +22,14 @@ Capsem 0.7 is a clean break from the 0.6 release model; no compatibility
 shim serves 0.6 field binaries. Applications are OCI images resolved through
 the image catalog; they are not part of the VM runtime and are not authored by the release lanes in this document.
 
+Environment skills, rules, and MCP catalogs are also independently published
+OCI data artifacts. Manifests identify their sources and supported catalog
+schemas; binary and runtime lanes do not build or publish catalog contents.
+An MCP catalog source MUST include a SHA-256 OCI manifest digest. The selected
+release manifest or enforcing corporate replacement authorizes that digest.
+Capsem verifies the OCI manifest and catalog layer against the digest chain.
+Updating the authorized digest requires updating the source descriptor.
+
 ## 1. Purpose
 
 Capsem has two independently moving product dimensions:
@@ -203,6 +211,21 @@ The authoritative update and integrity document authored through
 - Compatibility relationships needed to prevent invalid binary/runtime
   combinations.
 - Evidence needed to verify the origin and contents of referenced artifacts.
+- Optional `catalogs` source descriptors for `skills`, `rules`, and `mcp`, each
+  containing an OCI `reference` and `schema_version`.
+
+Missing catalog descriptors MUST be reported as unavailable, never filled from
+invented public defaults. Catalog fetching MUST resolve and verify OCI digests
+through the existing asset owner. Corporate source selection overrides the
+corresponding manifest source; an unavailable or invalid corporate source MUST
+NOT trigger a fallback to the public source. Refreshing a catalog or changing
+its source MUST NOT silently change approved environment selections.
+
+Catalog source descriptors are manifest metadata authored through
+`capsem-admin`. Ordinary binary/runtime authoring preserves them; changing them
+requires an explicit manifest-authoring operation. No catalog bytes, launch
+commands, skill contents, or rule definitions become runtime/package artifacts
+or a new release family through these references.
 
 A manifest is not merely an asset list. It is the authoritative description of
 the complete, valid release graph that installed Capsem instances poll.
@@ -268,6 +291,7 @@ The release graph has this hierarchy:
 Manifest
 ├── Channel A
 │   ├── Capsem binary selection and compatibility policy
+│   ├── Optional environment catalog source descriptors
 │   └── Runtime
 │       ├── images/assets per architecture
 │       ├── integrity metadata
@@ -572,17 +596,25 @@ owners in `config/cache.toml`; before ten commits have accumulated, `just test`
 MUST refuse and print those exact owners instead of spending the complete
 runtime. At ten commits the complete proof is eligible again.
 
-The exceptional spelling is
-`just test <source-commit> force "<reason>"`. Its non-empty reason MUST be
-recorded before work starts. After a failed or interrupted full attempt,
-automatic full runs MUST be refused regardless of changed paths or commit
-count; agents MUST obtain explicit approval for each reasoned retry. Focused
-checks remain available; release commands still require a passing proof. An approved
-retry after failure MUST remain possible even if the failed attempt was forced.
-Otherwise a second consecutive forced attempt MUST be refused; only successful
-non-forced complete proof resets that rail. Failed attempts are spending
-history, never successful qualification evidence. Exact successful journal
-reuse remains available without running the full plan again.
+After a failed or interrupted full run, agents MUST diagnose the failure and
+iterate with the smallest reproducer or the relevant `just focus-test <owner>`.
+Verify the fix there and batch related changes before running full qualification
+again. Never use the full run as the feedback loop for individual edits.
+
+When a relevant code, test, or build configuration fix passes focused checks
+and the candidate is ready for qualification, agents MAY retry without asking
+for approval. If there is no relevant change since the last full attempt,
+agents MUST obtain explicit approval before spending another full run. A new
+commit alone does not count. For example, clearing a cache or editing prose
+does not change the code under test.
+
+The runner refuses automatic retries after failure or interruption. For an
+eligible retry, use `just test <source-commit> force "<reason>"` and record
+the failure, what changed, and the focused result before work starts. This
+retry is available even if the failed attempt was forced. Otherwise consecutive
+forced attempts remain prohibited until a normal full run succeeds. A failed
+attempt never qualifies a release. Reusing a valid complete journal requires
+no approval and runs no tests.
 
 Before starting Docker/Colima, bootstrap, package, runtime, asset, or VM work,
 `just test` MUST run one checked-in private `_test-fast` module. That same
@@ -814,6 +846,8 @@ The manifest validation lane:
 
 - MAY produce validated channel definitions, compatibility bounds, membership,
   and references through `capsem-admin`.
+- MAY select or remove catalog source descriptors through
+  `capsem-admin manifest catalog`.
 - MAY select staged or existing immutable artifacts by identity.
 - MUST NOT create, edit, normalize, or republish artifact bytes.
 - MUST reject references whose digests, bounds, ownership, or membership do
@@ -1144,8 +1178,8 @@ required pair.
 
 ### 12.4 Manifest-only release
 
-Use this flow for changes limited to channel definitions, bounds, or membership
-that reference existing immutable artifacts.
+Use this flow for changes limited to channel definitions, bounds, membership,
+or catalog source descriptors.
 
 A manifest-only release MAY:
 
@@ -1153,6 +1187,7 @@ A manifest-only release MAY:
 - Change selected immutable versions.
 - Tighten or widen compatibility bounds when evidence supports the claim.
 - Select or deselect an already-built runtime revision of the same channel.
+- Select or remove the channel's sources for independently published catalogs.
 
 It MUST NOT:
 
@@ -1384,6 +1419,57 @@ Required scenarios include:
 - Rejection of tampered manifest or artifact bytes.
 - Preservation of the prior installed state after rejection.
 - Healthy service and functional command after every successful transition.
+
+The Linux install suite and native glow-up serve release fixtures over HTTPS
+inside the sealed install container. Set `CAPSEM_RELEASE_FIXTURE_TLS_DIR` to a
+directory outside the source checkout containing `hostname`, `certificate.pem`
+with a publicly trusted certificate chain for that hostname, and its dedicated
+unencrypted PEM key in `private-key.pem`. The runner maps the fixture hostname
+to container loopback and makes the fixture files available to the proof user with private
+permissions. The installed updater uses its ordinary release-manifest trust
+and HTTPS validation.
+
+For an HTTPS preview, `local-release-glowup.py --prepare-preview <output>`
+accepts the exact pairing inputs documented by its `--help`. Use `--preview-url`
+to set the isolated preview path where `publisher/` will be deployed. It contains
+the immutable channel catalogs and manifests for each scenario. The
+`artifacts/` directory stays on the proof runner and is served on loopback
+port 48761. The manifests bind those artifacts by digest. Pass `--verify-preview`
+when preparing the same pairing to verify that the deployed HTTPS preview
+serves the exact catalogs and manifests.
+
+For the native transition gate, pass the immutable Pages deployment URL as
+`CAPSEM_RELEASE_PREVIEW_URL`. The gate owns a private relay to that hostname,
+verifies the snapshot, and runs the installed updater in its network-isolated
+Debian container. To use an existing relay, also set
+`CAPSEM_RELEASE_PREVIEW_SOCKET` to its private socket path.
+For the install suite, pass the prepared package pairing as
+`CAPSEM_INSTALL_PREVIEW_URL` with the exact pairing inputs from
+`local-release-glowup.py --help`. The deployment must also include the
+synthetic updater cases under `/qualification/install-update-080` on the same
+origin. Prepare those files with `PYTHONPATH=tests uv run --project build_system
+--frozen python -m helpers.install_update_publisher --preview-url <fixture-url>
+--output <directory>`. The install container uses one private relay for both
+sets of documents and checks their bytes before running the corresponding CLI
+tests. The synthetic installer payloads exercise digest checks and the package
+manager invocation without changing the host's installed package.
+The binary and activation-ready runtime release workflows deploy a dedicated
+Pages preview containing only the exact pairing catalogs and manifests. They
+verify its HTTPS bytes before selecting it for `qualify-binaries` or
+`qualify-assets`. The sealed install proof mounts the release lane's exact
+before and candidate inputs read-only and reaches just that immutable preview
+through the gate's host relay.
+The packaged CLI refuses a manifest whose bytes differ from the HTTPS
+catalog's bound digest. The proof checks that both the installed manifest and
+its metadata retain their original bytes after the refusal.
+When the channels share the same package bytes, the replay switches back to
+the starting channel and then reapplies the candidate. Doctor and Winterfell
+verify both states. Before each switch, the installed CLI checks the alternate
+channel over HTTPS, verifies the reported package and runtime, and refuses
+an HTTP channel catalog. Both checks preserve the installed manifest. The
+installed CLI also refreshes a corporate manifest in
+an isolated home and must refuse a public channel switch and a different
+manifest source while retaining the exact corporate manifest.
 
 An empty first-party bootstrap source is not a successful installed state and
 MUST NOT be inserted into this transition list merely to manufacture an upgrade.
@@ -1762,12 +1848,6 @@ publication and its clean public registry consumer are deferred until publishing
 is configured, tracked in https://github.com/google/capsem/issues/382. Cargo
 publisher credentials and public crates are not prerequisites for this release.
 
-Inspect adapter PyPI publication and its clean public-registry consumer are
-temporarily deferred pending project publishing authorization, tracked in
-https://github.com/google/capsem/issues/392. Inspect wheel/sdist construction
-and pre-publication service acceptance remain required. Core Python SDK and
-npm SDK/MCP publication remain required.
-
 The existing binary release authority and its complete qualification remain
 required. Registry publication starts only after native publication and public
 native download/install verification succeed. Its prerequisites MUST fail early
@@ -1804,8 +1884,7 @@ match the live manifest before clean public consumers run.
 
 Completion requires anonymous
 public archive verification and clean registry installations exercising the real
-service and MCP protocol handshake. The Inspect entry point remains covered
-by pre-publication archive acceptance while its registry publication is deferred.
+service, Inspect entry point, and MCP protocol handshake.
 
 ## 23. Summary of the governing contract
 

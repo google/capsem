@@ -19,6 +19,7 @@
   import Terminal from 'phosphor-svelte/lib/Terminal';
   import ChartBar from 'phosphor-svelte/lib/ChartBar';
   import FolderSimple from 'phosphor-svelte/lib/FolderSimple';
+  import Plugs from 'phosphor-svelte/lib/Plugs';
   import Scroll from 'phosphor-svelte/lib/Scroll';
   import HardDrives from 'phosphor-svelte/lib/HardDrives';
   import AppWindow from 'phosphor-svelte/lib/AppWindow';
@@ -91,6 +92,7 @@
     ...(!active?.surface || developerStore.enabled ? [{ view: 'terminal' as const, label: 'Terminal', icon: Terminal }] : []),
     { view: 'stats', label: 'Stats', icon: ChartBar },
     { view: 'files', label: 'Files', icon: FolderSimple },
+    { view: 'mcps', label: 'MCP', icon: Plugs },
   ]);
 
   function switchView(view: TabView) {
@@ -339,6 +341,7 @@
               ? 'bg-layer text-foreground shadow-sm'
               : 'text-muted-foreground-1 hover:text-foreground'}"
           onclick={() => switchView(btn.view)}
+          aria-pressed={active?.view === btn.view}
           title={btn.label}
         >
           <btn.icon size={14} />

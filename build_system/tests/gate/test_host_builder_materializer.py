@@ -7,10 +7,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate import hostimage
 from capsem_builder.gate.context import Context
+from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.packageinputs import pinned_toolchain
 from capsem_builder.image.tools.bootstrap import cargo_tools
 from helpers.gate import RecordingJournal, RecordingRunner
@@ -236,6 +238,66 @@ def test_warm_identity_skips_build_and_cold_identity_builds_exactly_once() -> No
     assert f"RUST_TOOLCHAIN={pinned_toolchain(PROJECT_ROOT)}" in builds[0]
     assert "RUST_TARGETS=" + " ".join(CONFIG.toolchain.rust_targets) in builds[0]
     assert len(cold.matching(r"docker run --rm --network none")) == 6
+
+
+@pytest.mark.parametrize(
+    ("diagnostic", "retryable", "recovers"),
+    [
+        ("E: Failed to fetch {url}  Connection failed [IP: 192.0.2.1 443]", True, True),
+        ("E: Failed to fetch {url}  503  Service Unavailable", True, True),
+        ("E: Failed to fetch {url}  Connection failed [IP: 192.0.2.1 443]", True, False),
+        ("E: Failed to fetch {url}  404  Not Found", False, False),
+        ("E: Failed to fetch {url}  Hash Sum mismatch", False, False),
+        (
+            'ERROR: process "/bin/sh -c materialize-host-apt" did not complete successfully: exit code: 124',
+            True,
+            True,
+        ),
+        (
+            'ERROR: process "/bin/sh -c materialize-host-apt" did not complete successfully: exit code: 124',
+            True,
+            False,
+        ),
+        (
+            'ERROR: process "/bin/sh -c materialize-host-apt" did not complete successfully: exit code: 1',
+            False,
+            False,
+        ),
+        (
+            'ERROR: process "/bin/sh -c cargo install" did not complete successfully: exit code: 124',
+            False,
+            False,
+        ),
+    ],
+)
+def test_host_image_retries_only_recoverable_snapshot_build_failures(
+    monkeypatch, diagnostic: str, retryable: bool, recovers: bool
+) -> None:
+    identity = hostimage.input_key(CONFIG)
+    runner = RecordingRunner(
+        PROJECT_ROOT,
+        replies={"index .Config.Labels": identity},
+        failures=(f"docker image inspect {CONFIG.hostimage.tag}",),
+    )
+    snapshot = CONFIG.apt_snapshot
+    url = f"{snapshot.base}/{snapshot.id}/pool/main/e/expat/libexpat1_amd64.deb"
+    builds = []
+
+    def build(_docker, **kwargs):
+        builds.append(kwargs)
+        if len(builds) == 1 or not recovers:
+            raise GateError("docker build failed\n#23 " + diagnostic.format(url=url))
+
+    monkeypatch.setattr(hostimage.Docker, "build", build)
+    materialize, _ = hostimage.image(CONFIG).actions
+    if recovers:
+        materialize.perform(_context(runner))
+        assert len(builds) == 2
+        assert builds[0] == builds[1]
+    else:
+        with pytest.raises(GateError, match="docker build failed"):
+            materialize.perform(_context(runner))
+        assert len(builds) == (snapshot.retries if retryable else 1)
 
 
 def test_macos_release_installs_only_config_owned_cargo_tools() -> None:

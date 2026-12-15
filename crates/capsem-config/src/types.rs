@@ -25,6 +25,7 @@ pub const SETTING_SSH_PUBLIC_KEY: &str = "vm.environment.ssh.public_key";
 // ---------------------------------------------------------------------------
 
 /// The data type of a setting (drives UI rendering).
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SettingType {
@@ -52,6 +53,7 @@ pub enum SettingType {
 
 /// Explicit UI widget override. When set on a setting's metadata,
 /// the frontend renders this widget instead of inferring from SettingType.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Widget {
@@ -68,6 +70,7 @@ pub enum Widget {
 }
 
 /// Frontend side effect triggered when a setting value changes.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SideEffect {
@@ -91,6 +94,7 @@ pub enum McpTransport {
 }
 
 /// Where an MCP tool runs.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum McpToolOrigin {
@@ -106,6 +110,7 @@ pub enum McpToolOrigin {
 /// string) so TOML tables like `{ path = "...", content = "..." }` deserialize
 /// as `File` rather than failing on `Text`.
 /// List variants must come before `Text` so arrays deserialize correctly.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum SettingValue {
@@ -187,6 +192,7 @@ impl SettingValue {
 }
 
 /// Per-rule HTTP method permissions.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct HttpMethodPermissions {
     /// Optional per-rule domain subset.
@@ -213,6 +219,7 @@ pub struct HttpMethodPermissions {
 /// Note: `skip_serializing_if` is intentionally NOT used on collection fields.
 /// The frontend accesses fields like `metadata.choices.length` directly, so
 /// omitting empty fields from JSON would cause `undefined.length` TypeErrors.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct SettingMetadata {
     /// Domain patterns for network settings.
@@ -276,6 +283,8 @@ pub struct SettingMetadata {
 }
 
 /// Schema definition for a setting (loaded from defaults.toml at compile time).
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SettingDef {
     pub id: String,
     pub category: String,
@@ -425,6 +434,10 @@ pub struct SettingsFile {
     /// Runtime plugin policy (`[plugins]`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub plugins: BTreeMap<String, super::security_rule_profile::SecurityPluginConfig>,
+    /// Corporate whole-plugin overrides for typed environment policy. The
+    /// policy loader rejects this section in user settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_plugins: Option<crate::plugins::EnvironmentPlugins>,
     /// MCP server configuration (optional section in settings or corp TOML).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<crate::mcp::McpConfig>,
@@ -434,6 +447,10 @@ pub struct SettingsFile {
     /// Which OCI images may be fetched and which may run (`[images]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images: Option<ImagePolicyConfig>,
+    /// Corporate source replacements for environment catalogs. Core enforces
+    /// section ownership and assets validates the selected OCI reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalogs: Option<crate::catalogs::CatalogSources>,
     /// Finite service-owned lifetimes for SDK-managed ephemeral sessions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_sessions: Option<crate::ManagedSessionPolicy>,
@@ -479,6 +496,16 @@ pub enum CatalogSetting {
 
 impl SettingsFile {
     pub fn validate_metadata_contract(&self) -> Result<(), String> {
+        if let Some(plugins) = &self.environment_plugins {
+            plugins.validate().map_err(str::to_owned)?;
+        }
+        if let Some(catalogs) = &self.catalogs {
+            for kind in crate::catalogs::CatalogKind::ALL {
+                if let Some(source) = catalogs.source(kind) {
+                    source.validate().map_err(str::to_owned)?;
+                }
+            }
+        }
         for (id, entry) in &self.settings {
             validate_stored_setting_contract(id, &entry.value)?;
         }

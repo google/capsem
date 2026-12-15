@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import importlib
-from pathlib import Path
 
 import pytest
-from capsem_builder.gate.tools.web import check_cloudflare_pages_project as CLOUDFLARE_PROJECT
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from capsem_builder.gate.tools.web import (
+    check_cloudflare_pages_project as CLOUDFLARE_PROJECT,
+)
 
 
 def _checker_module():
@@ -50,3 +49,17 @@ def test_project_preflight_refuses_a_nonproduction_deploy_branch(actual: object)
     assert ok is False
     assert "production branch" in detail
     assert "release-production" in detail
+
+
+@pytest.mark.parametrize(
+    ("production_branch", "allowed"),
+    [("main", True), ("staging", False), ("", False), (None, False)],
+)
+def test_project_preflight_checks_preview_branch(production_branch: object, allowed: bool) -> None:
+    checker = _checker_module()
+
+    ok, _ = checker.validate_project_response(
+        _project(checker, production_branch), "release", preview_branch="staging"
+    )
+
+    assert ok is allowed

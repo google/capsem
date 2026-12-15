@@ -9,6 +9,7 @@ async fn warm_restore_disabled_without_consuming_saved_state() {
     let checkpoint = session.join("checkpoint.vzsave");
     std::fs::write(&checkpoint, b"existing checkpoint").unwrap();
     let entry = PersistentVmEntry {
+        environment: None,
         id: id.clone(),
         suspended: true,
         checkpoint_path: Some("checkpoint.vzsave".into()),
@@ -21,14 +22,19 @@ async fn warm_restore_disabled_without_consuming_saved_state() {
         .data
         .vms
         .insert("saved".into(), entry);
-    let error = handle_resume(State(Arc::clone(&state)), Path(id.clone()))
-        .await
-        .unwrap_err();
+    let error = handle_resume(
+        crate::tests::operator_actor(),
+        State(Arc::clone(&state)),
+        Path(id.clone()),
+        axum::body::Bytes::new(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.status, StatusCode::NOT_IMPLEMENTED);
     assert_eq!(error.body.error, capsem_proto::WARM_SUSPEND_UNAVAILABLE);
     assert_eq!(std::fs::read(&checkpoint).unwrap(), b"existing checkpoint");
     assert!(state
-        .resume_sandbox(&id, None, None)
+        .resume_sandbox(&id, None, None, None)
         .unwrap_err()
         .to_string()
         .contains("disabled"));

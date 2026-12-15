@@ -632,15 +632,12 @@ def _build_mock_tree_ts(
     return child_lines
 
 
-def generate_mock_ts(
-    defaults: dict, *, mcp_tools: list[dict] | None = None,
-) -> str:
+def generate_mock_ts(defaults: dict) -> str:
     """Generate web/app/src/lib/mock-settings.generated.ts from settings metadata.
 
     Produces:
     - mockSettings: flat array of ResolvedSetting objects
     - buildMockTree(): returns the SettingsNode tree
-    - empty MCP mock placeholders; real MCP data comes from the service's MCP routes
     """
     settings_obj = defaults.get("settings", {})
 
@@ -654,8 +651,7 @@ def generate_mock_ts(
         "//",
         "// Regenerate: just exec \"capsem-admin settings export\" (or just test)",
         "",
-        "import type { ResolvedSetting, SettingsNode, McpServerInfo,"
-        " McpToolInfo } from './types';",
+        "import type { ResolvedSetting, SettingsNode } from './types';",
         "",
         "// Helper: creates a mock setting with sensible defaults for empty fields.",
         "function ms(overrides: Partial<ResolvedSetting> & {"
@@ -752,53 +748,6 @@ def generate_mock_ts(
             lines.extend(tree_lines)
     lines.append("  ];")
     lines.append("}")
-    lines.append("")
-
-    tools = mcp_tools or []
-
-    lines.append("// ---------------------------------------------------------------------------")
-    lines.append("// MCP mock data (the service's MCP routes are authoritative)")
-    lines.append("// ---------------------------------------------------------------------------")
-    lines.append("")
-
-    # MOCK_MCP_SERVERS -- only external servers (user-added SSE/stdio).
-    # Builtin servers (like capsem) don't appear in the server list -- their
-    # tools are shown in the Local Tools section via MOCK_MCP_TOOLS.
-    lines.append("export let MOCK_MCP_SERVERS: McpServerInfo[] = [];")
-    lines.append("")
-
-    # MOCK_MCP_TOOLS
-    lines.append("export let MOCK_MCP_TOOLS: McpToolInfo[] = [")
-    for tool in tools:
-        ann = tool.get("annotations")
-        ann_ts = "null"
-        if ann:
-            ann_ts = (
-                "{ "
-                f"title: {_ts_value(ann.get('title'))}, "
-                f"read_only_hint: {_ts_value(ann.get('read_only_hint', False))}, "
-                f"destructive_hint: {_ts_value(ann.get('destructive_hint', False))}, "
-                f"idempotent_hint: {_ts_value(ann.get('idempotent_hint', False))}, "
-                f"open_world_hint: {_ts_value(ann.get('open_world_hint', False))}"
-                " }"
-            )
-        lines.append("  {")
-        lines.append(f"    namespaced_name: {_ts_value(tool['namespaced_name'])},")
-        lines.append(f"    original_name: {_ts_value(tool['original_name'])},")
-        desc = tool.get("description") or ""
-        # Truncate long descriptions for mock readability
-        if len(desc) > 120:
-            desc = desc[:117] + "..."
-        lines.append(f"    description: {_ts_value(desc)},")
-        lines.append(f"    server_name: {_ts_value(tool.get('server_name', 'builtin'))},")
-        lines.append(f"    annotations: {ann_ts},")
-        lines.append("    pin_hash: null,")
-        lines.append("    approved: true,")
-        lines.append("    pin_changed: false,")
-        lines.append("    permission_action: 'allow',")
-        lines.append("    permission_source: 'default',")
-        lines.append("  },")
-    lines.append("];")
     lines.append("")
 
     return "\n".join(lines)

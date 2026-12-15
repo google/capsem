@@ -596,8 +596,11 @@ sys.exit(proc.returncode)
         assert result.returncode == 0, result.stderr
         payload = json.loads(result.stdout.strip().splitlines()[-1])
         by_id = {resp["id"]: resp for resp in payload["responses"] if "id" in resp}
-        assert by_id["too-big"]["error"]["code"] == -32001
-        assert "frame encode failed" in by_id["too-big"]["error"]["message"]
+        errors = [resp["error"] for resp in payload["responses"] if "id" not in resp]
+        assert "too-big" not in by_id
+        assert len(errors) == 1
+        assert errors[0]["code"] == -32600
+        assert "exceeds the transport limit" in errors[0]["message"]
         assert by_id["after-oversized"]["result"]["serverInfo"]["name"] == (
             "capsem-mcp-mitm-endpoint"
         )

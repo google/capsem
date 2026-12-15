@@ -12,9 +12,10 @@ use capsem_proto::ledger::{LedgerChannelGrant, LedgerClientRole, LedgerHello, Le
 use capsem_proto::ledger_counters::LedgerCounters;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::events::environment::purge::{EnvironmentVariablePurgeExecution, EnvironmentVariablePurgeRecord};
 use crate::ledger_protocol::{
-    LedgerBodyMetadata, LedgerClientMessage, LedgerCommand, LedgerExportSummary, LedgerQuery, LedgerReply, LedgerRows,
-    LedgerServerMessage,
+    LedgerBodyMetadata, LedgerClientMessage, LedgerCommand, LedgerEnvironmentQuery, LedgerEnvironmentReply,
+    LedgerExportSummary, LedgerQuery, LedgerReply, LedgerRows, LedgerServerMessage,
 };
 use crate::{RetainOutcome, StoredBody};
 
@@ -37,6 +38,10 @@ type ClientSender = ipc_channel::Sender<LedgerClientMessage>;
 type ClientReceiver = ipc_channel::Receiver<LedgerServerMessage>;
 
 enum Command {
+    EnvironmentRead {
+        query: LedgerEnvironmentQuery,
+        reply: oneshot::Sender<Result<LedgerEnvironmentReply, String>>,
+    },
     Query {
         query: LedgerQuery,
         reply: oneshot::Sender<Result<Vec<LedgerRows>, String>>,
@@ -51,6 +56,10 @@ enum Command {
     Retain {
         cutoff: String,
         reply: oneshot::Sender<Result<RetainOutcome, String>>,
+    },
+    Purge {
+        execution: EnvironmentVariablePurgeExecution,
+        reply: oneshot::Sender<Result<EnvironmentVariablePurgeRecord, String>>,
     },
     ExportWarc {
         reply: oneshot::Sender<Result<LedgerWarcExport, String>>,
@@ -113,6 +122,13 @@ impl LedgerClient {
         receive_result(result, "query").await
     }
 
+    pub async fn environment_read(&self, query: LedgerEnvironmentQuery) -> Result<LedgerEnvironmentReply, String> {
+        query.validate().map_err(|error| error.to_string())?;
+        let (reply, result) = oneshot::channel();
+        self.send(Command::EnvironmentRead { query, reply }).await?;
+        receive_result(result, "environment read").await
+    }
+
     pub async fn counters(&self) -> Result<Arc<LedgerCounters>, String> {
         let (reply, result) = oneshot::channel();
         self.send(Command::Counters { reply }).await?;
@@ -137,6 +153,16 @@ impl LedgerClient {
         })
         .await?;
         receive_result(result, "retention").await
+    }
+
+    pub async fn purge_variable_history(
+        &self,
+        execution: EnvironmentVariablePurgeExecution,
+    ) -> Result<EnvironmentVariablePurgeRecord, String> {
+        execution.validate().map_err(str::to_owned)?;
+        let (reply, result) = oneshot::channel();
+        self.send(Command::Purge { execution, reply }).await?;
+        receive_result(result, "variable history purge").await
     }
 
     pub async fn export_warc(&self) -> Result<LedgerWarcExport, String> {
@@ -245,6 +271,24 @@ async fn dispatch(
                 });
             finish(reply, result)
         }
+        Command::EnvironmentRead { query, reply } => {
+            // Keep only bounded control filters for reply correlation. Snapshot
+            // and body payloads are moved out of their decoded envelopes.
+            let expected = query.clone();
+            let result = one_reply(sender, receiver, request_id, LedgerCommand::EnvironmentRead { query })
+                .await
+                .and_then(|response| match response {
+                    LedgerReply::EnvironmentRead { reply } => {
+                        if reply.matches_query(&expected) {
+                            Ok(*reply)
+                        } else {
+                            Err("ledger environment reply does not match the requested scope or shape".into())
+                        }
+                    }
+                    response => Err(unexpected("environment read", response)),
+                });
+            finish(reply, result)
+        }
         Command::Counters { reply } => {
             let result = one_reply(sender, receiver, request_id, LedgerCommand::Counters)
                 .await
@@ -271,6 +315,20 @@ async fn dispatch(
                     LedgerReply::Retained { outcome } => Ok(outcome),
                     response => Err(unexpected("retention", response)),
                 });
+            finish(reply, result)
+        }
+        Command::Purge { execution, reply } => {
+            let result = one_reply(
+                sender,
+                receiver,
+                request_id,
+                LedgerCommand::PurgeVariableHistory { execution },
+            )
+            .await
+            .and_then(|response| match response {
+                LedgerReply::VariableHistoryPurged { record } => Ok(*record),
+                response => Err(unexpected("variable history purge", response)),
+            });
             finish(reply, result)
         }
         Command::ExportWarc { reply } => export_warc(sender, receiver, request_id, reply).await,
@@ -317,7 +375,7 @@ async fn one_reply(
     command: LedgerCommand,
 ) -> Result<LedgerReply, String> {
     let timeout = match command {
-        LedgerCommand::Flush | LedgerCommand::Retain { .. } => {
+        LedgerCommand::Flush | LedgerCommand::Retain { .. } | LedgerCommand::PurgeVariableHistory { .. } => {
             Duration::from_secs(capsem_proto::LEDGER_DURABILITY_TIMEOUT_SECONDS)
         }
         _ => OPERATION_TIMEOUT,
@@ -352,10 +410,10 @@ async fn receive_reply(receiver: &ClientReceiver, request_id: u64) -> Result<Led
             response.request_id()
         ));
     }
-    match response.outcome() {
+    match response.into_outcome() {
         LedgerOutcome::Success { reply } => {
             reply.validate().map_err(|error| error.to_string())?;
-            Ok(reply.clone())
+            Ok(reply)
         }
         LedgerOutcome::Failure { failure } => Err(format!("ledger {:?}: {}", failure.code(), failure.message())),
     }
@@ -529,6 +587,9 @@ fn fail_pending(commands: &mut mpsc::Receiver<Command>, reason: &str) {
             Command::Query { reply, .. } => {
                 let _ = reply.send(Err(reason.to_string()));
             }
+            Command::EnvironmentRead { reply, .. } => {
+                let _ = reply.send(Err(reason.to_string()));
+            }
             Command::Counters { reply } => {
                 let _ = reply.send(Err(reason.to_string()));
             }
@@ -536,6 +597,9 @@ fn fail_pending(commands: &mut mpsc::Receiver<Command>, reason: &str) {
                 let _ = reply.send(Err(reason.to_string()));
             }
             Command::Retain { reply, .. } => {
+                let _ = reply.send(Err(reason.to_string()));
+            }
+            Command::Purge { reply, .. } => {
                 let _ = reply.send(Err(reason.to_string()));
             }
             Command::ExportWarc { reply } => {

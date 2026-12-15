@@ -1,4 +1,35 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
+
+#[test]
+fn opening_host_ledger_creates_private_sessions_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join("sessions");
+
+    let ledger = open_host_ledger(&sessions).unwrap();
+
+    assert_eq!(ledger.path(), sessions.join("host.db"));
+    assert_eq!(
+        std::fs::metadata(&sessions).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[test]
+fn opening_host_ledger_preserves_existing_sessions_directory_mode() {
+    let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join("sessions");
+    std::fs::create_dir(&sessions).unwrap();
+    std::fs::set_permissions(&sessions, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let ledger = open_host_ledger(&sessions).unwrap();
+
+    assert_eq!(ledger.path(), sessions.join("host.db"));
+    assert_eq!(
+        std::fs::metadata(&sessions).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+}
 
 fn stopped_with(net_total: u64, cost: u64, provider: &str) -> HostSessionDetail {
     let mut counters = LedgerCounters::default();

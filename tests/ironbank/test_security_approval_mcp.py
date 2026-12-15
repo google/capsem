@@ -20,7 +20,6 @@ from ironbank.approval_native import (
 
 pytestmark = pytest.mark.integration
 SURFACES = ["direct", "internal-http", "observed-http"]
-DIRECT = "/mcp/servers/local/tools/local__http_headers/call"
 POLICY = """
 [corp.rules.ask_native_mcp]
 name = "ask_native_mcp"
@@ -97,7 +96,7 @@ def guest_result(result):
 
 def operation(client, api, vm_id, surface, ready, nonce, uploaded=None, *, timeout=40):
     if surface == "direct":
-        return api.call_json("POST", DIRECT, arguments(ready, nonce), timeout=timeout)
+        return api.call_json("POST", f"/vms/{vm_id}/mcps/local/tools/http_headers/call", arguments(ready, nonce), timeout=timeout)
     assert uploaded is not None
     result = client.post(
         f"/vms/{vm_id}/exec",
@@ -143,11 +142,7 @@ def test_mcp_original_call_resolves_once(surface, decision, stage):
             nonce,
         )
         status, payload = result
-        expected = (
-            200
-            if decision == "approve" or surface == "internal-http"
-            else (502 if surface == "direct" else 403)
-        )
+        expected = 403 if decision == "deny" and surface == "observed-http" else 200
         assert status == expected, result
         if decision == "approve":
             envelope = payload if isinstance(payload, dict) else json.loads(payload)
@@ -158,6 +153,11 @@ def test_mcp_original_call_resolves_once(surface, decision, stage):
             assert (
                 "fixture_lookup" if surface == "observed-http" else "Status: 200 OK"
             ) in text
+        elif surface == "direct":
+            assert payload["jsonrpc"] == "2.0"
+            assert payload["id"] == 2
+            assert payload["error"]["code"] == -32600
+            assert f"MCP {stage} blocked by security rule" in payload["error"]["message"]
         elif surface == "internal-http":
             assert "error" in json.loads(payload), payload
         assert len(effects(ready, surface, nonce)) == (

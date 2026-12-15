@@ -48,9 +48,6 @@ pub(crate) async fn wait_for_vm_ready(
     }
     match res {
         Ok(()) => {
-            if let Some(state) = state {
-                crate::credential_routes::sync_memory(state, uds_path).await?;
-            }
             ready_span.record("status", "ok");
             Ok(())
         }
@@ -67,4 +64,18 @@ pub(crate) fn vm_ready_poll_opts(timeout_secs: u64) -> capsem_foundation::poll::
         max_delay: std::time::Duration::from_millis(50),
         ..capsem_foundation::poll::PollOpts::new("vm-ready", std::time::Duration::from_secs(timeout_secs))
     }
+}
+
+/// Exec retains one admitted generation across readiness.
+pub(crate) async fn wait_for_owner_ready(
+    state: &Arc<ServiceState>,
+    owner: &owner_connection::OwnerConnection,
+    timeout_secs: u64,
+) -> Result<(), String> {
+    owner.validate(state, false)?;
+    tokio::select! {
+        result = wait_for_vm_ready(&owner.uds_path, timeout_secs, None, None) => result?,
+        () = owner.revoked() => return Err("VM owner ended before signalling ready".into()),
+    }
+    owner.validate(state, false)
 }

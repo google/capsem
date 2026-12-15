@@ -83,11 +83,15 @@ const receipt = /** @type {{archiveSha256:string,files:Record<string,string>}} *
 assert.equal(receipt.archiveSha256, sha256(readFileSync(archive)));
 assert.deepEqual(hashes, receipt.files);
 const pin = `registry.example/code@sha256:${'a'.repeat(64)}`;
-const secret = 'fixture-injected-secret', reference = `credential:blake3:${'c'.repeat(64)}`;
+const secret = 'fixture-injected-secret', reference = `credential:http:${'c'.repeat(64)}`;
+const binding_id = '00000000-0000-4000-8000-000000000002';
+const binding = /** @type {const} */ ({origin: 'https://tickets.example', placement: {kind: 'header', name: 'authorization'}});
 /** @type {{method:string|undefined,path:string|undefined,body:unknown}[]} */
 const received = [];
 let restoreEntered = () => {};
 const provision = {id: 'restore-vm', name: 'restore', status: 'Running', available_actions: []};
+const readinessPath = '/vms/restore-vm/readiness?intent=start';
+const selection = {id: 'restore-vm', generation: '00000000-0000-4000-8000-000000000001', running: false, environment: null};
 const server = createServer((request, response) => {
   void buffer(request).then(async bytes => {
     assert.equal(request.headers.authorization, 'Bearer fixture-token');
@@ -95,17 +99,21 @@ const server = createServer((request, response) => {
     if (request.url === '/credentials/inject') {
       const body = /** @type {{storage:string}} */ (received.at(-1)?.body);
       response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify({credential_ref: reference, storage: body.storage}));
+      response.end(JSON.stringify({credential_ref: reference, binding_id, storage: body.storage}));
       return;
     }
     if (request.url?.startsWith('/vms/')) {
+      response.setHeader('Content-Type', 'application/json');
+      if (request.url === readinessPath) {
+        response.end(JSON.stringify({selection, startup_timeout_seconds: 0}));
+        return;
+      }
       if (request.url.endsWith('/start') || request.url.endsWith('/resume')) {
         restoreEntered();
         await delay(300);
       } else if (request.url === '/vms/slow/info') {
         await delay(300);
       }
-      response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify(request.method === 'GET' ? {...provision, pid: 1} : provision));
       return;
     }
@@ -127,8 +135,8 @@ try {
   assert.equal((await hv.images.pull('code', {registry: {username: 'fixture', password: 'fixture-access'}})).resolved, pin);
   await hv.images.pull('code');
   for (const storage of /** @type {const} */ (['memory', 'file'])) {
-    const injected = await hv.credentials.inject('openai', secret, {storage});
-    assert.deepEqual(injected, {credential_ref: reference, storage});
+    const injected = await hv.credentials.inject(binding, secret, {storage});
+    assert.deepEqual(injected, {credential_ref: reference, binding_id, storage});
     assert.ok(!JSON.stringify(injected).includes(secret));
   }
   const images = hv.images;
@@ -167,14 +175,18 @@ const imageRequests = received.filter(request => request.path?.startsWith('/imag
 const lifecycleRequests = received.filter(request => request.path?.startsWith('/vms/'));
 const credentialRequests = received.filter(request => request.path === '/credentials/inject');
 assert.equal(imageRequests.length + lifecycleRequests.length + credentialRequests.length, received.length);
-assert.deepEqual(credentialRequests, ['memory', 'file'].map(storage => ({method: 'POST', path: '/credentials/inject', body: {provider: 'openai', value: secret, storage}})));
+assert.deepEqual(credentialRequests, ['memory', 'file'].map(storage => ({method: 'POST', path: '/credentials/inject', body: {binding, value: secret, storage}})));
 assert.deepEqual(imageRequests.map(({method, path}) => [method, path]), [['GET', '/images?refresh=true'], ['POST', '/images/pull'], ['POST', '/images/pull']]);
 assert.deepEqual(lifecycleRequests, [
-  {method: 'POST', path: '/vms/restore-vm/start', body: null},
-  {method: 'POST', path: '/vms/restore-vm/resume', body: null},
-  {method: 'POST', path: '/vms/restore-vm/start', body: null},
+  {method: 'GET', path: readinessPath, body: null},
+  {method: 'POST', path: '/vms/restore-vm/start', body: {expected: selection}},
+  {method: 'GET', path: readinessPath, body: null},
+  {method: 'POST', path: '/vms/restore-vm/resume', body: {expected: selection}},
+  {method: 'GET', path: readinessPath, body: null},
+  {method: 'POST', path: '/vms/restore-vm/start', body: {expected: selection}},
   {method: 'GET', path: '/vms/restore-vm/info', body: null},
-  {method: 'POST', path: '/vms/restore-vm/resume', body: null},
+  {method: 'GET', path: readinessPath, body: null},
+  {method: 'POST', path: '/vms/restore-vm/resume', body: {expected: selection}},
   {method: 'GET', path: '/vms/restore-vm/info', body: null},
   {method: 'GET', path: '/vms/slow/info', body: null},
 ]);

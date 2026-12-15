@@ -23,6 +23,7 @@ import sys
 import tarfile
 import threading
 from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -399,6 +400,16 @@ def test_binary_staging_artifacts_are_deterministic_and_recordable(
         "capsem-app",
         "capsem-tray",
     }
+    sbom = json.loads((runs[0] / "capsem-sbom.spdx.json").read_text(encoding="utf-8"))
+    entries = {entry["SPDXID"]: entry for entry in sbom["files"]}
+    assert len(entries) == len(sbom["files"]) == 4
+    for package in packages:
+        for binary in package["binaries"]:
+            entry = entries[binary["sbom_component_ref"]]
+            assert entry["fileName"] == binary["installed_path"]
+            assert entry["checksums"] == [
+                {"algorithm": "SHA256", "checksumValue": binary["digest"]["sha256"]}
+            ]
 
     dist = tmp_path / "dist"
     _run_admin(
@@ -1076,7 +1087,7 @@ def test_live_manifest_only_treats_http_404_as_unpublished(
     def fail_with(code: int) -> Any:
         def missing(request: Any, *, timeout: int) -> Any:
             assert timeout == 60
-            raise DEPLOY_FRESHNESS.HTTPError(request.full_url, code, "failure", {}, None)
+            raise DEPLOY_FRESHNESS.HTTPError(request.full_url, code, "failure", Message(), None)
 
         return missing
 
@@ -1370,37 +1381,15 @@ def _record_test_binary_metadata(manifest_path: Path, artifacts_dir: Path, *, ve
             "usr/bin/capsem-tray": tray_executable,
         },
     )
-    sbom_path.write_text(
-        json.dumps(
-            {
-                "spdxVersion": "SPDX-2.3",
-                "files": [
-                    {
-                        "SPDXID": "SPDXRef-File-capsem-app",
-                        "fileName": "/usr/bin/capsem-app",
-                        "checksums": [
-                            {
-                                "algorithm": "SHA256",
-                                "checksumValue": hashlib.sha256(app_executable).hexdigest(),
-                            }
-                        ],
-                    },
-                    {
-                        "SPDXID": "SPDXRef-File-capsem-tray",
-                        "fileName": "/usr/bin/capsem-tray",
-                        "checksums": [
-                            {
-                                "algorithm": "SHA256",
-                                "checksumValue": hashlib.sha256(tray_executable).hexdigest(),
-                            }
-                        ],
-                    },
-                ],
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
+    _run(
+        [
+            sys.executable,
+            "build_system/scripts/release/generate-host-binary-sbom.py",
+            "--output",
+            str(sbom_path),
+            str(deb_path),
+            str(pkg_path),
+        ]
     )
     _run_admin(
         "assets",
@@ -1575,7 +1564,9 @@ def _serve_release_channel(
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            host, port = server.server_address
+            address = server.server_address
+            assert isinstance(address, tuple) and len(address) == 2
+            host, port = address
             yield f"http://{host}:{port}"
         finally:
             server.shutdown()

@@ -15,6 +15,14 @@ fn sample(schema: &Value, full: bool) -> Value {
         return json!({"nested": [true, null, {"number": 3}]});
     }
     if let Some(reference) = schema["$ref"].as_str() {
+        if reference == "#/components/schemas/AgentAccessScope" {
+            // Scope constructors enforce operation/target combinations beyond
+            // structural JSON Schema. Use a valid least-authority fixture.
+            return serde_json::to_value(
+                capsem_api::AgentAccessScope::new(vec![capsem_api::AgentOperation::Discover], vec![], vec![]).unwrap(),
+            )
+            .unwrap();
+        }
         return sample(CONTRACT.pointer(&reference[1..]).unwrap(), full);
     }
     if let Some(variants) = schema["oneOf"].as_array() {
@@ -142,18 +150,21 @@ impl Case {
                 });
             }
         }
-        let request_media = operation["requestBody"]["content"].as_object().map(|content| {
-            let (media, body) = content.iter().next().unwrap();
-            input.insert(
-                "body".into(),
-                if media == "application/octet-stream" {
-                    json!([0, 255, 13, 10])
-                } else {
-                    sample(&body["schema"], full)
-                },
-            );
-            media.clone()
-        });
+        let request_media = operation["requestBody"]["content"]
+            .as_object()
+            .filter(|_| full || operation["requestBody"]["required"] == true)
+            .map(|content| {
+                let (media, body) = content.iter().next().unwrap();
+                input.insert(
+                    "body".into(),
+                    if media == "application/octet-stream" {
+                        json!([0, 255, 13, 10])
+                    } else {
+                        sample(&body["schema"], full)
+                    },
+                );
+                media.clone()
+            });
         let success_status = operation["responses"]
             .as_object()
             .unwrap()
@@ -171,11 +182,18 @@ impl Case {
         };
         let binary = response_media != "application/json";
         let response_schema = &content[response_media]["schema"];
-        let response = if binary {
+        let mut response = if binary {
             Value::Null
         } else {
             sample(response_schema, full)
         };
+        if id == "getRequestInfo" && full {
+            // Applied targets must be nonempty to survive the response's serde omission rule.
+            response["applications"] = json!([sample(
+                &CONTRACT["components"]["schemas"]["RequestTargetApplication"],
+                true,
+            )]);
+        }
         Self {
             input: Value::Object(input),
             response,
@@ -212,12 +230,35 @@ impl Case {
             Some(media) => {
                 assert_eq!(parts.headers["content-type"], media);
                 let actual: Value = serde_json::from_slice(&body).unwrap();
-                for (key, value) in self.input["body"].as_object().unwrap() {
-                    assert_eq!(&actual[key], value, "request field {key}");
-                }
+                // Serde fills optional nested defaults. Every supplied field
+                // and every array element must still reach the HTTP boundary.
+                assert_supplied_fields(&actual, &self.input["body"]);
             }
-            None => assert!(body.is_empty()),
+            None => {
+                assert!(body.is_empty());
+                assert!(!parts.headers.contains_key("content-type"));
+            }
         }
         assert!(server.received.try_recv().is_err());
+    }
+}
+
+pub(crate) fn assert_supplied_fields(actual: &serde_json::Value, expected: &serde_json::Value) {
+    match expected {
+        serde_json::Value::Object(fields) => {
+            assert!(actual.is_object());
+            for (key, value) in fields {
+                assert!(actual.get(key).is_some(), "missing response field {key}");
+                assert_supplied_fields(&actual[key], value);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            let actual = actual.as_array().expect("array response");
+            assert_eq!(actual.len(), values.len());
+            for (actual, expected) in actual.iter().zip(values) {
+                assert_supplied_fields(actual, expected);
+            }
+        }
+        value => assert_eq!(actual, value),
     }
 }

@@ -8,6 +8,20 @@ use nix::sys::stat::Mode;
 use super::*;
 
 #[test]
+fn create_dir_requires_an_unused_child_name() {
+    let tree = tree();
+    let name = OsStr::new("staging");
+    tree.root.create_dir(name, 0o700).unwrap();
+    let directory = tree.root.descend(name).unwrap();
+    assert_eq!(directory.metadata().unwrap().mode() & 0o777, 0o700);
+    assert_eq!(
+        tree.root.create_dir(name, 0o755).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(directory.metadata().unwrap().mode() & 0o777, 0o700);
+}
+
+#[test]
 fn inventory_metadata_stays_bound_to_opened_inodes() {
     let tree = tree();
     std::fs::write(tree.root_path.join("blob"), b"cached bytes").unwrap();

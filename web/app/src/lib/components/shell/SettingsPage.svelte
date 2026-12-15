@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import type { EnvironmentRevisionReference } from '@capsem/sdk';
   import { themeStore, ACCENT_THEMES, FONT_SIZES, FONT_FAMILIES, UI_FONT_SIZES } from '../../stores/theme.svelte.ts';
   import { settingsStore } from '../../stores/settings.svelte.ts';
   import { THEME_FAMILIES, getTheme, resolveThemeKey } from '../../terminal/themes';
   import { developerStore } from '../../stores/developer.svelte';
   import SettingsSection from '../settings/SettingsSection.svelte';
   import PluginSection from '../settings/PluginSection.svelte';
-  import McpSection from '../settings/McpSection.svelte';
+  import EnvironmentEditor from './EnvironmentEditor.svelte';
+  import EnvironmentPicker from './EnvironmentPicker.svelte';
   import Switch from '../settings/widgets/Switch.svelte';
-  import Plugs from 'phosphor-svelte/lib/Plugs';
+  import Stack from 'phosphor-svelte/lib/Stack';
   import PuzzlePiece from 'phosphor-svelte/lib/PuzzlePiece';
   import Palette from 'phosphor-svelte/lib/Palette';
   import GearSix from 'phosphor-svelte/lib/GearSix';
@@ -23,13 +25,16 @@
 
   // Active section (panel-per-section, not scrollspy)
   let activeSection = $state('general');
+  let needsSettingsModel = $derived(activeSection !== 'general' && activeSection !== 'environments');
+  let environmentEditor = $state<{ selection: EnvironmentRevisionReference | null } | null>(null);
+  let environmentRefresh = $state(0);
 
   // Dynamic sections from settings tree (UI/app preferences only).
   let dynamicSections = $derived.by(() => {
     const sections = settingsStore.model?.sections ?? [];
     return sections.filter(s =>
       s.key !== 'appearance'
-      && !['ai', 'repository', 'security', 'vm', 'mcp', 'plugins'].includes(s.key)
+      && !['ai', 'repository', 'security', 'vm', 'mcp', 'plugins', 'environments'].includes(s.key)
     );
   });
 
@@ -49,7 +54,7 @@
       { key: 'general', label: 'General', icon: GearSix },
       { key: 'appearance', label: 'Appearance', icon: Palette },
       { key: 'plugins', label: 'Plugins', icon: PuzzlePiece },
-      { key: 'mcp', label: 'MCP', icon: Plugs },
+      { key: 'environments', label: 'Environments', icon: Stack },
     ];
     for (const section of dynamicSections) {
       items.push({
@@ -121,11 +126,11 @@
 
   <!-- Content (one panel per section) -->
   <main class="flex-1 overflow-y-auto relative">
-    {#if activeSection !== 'general' && settingsStore.loading && !settingsStore.model}
+    {#if needsSettingsModel && settingsStore.loading && !settingsStore.model}
       <div class="flex items-center justify-center h-full">
         <div class="animate-spin size-6 border-2 border-primary border-t-transparent rounded-full"></div>
       </div>
-    {:else if activeSection !== 'general' && settingsStore.error && !settingsStore.model}
+    {:else if needsSettingsModel && settingsStore.error && !settingsStore.model}
       <div class="flex flex-col items-center justify-center h-full gap-y-4">
         <p class="text-sm text-destructive-text">{settingsStore.error}</p>
         <button
@@ -348,8 +353,14 @@
 
       {:else if activeSection === 'plugins'}
         <PluginSection />
-      {:else if activeSection === 'mcp'}
-        <McpSection />
+      {:else if activeSection === 'environments'}
+        <section class="max-w-3xl space-y-4" aria-labelledby="settings-environments-title">
+          <div>
+            <h2 id="settings-environments-title" class="text-xl font-medium text-foreground">Saved environments</h2>
+            <p class="mt-1 text-sm text-muted-foreground-1">Edit MCP servers and permissions in an environment. A running sandbox’s MCP view shows its live servers and tools.</p>
+          </div>
+          <EnvironmentPicker refreshVersion={environmentRefresh} onedit={selection => { environmentEditor = { selection }; }} />
+        </section>
       {:else if activeDynamicGroup}
         <!-- ===== Dynamic section from settings tree ===== -->
         <SettingsSection group={activeDynamicGroup} />
@@ -381,3 +392,8 @@
     {/if}
   </main>
 </div>
+
+{#if environmentEditor}
+  <EnvironmentEditor selection={environmentEditor.selection}
+    onclose={() => { environmentEditor = null; }} onsaved={() => environmentRefresh++} />
+{/if}

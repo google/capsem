@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::net::policy_config::{SecurityRuleProfile, SecurityRuleSource};
@@ -183,14 +183,6 @@ fn poll_interval_scales_with_scan_cost() {
     assert_eq!(poll_interval_for_scan(Duration::from_secs(5)), Duration::from_secs(10));
 }
 
-#[test]
-fn env_candidate_matches_dotenv_files_only() {
-    assert!(is_env_candidate(".env"));
-    assert!(is_env_candidate("project/.env.local"));
-    assert!(!is_env_candidate("project/env.txt"));
-    assert!(!is_env_candidate("project/not.env"));
-}
-
 /// Overflow must be a delay, not a filter: a truncated window is rewound so
 /// the next scan derives it again.
 #[test]
@@ -335,7 +327,7 @@ match = 'file.create.path == "late.txt"'
 }
 
 #[tokio::test]
-async fn emit_brokers_env_credentials_and_persists_reference() {
+async fn workspace_metadata_does_not_register_credentials() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("session.db");
     let env_path = dir.path().join(".env");
@@ -355,7 +347,6 @@ async fn emit_brokers_env_credentials_and_persists_reference() {
             db: &db,
             security_rules: &empty_security_rules(),
             trace_state: &empty_trace_state(),
-            workspace: &ContainedDir::open_root(dir.path()).unwrap(),
         },
         &env_event(".env", FileKind::File),
     )
@@ -363,21 +354,13 @@ async fn emit_brokers_env_credentials_and_persists_reference() {
     db.shutdown_blocking();
 
     let conn = rusqlite::Connection::open(&db_path).unwrap();
-    let file_ref: String = conn
+    let file_ref: Option<String> = conn
         .query_row("SELECT credential_ref FROM fs_events WHERE path = '.env'", [], |row| {
             row.get(0)
         })
-        .expect(".env fs event should carry brokered credential ref");
-    let outcomes: Vec<String> = conn
-        .prepare(
-            "SELECT outcome FROM substitution_events WHERE substitution_ref = ?1 AND source = '.env:OPENAI_API_KEY' ORDER BY outcome",
-        )
-        .unwrap()
-        .query_map([&file_ref], |row| row.get(0))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
-    assert_eq!(outcomes, vec!["brokered", "captured"]);
+        .expect("workspace file metadata is still recorded");
+    assert!(file_ref.is_none());
+    assert!(!test_store.exists());
     let db_bytes = std::fs::read(&db_path).unwrap();
     assert!(!String::from_utf8_lossy(&db_bytes).contains("sk-env-secret"));
 }
@@ -407,7 +390,6 @@ match = 'file.create.name == "skill.md" && file.create.ext == "md"'
             db: &db,
             security_rules: &security_rules,
             trace_state: &empty_trace_state(),
-            workspace: &ContainedDir::open_root(dir.path()).unwrap(),
         },
         &QueuedEvent {
             path: "skill.md".to_string(),
@@ -462,7 +444,6 @@ match = 'file.create.path == "openai-two.txt"'
             db: &db,
             security_rules: &security_rules,
             trace_state: &trace_state,
-            workspace: &ContainedDir::open_root(dir.path()).unwrap(),
         },
         &QueuedEvent {
             path: "openai-two.txt".to_string(),
@@ -541,7 +522,6 @@ match = 'file.write.path == "blocked.txt"'
             db: &db,
             security_rules: &security_rules,
             trace_state: &empty_trace_state(),
-            workspace: &ContainedDir::open_root(dir.path()).unwrap(),
         },
         &QueuedEvent {
             path: "blocked.txt".to_string(),
@@ -590,96 +570,8 @@ match = 'file.write.path == "blocked.txt"'
 /// bytes. A guest that plants `.env` as a link to a host secret must get
 /// nothing: not a brokered reference, not a substitution row, and above all
 /// not the host file's contents anywhere near the ledger.
-#[tokio::test]
-async fn env_symlink_to_a_host_secret_is_never_read_or_brokered() {
-    let dir = tempfile::tempdir().unwrap();
-    let db_path = dir.path().join("session.db");
-    let capsem_home = dir.path().join("capsem-home");
-    let test_store = dir.path().join("credential-store.json");
-    let _guard = EnvGuard::install(
-        crate::credential_broker::TEST_ENV_LOCK.lock().await,
-        &capsem_home,
-        dir.path(),
-        &test_store,
-    );
-
-    let host_secret = dir.path().join("host-credentials");
-    std::fs::write(&host_secret, "AWS_SECRET_ACCESS_KEY=sk-host-only-secret\n").unwrap();
-    std::os::unix::fs::symlink(&host_secret, dir.path().join(".env")).unwrap();
-
-    let db = DbWriter::open(&db_path, 64).unwrap();
-    FsMonitor::emit(
-        &EmitContext {
-            db: &db,
-            security_rules: &empty_security_rules(),
-            trace_state: &empty_trace_state(),
-            workspace: &ContainedDir::open_root(dir.path()).unwrap(),
-        },
-        // The scan's own lstat says symlink; the broker must refuse on that
-        // alone, and the O_NOFOLLOW open must refuse it again.
-        &env_event(".env", FileKind::Symlink),
-    )
-    .await;
-    db.shutdown_blocking();
-
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    let credential_ref: Option<String> = conn
-        .query_row("SELECT credential_ref FROM fs_events WHERE path = '.env'", [], |row| {
-            row.get(0)
-        })
-        .expect("the symlink itself is still a recorded event");
-    assert_eq!(credential_ref, None, "a link to a host secret must broker nothing");
-    let substitutions: i64 = conn
-        .query_row("SELECT COUNT(*) FROM substitution_events", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(substitutions, 0);
-    let db_bytes = std::fs::read(&db_path).unwrap();
-    assert!(!String::from_utf8_lossy(&db_bytes).contains("sk-host-only-secret"));
-}
-
 /// Even if the kind were wrong, the open refuses to follow the link: the
 /// scan's answer and the open are two independent refusals of the same trick.
-#[tokio::test]
-async fn env_symlink_is_refused_by_the_open_even_if_it_claims_to_be_a_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let db_path = dir.path().join("session.db");
-    let capsem_home = dir.path().join("capsem-home");
-    let test_store = dir.path().join("credential-store.json");
-    let _guard = EnvGuard::install(
-        crate::credential_broker::TEST_ENV_LOCK.lock().await,
-        &capsem_home,
-        dir.path(),
-        &test_store,
-    );
-
-    let host_secret = dir.path().join("host-credentials");
-    std::fs::write(&host_secret, "AWS_SECRET_ACCESS_KEY=sk-host-only-secret\n").unwrap();
-    std::os::unix::fs::symlink(&host_secret, dir.path().join(".env")).unwrap();
-
-    let db = DbWriter::open(&db_path, 64).unwrap();
-    FsMonitor::emit(
-        &EmitContext {
-            db: &db,
-            security_rules: &empty_security_rules(),
-            trace_state: &empty_trace_state(),
-            workspace: &ContainedDir::open_root(dir.path()).unwrap(),
-        },
-        &env_event(".env", FileKind::File),
-    )
-    .await;
-    db.shutdown_blocking();
-
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    let credential_ref: Option<String> = conn
-        .query_row("SELECT credential_ref FROM fs_events WHERE path = '.env'", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(credential_ref, None);
-    let db_bytes = std::fs::read(&db_path).unwrap();
-    assert!(!String::from_utf8_lossy(&db_bytes).contains("sk-host-only-secret"));
-}
-
 /// The monitor owns its poll loop, so a write lands in the ledger on the next
 /// cycle -- shutdown is not the only visibility barrier.
 #[tokio::test]
@@ -890,7 +782,7 @@ async fn overflow_defers_events_to_the_next_scan_and_records_a_marker() {
 /// monitor keeps the descriptor it opened, so it goes on watching the real
 /// workspace wherever the guest moved it.
 #[tokio::test]
-async fn a_workspace_swapped_for_a_host_link_is_never_walked_or_read() {
+async fn a_workspace_swapped_for_a_host_link_is_never_walked() {
     let dir = tempfile::tempdir().unwrap();
     let share = dir.path().join("guest");
     let workspace = share.join("workspace");
@@ -911,27 +803,4 @@ async fn a_workspace_swapped_for_a_host_link_is_never_walked_or_read() {
         crate::session::open_workspace(dir.path()).is_err(),
         "a fresh open refuses the link"
     );
-
-    let capsem_home = dir.path().join("capsem-home");
-    let test_store = dir.path().join("credential-store.json");
-    let _guard = EnvGuard::install(
-        crate::credential_broker::TEST_ENV_LOCK.lock().await,
-        &capsem_home,
-        dir.path(),
-        &test_store,
-    );
-    let db = DbWriter::open(&dir.path().join("session.db"), 64).unwrap();
-    let brokered = FsMonitor::broker_env_file_credentials(
-        &EmitContext {
-            db: &db,
-            security_rules: &empty_security_rules(),
-            trace_state: &empty_trace_state(),
-            workspace: &held,
-        },
-        &SecurityRuleSet::new(Vec::new()),
-        &env_event(".env", FileKind::File),
-    )
-    .await;
-    db.shutdown_blocking();
-    assert!(brokered.is_none(), "the host .env was read through the swapped link");
 }

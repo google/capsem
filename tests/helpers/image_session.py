@@ -93,6 +93,7 @@ def session_of(
     layout: Path,
     image_name: str,
     client=None,
+    args: tuple[str, ...] = (),
     env: Mapping[str, str] | None = None,
     ram_mb: int = DEFAULT_RAM_MB,
     cpus: int = DEFAULT_CPUS,
@@ -118,6 +119,7 @@ def session_of(
                 "cpus": cpus,
                 "container": {
                     "image": reference,
+                    "args": list(args),
                     "env": dict(env or {}),
                     "registry": {"ca_pem": certificate.read_text()},
                 },

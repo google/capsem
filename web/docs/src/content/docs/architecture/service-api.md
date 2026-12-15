@@ -100,22 +100,19 @@ and security ledger routes.
 
 ### MCP
 
-Every VM runs the same MCP servers: `settings.toml` `[mcp]` with corp's laid
-over it.
+Saved-environment sandboxes run the MCP servers and tool permissions from
+their applied environment and mandatory corporate policy.
 
 | Method | Route | Contract |
 |---|---|---|
-| `GET` | `/mcp/info` | Server count and whether the built-in `local` server is enabled. |
-| `GET` | `/mcp/servers/list` | Configured servers and their discovery status. |
-| `GET` | `/mcp/default/info` | Default MCP tool permission and who set it. |
-| `PATCH` | `/mcp/default/edit` | Set the default MCP tool permission. |
-| `GET` | `/mcp/servers/{server_id}/tools/list` | One server's discovered tools with effective permissions. |
-| `POST` | `/mcp/servers/{server_id}/refresh` | Rediscover one server's tools in every running VM. |
-| `PATCH` | `/mcp/servers/{server_id}/tools/{tool_id}/edit` | Allow, ask, or block one tool. |
-| `POST` | `/mcp/servers/{server_id}/tools/{tool_id}/call` | Call one tool through a running VM's aggregator, under that VM's policy. |
+| `GET` | `/vms/{id}/mcps` | List the MCP servers reported by a running sandbox. |
+| `GET` | `/vms/{id}/mcps/{server_id}/tools` | List a server's live tool definitions and original tool names. Add `search` to match tool names or descriptions. |
+| `POST` | `/vms/{id}/mcps/{server_id}/refresh` | Refresh one configured server's tool, resource, and prompt catalogs in the selected sandbox. |
+| `POST` | `/vms/{id}/mcps/{server_id}/tools/{tool_id}/call` | Pass a JSON arguments object to the original tool name, under the selected sandbox's policy. The response retains the MCP result or protocol error. |
 
-There are no rule list, evaluate, or reload routes; rules are edited in
-`settings.toml` (or corp) and read back through `/settings/info`.
+Delegated MCP inventory uses `inspect`. Calls and refreshes use `execute` on the exact
+running sandbox generation. Custom sandbox rules are edited in the saved
+environment, and corporate rules are edited through corporate policy.
 
 ## Session Routes
 

@@ -1,12 +1,15 @@
 import {Client} from './client.js';
 import {CredentialGrants} from './connections.js';
-import {commandDeadlineMs, createDeadlineMs} from './execution.js';
+import {commandDeadlineMs} from './execution.js';
+import type {EnvironmentListOptions} from './environments.js';
 import * as api from './operations/index.js';
 import * as models from './models/index.js';
 import type {HistoryOptions, LogOptions, TimelineOptions, VmSelector} from './options.js';
+import {lifecycleReadiness, prepareStart} from './readiness.js';
 import {Container, Files, Ports, Stats, VmNetworks, type VmContext} from './resources.js';
 import {HttpError, Transport, type CallOptions, type TransportOptions} from './transport.js';
 import {ExecRequestSchema} from './validation/ExecRequest.js';
+import {ForkRequestSchema} from './validation/ForkRequest.js';
 
 export class VM extends Client {
   #id: string | undefined;
@@ -79,6 +82,62 @@ export class VM extends Client {
     const {transport, id} = await this.context(options);
     return api.getVmInfo(transport, {id}, options);
   }
+  /** List the MCP servers reported by the running VM. */
+  async mcps(options: CallOptions = {}): Promise<models.VmMcpServersResponse> {
+    const {transport, id} = await this.context(options);
+    const result = await api.listVmMcps(transport, {id}, options);
+    if (result.vm_id !== id) throw new Error('Sandbox MCP inventory identity changed');
+    return result;
+  }
+  /** List definitions reported by one of the running VM's MCP servers. */
+  async mcpTools(serverId: string, {signal, timeoutMs, ...query}: CallOptions & {search?: string} = {}): Promise<models.VmMcpToolsResponse> {
+    const options = {signal, timeoutMs};
+    const {transport, id} = await this.context(options);
+    const result = await api.listVmMcpTools(transport, {id, server_id: serverId, ...query}, options);
+    if (result.vm_id !== id || result.server_id !== serverId) {
+      throw new Error('Sandbox MCP inventory identity changed');
+    }
+    return result;
+  }
+  /** Refresh discovery for one of this sandbox's applied MCP servers. */
+  async refreshMcpServer(serverId: string, options: CallOptions = {}): Promise<models.VmMcpRefreshResponse> {
+    const {transport, id} = await this.context(options);
+    const result = await api.refreshVmMcpServer(transport, {id, server_id: serverId}, options);
+    if (result.vm_id !== id || result.server_id !== serverId) {
+      throw new Error('Sandbox MCP refresh identity changed');
+    }
+    return result;
+  }
+  /** Call a tool by its original name using this sandbox's MCP policy. */
+  async callMcpTool(serverId: string, toolId: string, args: models.Value, options: CallOptions = {}): Promise<models.Value> {
+    const {transport, id} = await this.context(options);
+    return api.callVmMcpTool(transport, {id, server_id: serverId, tool_id: toolId, body: args}, options);
+  }
+  /** List selections applied to the running VM's boot revision. */
+  async skills({revisionId, signal, timeoutMs, ...query}: EnvironmentListOptions & {revisionId?: string} = {}): Promise<models.VmSkillListResponse> {
+    const options = {signal, timeoutMs};
+    const {transport, id} = await this.context(options);
+    const result = await api.listVmSkills(transport, {...query, id,
+      ...(revisionId === undefined ? {} : {revision_id: revisionId}),
+    }, options);
+    if (result.vm_id !== id || (revisionId !== undefined && result.revision?.revision_id !== revisionId)) {
+      throw new Error('Sandbox skill revision identity changed');
+    }
+    return result;
+  }
+  /** Read the complete pinned skill dictionary for the running VM. */
+  async skill(skillId: string, {revisionId, ...options}: CallOptions & {revisionId?: string} = {}): Promise<models.VmSkillDetailResponse> {
+    const {transport, id} = await this.context(options);
+    const result = await api.getVmSkill(transport, {id, skill_id: skillId,
+      ...(revisionId === undefined ? {} : {revision_id: revisionId}),
+    }, options);
+    const {skill} = result;
+    if (result.vm_id !== id || (revisionId !== undefined && skill.revision.revision_id !== revisionId)
+      || skill.selection.id !== skillId || skill.metadata.id !== skillId || skill.selection.version !== skill.metadata.version) {
+      throw new Error('Sandbox skill identity changed');
+    }
+    return result;
+  }
   async exec(command: string, options: CallOptions & {timeout_secs?: number; target?: models.ExecTarget | null} = {}): Promise<models.ExecResponse> {
     const body = ExecRequestSchema.parse({command, timeout_secs: options.timeout_secs ?? null,
       ...(options.target == null ? {} : {target: options.target})});
@@ -89,8 +148,8 @@ export class VM extends Client {
   }
   async start(options: CallOptions = {}): Promise<models.ProvisionResponse> {
     const {transport, id} = await this.context(options);
-    return api.startVm(transport, {id}, {...options,
-      timeoutMs: options.timeoutMs ?? createDeadlineMs(transport.timeoutMs)});
+    const {body, timeoutMs} = await prepareStart(transport, id, options);
+    return api.startVm(transport, {id, body}, {...options, timeoutMs});
   }
   async persist(name: string, options: CallOptions = {}): Promise<models.PersistResponse> {
     const {transport, id} = await this.context(options);
@@ -106,20 +165,22 @@ export class VM extends Client {
   }
   async resume(options: CallOptions = {}): Promise<models.ProvisionResponse> {
     const {transport, id} = await this.context(options);
-    return api.resumeVm(transport, {id}, {...options,
-      timeoutMs: options.timeoutMs ?? createDeadlineMs(transport.timeoutMs)});
+    const {body, timeoutMs} = await prepareStart(transport, id, options);
+    return api.resumeVm(transport, {id, body}, {...options, timeoutMs});
   }
   async delete(options: CallOptions = {}): Promise<models.VmActionResponse> {
     const {transport, id} = await this.context(options);
     return api.deleteVm(transport, {id}, options);
   }
   async fork(name: string, options: CallOptions & {description?: string; labels?: Record<string, string>} = {}): Promise<VM> {
-    const {transport, id} = await this.context(options);
-    const response = await api.forkVm(transport, {id, body: {
+    const body = ForkRequestSchema.parse({
       name, description: options.description ?? null,
       ...(options.labels === undefined ? {} : {labels: options.labels}),
-    }}, options);
-    return VM.bind(transport, response.id, response.name, this.#hasContainer);
+    });
+    const {transport, id} = await this.context(options);
+    const {selection} = await lifecycleReadiness(transport, id, models.VmLifecycleIntent.FORK, options);
+    const response = await api.forkVm(transport, {id, body: {...body, expected: selection}}, options);
+    return VM.bind(transport, response.id, response.name, selection.environment != null ? undefined : this.#hasContainer);
   }
   async log(options: LogOptions = {}): Promise<models.LogsResponse> {
     const {transport, id} = await this.context(options);

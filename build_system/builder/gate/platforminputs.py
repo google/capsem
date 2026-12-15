@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from .. import crypto
-from .actions import Run
+from ..cache import dockercurrent
+from . import cachelayout
+from .actions import Call, Run
 from .config import GateConfig
 from .execution import Kind, Needs, Speed, Step, step
 from .imagebases import build_config
+from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
 from .platformschema import LinuxDistribution
 
 
@@ -89,11 +92,33 @@ def proof_arguments(config: GateConfig) -> tuple[str, ...]:
     )
 
 
+def _protect_probe_images(config: GateConfig) -> None:
+    paths = cachelayout.cache_paths(config)
+    arch = config.host_arch()
+    for row in config.platforms.linux.distributions:
+        if row.probe_suite is not None:
+            dockercurrent.record(
+                paths,
+                tag=prepared_image(config, row),
+                checkout=config.root,
+                slot=f"{arch.name}:{row.probe_suite}",
+            )
+
+
 def prepare_step(config: GateConfig) -> Step:
     """One shared network frontier, outside every offline proof/rehearsal."""
     return step(
         "platform-inputs",
         *(Run(argv) for argv in commands(config)),
+        Call(
+            "retain the prepared platform probe images for this checkout",
+            lambda _context: _protect_probe_images(config),
+            justification=CallJustification(
+                kind=OpaqueKind.DOMAIN_TRANSACTION,
+                reason="reserve the exact per-distribution image identities until the sealed proof",
+                effects=machine_effects(Effect.FILESYSTEM),
+            ),
+        ),
         contends=(config.exclusive("docker_daemon"),),
         kind=Kind.COMPILE,
         needs=frozenset({Needs.DOCKER, Needs.DISK, Needs.NETWORK}),

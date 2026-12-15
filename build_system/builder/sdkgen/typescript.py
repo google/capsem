@@ -46,6 +46,9 @@ def _body(name: str, schema: Schema) -> str:
         fields = [f"  {member} = {json.dumps(value)},"
                   for member, value in zip(members, schema.enum, strict=True)]
         return f"export enum {name} {{\n" + "\n".join(fields) + "\n}\n"
+    if schema.type == "object" and not schema.properties and not isinstance(schema.additional_properties, Schema):
+        value = "never" if schema.additional_properties is False else "JSONType"
+        return f"export type {name} = Record<string, {value}>;\n"
     if schema.type != "object" or isinstance(schema.additional_properties, Schema):
         return f"export type {name} = {type_name(schema)};\n"
     fields = [f"  {json.dumps(key)}{'' if key in schema.required else '?'}: {type_name(field)};"
@@ -53,12 +56,25 @@ def _body(name: str, schema: Schema) -> str:
     return f"export interface {name} {{\n" + "\n".join(fields) + "\n}\n"
 
 
+def render_exports(exports: list[str]) -> dict[str, str]:
+    if len(exports) <= 200:
+        return {"index.ts": HEADER + "\n".join(exports) + "\n"}
+    files = {}
+    groups = []
+    for index, start in enumerate(range(0, len(exports), 200)):
+        name = f"_exports_{index}"
+        files[name + ".ts"] = HEADER + "\n".join(exports[start:start + 200]) + "\n"
+        groups.append(f'export * from "./{name}.js";')
+    files["index.ts"] = HEADER + "\n".join(groups) + "\n"
+    return files
+
+
 def render_models(schemas: dict[str, Schema]) -> dict[str, str]:
     schema_order(schemas)
     files: dict[str, str] = {}
     exports = []
     for name, schema in sorted(schemas.items()):
-        if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", name):
+        if not re.fullmatch(r"[A-Z][A-Za-z0-9_]*", name):
             raise ValueError(f"invalid schema identifier: {name}")
         imports = [f'import type {{ {dep} }} from "./{dep}.js";'
                    for dep in sorted(schema.references() - {name})]
@@ -68,5 +84,5 @@ def render_models(schemas: dict[str, Schema]) -> dict[str, str]:
         files[name + ".ts"] = HEADER + "\n".join(imports) + "\n\n" + body
         qualifier = "" if schema.enum is not None else "type "
         exports.append(f'export {qualifier}{{ {name} }} from "./{name}.js";')
-    files["index.ts"] = HEADER + "\n".join(exports) + "\n"
+    files.update(render_exports(exports))
     return files

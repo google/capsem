@@ -2,6 +2,9 @@ use super::service::FakeService;
 use serde_json::{json, Value};
 use std::{process::Output, time::Duration};
 
+#[path = "tests/request_command_tests.rs"]
+mod request_command_tests;
+
 async fn command(service: &FakeService, args: &[&str]) -> Output {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -94,6 +97,20 @@ async fn lifecycle_commands_use_canonical_routes_and_exact_mutations() {
     let service = FakeService::start();
     listed(&service, true);
     service.route("GET", "/vms/vm-canonical/info", 200, session(true));
+    let readiness = "/vms/vm-canonical/readiness";
+    let stopped = json!({"id": "vm-canonical", "generation": null, "running": false, "environment": null});
+    let running = json!({"id": "vm-canonical", "generation": "00000000-0000-4000-8000-000000000004",
+        "running": true, "environment": null});
+    let mut after_stop = running.clone();
+    after_stop["running"] = json!(false);
+    for selection in [&stopped, &running, &after_stop] {
+        service.once(
+            "GET",
+            readiness,
+            200,
+            json!({"selection": selection, "startup_timeout_seconds": 0}),
+        );
+    }
     service.route(
         "POST",
         "/vms/vm-canonical/resume",
@@ -131,7 +148,11 @@ async fn lifecycle_commands_use_canonical_routes_and_exact_mutations() {
     assert_eq!(
         mutations,
         vec![
-            ("POST".into(), "/vms/vm-canonical/resume".into(), Some(json!({}))),
+            (
+                "POST".into(),
+                "/vms/vm-canonical/resume".into(),
+                Some(json!({"expected": stopped}))
+            ),
             ("POST".into(), "/vms/vm-canonical/pause".into(), Some(json!({}))),
             (
                 "POST".into(),
@@ -141,11 +162,24 @@ async fn lifecycle_commands_use_canonical_routes_and_exact_mutations() {
             (
                 "POST".into(),
                 "/vms/vm-canonical/fork".into(),
-                Some(json!({"name": "copy", "description": "branch"}))
+                Some(json!({"name": "copy", "description": "branch", "expected": running}))
             ),
             ("POST".into(), "/vms/vm-canonical/stop".into(), Some(json!({}))),
-            ("POST".into(), "/vms/vm-canonical/resume".into(), Some(json!({}))),
+            (
+                "POST".into(),
+                "/vms/vm-canonical/resume".into(),
+                Some(json!({"expected": after_stop}))
+            ),
             ("DELETE".into(), "/vms/vm-canonical/delete".into(), None),
+        ]
+    );
+    let intents: Vec<_> = service.find("GET", readiness).into_iter().map(|r| r.path).collect();
+    assert_eq!(
+        intents,
+        [
+            format!("{readiness}?intent=start"),
+            format!("{readiness}?intent=fork"),
+            format!("{readiness}?intent=start")
         ]
     );
 }
@@ -221,34 +255,22 @@ async fn history_escapes_search_and_renders_the_actual_rows() {
 }
 
 #[tokio::test]
-async fn mcp_calls_validate_names_and_json_before_dispatch() {
+async fn retired_mcp_subcommands_are_rejected_before_service_dispatch() {
     let service = FakeService::start();
-    service.route(
-        "POST",
-        "/mcp/servers/demo/tools/echo/call",
-        200,
-        json!({"answer":"hello"}),
-    );
-    let output: Value = serde_json::from_str(&success(
-        command(
-            &service,
-            &["mcp", "call", "demo__echo", "--args", "{\"text\":\"hello\"}"],
-        )
-        .await,
-    ))
-    .unwrap();
-    assert_eq!(output, json!({"answer":"hello"}));
-    assert_eq!(
-        service.find("POST", "/mcp/servers/demo/tools/echo/call")[0].json(),
-        json!({"text":"hello"})
-    );
+    let help = success(command(&service, &["--help"]).await);
+    assert!(!help.contains("MCP:"), "{help}");
     for args in [
-        vec!["mcp", "call", "echo"],
-        vec!["mcp", "call", "demo__echo", "--args", "bad-json"],
+        &["mcp", "servers"][..],
+        &["mcp", "tools", "--server", "demo"],
+        &["mcp", "refresh"],
+        &["mcp", "call", "demo__echo", "--args", "{\"text\":\"hello\"}"],
     ] {
-        assert!(!command(&service, &args).await.status.success());
+        let output = command(&service, args).await;
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {error}");
+        assert!(error.contains("unrecognized subcommand 'mcp'"), "{error}");
     }
-    assert_eq!(service.calls(), ["POST /mcp/servers/demo/tools/echo/call"]);
+    assert!(service.calls().is_empty());
 }
 
 #[tokio::test]
@@ -266,26 +288,7 @@ async fn unicode_table_cells_truncate_at_utf8_boundaries() {
             "total":1, "has_more":false
         }),
     );
-    let description = format!("a{}", "雪".repeat(30));
-    service.route(
-        "GET",
-        "/mcp/servers/demo/tools/list",
-        200,
-        json!([{
-            "namespaced_name":"demo__echo", "server_name":"demo", "approved":true, "description":description
-        }]),
-    );
-    // Check both old panic paths before asserting their successful output.
-    let history = command(&service, &["history", "work"]).await;
-    let tools = command(&service, &["mcp", "tools", "--server", "demo"]).await;
-    assert!(
-        history.status.success() && tools.status.success(),
-        "history: {}; tools: {}",
-        String::from_utf8_lossy(&history.stderr),
-        String::from_utf8_lossy(&tools.stderr)
-    );
-    let history = success(history);
-    let tools = success(tools);
+    let history = success(command(&service, &["history", "work"]).await);
     assert_eq!(
         history
             .lines()
@@ -296,20 +299,21 @@ async fn unicode_table_cells_truncate_at_utf8_boundaries() {
         Some(format!("{}...", "雪".repeat(25)).as_str())
     );
     assert_eq!(
-        tools
-            .lines()
-            .find(|line| line.starts_with("demo__echo"))
-            .unwrap()
-            .split_whitespace()
-            .last(),
-        Some(format!("a{}", "雪".repeat(19)).as_str())
-    );
-    assert_eq!(
         service.calls(),
-        [
-            "GET /vms/list",
-            "GET /vms/vm-canonical/history?limit=500&layer=all",
-            "GET /mcp/servers/demo/tools/list"
-        ]
+        ["GET /vms/list", "GET /vms/vm-canonical/history?limit=500&layer=all"]
     );
+}
+
+#[tokio::test]
+async fn update_transport_security_cli_refuses_remote_http_before_service_or_network() {
+    let service = FakeService::start();
+    let output = command(
+        &service,
+        &["update", "--manifest", "http://192.0.2.1/assets/stable/manifest.json"],
+    )
+    .await;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("HTTPS"), "{stderr}");
+    assert!(service.calls().is_empty(), "invalid update source reached the service");
 }

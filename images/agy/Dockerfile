@@ -5,6 +5,7 @@ ARG BASE
 FROM ${BASE}
 ARG TARGETARCH
 ARG AGY_VERSION=1.1.3
+LABEL org.capsem.software.version="${AGY_VERSION}"
 USER root
 RUN set -eu; \
     case "$TARGETARCH" in \

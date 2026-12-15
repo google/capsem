@@ -630,7 +630,8 @@ match = 'http.host.matches("(^|.*\.)openai\.com$")'
     let _settings_home = EnvVarGuard::set("CAPSEM_HOME", dir.path());
     let _corp_config = EnvVarGuard::set("CAPSEM_CORP_CONFIG", &corp_path);
 
-    let serialized = serde_json::to_value(load_settings_response()).expect("settings response serializes");
+    let serialized = serde_json::to_value(load_settings_response().expect("settings response loads"))
+        .expect("settings response serializes");
     assert!(
         serialized.get("providers").is_none(),
         "settings response must not expose provider status"
@@ -657,7 +658,8 @@ fn load_settings_response_exposes_settings_tree_only() {
     let _settings_home = EnvVarGuard::set("CAPSEM_HOME", dir.path());
     let _corp_config = EnvVarGuard::set("CAPSEM_CORP_CONFIG", &corp_path);
 
-    let serialized = serde_json::to_value(load_settings_response()).expect("settings response serializes");
+    let serialized = serde_json::to_value(load_settings_response().expect("settings response loads"))
+        .expect("settings response serializes");
     assert!(
         serialized.get("tree").is_some(),
         "settings response must expose the settings tree"

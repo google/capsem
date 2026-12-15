@@ -65,6 +65,7 @@ jobs:
           test "$GITHUB_REF_TYPE" = tag
           test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"
           test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
 
   client-publication-prerequisites:
     needs: source-identity
@@ -1015,6 +1016,13 @@ jobs:
             echo "CAPSEM_TEST_BINARY=$PWD/cache/target/cargo/debug/capsem"
             echo "CAPSEM_TEST_ASSETS_DIR=$PWD/cache/target/assets"
           } >> "$GITHUB_ENV"
+
+      - name: Publish verified preview metadata for the binary pairing
+        uses: ./.github/actions/release-pairing-preview
+        with:
+          source-commit: ${{ inputs.source_commit }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Qualify the candidate binaries
         run: just qualify-binaries "$PWD"

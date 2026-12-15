@@ -44,11 +44,23 @@ def test_production_identity_precedes_custom_hostname_byte_proof() -> None:
 
 
 def test_pages_preflight_binds_the_deploy_branch_to_cloudflare_production() -> None:
-    preflight = workflow_step(WORKFLOW, "deploy", "Verify Cloudflare Pages project")["run"]
+    preflight = workflow_step(WORKFLOW, "deploy", "Verify Cloudflare Pages project")
 
-    assert '--production-branch "${{ inputs.deploy_branch || \'main\' }}"' in preflight, (
-        ACTIVATION_RATIONALE
+    assert preflight["env"]["ACTIVATE_PRODUCTION"] == "${{ inputs.activate_production }}"
+    assert preflight["env"]["DEPLOY_BRANCH"] == "${{ inputs.deploy_branch || 'main' }}"
+    assert 'branch_option=--preview-branch' in preflight["run"]
+    assert (
+        'if [ "$ACTIVATE_PRODUCTION" = "true" ]; then\n  branch_option=--production-branch'
+        in preflight["run"]
     )
+    assert '"$branch_option" "$DEPLOY_BRANCH"' in preflight["run"], ACTIVATION_RATIONALE
+
+
+def test_staging_can_call_the_preview_deployment() -> None:
+    staging = workflow_job(WORKFLOW.with_name("release-channel-staging.yaml"), "deploy-staging-channel")
+
+    assert staging["permissions"] == workflow_job(WORKFLOW, "deploy")["permissions"]
+    assert staging["with"]["activate_production"] is False
 
 
 def test_direct_upload_selects_preview_and_production_branches_explicitly() -> None:

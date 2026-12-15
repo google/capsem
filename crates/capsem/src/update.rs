@@ -8,22 +8,29 @@
 mod asset_install;
 mod candidate_audit;
 mod privileged_install;
+mod transport;
 mod verified_update;
 
 use asset_install::*;
 use candidate_audit::*;
 use privileged_install::*;
+use transport::{
+    has_scheme_authority_prefix, read_manifest_source, release_http_get_bytes, release_http_retry_backoff,
+    release_http_status_is_retryable,
+};
+pub use transport::{validate_corp_source_url_arg, validate_manifest_source_url_arg};
 use verified_update::*;
 
 #[cfg(test)]
 mod runtime_contract_tests;
+#[cfg(test)]
+use transport::validate_source_url_arg;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::OpenOptions,
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 use anyhow::{Context, Result};
@@ -35,7 +42,6 @@ use crate::platform::{self, InstallLayout};
 use capsem_assets::asset_manager::{Architecture, PackageArchitecture};
 
 const RELEASE_HTTP_ATTEMPTS: usize = 6;
-const RELEASE_HTTP_INITIAL_BACKOFF_MS: u64 = 1_000;
 const INSTALL_MANIFEST_STDIN_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Cached update check result.
@@ -404,46 +410,6 @@ fn manifest_metadata_path() -> Option<PathBuf> {
     capsem_assets::asset_manager::default_assets_dir().map(|assets_dir| assets_dir.join("manifest-metadata.json"))
 }
 
-/// Validate user-provided update source flags.
-///
-/// The CLI intentionally accepts URL strings only. Local files must be written
-/// as `file://` so normal release channels and corporate channels share one
-/// update/provenance mechanism.
-pub fn validate_source_url_arg(flag: &str, value: &str) -> std::result::Result<String, String> {
-    let parsed = reqwest::Url::parse(value).map_err(|_| {
-        format!("{flag} must be a URL: use https://..., http://..., or file:///absolute/path, got {value}")
-    })?;
-    match parsed.scheme() {
-        "https" | "http" => {
-            if !has_scheme_authority_prefix(value, parsed.scheme()) {
-                return Err(format!(
-                    "{flag} must use https://, http://, or file:// URLs, got {value}"
-                ));
-            }
-            Ok(value.to_string())
-        }
-        "file" => {
-            if !has_scheme_authority_prefix(value, "file") {
-                return Err(format!("{flag} file URL must start with file://: {value}"));
-            }
-            parsed
-                .to_file_path()
-                .map(|_| value.to_string())
-                .map_err(|_| format!("{flag} file URL must be absolute: {value}"))
-        }
-        scheme => Err(format!(
-            "unsupported {flag} URL scheme {scheme}: use https://, http://, or file://"
-        )),
-    }
-}
-
-fn has_scheme_authority_prefix(value: &str, scheme: &str) -> bool {
-    let prefix = format!("{scheme}://");
-    value
-        .get(..prefix.len())
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(&prefix))
-}
-
 /// Read cached update notice. Sync file read, no latency.
 /// Returns a message to display if an update is available and cache is fresh.
 pub fn read_cached_update_notice() -> Option<String> {
@@ -617,7 +583,18 @@ pub async fn refresh_update_cache_if_stale() {
 
     info!(source = %manifest_url, "update cache stale, checking for updates");
 
-    let client = reqwest::Client::new();
+    let client = match transport::client_builder(
+        &reqwest::Url::parse(&manifest_url).expect("validated manifest URL"),
+        transport::Trust::ManifestAuthority,
+    )
+    .and_then(|builder| builder.build().map_err(anyhow::Error::from))
+    {
+        Ok(client) => client,
+        Err(error) => {
+            warn!(error = %error, "update check: invalid release transport");
+            return;
+        }
+    };
     let resp = match client
         .get(&manifest_url)
         .header("Accept", "application/json")
@@ -789,6 +766,9 @@ fn validate_channel_manifest_record(channel: &str, manifest: &ReleaseManifestRec
             manifest.url
         );
     }
+    if let Ok(url) = reqwest::Url::parse(&manifest.url) {
+        transport::validate_authority_current(&url)?;
+    }
     validate_hex_digest(&manifest.digest.sha256, 64, "manifest digest sha256")?;
     validate_hex_digest(&manifest.digest.blake3, 64, "manifest digest blake3")?;
     Ok(())
@@ -821,9 +801,14 @@ async fn resolve_release_channel_manifest(channel: &str) -> Result<ResolvedRelea
     let channel = validate_channel_name(channel)?;
     let channels_url = release_channels_url()?;
     let catalog_url = reqwest::Url::parse(&channels_url).context("parse release channels URL")?;
-    let bytes = release_http_get_bytes(catalog_url.clone(), Some("application/json"), &channels_url)
-        .await
-        .with_context(|| format!("read release channels from {channels_url}"))?;
+    let bytes = release_http_get_bytes(
+        catalog_url.clone(),
+        Some("application/json"),
+        &channels_url,
+        transport::Trust::ManifestAuthority,
+    )
+    .await
+    .with_context(|| format!("read release channels from {channels_url}"))?;
     let catalog: ReleaseChannelsCatalog =
         serde_json::from_slice(&bytes).with_context(|| format!("parse release channels from {channels_url}"))?;
     let selected_url = select_channel_manifest_url(&catalog, &channel, env!("CARGO_PKG_VERSION"))?;
@@ -838,6 +823,7 @@ async fn resolve_release_channel_manifest(channel: &str) -> Result<ResolvedRelea
     if !matches!(url.scheme(), "https" | "http") {
         anyhow::bail!("channel {channel} resolved to unsupported manifest URL {url}");
     }
+    transport::validate_authority_current(&url)?;
     Ok(ResolvedReleaseChannelManifest {
         channel,
         url: url.to_string(),
@@ -856,6 +842,7 @@ fn release_channels_url() -> Result<String> {
             parsed.scheme()
         );
     }
+    transport::validate_authority_current(&parsed)?;
     Ok(parsed.to_string())
 }
 
@@ -891,6 +878,7 @@ fn validate_release_manifest_url(url: &str) -> Result<String> {
             parsed.scheme()
         );
     }
+    transport::validate_authority_current(&parsed)?;
     Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
 
@@ -928,6 +916,7 @@ fn channel_manifest_url(manifest_url: &str) -> Result<String> {
             url.scheme()
         );
     }
+    transport::validate_authority_current(&url)?;
     let segments = url
         .path_segments()
         .map(|segments| segments.map(str::to_string).collect::<Vec<_>>())
@@ -1204,7 +1193,7 @@ fn graph_package_matches_layout(package: &ReleaseGraphPackage, install_layout: &
             package.kind == "macos_pkg" && package.platform == "macos" && package.name.ends_with(".pkg")
         }
         InstallLayout::LinuxDeb => graph_linux_package_matches_architecture(package, package_architecture()),
-        InstallLayout::UserDir | InstallLayout::Development => false,
+        InstallLayout::SystemPackage | InstallLayout::UserDir | InstallLayout::Development => false,
     }
 }
 
@@ -1219,7 +1208,7 @@ fn graph_install_layout_name(install_layout: &InstallLayout) -> Option<&'static 
     match install_layout {
         InstallLayout::MacosPkg => Some("macos_pkg"),
         InstallLayout::LinuxDeb => Some("linux_deb"),
-        InstallLayout::UserDir | InstallLayout::Development => None,
+        InstallLayout::SystemPackage | InstallLayout::UserDir | InstallLayout::Development => None,
     }
 }
 
@@ -1306,7 +1295,7 @@ fn binary_installer_for_layout(
             let suffix = format!("_{}.deb", deb_arch());
             LayoutMatcher::LinuxDeb { suffix }
         }
-        InstallLayout::UserDir | InstallLayout::Development => return None,
+        InstallLayout::SystemPackage | InstallLayout::UserDir | InstallLayout::Development => return None,
     };
 
     files
@@ -1373,9 +1362,14 @@ async fn fetch_release_update_check(
     let manifest_url = release_manifest_url()?;
     let url =
         reqwest::Url::parse(&manifest_url).with_context(|| format!("parse release manifest URL {manifest_url}"))?;
-    let body = release_http_get_bytes(url, Some("application/json"), &manifest_url)
-        .await
-        .with_context(|| format!("read release manifest from {manifest_url}"))?;
+    let body = release_http_get_bytes(
+        url,
+        Some("application/json"),
+        &manifest_url,
+        transport::Trust::ManifestAuthority,
+    )
+    .await
+    .with_context(|| format!("read release manifest from {manifest_url}"))?;
     let channel_hash = channel_payload_hash(&body);
     let check = update_check_from_release_payload(&body, layout, &manifest_url, Some(channel_hash))?;
     Ok((body.to_vec(), check))
@@ -1387,9 +1381,14 @@ async fn fetch_selected_channel_update_check(
 ) -> Result<(Vec<u8>, UpdateCheck)> {
     let url =
         reqwest::Url::parse(&selection.url).with_context(|| format!("parse release manifest URL {}", selection.url))?;
-    let body = release_http_get_bytes(url, Some("application/json"), &selection.url)
-        .await
-        .with_context(|| format!("read release manifest from {}", selection.url))?;
+    let body = release_http_get_bytes(
+        url,
+        Some("application/json"),
+        &selection.url,
+        transport::Trust::ManifestAuthority,
+    )
+    .await
+    .with_context(|| format!("read release manifest from {}", selection.url))?;
     if let Err(error) = verify_selected_channel_manifest(selection, &body) {
         let current = capsem_assets::asset_manager::default_assets_dir()
             .map(|path| installed_asset_audit_state(&path))
@@ -1496,7 +1495,7 @@ async fn download_binary_installer_at(capsem_home: &Path, installer: &BinaryInst
     }
 
     let url = reqwest::Url::parse(&installer.url).with_context(|| format!("parse installer URL {}", installer.url))?;
-    let bytes = release_http_get_bytes(url, None, &installer.url)
+    let bytes = release_http_get_bytes(url, None, &installer.url, transport::Trust::DigestVerifiedArtifact)
         .await
         .with_context(|| format!("read installer body from {}", installer.url))?;
     verify_binary_installer_bytes(&bytes, installer)?;
@@ -1867,7 +1866,7 @@ pub async fn run_update(
                     println!("Re-run with --yes to download and verify the installer package.");
                 }
             } else {
-                println!("No installer package in release manifest matches this install layout ({layout:?}).");
+                println!("{}", layout.no_installer_message());
             }
         }
         Some(_) => println!("Capsem binary is current ({current})."),
@@ -1990,7 +1989,7 @@ fn print_update_check_summary(check: &UpdateCheck, current: &str, layout: &Insta
                 println!("Package:   {} ({mb:.1} MB)", installer.name);
                 println!("SHA-256:   {}", installer.sha256);
             } else {
-                println!("No installer package in release manifest matches this install layout ({layout:?}).");
+                println!("{}", layout.no_installer_message());
             }
         }
         Some(_) => println!("Capsem binary is current ({current})."),

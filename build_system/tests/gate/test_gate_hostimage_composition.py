@@ -68,10 +68,15 @@ def test_everything_that_needs_the_builder_waits_for_it(name, args) -> None:
     order = list(plan.labels)
     built = order.index(hostimage.STEP)
 
-    assert built == 0 or all(
+    preflight = None
+    if name == "cross-compile":
+        preflight = f"package.{args['arch']}.content-preflight"
+        assert order.index(preflight) < built
+
+    assert all(
         order.index(label) > built
         for label in order
-        if label in INSTALL_IMAGE_STEPS or label.startswith("package.")
+        if label != preflight and (label in INSTALL_IMAGE_STEPS or label.startswith("package."))
     )
 
 

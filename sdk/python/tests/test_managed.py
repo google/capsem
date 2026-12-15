@@ -11,7 +11,7 @@ from uuid import UUID
 
 import pytest
 from aiohttp import web
-from capsem import HttpError, Hypervisor
+from capsem import HttpError, Hypervisor, _operations
 
 GENERATION = "46a98f98-4683-4b09-b319-e235179d76bb"
 VM_ID = "2b17c25b-7993-42f8-b16b-60c10dc8c60e"
@@ -135,24 +135,42 @@ def test_managed_scope_renews_service_policy_and_awaits_only_its_owned_close() -
 
 
 @pytest.mark.parametrize(("expiry_seconds", "hold_claim"), [(0.2, False), (1.2, True)])
-def test_expiry_stops_the_body_before_or_during_renewal(expiry_seconds: float, hold_claim: bool) -> None:
+def test_expiry_stops_the_body_before_or_during_renewal(
+    expiry_seconds: float, hold_claim: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def run() -> None:
         service = Service()
         service.expiry_seconds = expiry_seconds
-        if hold_claim:
-            service.release_claim.clear()
+        if not hold_claim:
+            service.release_create.clear()
         async with gateway(service) as url, Hypervisor(url, "gateway-bearer") as hv:
+            managed = hv.managed()
+            renewal_seen = asyncio.Event()
+            claim = _operations.claim_managed_session
+
+            async def observe_claim(transport, **kwargs):
+                if managed.ownership is not None:
+                    renewal_seen.set()
+                    if hold_claim:
+                        service.release_claim.clear()
+                return await claim(transport, **kwargs)
+
+            monkeypatch.setattr(_operations, "claim_managed_session", observe_claim)
+
             async def owned() -> None:
-                async with hv.managed():
+                async with managed:
                     await asyncio.Future()
             scope = asyncio.create_task(owned())
             try:
+                if not hold_claim:
+                    await asyncio.wait_for(service.claim_seen.wait(), 1)
+                    service.release_create.set()
                 await asyncio.wait_for(service.close_seen.wait(), expiry_seconds + 0.55)
                 with pytest.raises(RuntimeError, match="expired"):
                     await scope
                 assert service.state == "closed"
                 assert service.requests[-1][1]["outcome"] == "failed"
-                assert service.claim_seen.is_set() == hold_claim
+                assert renewal_seen.is_set() == hold_claim
             finally:
                 if not scope.done():
                     scope.cancel()

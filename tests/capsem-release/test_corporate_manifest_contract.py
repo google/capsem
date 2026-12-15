@@ -297,14 +297,18 @@ def test_corporate_manifest_contract_rejects_foreign_writes(tmp_path: Path) -> N
 
 def test_corporate_manifest_has_no_non_admin_authoring_entrypoint() -> None:
     admin = (PROJECT_ROOT / "crates/capsem-admin/src/main.rs").read_text(encoding="utf-8")
+    commands = (PROJECT_ROOT / "crates/capsem-admin/src/manifest_command.rs").read_text(
+        encoding="utf-8"
+    )
     justfile = (PROJECT_ROOT / "justfile").read_text(encoding="utf-8")
     workflows = "\n".join(
         path.read_text(encoding="utf-8")
         for path in (PROJECT_ROOT / ".github/workflows").glob("*.yaml")
     )
 
-    assert "Corporate(ManifestCorporateArgs)" in admin
-    assert "corporate_manifest_command" in admin
+    assert "Manifest(manifest_command::ManifestCommand)" in admin
+    assert "Corporate(ManifestCorporateArgs)" in commands
+    assert "ManifestSubcommand::Corporate(args) => corporate_manifest_command(args)" in commands
     assert "\nrelease-corporate" not in justfile
     assert "manifest corporate" not in justfile
     assert "manifest corporate" not in workflows

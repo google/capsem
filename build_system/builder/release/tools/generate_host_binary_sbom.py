@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import zlib
 from pathlib import Path
@@ -28,10 +29,12 @@ def main() -> int:
     parser.add_argument("artifacts", nargs="+")
     args = parser.parse_args()
 
-    files = []
-    for artifact in [Path(item) for item in args.artifacts]:
-        files.extend(executable_entries(artifact))
-    files.sort(key=lambda item: (item["fileName"], item["SPDXID"]))
+    files_by_id = {
+        entry["SPDXID"]: entry
+        for artifact in map(Path, args.artifacts)
+        for entry in executable_entries(artifact)
+    }
+    files = sorted(files_by_id.values(), key=lambda item: (item["fileName"], item["SPDXID"]))
 
     document = {
         "spdxVersion": "SPDX-2.3",
@@ -102,17 +105,40 @@ def deb_data_member(artifact: Path, *, member_prefix: str = "data.tar") -> tuple
 
 
 def pkg_entries(artifact: Path) -> list[dict[str, object]]:
+    with artifact.open("rb") as package:
+        synthetic = package.read(2) == b"\x1f\x8b"
+    if synthetic:
+        return staging_pkg_entries(artifact)
     if shutil.which("pkgutil") is None:
         return xar_pkg_entries(artifact)
     with tempfile.TemporaryDirectory() as raw_tmp:
         raw = Path(raw_tmp)
         expanded = raw / "expanded"
-        subprocess.run(["pkgutil", "--expand-full", str(artifact.resolve()), str(expanded)], check=True)
+        subprocess.run(
+            ["pkgutil", "--expand-full", str(artifact.resolve()), str(expanded)], check=True
+        )
         payloads = [path for path in expanded.rglob("Payload") if path.is_dir()]
         entries: list[dict[str, object]] = []
         for payload in payloads:
             entries.extend(entries_from_payload(payload))
         return entries
+
+
+def staging_pkg_entries(artifact: Path) -> list[dict[str, object]]:
+    """Read the gzip tar fixture used by the binary staging rehearsal."""
+    rows = []
+    with tarfile.open(artifact, mode="r:gz") as package:
+        for member in package:
+            _, _, relative = member.name.partition("/Payload/")
+            if not member.isfile() or not member.mode & 0o111:
+                continue
+            if not relative.startswith(EXECUTABLE_PREFIXES):
+                continue
+            executable = package.extractfile(member)
+            assert executable is not None
+            with executable:
+                rows.append(spdx_file_entry(relative, executable.read()))
+    return rows
 
 
 def xar_pkg_entries(artifact: Path) -> list[dict[str, object]]:
@@ -231,21 +257,20 @@ def entries_from_payload(payload: Path) -> list[dict[str, object]]:
 
 
 def spdx_file_entry(relative: str, contents: bytes) -> dict[str, object]:
-    name = Path(relative).name
+    sha256 = hashlib.sha256(contents).hexdigest()
+    # One file record can serve multiple packages when both its installed
+    # path and bytes match. Hex keeps distinct paths distinct in SPDX IDs.
+    path_id = relative.encode("utf-8").hex()
     return {
-        "SPDXID": f"SPDXRef-File-{spdx_fragment(name)}",
+        "SPDXID": f"SPDXRef-File-{path_id}-{sha256}",
         "fileName": f"/{relative}",
         "checksums": [
             {
                 "algorithm": "SHA256",
-                "checksumValue": hashlib.sha256(contents).hexdigest(),
+                "checksumValue": sha256,
             }
         ],
     }
-
-
-def spdx_fragment(value: str) -> str:
-    return "".join(ch if ch.isalnum() or ch in ".-" else "-" for ch in value)
 
 
 if __name__ == "__main__":

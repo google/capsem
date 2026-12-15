@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use capsem_archive::{ArchiveCodecs, ArchiveError, BlockExtent, BodyLogReader, BodyRef};
 use capsem_foundation::unix::contained::ContainedDir;
 use capsem_foundation::unix::lock::{self, LockMode};
-use rusqlite::{Connection, Row};
+use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -85,16 +85,16 @@ pub struct ArchivedBodies {
 const MAX_EVENT_IDS_PER_QUERY: usize = 997;
 
 /// An index row, before its bytes are fetched.
-pub(super) struct IndexRow {
-    pub(super) event_id: String,
-    pub(super) source_table: String,
-    pub(super) direction: BodyDirection,
-    pub(super) content_type: Option<String>,
-    pub(super) original_bytes: u64,
-    pub(super) truncated: bool,
-    pub(super) body_hash: String,
-    pub(super) reference: BodyRef,
-    pub(super) extent: BlockExtent,
+pub(crate) struct IndexRow {
+    pub(crate) event_id: String,
+    pub(crate) source_table: String,
+    pub(crate) direction: BodyDirection,
+    pub(crate) content_type: Option<String>,
+    pub(crate) original_bytes: u64,
+    pub(crate) truncated: bool,
+    pub(crate) body_hash: String,
+    pub(crate) reference: BodyRef,
+    pub(crate) extent: BlockExtent,
 }
 
 pub(super) struct CapturedBodies {
@@ -103,14 +103,16 @@ pub(super) struct CapturedBodies {
 }
 
 pub(super) struct ArchiveSqlDeadline<'a> {
-    conn: &'a Connection,
+    _guard: crate::reader::QueryDeadlineGuard<'a>,
     deadline: Instant,
 }
 
 impl<'a> ArchiveSqlDeadline<'a> {
-    pub(super) fn install(conn: &'a Connection, deadline: Instant) -> Self {
-        conn.progress_handler(1_000, Some(move || Instant::now() >= deadline));
-        Self { conn, deadline }
+    pub(super) fn install(reader: &'a crate::DbReader, deadline: Instant) -> Self {
+        Self {
+            _guard: reader.sql_deadline(deadline),
+            deadline,
+        }
     }
 
     pub(super) fn check(&self, operation: &str) -> DbResult<()> {
@@ -122,15 +124,9 @@ impl<'a> ArchiveSqlDeadline<'a> {
     }
 }
 
-impl Drop for ArchiveSqlDeadline<'_> {
-    fn drop(&mut self) {
-        self.conn.progress_handler(0, None::<fn() -> bool>);
-    }
-}
-
 const INTERACTIVE_CAPTURE_MAX_IDS: usize = 10_000;
 const INTERACTIVE_CAPTURE_MAX_METADATA_BYTES: usize = 16 * 1024 * 1024;
-const INTERACTIVE_CAPTURE_DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const INTERACTIVE_CAPTURE_DEADLINE: Duration = Duration::from_secs(5);
 
 #[cfg(test)]
 struct CapturePause {
@@ -181,10 +177,10 @@ pub(super) fn pause_archive_capture_for_tests(_db_path: &std::path::Path) {}
 /// The ten index columns, in the order [`index_row`] reads them. A query that
 /// carries extra columns of its own -- the WARC export joins each body to its
 /// source row -- puts them after these.
-pub(super) const INDEX_COLUMNS: &str = "b.event_id, b.source_table, b.direction, b.content_type, b.original_bytes, \
+pub(crate) const INDEX_COLUMNS: &str = "b.event_id, b.source_table, b.direction, b.content_type, b.original_bytes, \
                                         b.truncated, b.body_hash, b.block_offset, b.body_offset, b.body_len, \
                                         blocks.disk_len, blocks.raw_len";
-pub(super) const INDEX_FROM: &str =
+pub(crate) const INDEX_FROM: &str =
     "event_body_blobs AS b JOIN body_blocks AS blocks ON blocks.block_offset = b.block_offset";
 
 /// Rows are ordered by block so the reader inflates each block once: the
@@ -346,18 +342,9 @@ impl DbHandle {
     /// CPU work on a file, and neither belongs on the async runtime.
     async fn read_archived(&self, captured: CapturedBodies) -> DbResult<Vec<StoredBody>> {
         let handle = self.clone();
-        tokio::task::spawn_blocking(move || handle.read_archived_blocking(captured))
+        tokio::task::spawn_blocking(move || read_archived_blocking(&handle, captured))
             .await
             .map_err(|error| format!("session body archive read task failed: {error}"))?
-    }
-
-    fn read_archived_blocking(&self, captured: CapturedBodies) -> DbResult<Vec<StoredBody>> {
-        let CapturedBodies { reader, rows } = captured;
-        let result = rows.into_iter().map(|row| read_one(&reader, row)).collect();
-        self.inner
-            .archive_blocks_inflated
-            .fetch_add(reader.blocks_inflated(), std::sync::atomic::Ordering::Relaxed);
-        result
     }
 
     /// Drop the cached archive reader, so the next read opens the file again.
@@ -374,6 +361,18 @@ impl DbHandle {
             .archive_blocks_inflated
             .load(std::sync::atomic::Ordering::Relaxed)
     }
+}
+
+// Only the DB executor consumes captured descriptors. This is not a reader
+// facade: it opens no connection and runs only after async snapshot capture.
+pub(in crate::db) fn read_archived_blocking(handle: &DbHandle, captured: CapturedBodies) -> DbResult<Vec<StoredBody>> {
+    let CapturedBodies { reader, rows } = captured;
+    let result = rows.into_iter().map(|row| read_one(&reader, row)).collect();
+    handle
+        .inner
+        .archive_blocks_inflated
+        .fetch_add(reader.blocks_inflated(), std::sync::atomic::Ordering::Relaxed);
+    result
 }
 
 /// Why one archived body could not be produced, and how far the damage reaches.
@@ -415,7 +414,7 @@ impl BodyFault {
     }
 }
 
-pub(super) fn read_one(reader: &BodyLogReader, row: IndexRow) -> DbResult<StoredBody> {
+pub(crate) fn read_one(reader: &BodyLogReader, row: IndexRow) -> DbResult<StoredBody> {
     read_one_checked(reader, row).map_err(BodyFault::into_message)
 }
 
@@ -464,7 +463,7 @@ pub(super) fn read_one_checked(reader: &BodyLogReader, row: IndexRow) -> Result<
 }
 
 pub(super) fn capture_body_rows(
-    conn: &Connection,
+    db_reader: &crate::DbReader,
     db_path: &std::path::Path,
     queries: Vec<super::DbQueryOwned>,
     requested_ids: usize,
@@ -475,6 +474,38 @@ pub(super) fn capture_body_rows(
             "archive capture requested {requested_ids} ids; limit is {INTERACTIVE_CAPTURE_MAX_IDS}"
         ));
     }
+    let (reader, captured) = with_archive_snapshot(db_reader, db_path, codecs, |connection, sql_deadline| {
+        const MAX_CAPTURED_ROWS: usize = 10_000;
+        let mut captured = Vec::new();
+        let mut metadata_bytes = 0usize;
+        for (sql, params) in queries {
+            sql_deadline.check("archive metadata capture")?;
+            let mut statement = connection.prepare(&sql).map_err(|error| error.to_string())?;
+            let owned = sqlite_params(&params);
+            let refs: Vec<&dyn rusqlite::types::ToSql> = owned.iter().map(|value| value.as_ref()).collect();
+            let mut rows = statement.query(refs.as_slice()).map_err(|error| error.to_string())?;
+            while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+                if captured.len() == MAX_CAPTURED_ROWS {
+                    return Err(format!("archive capture exceeds {MAX_CAPTURED_ROWS} rows"));
+                }
+                let index = index_row_sql(row)?;
+                metadata_bytes = checked_interactive_metadata_bytes(metadata_bytes, index_metadata_bytes(&index))?;
+                captured.push(index);
+            }
+        }
+        Ok(captured)
+    })?;
+    Ok(CapturedBodies { reader, rows: captured })
+}
+
+/// Capture typed metadata under the same generation lease and SQLite snapshot.
+/// The selector returns owned data before the transaction and deadline close.
+pub(super) fn with_archive_snapshot<T>(
+    db_reader: &crate::DbReader,
+    db_path: &std::path::Path,
+    codecs: &ArchiveCodecs,
+    select: impl FnOnce(&rusqlite::Connection, &ArchiveSqlDeadline<'_>) -> DbResult<T>,
+) -> DbResult<(BodyLogReader, T)> {
     let deadline = Instant::now() + INTERACTIVE_CAPTURE_DEADLINE;
     let archive_lock = lock::acquire_existing_until(
         &crate::writer::archive_lock_path_for_db(db_path),
@@ -482,8 +513,9 @@ pub(super) fn capture_body_rows(
         deadline,
     )
     .map_err(|error| format!("acquire archive capture lock: {error}"))?;
-    let sql_deadline = ArchiveSqlDeadline::install(conn, deadline);
-    let tx = conn
+    let sql_deadline = ArchiveSqlDeadline::install(db_reader, deadline);
+    let tx = db_reader
+        .connection()
         .unchecked_transaction()
         .map_err(|error| format!("begin archive capture snapshot: {error}"))?;
     let state = crate::schema::archive_state(&tx).map_err(|error| format!("read archive_state: {error}"))?;
@@ -499,27 +531,10 @@ pub(super) fn capture_body_rows(
     drop(archive_lock);
     pause_archive_capture_for_tests(db_path);
 
-    const MAX_CAPTURED_ROWS: usize = 10_000;
-    let mut captured = Vec::new();
-    let mut metadata_bytes = 0usize;
-    for (sql, params) in queries {
-        sql_deadline.check("archive metadata capture")?;
-        let mut statement = tx.prepare(&sql).map_err(|error| error.to_string())?;
-        let owned = sqlite_params(&params);
-        let refs: Vec<&dyn rusqlite::types::ToSql> = owned.iter().map(|value| value.as_ref()).collect();
-        let mut rows = statement.query(refs.as_slice()).map_err(|error| error.to_string())?;
-        while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-            if captured.len() == MAX_CAPTURED_ROWS {
-                return Err(format!("archive capture exceeds {MAX_CAPTURED_ROWS} rows"));
-            }
-            let index = index_row_sql(row)?;
-            metadata_bytes = checked_interactive_metadata_bytes(metadata_bytes, index_metadata_bytes(&index))?;
-            captured.push(index);
-        }
-    }
+    let selected = select(&tx, &sql_deadline)?;
     tx.commit()
         .map_err(|error| format!("commit archive capture snapshot: {error}"))?;
-    Ok(CapturedBodies { reader, rows: captured })
+    Ok((reader, selected))
 }
 
 pub(super) fn checked_interactive_metadata_bytes(current: usize, additional: usize) -> DbResult<usize> {
@@ -560,7 +575,7 @@ pub(super) fn sqlite_params(params: &[Value]) -> Vec<Box<dyn rusqlite::types::To
         .collect()
 }
 
-pub(super) fn index_row_sql(row: &Row<'_>) -> DbResult<IndexRow> {
+pub(crate) fn index_row_sql(row: &Row<'_>) -> DbResult<IndexRow> {
     let direction_text = bounded_sql_text(row, 2, 32)?;
     let direction = BodyDirection::parse(&direction_text)
         .ok_or_else(|| format!("body index row has unknown direction {direction_text}"))?;
@@ -591,23 +606,23 @@ pub(super) fn index_row_sql(row: &Row<'_>) -> DbResult<IndexRow> {
     })
 }
 
-fn bounded_sql_text(row: &Row<'_>, index: usize, max: usize) -> DbResult<String> {
+pub(crate) fn bounded_sql_text(row: &Row<'_>, index: usize, max: usize) -> DbResult<String> {
     match row.get_ref(index).map_err(|error| error.to_string())? {
         rusqlite::types::ValueRef::Text(bytes) if bytes.len() <= max => std::str::from_utf8(bytes)
             .map(str::to_owned)
-            .map_err(|error| format!("body index column {index} is not UTF-8: {error}")),
+            .map_err(|error| format!("ledger text column {index} is not UTF-8: {error}")),
         rusqlite::types::ValueRef::Text(bytes) => Err(format!(
-            "body index column {index} exceeds its {max}-byte bound: {} bytes",
+            "ledger text column {index} exceeds its {max}-byte bound: {} bytes",
             bytes.len()
         )),
         value => Err(format!(
-            "body index column {index} is {:?}, not text",
+            "ledger text column {index} is {:?}, not text",
             value.data_type()
         )),
     }
 }
 
-fn bounded_optional_sql_text(row: &Row<'_>, index: usize, max: usize) -> DbResult<Option<String>> {
+pub(super) fn bounded_optional_sql_text(row: &Row<'_>, index: usize, max: usize) -> DbResult<Option<String>> {
     match row.get_ref(index).map_err(|error| error.to_string())? {
         rusqlite::types::ValueRef::Null => Ok(None),
         _ => bounded_sql_text(row, index, max).map(Some),
@@ -617,4 +632,42 @@ fn bounded_optional_sql_text(row: &Row<'_>, index: usize, max: usize) -> DbResul
 fn unsigned(row: &Row<'_>, index: usize, field: &str) -> DbResult<u64> {
     let value: i64 = row.get(index).map_err(|error| error.to_string())?;
     u64::try_from(value).map_err(|_| format!("body index row has a negative {field}"))
+}
+
+/// The required configuration index contract is shared by revision and request
+/// captures. All selectors run under the caller's pinned SQLite snapshot.
+pub(super) fn required_configuration_index(
+    connection: &rusqlite::Connection,
+    event_id: &str,
+    source: &'static str,
+) -> DbResult<IndexRow> {
+    let mut statement = connection
+        .prepare_cached(&format!(
+        "SELECT {INDEX_COLUMNS} FROM {INDEX_FROM} WHERE b.event_id=?1 AND b.source_table=?2 AND b.direction='payload'"
+    ))
+        .map_err(|error| format!("prepare required configuration payload: {error}"))?;
+    let mut rows = statement
+        .query([event_id, source])
+        .map_err(|error| format!("query required configuration payload: {error}"))?;
+    let index = rows
+        .next()
+        .map_err(|error| format!("read required configuration payload: {error}"))?
+        .ok_or("required configuration snapshot payload is missing")?;
+    let index = index_row_sql(index)?;
+    if index.truncated {
+        return Err("required configuration snapshot payload is truncated".into());
+    }
+    if index.original_bytes != u64::from(index.reference.len)
+        || u64::from(index.reference.len) > capsem_proto::ENVIRONMENT_MAX_SPEC_BYTES as u64
+    {
+        return Err("required configuration snapshot payload exceeds its byte contract".into());
+    }
+    if rows
+        .next()
+        .map_err(|error| format!("read required configuration payload uniqueness: {error}"))?
+        .is_some()
+    {
+        return Err("configuration record has multiple required snapshot payloads".into());
+    }
+    Ok(index)
 }

@@ -94,7 +94,7 @@ fn transport_write_preserves_phase_and_primary_event_identity() {
         )
         .unwrap();
         let mut op = WriteOp::TransportEvent(record);
-        assert_eq!(RuntimeSecurityEventType::for_write_op(&op), expected);
+        assert_eq!(RuntimeSecurityEventType::for_write_op(&op), Some(expected));
         assert_eq!(op.ensure_event_id().as_deref(), Some("abcdef123456"));
         assert_eq!(op.event_id(), Some("abcdef123456"));
     }
@@ -548,7 +548,7 @@ fn runtime_security_event_from_logger_write_maps_all_write_ops() {
     ];
 
     for (write, expected_type) in cases {
-        let event = RuntimeSecurityEvent::from_logger_write(write);
+        let event = RuntimeSecurityEvent::from_logger_write(write).unwrap();
         assert_eq!(event.event_type, expected_type);
         assert_eq!(event.event_family, expected_type.family());
         if expected_type != RuntimeSecurityEventType::ProcessExecComplete {
@@ -655,4 +655,190 @@ fn security_event_id_is_twelve_lower_hex() {
     assert!(SecurityEventId::parse("ABCDEF123456").is_err());
     assert!(SecurityEventId::parse("evt_abc123").is_err());
     assert!(SecurityEventId::parse("abcdef12345").is_err());
+}
+
+#[test]
+fn request_only_mcp_ask_does_not_reappear_for_plain_error_responses() {
+    let condition = r#"mcp.method == "tools/call" && mcp.response.valid == "false""#;
+    let request = || McpSecurityEvent {
+        method: Some("tools/call".into()),
+        ..Default::default()
+    };
+    let event = SecurityEvent::new(RuntimeSecurityEventType::McpToolCall).with_mcp(request());
+    assert!(crate::net::policy_config::evaluate_security_event_match(condition, &event).unwrap());
+    for preview in [
+        r#"{"content":[{"type":"text","text":"ok"}]}"#,
+        "null",
+        "upstream failed",
+        "",
+    ] {
+        let event = SecurityEvent::new(RuntimeSecurityEventType::McpToolCall)
+            .with_mcp(request().with_response_preview(Some(preview)));
+        assert!(
+            !crate::net::policy_config::evaluate_security_event_match(condition, &event).unwrap(),
+            "observed response must not ask for invocation permission again: {preview:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn environment_history_is_not_a_runtime_security_event() {
+    use capsem_logger::events::{EnvironmentRevisionState, EnvironmentRevisionTransition};
+    let operation = || {
+        WriteOp::EnvironmentRevisionTransition(EnvironmentRevisionTransition {
+            environment_id: uuid::Uuid::from_u128(1).to_string(),
+            revision_id: uuid::Uuid::from_u128(2).to_string(),
+            state: EnvironmentRevisionState::Committed,
+            timestamp_unix_ms: 1,
+            actor: "operator".into(),
+        })
+    };
+    assert_eq!(RuntimeSecurityEventType::for_write_op(&operation()), None);
+    assert!(RuntimeSecurityEvent::from_logger_write(operation()).is_none());
+    let called = std::cell::Cell::new(false);
+    let result = crate::security_engine::emission::emit_security_write_with(operation(), |_| {
+        called.set(true);
+        std::future::ready(Ok(()))
+    })
+    .await;
+    assert!(result.is_err(), "host history must use its own ledger admission");
+    assert!(!called.get(), "runtime admission must not publish host-only evidence");
+}
+
+#[tokio::test]
+async fn host_environment_writes_never_enter_runtime_security_admission() {
+    use capsem_logger::events::environment::request::{
+        EnvironmentRequestDecision, EnvironmentRequestDecisionKind, EnvironmentRequestPayload,
+        EnvironmentRequestResult, PreparedEnvironmentRequest,
+    };
+    let id = |value: u64| format!("00000000-0000-4000-8000-{value:012x}");
+    let records = [
+        WriteOp::PrepareEnvironmentRequest(PreparedEnvironmentRequest {
+            request_id: id(1),
+            environment_id: id(2),
+            base_revision_id: None,
+            requester: None,
+            timestamp_unix_ms: 1,
+            expires_at_unix_ms: 10_000,
+            actor: "operator".into(),
+            reason: "create environment".into(),
+            payload_event_id: "abcdef012345".into(),
+            payload: Box::new(EnvironmentRequestPayload::Change {
+                specification: Box::new(toml::from_str("name='development'").unwrap()),
+            }),
+        }),
+        WriteOp::EnvironmentRequestDecision(EnvironmentRequestDecision {
+            request_id: id(1),
+            timestamp_unix_ms: 2,
+            actor: "operator".into(),
+            decision: EnvironmentRequestDecisionKind::Approve,
+            reason: "approved".into(),
+        }),
+        WriteOp::EnvironmentRequestResult(EnvironmentRequestResult {
+            request_id: id(1),
+            result: capsem_logger::events::EnvironmentRevisionParent {
+                environment_id: id(2),
+                revision_id: id(3),
+            },
+            timestamp_unix_ms: 3,
+            actor: "operator".into(),
+        }),
+        WriteOp::EnvironmentRequestInvalidation(
+            capsem_logger::events::environment::request::EnvironmentRequestInvalidation {
+                request_id: id(1),
+                timestamp_unix_ms: 4,
+                actor: "system".into(),
+                kind: capsem_logger::events::environment::request::EnvironmentRequestInvalidationKind::Stale,
+                reason: "base context changed".into(),
+            },
+        ),
+        WriteOp::EnvironmentApplication(
+            capsem_logger::events::environment::application::EnvironmentApplicationMutation {
+                request_id: id(1),
+                target: capsem_logger::events::environment::request::EnvironmentRequestTarget {
+                    session_id: id(4),
+                    generation: id(5),
+                },
+                expected_version: None,
+                expected_references: Default::default(),
+                timestamp_unix_ms: 4,
+                actor: "system".into(),
+                state: capsem_logger::events::environment::application::EnvironmentApplicationState::Pending,
+                composition: capsem_logger::events::environment::application::EnvironmentApplicationComposition {
+                    boot: capsem_logger::events::EnvironmentRevisionParent {
+                        environment_id: id(2),
+                        revision_id: id(3),
+                    },
+                    live_policy: capsem_logger::events::EnvironmentRevisionParent {
+                        environment_id: id(2),
+                        revision_id: id(3),
+                    },
+                    desired: capsem_logger::events::EnvironmentRevisionParent {
+                        environment_id: id(2),
+                        revision_id: id(3),
+                    },
+                    corporate_policy_id: "corporate-policy-v1".into(),
+                    pending_restart: false,
+                },
+                failure_reason: None,
+            },
+        ),
+        WriteOp::PrepareEnvironmentVariablePurge(
+            capsem_logger::events::environment::purge::PreparedEnvironmentVariablePurge {
+                purge_id: id(1),
+                environment_id: id(2),
+                source_revision_id: id(3),
+                variable_name: "WRONG".into(),
+                timestamp_unix_ms: 4,
+                actor: "operator".into(),
+            },
+        ),
+        WriteOp::EnvironmentSandboxReference(
+            capsem_logger::events::environment::EnvironmentSandboxReferenceMutation {
+                session_id: id(4),
+                generation: id(5),
+                kind: capsem_logger::events::environment::EnvironmentSandboxReferenceKind::Desired,
+                expected: None,
+                revision: Some(capsem_logger::events::EnvironmentRevisionParent {
+                    environment_id: id(2),
+                    revision_id: id(3),
+                }),
+                timestamp_unix_ms: 4,
+                actor: "operator".into(),
+            },
+        ),
+    ];
+    for record in records {
+        let kind = record.kind();
+        assert_eq!(RuntimeSecurityEventType::for_write_op(&record), None, "{kind}");
+        assert!(
+            RuntimeSecurityEvent::from_logger_write(record.clone()).is_none(),
+            "{kind}"
+        );
+        let called = std::cell::Cell::new(false);
+        let result = crate::security_engine::emission::emit_security_write_with(record, |_| {
+            called.set(true);
+            std::future::ready(Ok(()))
+        })
+        .await;
+        assert!(result.is_err(), "{kind}");
+        assert!(!called.get(), "host-only {kind} entered the runtime writer callback");
+    }
+}
+
+#[test]
+fn observed_catalog_revocations_have_no_sandbox_event_or_credential_attribution() {
+    let op = WriteOp::ObserveCatalogRevocation(capsem_logger::catalog_revocations::CatalogRevocation {
+        key: capsem_logger::catalog_revocations::CatalogRevocationKey {
+            kind: capsem_config::catalogs::CatalogKind::Skills,
+            source_repository: "registry.example/team/skills".into(),
+            entry_id: "review".into(),
+            version: "1.0.0".into(),
+        },
+        catalog_digest: format!("sha256:{}", "a".repeat(64)),
+        observed_at_unix_ms: 1,
+    });
+    assert_eq!(RuntimeSecurityEventType::for_write_op(&op), None);
+    assert_eq!(super::super::forensics::logger_write_credential_ref(&op), None);
+    assert_eq!(super::super::forensics::logger_write_trace_id(&op), None);
 }

@@ -4,8 +4,6 @@ use capsem_foundation::unix::peer::PeerIdentity;
 use capsem_proto::ipc::{ProcessToService, ServiceToProcess};
 #[cfg(test)]
 use capsem_proto::HostToGuest;
-use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +16,6 @@ use crate::runtime_config::RuntimePolicySource;
 use capsem_core::terminal::SessionTerminal;
 
 mod container_pull;
-mod credentials;
 mod exec;
 pub(crate) mod file_boundary;
 mod file_read;
@@ -146,8 +143,6 @@ pub(crate) async fn handle_ipc_connection(
     net_state: Arc<capsem_core::SandboxNetworkState>,
     mcp_runtime: Arc<McpRuntime>,
     runtime_source: RuntimePolicySource,
-    mcp_builtin_binary: Option<PathBuf>,
-    mcp_builtin_env: HashMap<String, String>,
     vm_ready: Arc<AtomicBool>,
 ) -> Result<()> {
     // First frame on every IPC connection is a Hello -- detect cross-version
@@ -274,6 +269,38 @@ pub(crate) async fn handle_ipc_connection(
             }
         };
         match msg {
+            ServiceToProcess::AwaitCredentialLogin { id, ticket } => {
+                let armed = if crate::credential_login::allowed(&mcp_runtime.plugin_policy.read().unwrap()) {
+                    job_store.credential_login.arm(ticket)
+                } else {
+                    None
+                };
+                capsem_core::try_send!(
+                    "ipc_credential_login_armed",
+                    ipc_tx_out
+                        .send(ProcessToService::CredentialLoginArmed {
+                            id,
+                            armed: armed.is_some()
+                        })
+                        .await
+                );
+                if let Some(mut armed) = armed {
+                    let timeout = Duration::from_secs(capsem_proto::credential_login::LOGIN_TIMEOUT_SECONDS);
+                    let mut value = tokio::select! {
+                        _ = rx.recv() => break,
+                        received = tokio::time::timeout(timeout, armed.receive()) => received.ok().flatten(),
+                    };
+                    if !crate::credential_login::allowed(&mcp_runtime.plugin_policy.read().unwrap()) {
+                        value = None;
+                    }
+                    capsem_core::try_send!(
+                        "ipc_credential_login_finished",
+                        ipc_tx_out
+                            .send(ProcessToService::CredentialLoginFinished { id, value })
+                            .await
+                    );
+                }
+            }
             ServiceToProcess::AcknowledgeBrowserRequest { id, request_id } => {
                 let acknowledged = session_browser.acknowledge(request_id);
                 capsem_core::try_send!(
@@ -282,13 +309,6 @@ pub(crate) async fn handle_ipc_connection(
                         .send(ProcessToService::BrowserRequestAcknowledged { id, acknowledged })
                         .await
                 );
-            }
-            ServiceToProcess::InjectCredentials {
-                id,
-                credentials: material,
-            } => {
-                let reply = credentials::apply(capsem_core::credential_broker::CredentialStore::global(), id, material);
-                capsem_core::try_send!("ipc_credentials_injected", ipc_tx_out.send(reply).await);
             }
             ServiceToProcess::StartTerminalStream => {
                 info!("Starting terminal stream for connection");
@@ -734,9 +754,7 @@ pub(crate) async fn handle_ipc_connection(
                         Err(e) => {
                             capsem_core::try_send!(
                                 "ipc_mcp_servers_err",
-                                ipc_tx_out
-                                    .send(ProcessToService::McpServersResult { id, servers: vec![] })
-                                    .await
+                                ipc_tx_out.send(ProcessToService::McpServersFailed { id }).await
                             );
                             warn!(error = %e, "failed to list MCP servers");
                         }
@@ -776,58 +794,30 @@ pub(crate) async fn handle_ipc_connection(
                     }
                 });
             }
-            ServiceToProcess::McpRefreshTools { id } => {
+            ServiceToProcess::McpRefreshServer { id, server_id } => {
+                use capsem_proto::mcp_aggregator::McpServerRefreshOutcome;
+
                 let mcp = Arc::clone(&mcp_runtime);
                 let ipc_tx_out = ipc_tx_out.clone();
-                let runtime_source = runtime_source.clone();
-                let mcp_builtin_binary = mcp_builtin_binary.clone();
-                let mcp_builtin_env = mcp_builtin_env.clone();
-                tokio::spawn(async move {
-                    let runtime_config = match runtime_source.current() {
-                        Ok(config) => config,
-                        Err(e) => {
-                            capsem_core::try_send!(
-                                "ipc_mcp_refresh_policy_load_err",
-                                ipc_tx_out
-                                    .send(ProcessToService::McpRefreshResult {
-                                        id,
-                                        success: false,
-                                        error: Some(e.to_string())
-                                    })
-                                    .await
-                            );
-                            return;
-                        }
+                let cancellation = cancellation.clone();
+                let permit = Arc::clone(&mcp_capacity).try_acquire_owned();
+                mcp_calls.spawn(async move {
+                    let outcome = match permit {
+                        Ok(_permit) => tokio::select! {
+                            biased;
+                            () = cancellation.cancelled() => return,
+                            result = mcp.aggregator.refresh_server(server_id) => {
+                                result.unwrap_or(McpServerRefreshOutcome::Failed)
+                            },
+                        },
+                        Err(_) => McpServerRefreshOutcome::Failed,
                     };
-                    let servers = runtime_config.mcp_servers(mcp_builtin_binary.as_deref(), mcp_builtin_env);
-                    mcp.endpoint
-                        .set_builtin_servers(capsem_core::mcp::builtin_server_names(&servers));
-                    match mcp.aggregator.refresh(servers).await {
-                        Ok(()) => {
-                            capsem_core::try_send!(
-                                "ipc_mcp_refresh",
-                                ipc_tx_out
-                                    .send(ProcessToService::McpRefreshResult {
-                                        id,
-                                        success: true,
-                                        error: None
-                                    })
-                                    .await
-                            );
-                        }
-                        Err(e) => {
-                            capsem_core::try_send!(
-                                "ipc_mcp_refresh_err",
-                                ipc_tx_out
-                                    .send(ProcessToService::McpRefreshResult {
-                                        id,
-                                        success: false,
-                                        error: Some(e.to_string())
-                                    })
-                                    .await
-                            );
-                        }
-                    }
+                    capsem_core::try_send!(
+                        "ipc_mcp_refresh_server",
+                        ipc_tx_out
+                            .send(ProcessToService::McpServerRefreshResult { id, outcome })
+                            .await
+                    );
                 });
             }
             message @ ServiceToProcess::McpCallTool { .. } => {

@@ -19,7 +19,7 @@ from helpers.session_ledger import open_session_ledger
 from tests.qualification import agent_credentials
 from tests.qualification.agent_model_ledger import assert_model_ledger
 from tests.qualification.candidate import agent_process_name
-from tests.qualification.test_agent import model_service
+from tests.qualification.test_agent import AGENT_SESSION_ARGS, model_service
 
 __all__ = ["model_service"]
 pytestmark = pytest.mark.integration
@@ -43,6 +43,7 @@ def test_the_agent_invokes_its_configured_capsem_mcp_echo(model_service, candida
         "agent-mcp",
         layout=candidate.layout,
         image_name=candidate.name,
+        args=AGENT_SESSION_ARGS,
         env=agent_credentials.environment(expect),
     ) as vm_id:
         agent_credentials.prepare(client, vm_id, expect)

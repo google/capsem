@@ -2,11 +2,12 @@
 
 import {z} from "zod";
 import type {CredentialInjectRequest} from "../models/CredentialInjectRequest.js";
-import {CredentialInjectProviderSchema} from "./CredentialInjectProvider.js";
+import {CredentialHttpBindingSchema} from "./CredentialHttpBinding.js";
 import {CredentialStorageSchema} from "./CredentialStorage.js";
 
 export const CredentialInjectRequestSchema: z.ZodType<CredentialInjectRequest> = z.strictObject({
-  "provider": z.lazy(() => CredentialInjectProviderSchema),
+  "binding": z.lazy(() => CredentialHttpBindingSchema),
+  "binding_id": z.uuid().nullable().exactOptional(),
   "storage": z.lazy(() => CredentialStorageSchema).exactOptional(),
   "value": z.string(),
 });

@@ -18,7 +18,8 @@ from ._ports import Ports
 from ._resources import Files, Stats
 from ._transport import HttpError, Transport
 from .errors import VmNotFoundError, _ErrorContext, _exec_with_timeout, _map_http_error
-from .execution import CREATE_READY_SECS, ExecResult, command_deadline
+from .execution import ExecResult, command_deadline
+from .readiness import lifecycle_readiness, prepare_start
 
 _T = TypeVar("_T")
 
@@ -105,6 +106,76 @@ class VM(Client):
         vm_id = await self._resolve()
         return await self._call(vm_id, api.get_vm_info(self._transport, id=vm_id))
 
+    async def mcps(self, *, request_timeout: float | None = None) -> models.VmMcpServersResponse:
+        """List the MCP servers reported by the running VM."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        result = await self._call(vm_id, api.list_vm_mcps(
+            self._transport, id=vm_id, request_timeout=request_timeout,
+        ))
+        if result.vm_id != vm_id:
+            raise ValueError("sandbox MCP inventory identity changed")
+        return result
+
+    async def mcp_tools(self, server_id: str, *, search: str | None = None,
+                        request_timeout: float | None = None) -> models.VmMcpToolsResponse:
+        """List definitions reported by one of the running VM's MCP servers."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        result = await self._call(vm_id, api.list_vm_mcp_tools(
+            self._transport, id=vm_id, server_id=server_id, search=search, request_timeout=request_timeout,
+        ))
+        if result.vm_id != vm_id or result.server_id != server_id:
+            raise ValueError("sandbox MCP inventory identity changed")
+        return result
+
+    async def refresh_mcp_server(self, server_id: str, *,
+                                 request_timeout: float | None = None) -> models.VmMcpRefreshResponse:
+        """Refresh discovery for one of this sandbox's applied MCP servers."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        result = await self._call(vm_id, api.refresh_vm_mcp_server(
+            self._transport, id=vm_id, server_id=server_id, request_timeout=request_timeout,
+        ))
+        if result.vm_id != vm_id or result.server_id != server_id:
+            raise ValueError("sandbox MCP refresh identity changed")
+        return result
+
+    async def call_mcp_tool(self, server_id: str, tool_id: str, arguments: models.Value, *,
+                            request_timeout: float | None = None) -> models.Value:
+        """Call a tool by its original name using this sandbox's MCP policy."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        return await self._call(vm_id, api.call_vm_mcp_tool(
+            self._transport, id=vm_id, server_id=server_id, tool_id=tool_id,
+            body=arguments, request_timeout=request_timeout,
+        ))
+
+    async def skills(self, *, revision_id: str | None = None, search: str | None = None,
+                     after: str | None = None, limit: int | None = None,
+                     request_timeout: float | None = None) -> models.VmSkillListResponse:
+        """List skills from the acknowledged boot revision of the running VM."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        result = await self._call(vm_id, api.list_vm_skills(
+            self._transport, id=vm_id, revision_id=revision_id, search=search,
+            after=after, limit=limit, request_timeout=request_timeout,
+        ))
+        if result.vm_id != vm_id or (revision_id is not None and
+                (result.revision is None or result.revision.revision_id != revision_id)):
+            raise ValueError("sandbox skill revision identity changed")
+        return result
+
+    async def skill(self, skill_id: str, *, revision_id: str | None = None,
+                    request_timeout: float | None = None) -> models.VmSkillDetailResponse:
+        """Read the complete pinned skill dictionary from the running VM's boot revision."""
+        vm_id = await self._resolve(request_timeout=request_timeout)
+        result = await self._call(vm_id, api.get_vm_skill(
+            self._transport, id=vm_id, skill_id=skill_id, revision_id=revision_id,
+            request_timeout=request_timeout,
+        ))
+        skill = result.skill
+        if (result.vm_id != vm_id or (revision_id is not None and skill.revision.revision_id != revision_id)
+                or skill.selection.id != skill_id or skill.metadata.id != skill_id
+                or skill.selection.version != skill.metadata.version):
+            raise ValueError("sandbox skill identity changed")
+        return result
+
     async def exec(self, command: str, *, timeout_secs: int | None = None,
                    target: models.ExecTarget | None = None) -> ExecResult:
         body = models.ExecRequest.model_validate({
@@ -123,11 +194,11 @@ class VM(Client):
 
     async def start(self) -> models.ProvisionResponse:
         vm_id = await self._resolve()
+        body, timeout = await self._call(vm_id, prepare_start(self._transport, vm_id))
         return await self._call(
             vm_id,
             api.start_vm(
-                self._transport, id=vm_id,
-                request_timeout=command_deadline(self._transport.timeout, CREATE_READY_SECS),
+                self._transport, id=vm_id, body=body, request_timeout=timeout,
             ),
         )
 
@@ -147,11 +218,11 @@ class VM(Client):
 
     async def resume(self) -> models.ProvisionResponse:
         vm_id = await self._resolve()
+        body, timeout = await self._call(vm_id, prepare_start(self._transport, vm_id))
         return await self._call(
             vm_id,
             api.resume_vm(
-                self._transport, id=vm_id,
-                request_timeout=command_deadline(self._transport.timeout, CREATE_READY_SECS),
+                self._transport, id=vm_id, body=body, request_timeout=timeout,
             ),
         )
 
@@ -173,12 +244,16 @@ class VM(Client):
             description: Optional description for the forked VM.
             labels: Optional labels overriding the source VM's labels (`{}` clears).
         """
+        body = models.ForkRequest(name=name, description=description, labels=labels)
         vm_id = await self._resolve()
-        response = await self._call(vm_id, api.fork_vm(self._transport, id=vm_id, body=models.ForkRequest(
-            name=name, description=description, labels=labels,
-        )))
+        readiness = await self._call(vm_id, lifecycle_readiness(
+            self._transport, vm_id, models.VmLifecycleIntent.FORK,
+        ))
+        body.expected = readiness.selection
+        response = await self._call(vm_id, api.fork_vm(self._transport, id=vm_id, body=body))
         return VM._bind(
-            self._transport, id=response.id, name=response.name, container=self._has_container,
+            self._transport, id=response.id, name=response.name,
+            container=None if readiness.selection.environment is not None else self._has_container,
         )
 
     async def log(self, *, grep: str | None = None, tail: int | None = None,

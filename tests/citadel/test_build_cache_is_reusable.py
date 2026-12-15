@@ -20,13 +20,13 @@ depends on are checked here rather than discovered during an hour-forty run:
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path, PurePosixPath
 
 from capsem_builder.cache.config import load_policy
 from capsem_builder.cache.contract import PruneStrategy
 from capsem_builder.gate import buildcache, cargotarget, prefix
 from capsem_builder.gate import config as gate_config
+from helpers.source_modes import path_is_gitignored
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,16 +59,7 @@ def test_every_lent_path_is_invisible_to_the_source_digest() -> None:
     lent = list(_config().prefix.lent)
     assert lent, "nothing is lent between runs, so every commit qualifies cold"
 
-    ignored = subprocess.run(
-        ["git", "check-ignore", "--stdin"],
-        cwd=ROOT,
-        input="\n".join(lent),
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.split()
-
-    tracked = sorted(set(lent) - set(ignored))
+    tracked = sorted(path for path in lent if not path_is_gitignored(ROOT, path))
     assert not tracked, (
         f"{tracked} is counted by the source digest and lent between runs, so "
         "a run would prove a tree assembled from more than one commit"

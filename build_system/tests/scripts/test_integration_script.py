@@ -104,6 +104,16 @@ def test_integration_telemetry_uses_a_retained_named_session(tmp_path, monkeypat
     )
     monkeypatch.setattr(module, "stop_process", lambda _process: None)
 
+    def fake_gateway(run_dir, method, path, *, timeout):
+        assert (run_dir, method, path, timeout) == (
+            module.INTEGRATION_RUN_DIR, "POST", "/vms/vm-123/stop", 30,
+        )
+        calls.append(["gateway", "stop"])
+        stopped["value"] = True
+        return 200
+
+    monkeypatch.setattr(module, "_gateway_status", fake_gateway)
+
     def fake_run(args, **_kwargs):
         args = [str(arg) for arg in args]
         calls.append(args)
@@ -112,9 +122,6 @@ def test_integration_telemetry_uses_a_retained_named_session(tmp_path, monkeypat
             return subprocess.CompletedProcess(args, 0, "vm-123 (persistent)\n", "")
         if len(args) > 1 and args[1] == "exec":
             return subprocess.CompletedProcess(args, 0, "CAPSEM_INTEGRATION_DONE\n", "")
-        if args[0] == "curl" and args[-1].endswith("/vms/vm-123/stop"):
-            stopped["value"] = True
-            return subprocess.CompletedProcess(args, 0, '{"success":true}', "")
         if len(args) > 1 and args[1] == "delete":
             assert stopped["value"]
             return subprocess.CompletedProcess(args, 0, "Session deleted.\n", "")
@@ -140,7 +147,7 @@ def test_integration_telemetry_uses_a_retained_named_session(tmp_path, monkeypat
         "session_id": "vm-123",
         "session_dir": persistent_dir / "vm-123",
     }
-    assert [args[1] if args[0] != "curl" else "stop" for args in calls] == [
+    assert [args[1] for args in calls] == [
         "create",
         "exec",
         "stop",
@@ -211,9 +218,10 @@ def test_service_ready_wait_accepts_zero_exit_peer_startup(tmp_path):
         def poll(self):
             return 0
 
-    def fake_run(*_args, **_kwargs):
+    def fake_gateway(run_dir, method, path, *, timeout):
+        assert (run_dir, method, path, timeout) == (tmp_path, "GET", "/stats", 2)
         attempts["count"] += 1
-        return subprocess.CompletedProcess([], 0 if attempts["count"] == 2 else 7)
+        return 200 if attempts["count"] == 2 else 403
 
     now = {"value": 0.0}
 
@@ -229,7 +237,7 @@ def test_service_ready_wait_accepts_zero_exit_peer_startup(tmp_path):
         log_path=tmp_path / "service.log",
         timeout_secs=1,
         poll_interval=0.1,
-        run_cmd=fake_run,
+        gateway_status=fake_gateway,
         sleep=fake_sleep,
         monotonic=fake_now,
     )

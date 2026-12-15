@@ -54,8 +54,9 @@ def test_capsem_doctor_gate_is_backed_by_full_ledger_proof() -> None:
         "/plugins/list",
         "/plugins/dummy_pre_eicar/edit",
         "/plugins/dummy_post_allow/edit",
-        "/mcp/default/info",
-        "/mcp/servers/list",
+        "/vms/{vm_id}/mcps",
+        "/vms/{vm_id}/mcps/local/refresh",
+        "/vms/{vm_id}/mcps/local/tools",
     ]:
         assert route in source, route
 

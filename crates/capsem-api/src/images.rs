@@ -210,6 +210,15 @@ pub struct ImageListQuery {
     pub refresh: bool,
 }
 
+/// Catalog freshness for a prefetch. Operator update discovery requires a
+/// current catalog rather than the last successful observation.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ImagePullQuery {
+    #[serde(default)]
+    pub refresh: Option<bool>,
+}
+
 /// `POST /images/pull`: fetch an image into the host cache ahead of a create.
 /// `Debug` redacts registry access the way [`RegistryAccess`] does.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
@@ -232,6 +241,9 @@ pub struct ImagePullResponse {
     pub resolved: String,
     /// The platform manifest pulled for this host.
     pub digest: String,
+    /// Software version from the catalog entry for the resolved pin, if declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_version: Option<String>,
 }
 
 #[cfg(test)]

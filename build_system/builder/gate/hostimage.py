@@ -1,20 +1,13 @@
-"""The Linux builder image, and the parity lane that runs inside it.
+"""Build the Linux host image and run its parity checks on Linux and macOS.
 
-Native Linux exercises the `cfg(target_os = "linux")` branches directly. A Mac
-host has to run the same checked-in script in Docker, or Linux-only
-regressions stay out of the local gate entirely and surface first in the
-release job that owns them.
-
-The foreign-UID probe is the interesting part. On Linux CI the checkout's owner
-is not the image's user, so git rejects `/src` as dubious ownership -- and
-`build.rs` answers that by embedding `unknown` rather than failing, which is
-how a binary with no source identity reaches the provenance check. Forcing a
-foreign UID reproduces it here, and works on macOS too because git compares
-`st_uid` to `euid` in userspace rather than trusting the mount.
+The foreign-UID probe checks that Git can identify the mounted checkout when
+its owner differs from the container user. Without a valid Git revision,
+build.rs embeds unknown as the binary's source revision.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .. import crypto as hashlib
@@ -188,14 +181,15 @@ class _Build(Action, name="host-image-materialize"):
         if found != identity and try_import(context.runner, context.config, cached):
             found = identity
         if found != identity:
+            snapshot = context.config.apt_snapshot
             arguments = [
-                f"APT_SNAPSHOT_BASE={context.config.apt_snapshot.base}",
-                f"APT_SNAPSHOT_ID={context.config.apt_snapshot.id}",
-                f"APT_UPDATE_TIMEOUT_SECONDS={context.config.apt_snapshot.update_timeout_seconds}",
-                f"APT_INSTALL_TIMEOUT_SECONDS={context.config.apt_snapshot.install_timeout_seconds}",
-                f"APT_REQUEST_TIMEOUT_SECONDS={context.config.apt_snapshot.request_timeout_seconds}",
-                f"APT_RETRIES={context.config.apt_snapshot.retries}",
-                f"APT_DOWNLOAD_CONCURRENCY={context.config.apt_snapshot.download_concurrency}",
+                f"APT_SNAPSHOT_BASE={snapshot.base}",
+                f"APT_SNAPSHOT_ID={snapshot.id}",
+                f"APT_UPDATE_TIMEOUT_SECONDS={snapshot.update_timeout_seconds}",
+                f"APT_INSTALL_TIMEOUT_SECONDS={snapshot.install_timeout_seconds}",
+                f"APT_REQUEST_TIMEOUT_SECONDS={snapshot.request_timeout_seconds}",
+                f"APT_RETRIES={snapshot.retries}",
+                f"APT_DOWNLOAD_CONCURRENCY={snapshot.download_concurrency}",
                 f"PNPM_VERSION={settings.pnpm_version}",
                 f"RUST_IMAGE={settings.rust_image}",
                 f"UV_IMAGE={settings.uv_image}",
@@ -209,15 +203,35 @@ class _Build(Action, name="host-image-materialize"):
                 _package, version = cargo_tool(config=context.config, argument=argument)
                 arguments.append(f"{argument}={version}")
             context.runner.step("Materializing exact host-builder dependencies")
-            docker.build(
-                tag=settings.tag,
-                dockerfile=settings.dockerfile,
-                context=settings.context,
-                args=arguments,
-                platform=platform,
-                network=settings.materialize_network,
-                console=ConsoleMode.LOG_ONLY,
+            snapshot_url = re.escape(f"{snapshot.base.rstrip('/')}/{snapshot.id}/")
+            # A build that reaches the APT deadline may still have saved valid
+            # archives. APT omits those from the download plan on the next run.
+            retryable_snapshot_failure = re.compile(
+                rf"E: Failed to fetch {snapshot_url}\S+[ \t]+(?:50[0234]\b|Connection failed\b)"
+                r'|process "/bin/sh -c materialize-host-apt" did not complete successfully: '
+                r"exit code: 124\b"
             )
+            for attempt in range(1, snapshot.retries + 1):
+                try:
+                    docker.build(
+                        tag=settings.tag,
+                        dockerfile=settings.dockerfile,
+                        context=settings.context,
+                        args=arguments,
+                        platform=platform,
+                        network=settings.materialize_network,
+                        console=ConsoleMode.LOG_ONLY,
+                    )
+                    break
+                except GateError as error:
+                    if attempt == snapshot.retries or not retryable_snapshot_failure.search(
+                        str(error)
+                    ):
+                        raise
+                    context.runner.note(
+                        f"Ubuntu snapshot materialization incomplete ({attempt}/{snapshot.retries}); "
+                        "retrying with the existing BuildKit cache"
+                    )
             found = docker.image_label(settings.tag, INPUT_KEY_LABEL)
             if found != identity:
                 raise GateError(

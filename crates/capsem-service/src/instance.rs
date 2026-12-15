@@ -43,9 +43,12 @@ impl WorkerGrant {
 }
 
 pub(crate) struct InstanceInfo {
+    pub(crate) environment: Option<crate::environment_launch::EnvironmentBinding>,
     pub(crate) browser_request: Option<capsem_api::BrowserRequest>,
     /// Includes cleared requests, so an older observer cannot resurrect a URL.
     pub(crate) browser_revision: u64,
+    pub(crate) credential_login: Option<capsem_api::CredentialLoginStatus>,
+    pub(crate) pending_credentials: Vec<Arc<crate::credential_routes::reservations::PendingCredential>>,
     pub(crate) terminal: Option<capsem_api::TerminalSummary>,
     pub(crate) id: String,
     /// One actual spawn, never reused when an ID is resumed or replaced.

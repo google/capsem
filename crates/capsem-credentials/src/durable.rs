@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 use tracing::warn;
 
 use crate::provider::credential_provider_from_str;
+use crate::store::{HttpCredentialMetadata, StoredHttpCredential};
 use crate::{credential_store_account, CredentialProvider};
 
 pub const STORE_PATH_ENV: &str = "CAPSEM_CREDENTIAL_STORE_PATH";
 pub(crate) const MAX_CAPTURED_CREDENTIALS: usize = 1024;
 pub(crate) const MAX_CREDENTIAL_BYTES: usize = 4096;
+const MAX_HTTP_STORE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests;
@@ -39,6 +41,128 @@ pub(crate) fn read(provider: CredentialProvider, credential_ref: &str) -> Result
 
 pub(crate) fn hydrate() -> Result<Vec<(CredentialProvider, String, String)>, String> {
     disk_store_hydrate(store_path_override().unwrap_or_else(default_store_path).as_path())
+}
+
+pub(crate) fn write_http(credential: StoredHttpCredential, reuse: bool) -> Result<HttpCredentialMetadata, String> {
+    let path = http_store_path();
+    let _guard = StoreLock::exclusive(&path)?;
+    let mut records = read_http_store(&path)?;
+    if reuse {
+        if let Some((id, existing)) = records
+            .iter()
+            .filter(|(_, existing)| existing.matches_input(&credential))
+            .min_by_key(|(id, _)| *id)
+        {
+            if existing.metadata.id != *id {
+                return Err("HTTP credential identity mismatch".into());
+            }
+            return Ok(existing.metadata.clone());
+        }
+    }
+    let metadata = credential.metadata.clone();
+    let id = metadata.id;
+    if records.len() >= MAX_CAPTURED_CREDENTIALS || records.contains_key(&id) {
+        return Err("HTTP credential store cannot add another record".into());
+    }
+    records.insert(id, credential);
+    write_http_store(&path, &records)?;
+    Ok(metadata)
+}
+
+pub(crate) fn update_http(id: uuid::Uuid, value: Option<&str>) -> Result<bool, String> {
+    let path = http_store_path();
+    if !path.exists() {
+        return Ok(false);
+    }
+    let _guard = StoreLock::exclusive(&path)?;
+    let mut records = read_http_store(&path)?;
+    let Some(mut record) = records.remove(&id) else {
+        return Ok(false);
+    };
+    if record.metadata.id != id {
+        return Err("HTTP credential identity mismatch".into());
+    }
+    let displaced = capsem_crypto::secrets::Zeroizing::new(std::mem::take(&mut record.value));
+    if let Some(value) = value {
+        record.value = value.to_owned();
+        records.insert(id, record);
+    }
+    write_http_store(&path, &records)?;
+    drop(displaced);
+    Ok(true)
+}
+
+fn write_http_store(path: &Path, records: &HashMap<uuid::Uuid, StoredHttpCredential>) -> Result<(), String> {
+    let data = capsem_crypto::secrets::Zeroizing::new(
+        serde_json::to_vec(records).map_err(|_| "serialize HTTP credential store")?,
+    );
+    if data.len() as u64 > MAX_HTTP_STORE_BYTES {
+        return Err("HTTP credential store exceeds its size limit".into());
+    }
+    write_secret_file(path, &data)
+}
+
+pub(crate) fn read_http(id: uuid::Uuid) -> Result<Option<StoredHttpCredential>, String> {
+    let path = http_store_path();
+    if !path.exists() {
+        return Ok(None);
+    }
+    let _guard = StoreLock::shared(&path)?;
+    let record = read_http_store(&path)?.remove(&id);
+    if record.as_ref().is_some_and(|record| record.metadata.id != id) {
+        return Err("HTTP credential identity mismatch".into());
+    }
+    Ok(record)
+}
+
+pub(crate) fn list_http_metadata(approved: Option<&[uuid::Uuid]>) -> Result<Vec<HttpCredentialMetadata>, String> {
+    let path = http_store_path();
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let _guard = StoreLock::shared(&path)?;
+    read_http_store(&path)?
+        .into_iter()
+        .filter(|(id, _)| approved.is_none_or(|approved| approved.contains(id)))
+        .map(|(id, record)| {
+            if record.metadata.id != id {
+                return Err("HTTP credential identity mismatch".into());
+            }
+            Ok(record.metadata)
+        })
+        .collect()
+}
+
+fn http_store_path() -> PathBuf {
+    store_path_override()
+        .unwrap_or_else(default_store_path)
+        .with_extension("http.json")
+}
+
+fn read_http_store(path: &Path) -> Result<HashMap<uuid::Uuid, StoredHttpCredential>, String> {
+    use std::io::{ErrorKind, Read as _};
+    use std::os::unix::fs::MetadataExt as _;
+
+    let file = match capsem_foundation::unix::fs::open_regular_file_no_follow(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(_) => return Err("open HTTP credential store".into()),
+    };
+    let metadata = file.metadata().map_err(|_| "inspect HTTP credential store")?;
+    if metadata.uid() != capsem_foundation::unix::process::current_uid()
+        || metadata.mode() & 0o077 != 0
+        || metadata.nlink() != 1
+    {
+        return Err("HTTP credential store must be owner-only".into());
+    }
+    let mut bytes = capsem_crypto::secrets::Zeroizing::new(Vec::new());
+    file.take(MAX_HTTP_STORE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "read HTTP credential store")?;
+    if bytes.len() as u64 > MAX_HTTP_STORE_BYTES {
+        return Err("HTTP credential store exceeds its size limit".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "parse HTTP credential store".into())
 }
 
 fn store_path_override() -> Option<PathBuf> {

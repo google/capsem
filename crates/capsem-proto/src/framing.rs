@@ -1,7 +1,7 @@
-//! One bounded named-MessagePack encoder for records and length-prefixed streams.
-use std::io::{self, Write};
+//! Bounded final storage for internal MessagePack and external JSON records.
+use std::io::{self, Cursor, Write};
 
-use serde::Serialize;
+use serde::{de::DeserializeOwned, Serialize};
 
 pub use limited_writer::LimitedWriter;
 mod limited_writer;
@@ -32,21 +32,30 @@ struct TooLarge(usize);
 
 impl std::fmt::Display for TooLarge {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "MessagePack frame too large: {}", self.0)
+        write!(f, "encoded frame too large: {}", self.0)
     }
 }
 impl std::error::Error for TooLarge {}
 
-pub(crate) fn is_frame_too_large(error: &io::Error) -> bool {
+/// Distinguish a transport byte refusal from an ordinary serialization failure.
+pub fn is_frame_too_large(error: &io::Error) -> bool {
     error.get_ref().is_some_and(|error| error.is::<TooLarge>())
 }
 
 // Vec's ordinary amortized growth may double a nearly complete final frame
 // beyond its budget for one small trailing field. Keep amortization, capped at
 // the selected final ceiling, without eagerly allocating MAX_FRAME_SIZE per ping.
-struct FinalBuffer<'a> {
+pub struct FinalBuffer<'a> {
     bytes: &'a mut Vec<u8>,
     maximum: usize,
+}
+
+impl<'a> FinalBuffer<'a> {
+    /// Borrow final storage with checked, capped allocation growth. The caller
+    /// retains the buffer and can append protocol fragments without a copy.
+    pub fn new(bytes: &'a mut Vec<u8>, maximum: usize) -> Self {
+        Self { bytes, maximum }
+    }
 }
 
 impl Write for FinalBuffer<'_> {
@@ -91,6 +100,64 @@ pub fn encode_frame<T: Serialize>(message: &T, limit: u32) -> io::Result<Vec<u8>
 pub fn encode_record<T: Serialize>(message: &T, limit: usize) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     append_record(&mut bytes, message, limit)?;
+    Ok(bytes)
+}
+
+/// Decode one complete MessagePack record within the producer's byte budget.
+pub fn decode_record<T: DeserializeOwned>(payload: &[u8], limit: usize) -> io::Result<T> {
+    decode_record_with_depth(payload, limit, 1024)
+}
+
+pub(crate) fn decode_record_with_depth<T: DeserializeOwned>(
+    payload: &[u8],
+    limit: usize,
+    max_depth: usize,
+) -> io::Result<T> {
+    if payload.is_empty() || payload.len() > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid MessagePack record length",
+        ));
+    }
+    let mut input = Cursor::new(payload);
+    let mut decoder = rmp_serde::Deserializer::new(&mut input);
+    decoder.set_max_depth(max_depth);
+    let record = T::deserialize(&mut decoder).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("decode MessagePack record: {error}"),
+        )
+    })?;
+    if input.position() != payload.len() as u64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "trailing MessagePack record bytes",
+        ));
+    }
+    Ok(record)
+}
+
+/// Encode an external JSON protocol record directly into bounded final storage.
+/// MCP JSON-RPC requires JSON on its external wire; internal records continue
+/// using MessagePack. No sizing serialization or intermediate payload is made.
+pub fn encode_json_record<T: Serialize>(message: &T, limit: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut writer = LimitedWriter::new(
+        FinalBuffer {
+            bytes: &mut bytes,
+            maximum: limit,
+        },
+        limit,
+    );
+    let encoded = serde_json::to_writer(&mut writer, message);
+    let exceeded = writer.exceeded();
+    encoded.map_err(|error| {
+        if exceeded {
+            io::Error::new(io::ErrorKind::InvalidData, TooLarge(limit))
+        } else {
+            io::Error::new(io::ErrorKind::InvalidData, format!("encode JSON record: {error}"))
+        }
+    })?;
     Ok(bytes)
 }
 

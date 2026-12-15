@@ -183,10 +183,11 @@ def test_native_managed_lease_expiry_retires_without_client_close() -> None:
         session_dir = vm_session_dir(service.tmp_dir, client, session_id)
         # Wait for actual builtin catalog initialization before inventorying
         # the sibling workers whose exit the lease barrier must cover.
-        refreshed = client.post("/mcp/servers/local/refresh", timeout=15)
-        assert refreshed["success"] is True, refreshed
-        ready = client.get("/mcp/servers/local/tools/list", timeout=15)
-        assert any(tool["namespaced_name"] == "local__echo" for tool in ready), ready
+        refreshed = client.post(f"/vms/{session_id}/mcps/local/refresh", timeout=15)
+        assert refreshed["vm_id"] == session_id and refreshed["server_id"] == "local", refreshed
+        ready = client.get(f"/vms/{session_id}/mcps/local/tools", timeout=15)
+        assert ready["owner_generation"] == refreshed["owner_generation"], ready
+        assert any(tool["namespaced_name"] == "local__echo" for tool in ready["tools"]), ready
         native = session_children(service)
         # No renew or close: public claim observes terminal state without reviving it.
         deadline = time.monotonic() + 15

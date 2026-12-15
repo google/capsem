@@ -87,8 +87,6 @@ class RouteBudgetsConfig(Strict):
     aggregate_ledger: RouteBudgetPairConfig
     ledger: RouteBudgetPairConfig
     assets_status: RouteBudgetPairConfig
-    mcp_default: RouteBudgetPairConfig
-    mcp_servers: RouteBudgetPairConfig
     latest: RouteBudgetPairConfig
     plugin_info: RouteBudgetPairConfig
     stats: RouteBudgetPairConfig

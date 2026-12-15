@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from capsem_builder.cache.leases import active_path
 
-from tests.fixtures.oci import native_artifact, native_lifetime, native_owner
+from tests.fixtures.oci import native_artifact, native_build, native_lifetime, native_owner
 from tests.fixtures.oci.test_native_artifact import prepared
 
 
@@ -111,3 +111,22 @@ def test_base_owner_retains_only_original_producer_generation_without_rebuilding
     with pytest.raises(ValueError), native_lifetime.base(config, paths):
         pytest.fail("foreign base was accepted")
     assert not active_path(lease)
+
+
+def test_reusing_the_base_refreshes_its_cache_recency_before_handoff(monkeypatch, tmp_path):
+    from tests.fixtures.oci.test_native_inputs import oci
+
+    config, paths = setup(monkeypatch, tmp_path)
+    generation = paths.stage("test-images") / ("native-base-amd64-" + "a" * 64)
+    expected = generation / "layout"
+    digest, _, _ = oci(expected)
+    before = generation.stat()
+    os.utime(generation, ns=(before.st_atime_ns - 1_000_000_000, before.st_mtime_ns))
+    cold = generation.stat().st_atime_ns
+    monkeypatch.setattr(native_build, "load_paths", lambda _: paths)
+    monkeypatch.setattr(native_build, "workflow_key", lambda *_: "a" * 64)
+
+    with native_build.shared_base(config, "linux/amd64") as (layout, binding):
+        assert layout == expected and binding.subject == digest
+
+    assert generation.stat().st_atime_ns > cold

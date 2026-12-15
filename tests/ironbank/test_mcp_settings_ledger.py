@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sqlite3
 import time
+import uuid
 from contextlib import contextmanager, suppress
 
 import pytest
@@ -17,41 +19,27 @@ from helpers.constants import (
     DEFAULT_RAM_MB,
     EXEC_READY_TIMEOUT,
 )
+from helpers.delegated_access import delegated_vm_access
+from helpers.gateway import TcpHttpClient
 from helpers.mock_server import MOCK_SERVER_BINARY, start_mock_server, stop_process
 from helpers.npm_mcp import packed_npm_mcp, structured
+from helpers.route_matrix import VM_MCP_SERVER_FIELDS, VM_MCP_TOOL_FIELDS
 from helpers.service import (
     ServiceInstance,
+    exec_output_text,
     vm_name,
     vm_session_db_path,
     wait_exec_ready,
 )
+from helpers.service_gateway import ServiceGateway
 from helpers.session_ledger import open_session_ledger
+from ironbank.approval_fixture import resolve_original_operation
+
+from tests.ironbank.kingslanding.test_environment_startup import (
+    request as environment_request,
+)
 
 pytestmark = pytest.mark.integration
-
-EXPECTED_MCP_SERVER_FIELDS = {
-    "name",
-    "url",
-    "has_auth_credential",
-    "custom_header_count",
-    "source",
-    "enabled",
-    "running",
-    "tool_count",
-    "is_stdio",
-}
-
-EXPECTED_MCP_TOOL_FIELDS = {
-    "namespaced_name",
-    "original_name",
-    "description",
-    "server_name",
-    "annotations",
-    "pin_hash",
-    "pin_changed",
-    "permission_action",
-    "permission_source",
-}
 
 
 @contextmanager
@@ -84,6 +72,410 @@ def _rows(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> list[sqlite
 def _assert_event_id(value: object) -> None:
     assert isinstance(value, str)
     assert re.fullmatch(r"[0-9a-f]{12}", value), value
+
+
+def _guest_mcp_command(method: str, params: dict) -> str:
+    messages = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "transport-proof", "version": "1"},
+            },
+        },
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": method, "params": params},
+    ]
+    payload = "\n".join(json.dumps(message) for message in messages) + "\n"
+    return f"printf '%s' {shlex.quote(payload)} | /run/capsem-mcp-server"
+
+
+def _mcp_exec_reply(result):
+    assert result["exit_code"] == 0, result
+    replies = [json.loads(line) for line in exec_output_text(result).splitlines() if line.strip()]
+    return next(reply for reply in replies if reply.get("id") == 2)
+
+
+def _guest_mcp_call(client, vm_id: str, params: dict):
+    return _mcp_exec_reply(client.post(
+        f"/vms/{vm_id}/exec",
+        {"target": "vm", "command": _guest_mcp_command("tools/call", params), "timeout_secs": 30},
+        timeout=60,
+    ))
+
+
+def _host_vm_mcp(mcp, vm_id: str, method: str, params: dict):
+    result = structured(mcp.call_tool("capsem_exec", {
+        "vm_id": vm_id, "command": _guest_mcp_command(method, params), "timeout_secs": 30,
+    }))
+    return _mcp_exec_reply(result)
+
+
+def test_packed_host_mcp_refreshes_and_calls_a_tool_in_its_scoped_vm():
+    service = ServiceInstance(isolated_corp_config=True)
+    try:
+        service.start()
+        client = service.client()
+        saved = environment_request(service, "POST", "/environments/create", {
+            "request_id": str(uuid.uuid4()),
+            "reason": "Allow the built-in echo fixture",
+            "specification": {"name": "scoped-host-echo", "mcps": {"permissions": {
+                "local": {"default": "block", "tools": {"echo": "allow"}},
+            }}},
+        })
+        assert saved["application"] == "applied", saved
+        vm_id = environment_request(service, "POST", "/vms/create", {
+            "name": vm_name("scoped-host-echo"), "environment": saved["result"],
+            "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS,
+        })["id"]
+        assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+        with delegated_vm_access(service, client, vm_id, operations=("inspect", "execute")) as access, packed_npm_mcp(
+            gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
+        ) as mcp:
+            inventory = environment_request(service, "GET", f"/vms/{vm_id}/mcps")
+            assert structured(mcp.call_tool("capsem_mcp_servers", {"vm_id": vm_id})) == inventory
+            listed = structured(mcp.call_tool("capsem_mcp_tool_list", {"vm_id": vm_id, "server_id": "local"}))
+            assert isinstance(listed, dict)
+            assert listed == environment_request(service, "GET", f"/vms/{vm_id}/mcps/local/tools")
+            matches = structured(mcp.call_tool("capsem_mcp_tool_search", {
+                "vm_id": vm_id, "server_id": "local", "search": "ECHO",
+            }))
+            assert isinstance(matches, dict)
+            assert matches == {**listed, "tools": [tool for tool in listed["tools"] if tool["original_name"] == "echo"]}
+            assert [tool["original_name"] for tool in matches["tools"]] == ["echo"]
+            refreshed = structured(mcp.call_tool("capsem_mcp_refresh", {"vm_id": vm_id, "server_id": "local"}))
+            assert refreshed == {
+                "vm_id": vm_id, "owner_generation": inventory["owner_generation"], "server_id": "local",
+            }
+            result = mcp.call_tool("capsem_mcp_tool_call", {
+                "vm_id": vm_id, "server_id": "local", "tool_id": "echo",
+                "arguments": {"text": "packed host echo"},
+            })
+            assert result["content"] == [{"type": "text", "text": "packed host echo"}]
+            rows = environment_request(service, "GET", f"/vms/{vm_id}/stats/detail")["tool_events"]
+            assert any(row["tool_name"] == "local__echo" and row["process_name"] == f"agent:{access.access_id}"
+                       for row in rows), rows
+    finally:
+        service.stop()
+
+
+def test_oversized_external_mcp_response_is_refused_and_next_call_succeeds():
+    """Real confined HTTP transport rejects excess without retry or truncation."""
+    service = ServiceInstance(isolated_corp_config=True)
+    mock_proc = None
+    vm_id = None
+    request_log = service.tmp_dir / "upstream.jsonl"
+    try:
+        mock_proc, ready = start_mock_server(request_log=request_log)
+        (service.home_dir / "settings.toml").write_text(
+            f'[[mcp.servers]]\nname = "fixture"\nurl = "{ready["base_url"]}/mcp"\nenabled = true\n',
+            encoding="utf-8",
+        )
+        service.start()
+        client = service.client()
+        vm_id = client.post(
+            "/vms/create",
+            {
+                "name": vm_name("mcp-transport"),
+                "ram_mb": DEFAULT_RAM_MB,
+                "cpus": DEFAULT_CPUS,
+            },
+            timeout=90,
+        )["id"]
+        assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+        refreshed = client.post(f"/vms/{vm_id}/mcps/fixture/refresh", timeout=30)
+        assert refreshed["vm_id"] == vm_id and refreshed["server_id"] == "fixture"
+
+        def call(query: str, **extra):
+            return _guest_mcp_call(
+                client,
+                vm_id,
+                {
+                    "name": "fixture__fixture_lookup",
+                    "arguments": {"query": query, **extra},
+                },
+            )
+
+        before = call("before")
+        assert before["result"]["content"] == [
+            {"type": "text", "text": "capsem-mock-server:mcp:fixture_lookup"}
+        ], before
+        oversized = call("oversized", response_bytes=2 * 1024 * 1024)
+        assert "error" in oversized, oversized
+        assert "transport limit" in oversized["error"]["message"], oversized
+        assert "tool may already have run" in oversized["error"]["message"], oversized
+        after = call("after")
+        assert after["result"]["content"] == before["result"]["content"], after
+
+        with _connect_session_db(service, client, vm_id) as conn:
+            rows = _eventually(
+                lambda: _rows(
+                    conn,
+                    """
+                    SELECT event_id, decision, error_message, policy_action FROM tool_calls
+                    WHERE origin = 'mcp' AND method = 'tools/call'
+                      AND tool_name = 'fixture__fixture_lookup' ORDER BY id
+                """,
+                ),
+                lambda rows: len(rows) == 3,
+            )
+            assert [row["decision"] for row in rows] == ["allowed", "error", "allowed"]
+            assert all(row["policy_action"] == "allow" for row in rows)
+            assert "transport limit" in rows[1]["error_message"]
+            for row in rows:
+                _assert_event_id(row["event_id"])
+        requests = [json.loads(line) for line in request_log.read_text().splitlines()]
+        calls = [
+            json.loads(request["request_body"])
+            for request in requests
+            if request["path"] == "/mcp" and request.get("request_body")
+        ]
+        assert [
+            request["params"]["arguments"]["query"]
+            for request in calls
+            if request.get("method") == "tools/call"
+        ] == ["before", "oversized", "after"]
+    finally:
+        if vm_id is not None:
+            with suppress(Exception):
+                service.client().delete(f"/vms/{vm_id}/delete")
+        service.stop()
+        if mock_proc is not None:
+            stop_process(mock_proc)
+
+
+def test_saved_and_live_mcp_block_prevents_host_and_guest_dispatch():
+    """A reviewed environment block governs both packed host and guest calls."""
+    service = ServiceInstance(isolated_corp_config=True)
+    mock_proc = None
+    vm_id = None
+    request_log = service.tmp_dir / "upstream.jsonl"
+    settings = service.home_dir / "settings.toml"
+    settings.write_text("[settings]\n", encoding="utf-8")
+    settings_before = settings.read_bytes()
+    (service.home_dir / "corp.toml").write_text(
+        """[corp.rules.allow_mcp_permission_fixture]
+name = "allow_mcp_permission_fixture"
+action = "allow"
+priority = -100
+match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
+""",
+        encoding="utf-8",
+    )
+    try:
+        mock_proc, ready = start_mock_server(request_log=request_log)
+        service.start()
+        client = service.client()
+
+        def specification(action):
+            return {"name": "mcp-permission", "mcps": {"permissions": {
+                "local": {"default": "allow", "tools": {"http_headers": action}},
+            }}}
+
+        saved = environment_request(service, "POST", "/environments/create", {
+            "request_id": str(uuid.uuid4()), "specification": specification("block"),
+            "reason": "Start with a reviewed built-in MCP tool block",
+        })
+        assert saved["application"] == "applied", saved
+        boot_revision = saved["result"]
+        current_revision = boot_revision
+        environment_path = f"/environments/{boot_revision['environment_id']}"
+        created = client.post(
+            "/vms/create",
+            {
+                "name": vm_name("mcp-permission"),
+                "ram_mb": DEFAULT_RAM_MB,
+                "cpus": DEFAULT_CPUS,
+                "environment": boot_revision,
+            },
+            timeout=90,
+        )
+        vm_id = created["id"]
+        assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+        vm_path = f"/vms/{vm_id}"
+        live = client.get(vm_path + "/info")["environment"]
+        generation = live["owner_generation"]
+        assert live["boot"] == live["live_policy"] == live["desired"] == boot_revision
+        inventory = client.get(vm_path + "/mcps/local/tools")
+        assert any(tool["namespaced_name"] == "local__http_headers" for tool in inventory["tools"])
+        arguments = {"url": f"{ready['base_url']}/html/about", "method": "GET"}
+        parameters = {"name": "local__http_headers", "arguments": arguments}
+
+        def upstream_calls():
+            return [
+                json.loads(line)
+                for line in request_log.read_text().splitlines()
+                if json.loads(line)["path"] == "/html/about"
+            ]
+
+        def guest_call():
+            return _guest_mcp_call(client, vm_id, parameters)
+
+        tool_rule_id = "environment.mcps.local.tool_0"
+
+        def inspect_permission(action):
+            rules = client.get(f"{environment_path}/rules/list?revision_id={current_revision['revision_id']}")
+            assert rules["revision"] == current_revision
+            rule = next(rule for rule in rules["access"] if rule["id"] == tool_rule_id)
+            assert rule["action"] == action and rule["source"] == "environment_mcp", rule
+            assert 'mcp.tool_call.name == "local__http_headers"' in rule["condition"], rule
+
+        def apply_permission(action):
+            nonlocal current_revision
+            changed = environment_request(service, "POST", environment_path + "/changes", {
+                "request_id": str(uuid.uuid4()), "base_revision_id": current_revision["revision_id"],
+                "specification": specification(action), "reason": f"Review MCP tool permission {action}",
+            })
+            assert changed["application"] == "applied", changed
+            assert changed["saved_diff"] == {
+                "base": current_revision, "changes": [{"setting": "mcp_permissions", "timing": "live"}],
+            }, changed
+            revised = changed["result"]
+            owner = client.get(vm_path + "/info")["environment"]
+            assert owner["live_policy"] == owner["desired"] == current_revision, owner
+            target = {"session_id": vm_id, "generation": generation, "base": current_revision}
+            selection = {
+                "base_revision_id": revised["revision_id"], "revision_id": revised["revision_id"], "targets": [target],
+            }
+            preview = environment_request(service, "POST", environment_path + "/apply?preview=true", selection)
+            assert preview["targets"] == [{
+                "target": target, "boot": boot_revision, "live_policy": current_revision,
+                "live_changes": ["mcp_permissions"], "next_start_changes": [],
+            }], preview
+            applied = environment_request(service, "POST", environment_path + "/apply", {
+                **selection, "request_id": str(uuid.uuid4()), "reason": "Apply the reviewed permission to this running sandbox",
+            })
+            assert applied["application"] == "applied", applied
+            current_revision = revised
+            owner = client.get(vm_path + "/info")["environment"]
+            assert owner["owner_generation"] == generation and owner["boot"] == boot_revision, owner
+            assert owner["live_policy"] == owner["desired"] == current_revision, owner
+            inspect_permission(action)
+
+        with delegated_vm_access(service, client, vm_id) as access, packed_npm_mcp(
+            gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
+        ) as mcp:
+
+            def host_call(*, blocked=False):
+                result = _host_vm_mcp(mcp, vm_id, "tools/call", parameters)
+                if blocked:
+                    assert "error" in result, result
+                    return None
+                assert "error" not in result, result
+                return result
+
+            inspect_permission("block")
+            host_call(blocked=True)
+            assert "error" in guest_call()
+            assert upstream_calls() == []
+
+            apply_permission("allow")
+            assert "Status: 200 OK" in host_call()["result"]["content"][0]["text"]
+            assert len(upstream_calls()) == 1
+
+            apply_permission("block")
+            host_call(blocked=True)
+            assert "error" in guest_call()
+            assert len(upstream_calls()) == 1
+
+            apply_permission("ask")
+            gateway = ServiceGateway(service)
+            gateway.start()
+            operator_api = TcpHttpClient(gateway.base_url, gateway.token)
+            agent_api = TcpHttpClient(gateway.base_url, access.bearer)
+
+            def before_approval():
+                assert len(upstream_calls()) == 1, "pending MCP call reached upstream"
+                listing = operator_api.get(f"/vms/{vm_id}/security/asks")
+                pending = [row for row in listing["requests"] if row["status"] == "pending"]
+                assert len(pending) == 1
+                forbidden = [
+                    ("POST", f"/vms/{vm_id}/security/asks/{pending[0]['ask_id']}/resolve",
+                     {"generation": listing["generation"], "decision": "approve"}),
+                    ("POST", "/credentials/inject", {"provider": "openai", "value": "delegated-inject-must-never-store", "storage": "memory"}),
+                    ("PATCH", "/settings/edit", {}),
+                ]
+                for method, path, body in forbidden:
+                    status, _ = agent_api.call_json(method, path, body)
+                    assert status == 403, (method, path, status)
+                assert settings.read_bytes() == settings_before
+                assert len(upstream_calls()) == 1
+
+            try:
+                approved, receipt = resolve_original_operation(
+                    lambda: host_call(), operator_api, vm_id, "approve", before_approval, access.capability,
+                )
+                assert "Status: 200 OK" in approved["result"]["content"][0]["text"]
+                assert len(upstream_calls()) == 2, "one approval must dispatch exactly once"
+                assert client.delete(f"/agent-access/{access.access_id}") == {"success": True}
+                revoked = mcp.request("tools/call", {"name": "capsem_exec", "arguments": {
+                    "vm_id": vm_id, "command": "printf revoked-must-not-run", "timeout_secs": 5,
+                }})
+                assert revoked["result"]["isError"] is True
+                assert revoked["result"]["structuredContent"] == {"error": {"kind": "http", "status": 401}}
+                assert len(upstream_calls()) == 2
+            finally:
+                agent_api.close()
+                operator_api.close()
+                gateway.stop()
+
+        with _connect_session_db(service, client, vm_id) as conn:
+            rows = _eventually(
+                lambda: _rows(
+                    conn,
+                    """
+                SELECT event_id, decision FROM tool_calls
+                WHERE origin = 'mcp' AND method = 'tools/call'
+                  AND tool_name IN ('http_headers', 'local__http_headers')
+                ORDER BY id
+            """,
+                ),
+                lambda rows: len(rows) == 6,
+            )
+            assert [row["decision"] for row in rows] == [
+                "denied",
+                "denied",
+                "allowed",
+                "denied",
+                "denied",
+                "allowed",
+            ]
+            assert rows[-1]["event_id"] == receipt["event_id"]
+            asks = _eventually(
+                lambda: _rows(conn, "SELECT status,resolver,reason,event_id FROM security_ask_events WHERE ask_id=? ORDER BY id", (receipt["ask_id"],)),
+                lambda records: len(records) == 2,
+            )
+            assert [row["status"] for row in asks] == ["pending", "approved"]
+            assert asks[-1]["resolver"] == "operator"
+            assert asks[-1]["reason"] == "human_decision"
+            assert all(row["event_id"] == receipt["event_id"] for row in asks)
+            for row in rows:
+                _assert_event_id(row["event_id"])
+                if row["decision"] == "denied":
+                    rules = _rows(
+                        conn,
+                        "SELECT rule_id, rule_action FROM security_rule_events WHERE event_id = ?",
+                        (row["event_id"],),
+                    )
+                    assert any(
+                        rule["rule_id"]
+                        == tool_rule_id
+                        and rule["rule_action"] == "block"
+                        for rule in rules
+                    )
+        logs = service.stop_and_read_log() + gateway.stop_and_read_log()
+        assert access.capability not in logs
+        assert "delegated-inject-must-never-store" not in logs
+    finally:
+        if vm_id is not None:
+            with suppress(Exception):
+                service.client().delete(f"/vms/{vm_id}/delete")
+        service.stop()
+        if mock_proc is not None:
+            stop_process(mock_proc)
 
 
 def test_mcp_call_pays_full_ledger_blackbox():
@@ -131,85 +523,63 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
         assert isinstance(vm_id, str)
         assert created.get("name") == session_id
         assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
-        assert client.post("/mcp/servers/local/refresh", timeout=30) == {
-            "success": True,
-            "server_id": "local",
-            "instances": 1,
-        }
+        refreshed = client.post(f"/vms/{vm_id}/mcps/local/refresh", timeout=30)
+        assert refreshed["vm_id"] == vm_id and refreshed["server_id"] == "local"
 
-        with packed_npm_mcp(service.tmp_dir) as mcp:
+        with delegated_vm_access(service, client, vm_id) as access, packed_npm_mcp(
+            gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
+        ) as mcp:
             listed = mcp.request("tools/list")
             tool_names = {tool["name"] for tool in listed["result"]["tools"]}
             assert {
                 "capsem_status",
                 "capsem_mcp_servers",
-                "capsem_mcp_tools",
-                "capsem_mcp_call",
+                "capsem_mcp_tool_list",
+                "capsem_exec",
             } <= tool_names
             assert {
                 "capsem_version",
                 "capsem_suspend",
                 "capsem_service_logs",
+                "capsem_mcp_call",
+                "capsem_mcp_default",
+                "capsem_mcp_info",
+                "capsem_mcp_tools",
             }.isdisjoint(tool_names)
             assert all(
                 tool["description"] and tool["inputSchema"]["type"] == "object"
                 for tool in listed["result"]["tools"]
             )
 
-            route_servers = client.get(
-                "/mcp/servers/list",
-                timeout=30,
-            )
-            assert isinstance(route_servers, list)
-            assert route_servers
-            assert all(
-                set(server) == EXPECTED_MCP_SERVER_FIELDS for server in route_servers
-            )
-            local_route_server = next(
-                server for server in route_servers if server["name"] == "local"
-            )
-            assert local_route_server["enabled"] is True
-            assert local_route_server["is_stdio"] is True
-            assert local_route_server["source"] == "builtin"
-            assert local_route_server["tool_count"] >= 3
+            route_servers = client.get(f"/vms/{vm_id}/mcps", timeout=30)
+            assert route_servers["vm_id"] == vm_id and route_servers["owner_generation"] == refreshed["owner_generation"]
+            assert all(set(server) == VM_MCP_SERVER_FIELDS for server in route_servers["servers"])
+            local_server = next(server for server in route_servers["servers"] if server["name"] == "local")
+            assert local_server["enabled"] and local_server["connected"]
+            assert local_server["kind"] == "builtin"
+            assert local_server["tool_count"] >= 3
 
-            route_tools = client.get(
-                "/mcp/servers/local/tools/list",
-                timeout=30,
-            )
-            assert isinstance(route_tools, list)
-            assert route_tools
-            assert all(set(tool) == EXPECTED_MCP_TOOL_FIELDS for tool in route_tools)
-            route_http_tool = next(
-                tool
-                for tool in route_tools
-                if tool["namespaced_name"] == "local__http_headers"
-            )
+            route_tools = client.get(f"/vms/{vm_id}/mcps/local/tools", timeout=30)
+            assert route_tools["vm_id"] == vm_id and route_tools["owner_generation"] == refreshed["owner_generation"]
+            assert route_tools["server_id"] == "local"
+            assert all(set(tool) == VM_MCP_TOOL_FIELDS for tool in route_tools["tools"])
+            route_http_tool = next(tool for tool in route_tools["tools"] if tool["namespaced_name"] == "local__http_headers")
             assert route_http_tool["original_name"] == "http_headers"
-            assert route_http_tool["server_name"] == "local"
-            assert route_http_tool["permission_action"] in {"allow", "ask"}
-            assert route_http_tool["permission_source"] in {"corp", "settings", "default"}
-            assert route_http_tool["pin_changed"] is False
+            assert route_http_tool["definition_digest"] and route_http_tool["input_schema"]["type"] == "object"
 
-            mcp_servers = structured(
-                mcp.call_tool("capsem_mcp_servers", {})
-            )
-            assert isinstance(mcp_servers, dict)
-            assert any(server["name"] == "local" for server in mcp_servers["servers"])
-
-            mcp_tools = structured(
-                mcp.call_tool(
-                    "capsem_mcp_tools",
-                    {"server_id": "local"},
-                )
-            )
-            assert isinstance(mcp_tools, dict)
-            mcp_http_tool = next(
-                tool
-                for tool in mcp_tools["tools"]
-                if tool["namespaced_name"] == "local__http_headers"
-            )
-            assert mcp_http_tool == route_http_tool
+            # Execute alone does not grant inventory reads, even in this VM.
+            for name, arguments in [
+                ("capsem_mcp_list", {}),
+                ("capsem_mcp_servers", {"vm_id": vm_id}),
+                ("capsem_mcp_tool_list", {"vm_id": vm_id, "server_id": "local"}),
+            ]:
+                response = mcp.request("tools/call", {"name": name, "arguments": arguments})
+                assert response["result"]["isError"] is True
+                assert response["result"]["structuredContent"] == {"error": {"kind": "http", "status": 403}}
+            inventory = _host_vm_mcp(mcp, vm_id, "tools/list", {})
+            assert "error" not in inventory, inventory
+            guest_http_tool = next(tool for tool in inventory["result"]["tools"] if tool["name"] == "local__http_headers")
+            assert isinstance(guest_http_tool["inputSchema"], dict)
 
             with _connect_session_db(service, client, vm_id) as conn:
                 assert "mcp_calls" not in {
@@ -222,18 +592,10 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                     "SELECT COUNT(*) FROM tool_calls WHERE origin = 'mcp'"
                 ).fetchone()[0]
 
-            call_result = structured(
-                mcp.call_tool(
-                    "capsem_mcp_call",
-                    {
-                        "server_id": "local",
-                        "tool_id": "local__http_headers",
-                        "arguments": {"url": url, "method": "GET"},
-                    },
-                )
-            )
-            assert isinstance(call_result, dict)
-            call_envelope = call_result["result"]
+            call_envelope = _host_vm_mcp(mcp, vm_id, "tools/call", {
+                "name": "local__http_headers", "arguments": {"url": url, "method": "GET"},
+            })
+            assert isinstance(call_envelope, dict)
             assert call_envelope["jsonrpc"] == "2.0"
             assert "error" not in call_envelope
             assert call_envelope["result"]["content"][0]["type"] == "text"

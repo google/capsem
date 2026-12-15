@@ -44,6 +44,13 @@ pub enum VmSelector {
 /// Omitted CPU and memory values take the hypervisor's defaults.
 #[derive(Debug, Clone, Default)]
 pub struct CreateOptions {
+    pub environment: Option<capsem_api::environments::EnvironmentRevisionReference>,
+    /// Follow the current saved environment's approved automatic image policy.
+    pub follow_image_updates: bool,
+    /// ID or name of a persistent VM to clone before launching the destination.
+    pub from: Option<String>,
+    /// Stage the saved image for an attached stream without revising its content.
+    pub attach: bool,
     pub name: Option<String>,
     pub cpus: Option<u32>,
     /// Guest memory in GiB.
@@ -63,6 +70,8 @@ pub struct RunOptions {
     /// Guest memory in GiB.
     pub memory: Option<u64>,
     pub env: Option<HashMap<String, String>>,
+    /// Exact saved revision for a plain VM. Excludes inline variables.
+    pub environment: Option<crate::models::environments::EnvironmentRevisionReference>,
 }
 
 #[derive(Debug, Clone, Default)]

@@ -10,11 +10,18 @@ use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
 use capsem_mcp_transport::http_transport::BrokerHttpClient;
 use capsem_mcp_transport::native_worker::McpSpawnClient;
 use capsem_proto::mcp_worker::MCP_SERVER_HEADER;
+pub(crate) mod discovery;
+mod http_client;
+mod http_get;
+mod http_pending;
+mod http_response;
+
 use futures::{stream::BoxStream, StreamExt};
 use http::header::{ACCEPT, WWW_AUTHENTICATE};
 use http::{HeaderName, HeaderValue};
@@ -30,7 +37,7 @@ use rmcp::transport::streamable_http_client::{
     StreamableHttpClientTransportConfig, StreamableHttpError, StreamableHttpPostResponse,
 };
 use rmcp::{RoleClient, ServiceExt};
-use sse_stream::{Sse, SseStream};
+use sse_stream::Sse;
 use tracing::{debug, info, warn};
 
 use capsem_proto::mcp_contracts::*;
@@ -39,6 +46,22 @@ use capsem_proto::mcp_contracts::*;
 /// several of these in a `ServerPool`.
 struct RunningServer {
     client: RunningService<RoleClient, ()>,
+    pending: http_pending::PendingResponses,
+}
+
+#[derive(Debug)]
+struct RequestPeer {
+    peer: Peer<RoleClient>,
+    pending: http_pending::PendingResponses,
+}
+
+impl RunningServer {
+    fn request_peer(&self) -> RequestPeer {
+        RequestPeer {
+            peer: self.client.peer().clone(),
+            pending: self.pending.clone(),
+        }
+    }
 }
 
 /// A pool of one-or-more rmcp connections to a single MCP server. Stdio
@@ -85,11 +108,16 @@ const JSON_MIME_TYPE: &str = "application/json";
 struct CapsemMcpHttpClient {
     client: reqwest::Client,
     broker: Option<(BrokerHttpClient, String)>,
+    pending: http_pending::PendingResponses,
 }
 
 impl CapsemMcpHttpClient {
     fn new(client: reqwest::Client) -> Self {
-        Self { client, broker: None }
+        Self {
+            client,
+            broker: None,
+            pending: http_pending::PendingResponses::default(),
+        }
     }
 
     async fn send(&self, builder: reqwest::RequestBuilder) -> std::io::Result<reqwest::Response> {
@@ -156,200 +184,19 @@ fn parse_mcp_json_rpc_error(body: &str) -> Option<ServerJsonRpcMessage> {
     }
 }
 
-impl StreamableHttpClient for CapsemMcpHttpClient {
-    type Error = std::io::Error;
-
-    async fn get_stream(
-        &self,
-        uri: Arc<str>,
-        session_id: Arc<str>,
-        last_event_id: Option<String>,
-        auth_header: Option<String>,
-        custom_headers: HashMap<HeaderName, HeaderValue>,
-    ) -> Result<BoxStream<'static, Result<Sse, SseError>>, StreamableHttpError<Self::Error>> {
-        let mut request_builder = self
-            .client
-            .get(uri.as_ref())
-            .header(ACCEPT, [EVENT_STREAM_MIME_TYPE, JSON_MIME_TYPE].join(", "))
-            .header(MCP_HEADER_SESSION_ID, session_id.as_ref());
-        if let Some(last_event_id) = last_event_id {
-            request_builder = request_builder.header(MCP_HEADER_LAST_EVENT_ID, last_event_id);
-        }
-        if let Some(auth_header) = auth_header {
-            request_builder = request_builder.bearer_auth(auth_header);
-        }
-        request_builder = apply_mcp_custom_headers(request_builder, custom_headers)?;
-        let response = self.send(request_builder).await.map_err(StreamableHttpError::Client)?;
-        if response.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
-            return Err(StreamableHttpError::ServerDoesNotSupportSse);
-        }
-        let response = response
-            .error_for_status()
-            .map_err(|e| StreamableHttpError::Client(std::io::Error::other(e)))?;
-        match response.headers().get(reqwest::header::CONTENT_TYPE) {
-            Some(content_type) => {
-                if !content_type.as_bytes().starts_with(EVENT_STREAM_MIME_TYPE.as_bytes())
-                    && !content_type.as_bytes().starts_with(JSON_MIME_TYPE.as_bytes())
-                {
-                    return Err(StreamableHttpError::UnexpectedContentType(Some(
-                        String::from_utf8_lossy(content_type.as_bytes()).to_string(),
-                    )));
-                }
-            }
-            None => return Err(StreamableHttpError::UnexpectedContentType(None)),
-        }
-        Ok(SseStream::from_bytes_stream(response.bytes_stream()).boxed())
-    }
-
-    async fn delete_session(
-        &self,
-        uri: Arc<str>,
-        session_id: Arc<str>,
-        auth_header: Option<String>,
-        custom_headers: HashMap<HeaderName, HeaderValue>,
-    ) -> Result<(), StreamableHttpError<Self::Error>> {
-        let mut request_builder = self
-            .client
-            .delete(uri.as_ref())
-            .header(MCP_HEADER_SESSION_ID, session_id.as_ref());
-        if let Some(auth_header) = auth_header {
-            request_builder = request_builder.bearer_auth(auth_header);
-        }
-        request_builder = apply_mcp_custom_headers(request_builder, custom_headers)?;
-        let response = self.send(request_builder).await.map_err(StreamableHttpError::Client)?;
-        if response.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
-            tracing::debug!("this server doesn't support deleting session");
-            return Ok(());
-        }
-        response
-            .error_for_status()
-            .map_err(|e| StreamableHttpError::Client(std::io::Error::other(e)))?;
-        Ok(())
-    }
-
-    async fn post_message(
-        &self,
-        uri: Arc<str>,
-        message: ClientJsonRpcMessage,
-        session_id: Option<Arc<str>>,
-        auth_header: Option<String>,
-        custom_headers: HashMap<HeaderName, HeaderValue>,
-    ) -> Result<StreamableHttpPostResponse, StreamableHttpError<Self::Error>> {
-        let mut request = self
-            .client
-            .post(uri.as_ref())
-            .header(ACCEPT, [EVENT_STREAM_MIME_TYPE, JSON_MIME_TYPE].join(", "));
-        if let Some(auth_header) = auth_header {
-            request = request.bearer_auth(auth_header);
-        }
-        request = apply_mcp_custom_headers(request, custom_headers)?;
-        let session_was_attached = session_id.is_some();
-        if let Some(session_id) = session_id {
-            request = request.header(MCP_HEADER_SESSION_ID, session_id.as_ref());
-        }
-        let response = self
-            .send(request.json(&message))
-            .await
-            .map_err(StreamableHttpError::Client)?;
-        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            if let Some(header) = response.headers().get(WWW_AUTHENTICATE) {
-                let header = header
-                    .to_str()
-                    .map_err(|_| {
-                        StreamableHttpError::UnexpectedServerResponse(Cow::from(
-                            "invalid www-authenticate header value",
-                        ))
-                    })?
-                    .to_string();
-                return Err(StreamableHttpError::AuthRequired(AuthRequiredError::new(header)));
-            }
-        }
-        if response.status() == reqwest::StatusCode::FORBIDDEN {
-            if let Some(header) = response.headers().get(WWW_AUTHENTICATE) {
-                let header_str = header.to_str().map_err(|_| {
-                    StreamableHttpError::UnexpectedServerResponse(Cow::from("invalid www-authenticate header value"))
-                })?;
-                return Err(StreamableHttpError::InsufficientScope(InsufficientScopeError::new(
-                    header_str.to_string(),
-                    extract_mcp_scope_from_header(header_str),
-                )));
-            }
-        }
-
-        let status = response.status();
-        if matches!(status, reqwest::StatusCode::ACCEPTED | reqwest::StatusCode::NO_CONTENT) {
-            return Ok(StreamableHttpPostResponse::Accepted);
-        }
-        if status == reqwest::StatusCode::NOT_FOUND && session_was_attached {
-            return Err(StreamableHttpError::SessionExpired);
-        }
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .map(|ct| String::from_utf8_lossy(ct.as_bytes()).to_string());
-        let session_id = response
-            .headers()
-            .get(MCP_HEADER_SESSION_ID)
-            .and_then(|value| value.to_str().ok())
-            .map(|value| value.to_string());
-
-        if !status.is_success() {
-            let body = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "<failed to read response body>".to_owned());
-            if content_type
-                .as_deref()
-                .is_some_and(|ct| ct.as_bytes().starts_with(JSON_MIME_TYPE.as_bytes()))
-            {
-                if let Some(message) = parse_mcp_json_rpc_error(&body) {
-                    return Ok(StreamableHttpPostResponse::Json(message, session_id));
-                }
-                tracing::warn!("HTTP {status}: could not parse JSON body as a JSON-RPC error");
-            }
-            return Err(StreamableHttpError::UnexpectedServerResponse(Cow::Owned(format!(
-                "HTTP {status}: {body}"
-            ))));
-        }
-
-        match content_type.as_deref() {
-            Some(ct) if ct.as_bytes().starts_with(EVENT_STREAM_MIME_TYPE.as_bytes()) => {
-                Ok(StreamableHttpPostResponse::Sse(
-                    SseStream::from_bytes_stream(response.bytes_stream()).boxed(),
-                    session_id,
-                ))
-            }
-            Some(ct) if ct.as_bytes().starts_with(JSON_MIME_TYPE.as_bytes()) => {
-                match response.json::<ServerJsonRpcMessage>().await {
-                    Ok(message) => Ok(StreamableHttpPostResponse::Json(message, session_id)),
-                    Err(error) => {
-                        tracing::warn!(
-                            "could not parse JSON response as ServerJsonRpcMessage, treating as accepted: {error}"
-                        );
-                        Ok(StreamableHttpPostResponse::Accepted)
-                    }
-                }
-            }
-            _ => {
-                tracing::error!("unexpected content type: {:?}", content_type);
-                Err(StreamableHttpError::UnexpectedContentType(content_type))
-            }
-        }
-    }
-}
-
 /// Send one request to a peer, cancelling it upstream when `timeout` elapses.
 async fn request_with_timeout(
-    peer: Peer<RoleClient>,
+    peer: RequestPeer,
     request: ClientRequest,
     timeout: Option<Duration>,
 ) -> Result<ServerResult, ServiceError> {
     let mut options = PeerRequestOptions::no_options();
     options.timeout = timeout;
-    peer.send_request_with_option(request, options)
-        .await?
-        .await_response()
-        .await
+    let handle = peer.peer.send_request_with_option(request, options).await?;
+    // Own cleanup through POST/SSE/GET transitions, success, errors, timeout,
+    // and cancellation of this future; HTTP headers do not end the request.
+    let _pending = peer.pending.release_when_done(handle.id.clone());
+    handle.await_response().await
 }
 
 /// Manages host-side MCP server connections and provides a unified tool catalog.
@@ -358,6 +205,7 @@ pub struct McpServerManager {
     running: HashMap<String, ServerPool>,
     http_client: reqwest::Client,
     capabilities: Option<(BrokerHttpClient, McpSpawnClient)>,
+    sandbox_attempts: HashMap<String, Instant>,
     // Unified, namespaced catalogs
     tool_catalog: Vec<McpToolDef>,
     resource_catalog: Vec<McpResourceDef>,
@@ -375,6 +223,7 @@ impl McpServerManager {
             running: HashMap::new(),
             http_client,
             capabilities: None,
+            sandbox_attempts: HashMap::new(),
             tool_catalog: Vec::new(),
             resource_catalog: Vec::new(),
             prompt_catalog: Vec::new(),
@@ -400,7 +249,20 @@ impl McpServerManager {
     /// Connect to all enabled servers (HTTP and stdio), run MCP handshake,
     /// then query each to build the unified catalog.
     pub async fn initialize_all(&mut self) -> Result<()> {
-        let defs: Vec<McpServerDef> = self.definitions.iter().filter(|d| d.enabled).cloned().collect();
+        self.initialize_servers(true).await
+    }
+
+    pub(crate) async fn initialize_static(&mut self) -> Result<()> {
+        self.initialize_servers(false).await
+    }
+
+    async fn initialize_servers(&mut self, include_sandbox: bool) -> Result<()> {
+        let defs: Vec<McpServerDef> = self
+            .definitions
+            .iter()
+            .filter(|d| d.enabled && (include_sandbox || d.sandbox_slot.is_none()))
+            .cloned()
+            .collect();
 
         for def in &defs {
             match self.connect_and_initialize(def).await {
@@ -424,6 +286,88 @@ impl McpServerManager {
         Ok(())
     }
 
+    pub(crate) fn pending_sandbox(&self, server: Option<&str>) -> Option<Self> {
+        let definitions: Vec<_> = self
+            .definitions
+            .iter()
+            .filter(|definition| {
+                definition.enabled
+                    && definition.sandbox_slot.is_some()
+                    && server.is_none_or(|name| name == definition.name)
+                    && !self.is_running(&definition.name)
+                    && self
+                        .sandbox_attempts
+                        .get(&definition.name)
+                        .is_none_or(|attempt| attempt.elapsed() >= Duration::from_secs(1))
+            })
+            .cloned()
+            .collect();
+        (!definitions.is_empty()).then(|| self.replacement(definitions))
+    }
+
+    pub(crate) fn publish_staged_servers(&mut self, staged: Self) {
+        let attempted: HashSet<_> = staged
+            .definitions
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect();
+        let keep = |server: &str| !attempted.contains(server);
+        self.running.retain(|server, _| keep(server));
+        self.retain_catalog(keep);
+        self.running.extend(staged.running);
+        self.tool_catalog.extend(staged.tool_catalog);
+        self.resource_catalog.extend(staged.resource_catalog);
+        self.prompt_catalog.extend(staged.prompt_catalog);
+        self.tool_names.extend(staged.tool_names);
+        self.resource_routing.extend(staged.resource_routing);
+        self.prompt_routing.extend(staged.prompt_routing);
+        self.sandbox_attempts.extend(
+            staged
+                .definitions
+                .into_iter()
+                .map(|definition| (definition.name, Instant::now())),
+        );
+    }
+
+    fn retain_catalog(&mut self, keep: impl Fn(&str) -> bool) {
+        self.tool_catalog.retain(|tool| keep(&tool.server_name));
+        self.resource_catalog.retain(|resource| keep(&resource.server_name));
+        self.prompt_catalog.retain(|prompt| keep(&prompt.server_name));
+        self.tool_names
+            .retain(|name| parse_namespaced(name).is_none_or(|(server, _)| keep(server)));
+        self.resource_routing.retain(|_, server| keep(server));
+        self.prompt_routing.retain(|_, server| keep(server));
+    }
+
+    pub(crate) fn update_sandbox_enabled(&mut self, enabled: &[bool]) -> Result<()> {
+        let slots: Vec<_> = self
+            .definitions
+            .iter()
+            .filter_map(|definition| definition.sandbox_slot)
+            .collect();
+        anyhow::ensure!(
+            slots.iter().copied().eq(0..enabled.len() as u32),
+            "sandbox MCP slot set does not match boot"
+        );
+        let mut disabled = Vec::new();
+        for definition in &mut self.definitions {
+            if let Some(slot) = definition.sandbox_slot {
+                let next = enabled[slot as usize];
+                if definition.enabled != next {
+                    definition.enabled = next;
+                    self.sandbox_attempts.remove(&definition.name);
+                    if !next {
+                        disabled.push(definition.clone());
+                    }
+                }
+            }
+        }
+        if !disabled.is_empty() {
+            self.publish_staged_servers(self.replacement(disabled));
+        }
+        Ok(())
+    }
+
     /// Connect to a single server, run MCP handshake, populate catalogs.
     /// Public within the crate for testing (errors propagate, unlike initialize_all
     /// which warns and continues).
@@ -433,118 +377,38 @@ impl McpServerManager {
     /// only; subsequent peers are pure dispatch backends so we don't pay
     /// the `tools/list`/`resources/list`/`prompts/list` cost N times.
     pub(crate) async fn connect_and_initialize(&mut self, def: &McpServerDef) -> Result<()> {
+        self.connect_with_catalog(def, false).await
+    }
+
+    async fn connect_with_catalog(&mut self, def: &McpServerDef, fresh: bool) -> Result<()> {
         // Stdio servers can be pooled; HTTP transports already multiplex
         // via HTTP/2 so additional peers buy nothing at the transport
         // level. Clamp `pool_size` to ≥ 1 (and to 1 for HTTP).
         let requested_pool = def.pool_size.unwrap_or(1).max(1) as usize;
-        let pool_size = if def.is_stdio() { requested_pool } else { 1 };
+        let pool_size = if def.is_stdio() && def.sandbox_slot.is_none() {
+            requested_pool
+        } else {
+            1
+        };
         if self.capabilities.is_some() && pool_size > capsem_proto::MCP_BUILTIN_PEERS_PER_SESSION {
             bail!("MCP stdio pool exceeds its granted peer count");
         }
 
-        let client = if def.is_stdio() {
-            self.connect_stdio(def, 0).await?
+        let server = if def.is_stdio() {
+            RunningServer {
+                client: self.connect_stdio(def, 0).await?,
+                pending: http_pending::PendingResponses::default(),
+            }
         } else {
             self.connect_http(def).await?
         };
-
-        // Fetch tools with automatic pagination
-        match client.list_all_tools().await {
-            Ok(tools) => {
-                for tool in tools {
-                    let name = tool.name.as_ref();
-                    if name.is_empty() {
-                        continue;
-                    }
-                    let ns_name = namespace_name(&def.name, name);
-                    if !self.tool_names.insert(ns_name.clone()) {
-                        warn!(
-                            server = %def.name,
-                            tool = name,
-                            "duplicate MCP tool definition ignored"
-                        );
-                        continue;
-                    }
-
-                    let annotations = tool.annotations.as_ref().map(|a| ToolAnnotations {
-                        title: a.title.clone(),
-                        read_only_hint: a.read_only_hint.unwrap_or(false),
-                        destructive_hint: a.destructive_hint.unwrap_or(true),
-                        idempotent_hint: a.idempotent_hint.unwrap_or(false),
-                        open_world_hint: a.open_world_hint.unwrap_or(true),
-                    });
-
-                    let input_schema = serde_json::to_value(&*tool.input_schema).unwrap_or(serde_json::json!({}));
-
-                    self.tool_catalog.push(McpToolDef {
-                        namespaced_name: ns_name.clone(),
-                        original_name: name.to_string(),
-                        description: tool.description.as_ref().map(|d| d.to_string()),
-                        input_schema,
-                        server_name: def.name.clone(),
-                        annotations,
-                        timeout_secs: None,
-                    });
-                }
-            }
-            Err(e) => {
-                warn!(server = %def.name, error = %e, "failed to list tools");
-            }
-        }
-
-        // Fetch resources (optional)
-        match client.list_all_resources().await {
-            Ok(resources) => {
-                for resource in resources {
-                    let uri = resource.uri.as_str();
-                    if uri.is_empty() {
-                        continue;
-                    }
-                    let ns_uri = namespace_resource_uri(&def.name, uri);
-                    self.resource_catalog.push(McpResourceDef {
-                        namespaced_uri: ns_uri.clone(),
-                        original_uri: uri.to_string(),
-                        name: Some(resource.name.clone()),
-                        description: resource.description.clone(),
-                        mime_type: resource.mime_type.clone(),
-                        server_name: def.name.clone(),
-                    });
-                    self.resource_routing.insert(ns_uri, def.name.clone());
-                }
-            }
-            Err(e) => {
-                debug!(server = %def.name, error = %e, "failed to list resources (may not be supported)");
-            }
-        }
-
-        // Fetch prompts (optional)
-        match client.list_all_prompts().await {
-            Ok(prompts) => {
-                for prompt in prompts {
-                    let name = prompt.name.as_str();
-                    if name.is_empty() {
-                        continue;
-                    }
-                    let ns_name = namespace_name(&def.name, name);
-                    let arguments: Vec<serde_json::Value> = prompt
-                        .arguments
-                        .as_ref()
-                        .map(|args| args.iter().filter_map(|a| serde_json::to_value(a).ok()).collect())
-                        .unwrap_or_default();
-                    self.prompt_catalog.push(McpPromptDef {
-                        namespaced_name: ns_name.clone(),
-                        original_name: name.to_string(),
-                        description: prompt.description.clone(),
-                        arguments,
-                        server_name: def.name.clone(),
-                    });
-                    self.prompt_routing.insert(ns_name, def.name.clone());
-                }
-            }
-            Err(e) => {
-                debug!(server = %def.name, error = %e, "failed to list prompts (may not be supported)");
-            }
-        }
+        let peer = server.client.peer();
+        let catalog = if fresh {
+            discovery::Catalog::fresh(peer).await?
+        } else {
+            discovery::Catalog::initial(peer, def).await?
+        };
+        self.store_catalog(&def.name, catalog);
 
         // Catalog discovery is done. Build the pool: peers[0] is the
         // already-connected `client`; peers[1..pool_size] are spawned now
@@ -552,10 +416,13 @@ impl McpServerManager {
         // peers — they expose the same catalog by construction (same
         // binary, same env), so re-querying just costs latency.
         let mut peers = Vec::with_capacity(pool_size);
-        peers.push(RunningServer { client });
+        peers.push(server);
         for i in 1..pool_size {
             match self.connect_stdio(def, i as u32).await {
-                Ok(extra) => peers.push(RunningServer { client: extra }),
+                Ok(extra) => peers.push(RunningServer {
+                    client: extra,
+                    pending: http_pending::PendingResponses::default(),
+                }),
                 Err(e) => {
                     warn!(
                         server = %def.name,
@@ -587,7 +454,7 @@ impl McpServerManager {
     }
 
     /// Connect to an HTTP MCP server.
-    async fn connect_http(&self, def: &McpServerDef) -> Result<RunningService<RoleClient, ()>> {
+    async fn connect_http(&self, def: &McpServerDef) -> Result<RunningServer> {
         let mut config = StreamableHttpClientTransportConfig::with_uri(def.url.as_str());
         if let Some(auth) = def.auth.as_ref().filter(|_| self.capabilities.is_none()) {
             let token = capsem_credentials::resolve_broker_reference_for_provider(
@@ -619,10 +486,13 @@ impl McpServerManager {
             .capabilities
             .as_ref()
             .map(|(http, _)| (http.clone(), def.name.clone()));
+        let pending = client.pending.clone();
         let transport = StreamableHttpClientTransport::with_client(client, config);
-        ().serve(transport)
+        let client = ()
+            .serve(transport)
             .await
-            .with_context(|| format!("failed to connect to HTTP MCP server '{}'", def.name))
+            .with_context(|| format!("failed to connect to HTTP MCP server '{}'", def.name))?;
+        Ok(RunningServer { client, pending })
     }
 
     /// Spawn and connect to a stdio MCP server subprocess.
@@ -632,6 +502,34 @@ impl McpServerManager {
     /// builtin can pick a per-peer lockfile and avoid the singleton
     /// guard's "another instance holds the lock; exiting 0" path.
     async fn connect_stdio(&self, def: &McpServerDef, peer_index: u32) -> Result<RunningService<RoleClient, ()>> {
+        if let Some(slot) = def.sandbox_slot {
+            anyhow::ensure!(
+                def.command.is_none()
+                    && def.url.is_empty()
+                    && def.args.is_empty()
+                    && def.env.is_empty()
+                    && def.headers.is_empty()
+                    && def.auth.is_none()
+                    && def.name != BUILTIN_SERVER_NAME,
+                "sandbox MCP definition must select only an approved slot"
+            );
+            let (_, spawn) = self
+                .capabilities
+                .as_ref()
+                .context("sandbox MCP spawn capability unavailable")?;
+            let socket = spawn.sandbox(slot).await?;
+            capsem_foundation::unix::fd::set_nonblocking(std::os::fd::AsFd::as_fd(&socket), true)?;
+            let (reader, writer) = tokio::net::UnixStream::from_std(socket)?.into_split();
+            let transport = rmcp::transport::async_rw::AsyncRwTransport::<RoleClient, _, _>::new(reader, writer)
+                .with_max_line_length(capsem_proto::MCP_JSON_RPC_MAX_BYTES);
+            return tokio::time::timeout(
+                capsem_mcp_transport::native_worker::STARTUP_TIMEOUT,
+                ().serve(transport),
+            )
+            .await
+            .context("sandbox MCP handshake deadline")?
+            .context("initialize sandbox MCP peer");
+        }
         if let Some((_, spawn)) = &self.capabilities {
             if def.name != capsem_proto::mcp_contracts::BUILTIN_SERVER_NAME {
                 bail!("stdio MCP server has no approved native spawn capability");
@@ -689,7 +587,9 @@ impl McpServerManager {
 
     /// Check if a server is currently connected.
     pub fn is_running(&self, name: &str) -> bool {
-        self.running.contains_key(name)
+        self.running
+            .get(name)
+            .is_some_and(|pool| !pool.peers[0].client.is_closed())
     }
 
     /// Look up a tool's peer and original name. Clone the peer so the caller
@@ -698,7 +598,7 @@ impl McpServerManager {
     /// For pooled servers, the peer is round-robin-picked across the pool
     /// when the original name is in `pool_safe_tools`; otherwise it pins
     /// to `peers[0]`.
-    pub fn lookup_tool_peer(&self, namespaced_name: &str) -> Result<(Peer<RoleClient>, String)> {
+    fn lookup_tool_peer(&self, namespaced_name: &str) -> Result<(RequestPeer, String)> {
         let (server_name, original_name) = parse_namespaced(namespaced_name)
             .ok_or_else(|| anyhow::anyhow!("invalid namespaced tool name: {namespaced_name}"))?;
         let pool = self
@@ -706,13 +606,13 @@ impl McpServerManager {
             .get(server_name)
             .ok_or_else(|| anyhow::anyhow!("MCP server not running: {server_name}"))?;
         let server = pool.pick(original_name);
-        Ok((server.client.peer().clone(), original_name.to_string()))
+        Ok((server.request_peer(), original_name.to_string()))
     }
 
     /// Look up a resource's peer and original URI. Resource URIs are not
     /// pool-routed (pool_safe_tools applies to tool names only); they pin
     /// to `peers[0]`.
-    pub fn lookup_resource_peer(&self, namespaced_uri: &str) -> Result<(Peer<RoleClient>, String)> {
+    fn lookup_resource_peer(&self, namespaced_uri: &str) -> Result<(RequestPeer, String)> {
         let (server_name, original_uri) = parse_resource_uri(namespaced_uri)
             .ok_or_else(|| anyhow::anyhow!("invalid namespaced resource URI: {namespaced_uri}"))?;
         let pool = self
@@ -720,12 +620,12 @@ impl McpServerManager {
             .get(server_name)
             .ok_or_else(|| anyhow::anyhow!("MCP server not running: {server_name}"))?;
         let server = &pool.peers[0];
-        Ok((server.client.peer().clone(), original_uri.to_string()))
+        Ok((server.request_peer(), original_uri.to_string()))
     }
 
     /// Look up a prompt's peer and original name. Prompts pin to
     /// `peers[0]` (pool routing applies to tool calls only).
-    pub fn lookup_prompt_peer(&self, namespaced_name: &str) -> Result<(Peer<RoleClient>, String)> {
+    fn lookup_prompt_peer(&self, namespaced_name: &str) -> Result<(RequestPeer, String)> {
         let (server_name, original_name) = parse_namespaced(namespaced_name)
             .ok_or_else(|| anyhow::anyhow!("invalid namespaced prompt name: {namespaced_name}"))?;
         let pool = self
@@ -733,7 +633,7 @@ impl McpServerManager {
             .get(server_name)
             .ok_or_else(|| anyhow::anyhow!("MCP server not running: {server_name}"))?;
         let server = &pool.peers[0];
-        Ok((server.client.peer().clone(), original_name.to_string()))
+        Ok((server.request_peer(), original_name.to_string()))
     }
 
     /// Route a tools/call: parse namespace, strip prefix, forward to server.

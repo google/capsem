@@ -3,8 +3,12 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
-it.each(['McpSection', 'PluginSection'])('%s uses neutral-surface error text rather than button foreground', name => {
-  const source = readFileSync(new URL(`../components/settings/${name}.svelte`, import.meta.url), 'utf8');
+it.each([
+  'settings/PluginSection',
+  'shell/EnvironmentMcpPermissions',
+  'views/SandboxMcpView',
+])('%s uses neutral-surface error text rather than button foreground', view => {
+  const source = readFileSync(new URL(`../components/${view}.svelte`, import.meta.url), 'utf8');
   expect(source).toContain('text-destructive-text');
   expect(source).not.toContain('text-destructive-foreground');
 });

@@ -50,6 +50,11 @@ pub enum ServiceToProcess {
         id: u64,
         request_id: u64,
     },
+    /// Listen for one explicit login result on this authenticated connection.
+    AwaitCredentialLogin {
+        id: u64,
+        ticket: crate::credential_login::LoginTicket,
+    },
     /// Ping the process to check if it's alive and responsive.
     Ping,
     /// Send input bytes to the guest PTY.
@@ -108,11 +113,6 @@ pub enum ServiceToProcess {
         #[serde(with = "serde_bytes")]
         active_policy: Vec<u8>,
     },
-    /// Seed host broker memory. This material must never cross the guest bridge.
-    InjectCredentials {
-        id: u64,
-        credentials: Vec<crate::credential_injection::CredentialMaterial>,
-    },
     /// Start streaming terminal output to this IPC connection.
     StartTerminalStream,
     /// Stop streaming terminal output. Sent by `capsem shell` on exit so
@@ -145,9 +145,10 @@ pub enum ServiceToProcess {
     McpListTools {
         id: u64,
     },
-    /// Tell MCP aggregator to reconnect all servers with fresh config.
-    McpRefreshTools {
+    /// Refresh one server from the sandbox's applied MCP definitions.
+    McpRefreshServer {
         id: u64,
+        server_id: String,
     },
     /// Call an MCP tool via the aggregator subprocess.
     ///
@@ -158,6 +159,9 @@ pub enum ServiceToProcess {
         id: u64,
         namespaced_name: String,
         arguments_json: String,
+        /// Ledger identity established by the authenticated service.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caller: Option<String>,
     },
     /// Execute with bounded live stdout/stderr, followed by ExecResult.
     ExecStream {
@@ -304,6 +308,15 @@ pub enum ProcessToService {
         id: u64,
         acknowledged: bool,
     },
+    CredentialLoginArmed {
+        id: u64,
+        armed: bool,
+    },
+    CredentialLoginFinished {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<crate::credential_login::LoginMaterial>,
+    },
     /// Response to Ping.
     Pong,
     /// Output bytes from the guest PTY.
@@ -395,6 +408,10 @@ pub enum ProcessToService {
         id: u64,
         servers: Vec<McpServerStatus>,
     },
+    /// Server discovery failed; an empty successful inventory means no servers.
+    McpServersFailed {
+        id: u64,
+    },
     /// Response to McpListTools.
     McpToolsResult {
         id: u64,
@@ -405,12 +422,9 @@ pub enum ProcessToService {
         id: u64,
         error: String,
     },
-    /// Response to McpRefreshTools.
-    McpRefreshResult {
+    McpServerRefreshResult {
         id: u64,
-        success: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
+        outcome: crate::mcp_aggregator::McpServerRefreshOutcome,
     },
     /// Response to McpCallTool. `result_json` preserves the MCP JSON value.
     McpCallToolResult {
@@ -531,11 +545,6 @@ pub enum ProcessToService {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
-    CredentialsInjected {
-        id: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
-    },
     /// Result of owner-side policy and primary-audit admission for an OCI pull.
     ContainerPullAdmission {
         id: u64,
@@ -554,6 +563,7 @@ impl ServiceToProcess {
         match self {
             Self::Exec { id, .. }
             | Self::AcknowledgeBrowserRequest { id, .. }
+            | Self::AwaitCredentialLogin { id, .. }
             | Self::ExecStream { id, .. }
             | Self::WriteFile { id, .. }
             | Self::ReadFile { id, .. }
@@ -561,7 +571,7 @@ impl ServiceToProcess {
             | Self::CloneState { id }
             | Self::McpListServers { id }
             | Self::McpListTools { id }
-            | Self::McpRefreshTools { id }
+            | Self::McpRefreshServer { id, .. }
             | Self::McpCallTool { id, .. }
             | Self::PublishPort { id, .. }
             | Self::DeclarePreview { id, .. }
@@ -574,8 +584,7 @@ impl ServiceToProcess {
             | Self::LinkAttach { id, .. }
             | Self::LinkDetach { id, .. }
             | Self::AdmitContainerPull { id, .. }
-            | Self::ReloadConfig { id, .. }
-            | Self::InjectCredentials { id, .. } => Some(*id),
+            | Self::ReloadConfig { id, .. } => Some(*id),
             _ => None,
         }
     }
@@ -591,14 +600,17 @@ impl ProcessToService {
         match self {
             Self::ExecResult { id, .. }
             | Self::BrowserRequestAcknowledged { id, .. }
+            | Self::CredentialLoginArmed { id, .. }
+            | Self::CredentialLoginFinished { id, .. }
             | Self::WriteFileResult { id, .. }
             | Self::ReadFileResult { id, .. }
             | Self::LogFileBoundaryResult { id, .. }
             | Self::CloneStateResult { id, .. }
             | Self::McpServersResult { id, .. }
+            | Self::McpServersFailed { id }
             | Self::McpToolsResult { id, .. }
             | Self::McpToolsFailed { id, .. }
-            | Self::McpRefreshResult { id, .. }
+            | Self::McpServerRefreshResult { id, .. }
             | Self::McpCallToolResult { id, .. }
             | Self::PortPublished { id, .. }
             | Self::ExposureRevoked { id, .. }
@@ -610,8 +622,7 @@ impl ProcessToService {
             | Self::LinkAttachResult { id, .. }
             | Self::LinkDetachResult { id, .. }
             | Self::ContainerPullAdmission { id, .. }
-            | Self::ConfigReloadResult { id, .. }
-            | Self::CredentialsInjected { id, .. } => Some(*id),
+            | Self::ConfigReloadResult { id, .. } => Some(*id),
             _ => None,
         }
     }
@@ -655,6 +666,20 @@ pub struct McpToolStatus {
     /// Typed so SDK and UI consumers get one stable annotation contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations: Option<crate::mcp_contracts::ToolAnnotations>,
+}
+
+impl From<McpToolStatus> for crate::mcp_contracts::McpToolDef {
+    fn from(tool: McpToolStatus) -> Self {
+        Self {
+            namespaced_name: tool.namespaced_name,
+            original_name: tool.original_name,
+            description: tool.description,
+            input_schema: tool.input_schema,
+            server_name: tool.server_name,
+            annotations: tool.annotations,
+            timeout_secs: None,
+        }
+    }
 }
 
 #[cfg(test)]

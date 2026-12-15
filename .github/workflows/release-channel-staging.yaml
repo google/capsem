@@ -22,7 +22,6 @@ on:
 
 permissions:
   contents: read
-  deployments: write
 
 jobs:
   assemble-staging-channel:
@@ -55,10 +54,13 @@ jobs:
           key: release-channel-staging
 
       - name: Assemble and validate staging release channel
+        env:
+          STAGING_CHANNEL: ${{ inputs.channel }}
+          MANIFEST_VERSION: ${{ inputs.manifest_version }}
         run: |
           bash build_system/scripts/release/rehearse-asset-channel-staging.sh \
-            "${{ inputs.channel }}" \
-            "${{ inputs.manifest_version }}" \
+            "$STAGING_CHANNEL" \
+            "$MANIFEST_VERSION" \
             "$RUNNER_TEMP/release-channel-staging-fixture" \
             "$RUNNER_TEMP/release-channel" \
             "$RUNNER_TEMP/release-channel-staging-validation"
@@ -70,6 +72,10 @@ jobs:
 
   deploy-staging-channel:
     needs: assemble-staging-channel
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
     uses: ./.github/workflows/release-channel.yaml
     with:
       channel: ${{ inputs.channel }}
@@ -78,4 +84,6 @@ jobs:
       release_site_url: ${{ inputs.release_site_url }}
       validate_complete_public_channels: false
       activate_production: false
-    secrets: inherit
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

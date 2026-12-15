@@ -24,7 +24,26 @@ from pathlib import Path
 
 import pytest
 from capsem_builder.cache.config import load_paths
+from capsem_builder.gate.config import for_root
+from capsem_builder.release.tools.local_release_glowup import (
+    verify_exact_release_preview,
+)
+from capsem_builder.release.tools.staging_fixture_tunnel import immutable_preview_base
 from helpers.bounded import bounded
+from helpers.install_update_publisher import write_publisher
+
+
+@pytest.fixture(scope="session")
+def update_preview_url(tmp_path_factory: pytest.TempPathFactory) -> str | None:
+    preview = for_root(Path(__file__).resolve().parents[2]).install.preview
+    value = os.environ.get(preview.update_url)
+    if not value:
+        return None
+    selected = immutable_preview_base(value)
+    root = tmp_path_factory.mktemp("update-publisher") / "publisher"
+    write_publisher(root, selected.geturl())
+    verify_exact_release_preview(root, selected.geturl())
+    return selected.geturl()
 
 
 def pytest_configure(config):

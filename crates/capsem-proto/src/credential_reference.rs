@@ -1,6 +1,7 @@
 /// Prefix for opaque credential references shared by configuration, storage,
 /// telemetry, and MCP transport boundaries.
 pub const CREDENTIAL_REF_PREFIX: &str = "credential:blake3:";
+pub const HTTP_CREDENTIAL_REF_PREFIX: &str = "credential:http:";
 
 const CREDENTIAL_REF_DOMAIN: &[u8] = b"capsem.credential.v1";
 
@@ -17,8 +18,16 @@ pub fn credential_reference(provider: &str, raw_credential: &str) -> String {
 
 /// Return whether `value` has the canonical opaque credential-reference shape.
 pub fn is_credential_reference(value: &str) -> bool {
+    has_prefix(value, CREDENTIAL_REF_PREFIX) || is_http_credential_reference(value)
+}
+
+pub fn is_http_credential_reference(value: &str) -> bool {
+    has_prefix(value, HTTP_CREDENTIAL_REF_PREFIX)
+}
+
+fn has_prefix(value: &str, prefix: &str) -> bool {
     value
-        .strip_prefix(CREDENTIAL_REF_PREFIX)
+        .strip_prefix(prefix)
         .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 

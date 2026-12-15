@@ -26,9 +26,23 @@ Capsem is a security tool whose job is to isolate AI coding agents inside hardwa
 - **Sandbox escape** -- any path for guest code to reach the host beyond the documented interfaces (vsock ports 5000--5005, VirtioFS mount, MITM proxy egress).
 - **MITM proxy bypass** -- guest traffic that reaches the internet without passing through the policy engine.
 - **Host-side privilege escalation** -- any way for a guest or local unprivileged user to elevate privileges on the host via the `capsem` service daemon, gateway, or per-VM process.
-- **Credential / key exposure** -- disclosure of the MITM CA private key, Tauri updater signing key, or user session credentials.
+- **Credential / key exposure** -- disclosure of the MITM CA private key, release publication credentials, or user session credentials.
 - **Supply-chain integrity** -- tampering with downloaded VM assets (kernel, rootfs, initrd) undetected by the manifest hash check.
 - **Gateway authentication bypass** -- unauthenticated calls that reach the service daemon via `capsem-gateway`.
+
+## Release trust
+
+The Capsem-published release manifest is the root of trust for official updates.
+Using Capsem requires trusting its release publisher and manifest origin.
+Authenticated manifest retrieval, artifact verification against its declared
+digests, and protection of publication credentials are security requirements.
+Independent manifest signing is not part of this model. See the
+[release trust boundary](https://docs.capsem.org/architecture/security/#release-trust)
+for the guarantees and limits.
+
+The release manifest or enforcing corporate source authorizes the exact
+SHA-256 OCI manifest digest for an MCP catalog. An environment's approved
+configuration and applicable policy govern server launches and tool calls.
 
 ## Out of scope
 

@@ -56,7 +56,7 @@ fn handler() -> BuiltinHandler {
     BuiltinHandler {
         http_client: BuiltinHttpClient::new(HTTP_REQUEST_TIMEOUT, HTTP_CONNECT_TIMEOUT),
         security_rules: Arc::new(SecurityRuleSet::new(Vec::new())),
-        plugin_policy: Arc::new(BTreeMap::new()),
+        plugin_policy: SecurityPluginPolicy::default(),
     }
 }
 
@@ -471,4 +471,41 @@ async fn grep_and_header_tools_refuse_a_blocked_url_with_a_ledger_record() {
         };
         assert_eq!(request.decision, builtin_ledger::HttpDecision::Denied);
     }
+}
+
+#[tokio::test]
+async fn builtin_session_initializes_echoes_and_stops_on_disconnect() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let (control, peer) = tokio::net::UnixStream::pair().unwrap();
+    let (socket, _broker) = std::os::unix::net::UnixStream::pair().unwrap();
+    let http = BrokerHttpClient::connect(socket, HTTP_CONNECT_TIMEOUT).await.unwrap();
+    let client = async move {
+        let (read, mut write) = peer.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let initialize = concat!(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","#,
+            r#""capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}"#,
+            "\n"
+        );
+        write.write_all(initialize.as_bytes()).await.unwrap();
+        let init: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "capsem-local");
+        let echo = concat!(
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo","arguments":{"text":"wire echo"}}}"#,
+            "\n"
+        );
+        write.write_all(echo.as_bytes()).await.unwrap();
+        let response: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(response["id"], 2);
+        assert_eq!(response["result"]["content"][0]["text"], "wire echo");
+    };
+    tokio::time::timeout(HTTP_CONNECT_TIMEOUT, async {
+        let (server, ()) = tokio::join!(serve_builtin(control, http), client);
+        server.unwrap();
+    })
+    .await
+    .expect("builtin session must finish when the control socket closes");
 }

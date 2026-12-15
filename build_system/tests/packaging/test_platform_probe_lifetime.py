@@ -2,6 +2,7 @@
 
 import os
 import signal
+import time
 from pathlib import Path
 
 import pytest
@@ -106,8 +107,12 @@ def test_parallel_invocations_never_reuse_or_preempt_names(monkeypatch: pytest.M
 @pytest.mark.parametrize("entrypoint", ["planned", "local"])
 @pytest.mark.parametrize("cached_platform", [None, "linux/other"])
 def test_matrix_prepares_missing_platform_children_before_sealed_proof(
-    monkeypatch, cached_platform, entrypoint
+    monkeypatch, tmp_path, cached_platform, entrypoint
 ):
+    from capsem_builder.cache import dockercurrent
+    from capsem_builder.cache.config import load_policy
+    from capsem_builder.cache.paths import CachePaths
+    from capsem_builder.gate import cachelayout
     from capsem_builder.gate.config import load
     from capsem_builder.gate.context import Context
     from capsem_builder.gate.platforminputs import prepare_step
@@ -117,6 +122,9 @@ def test_matrix_prepares_missing_platform_children_before_sealed_proof(
     config = load(Path(__file__).resolve().parents[3])
     platform = config.host_arch().docker_platform
     cached = {row.image(): {cached_platform} for row in config.platforms.linux.distributions}
+    prepared = set()
+    cache = CachePaths(repository_root=tmp_path, policy=load_policy(config.root))
+    monkeypatch.setattr(cachelayout, "cache_paths", lambda _config: cache)
     proof_calls = []
     runner = Runner(config.root)
 
@@ -125,17 +133,21 @@ def test_matrix_prepares_missing_platform_children_before_sealed_proof(
             assert list(argv[2:4]) == ["--platform", platform]
             cached.setdefault(argv[-1], set()).add(platform)
         elif tuple(argv[:2]) == ("docker", "build"):
-            cached[argv[argv.index("-t") + 1]] = {platform}
+            image = argv[argv.index("-t") + 1]
+            cached[image] = {platform}
+            prepared.add(image)
         else:
             assert all(platform in children for children in cached.values()), (
                 "a cached index or foreign child cannot satisfy the sealed platform proof"
             )
+            assert {argv[index + 2] for index, value in enumerate(argv) if value == "--probe-image"} == prepared
             proof_calls.append(argv)
 
     monkeypatch.setattr(runner, "run", run)
     context = Context(config=config, runner=runner)
     for action in prepare_step(config).actions:
         action.perform(context)
+    assert prepared and dockercurrent.live_tags(cache, now_ns=time.time_ns()) == prepared
     if entrypoint == "planned":
         for action in platform_step(config, "candidate.deb").actions:
             action.perform(context)

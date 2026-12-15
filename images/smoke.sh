@@ -22,6 +22,10 @@ docker run --rm --network none "$image" sh -euc '
     test -x /usr/local/bin/capsem-gui
     test -x /usr/lib/xorg/Xorg
     test ! -u /usr/lib/xorg/Xorg
+    skill=/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md
+    test -r "$skill"
+    test ! -w "$skill"
+    grep -Fx "name: capsem-sandbox" "$skill"
     if find / -xdev \( -name "libcuda*" -o -name "libcublas*" -o -name "libhip*" -o -name "librocm*" \) 2>/dev/null | grep -q .; then
         echo "GPU runtime present" >&2
         exit 1

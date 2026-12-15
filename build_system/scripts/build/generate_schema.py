@@ -58,7 +58,7 @@ def main():
     print(f"Wrote {defaults_path}")
     print(f"  Size: {defaults_path.stat().st_size} bytes")
 
-    mock_ts = generate_mock_ts(defaults, mcp_tools=[])
+    mock_ts = generate_mock_ts(defaults)
     mock_path.parent.mkdir(parents=True, exist_ok=True)
     mock_path.write_text(mock_ts)
     print(f"Wrote {mock_path}")
@@ -67,8 +67,6 @@ def main():
     # Summary
     settings = defaults.get("settings", {})
     print(f"  Settings groups: {[k for k in settings if k not in ('name','description','collapsed')]}")
-    print("  MCP servers: service MCP routes")
-    print("  MCP tools: service MCP routes")
 
 
 if __name__ == "__main__":

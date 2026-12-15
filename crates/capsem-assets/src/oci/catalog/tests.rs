@@ -46,6 +46,51 @@ fn parse(value: &Value) -> Result<Catalog> {
 }
 
 #[test]
+fn image_versions_accept_only_published_semantic_version_labels() {
+    let mut value = document();
+    let version = &mut value["entries"]["codex"]["versions"][0];
+    version["version"] = json!("1.4.2-rc.1+build.7");
+    let catalog = parse(&value).expect("a digest-pinned entry may declare its software version");
+    let versions = catalog.entry("codex").unwrap().versions();
+    assert_eq!(versions[0].software_version(), Some("1.4.2-rc.1+build.7"));
+    assert_eq!(versions[1].software_version(), None);
+    for invalid in ["latest", "1.2", "v1.4.2", "1.04.2", "1.4.2\n"] {
+        value["entries"]["codex"]["versions"][0]["version"] = json!(invalid);
+        rejected(&value, "invalid image software version");
+    }
+}
+
+#[test]
+fn verified_version_metadata_must_agree_with_an_exact_listed_image() {
+    let mut value = document();
+    value["entries"]["codex"]["versions"][0]["version"] = json!("1.4.2");
+    value["entries"]["other"] = value["entries"]["codex"].clone();
+    let catalog = parse(&value).unwrap();
+    let metadata = |reference: String, version: &str| {
+        serde_json::to_vec(&json!({"schema_version": 1, "versions": {(reference): version}})).unwrap()
+    };
+    let coherent = catalog
+        .clone()
+        .with_software_versions(&metadata(image(A), "1.4.2"))
+        .unwrap();
+    assert_eq!(
+        coherent.entry("other").unwrap().versions()[0].software_version(),
+        Some("1.4.2")
+    );
+    for (reference, version, message) in [
+        (image(A), "1.4.3", "conflicting"),
+        (image(E), "1.4.2", "unlisted"),
+        (image(B), "latest", "invalid image software version"),
+    ] {
+        let error = catalog
+            .clone()
+            .with_software_versions(&metadata(reference, version))
+            .unwrap_err();
+        assert!(format!("{error:#}").contains(message), "{error:#}");
+    }
+}
+
+#[test]
 fn catalog_exposes_declared_surfaces_without_guessing_missing_metadata() {
     let mut value = document();
     assert_eq!(parse(&value).unwrap().entry("codex").unwrap().surface(), None);

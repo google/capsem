@@ -42,7 +42,7 @@ def allowed_path(path: JsonPath, *, lane: str, channel: str) -> bool:
     if lane == "runtime":
         return manifest_field == "runtime"
     if lane == "channel":
-        return manifest_field in {"version", "status"}
+        return manifest_field in {"version", "status", "catalogs"}
     raise ValueError(f"unknown release graph diff lane: {lane}")
 
 

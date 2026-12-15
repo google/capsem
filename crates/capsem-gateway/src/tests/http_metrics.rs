@@ -5,6 +5,33 @@ use tracing_subscriber::layer::SubscriberExt;
 
 #[tokio::test]
 async fn actual_router_observes_auth_cors_and_rejections_with_finite_private_labels() {
+    const CHILD: &str = "CAPSEM_TEST_GATEWAY_HTTP_METRICS_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        // The tracing callsite registry is process-wide. Exercise the actual
+        // router and its spans without concurrent tests changing dispatchers.
+        let output = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "tests::http_metrics::actual_router_observes_auth_cors_and_rejections_with_finite_private_labels",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .expect("gateway HTTP metrics child timed out")
+        .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "gateway HTTP metrics child failed\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
     let _trace = HTTP_TRACE_LOCK.lock().await;
     let capture = TraceCapture::default();
     let records = Arc::clone(&capture.records);
@@ -20,7 +47,7 @@ async fn actual_router_observes_auth_cors_and_rejections_with_finite_private_lab
             .oneshot(
                 http::Request::builder()
                     .method(format!("PRIVATE-METHOD-{index}").as_str())
-                    .uri(format!("/private-path-canary-{index}?token=query-canary"))
+                    .uri(format!("/private-path-canary-{index}?private-query=query-canary"))
                     .header("authorization", "Bearer test")
                     .body(Body::from("body-canary"))
                     .unwrap(),

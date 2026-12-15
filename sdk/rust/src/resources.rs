@@ -11,16 +11,6 @@ pub struct Ports<'a>(pub(crate) &'a VM);
 pub struct VmNetworks<'a>(pub(crate) &'a VM);
 pub struct Networks<'a>(pub(crate) &'a Client);
 pub struct Debug<'a>(pub(crate) &'a Client);
-/// The MCP servers every VM runs: settings.toml `[mcp]` with corp's over it.
-pub struct Mcp<'a>(pub(crate) &'a Client);
-pub struct McpServer<'a> {
-    client: &'a Client,
-    pub info: models::McpServerInfoResponse,
-}
-pub struct McpTools<'a> {
-    client: &'a Client,
-    server_id: String,
-}
 
 impl Files<'_> {
     /// Take every path literally, relative to the workspace root, even when it
@@ -369,83 +359,6 @@ impl Debug<'_> {
                 id: options.vm_id,
             },
             self.0.options,
-        )
-        .await
-    }
-}
-
-impl<'a> Mcp<'a> {
-    pub async fn info(&self) -> Result<models::McpInfoResponse> {
-        api::get_mcp_info(&self.0.transport, self.0.options).await
-    }
-
-    pub async fn servers(&self) -> Result<models::McpServersListResponse> {
-        api::list_mcp_servers(&self.0.transport, self.0.options).await
-    }
-
-    pub async fn default_permission(&self) -> Result<models::McpDefaultPermissionResponse> {
-        api::get_mcp_default(&self.0.transport, self.0.options).await
-    }
-
-    pub async fn get(&self, name: &str) -> Result<McpServer<'a>> {
-        let matches = self
-            .servers()
-            .await?
-            .0
-            .into_iter()
-            .filter(|server| server.name == name)
-            .collect::<Vec<_>>();
-        if matches.len() != 1 {
-            return Err(crate::Error::InvalidInput("MCP server name must resolve exactly once"));
-        }
-        Ok(McpServer {
-            client: self.0,
-            info: matches.into_iter().next().expect("one MCP server matched"),
-        })
-    }
-}
-
-impl<'a> McpServer<'a> {
-    pub fn tools(&self) -> McpTools<'a> {
-        McpTools {
-            client: self.client,
-            server_id: self.info.name.clone(),
-        }
-    }
-
-    pub async fn refresh(&self) -> Result<models::McpRefreshResponse> {
-        api::refresh_mcp_server(
-            &self.client.transport,
-            &api::RefreshMcpServerParams {
-                server_id: self.info.name.clone(),
-            },
-            self.client.options,
-        )
-        .await
-    }
-}
-
-impl McpTools<'_> {
-    pub async fn list(&self) -> Result<models::McpToolsListResponse> {
-        api::list_mcp_tools(
-            &self.client.transport,
-            &api::ListMcpToolsParams {
-                server_id: self.server_id.clone(),
-            },
-            self.client.options,
-        )
-        .await
-    }
-
-    pub async fn call(&self, name: &str, arguments: models::Value) -> Result<models::Value> {
-        api::call_mcp_tool(
-            &self.client.transport,
-            &api::CallMcpToolParams {
-                server_id: self.server_id.clone(),
-                tool_id: name.into(),
-                body: arguments,
-            },
-            self.client.options,
         )
         .await
     }

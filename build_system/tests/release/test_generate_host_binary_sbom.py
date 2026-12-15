@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import io
+import json
+import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -33,3 +37,38 @@ def test_zstd_deb_without_decoder_fails_before_invoking_tar(tmp_path, monkeypatc
 
     with pytest.raises(SystemExit, match=r"zstd.*required.*data\.tar\.zst"):
         _module().deb_entries(artifact)
+
+
+def test_shared_sbom_distinguishes_installed_paths_and_binary_contents(
+    tmp_path, monkeypatch
+) -> None:
+    artifacts = []
+    for architecture, contents in [("amd64", b"amd64 executable"), ("arm64", b"arm64 executable")]:
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as payload:
+            for name, binary in [
+                ("usr/bin/capsem", contents),
+                ("usr/local/bin/capsem", contents),
+                ("usr/bin/capsem-helper", b"same executable on both architectures"),
+            ]:
+                member = tarfile.TarInfo(name)
+                member.mode = 0o755
+                member.size = len(binary)
+                payload.addfile(member, io.BytesIO(binary))
+        artifact = tmp_path / f"Capsem_0.7.3_{architecture}.deb"
+        _write_deb_member(artifact, "data.tar.gz", data.getvalue())
+        artifacts.append(str(artifact))
+
+    output = tmp_path / "capsem-sbom.spdx.json"
+    argv = ["generate-host-binary-sbom", "--output", str(output)]
+    monkeypatch.setattr(sys, "argv", argv + artifacts)
+    assert HOST_SBOM.main() == 0
+    original = output.read_bytes()
+    rows = json.loads(original)["files"]
+    assert len(rows) == len({row["SPDXID"] for row in rows}) == 5
+    assert [row["fileName"] for row in rows].count("/usr/bin/capsem") == 2
+    assert [row["fileName"] for row in rows].count("/usr/local/bin/capsem") == 2
+
+    monkeypatch.setattr(sys, "argv", argv + list(reversed(artifacts)))
+    assert HOST_SBOM.main() == 0
+    assert output.read_bytes() == original

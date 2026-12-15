@@ -21,7 +21,7 @@ use tokio::io::AsyncWriteExt;
 use super::receipts::{BlobKind, BlobRef, CacheReceipt, RootReceipt};
 use super::{
     cache::BlobCache,
-    catalog::{Catalog, CATALOG_MEDIA_TYPE},
+    catalog::{Catalog, CATALOG_MEDIA_TYPE, IMAGE_VERSIONS_MEDIA_TYPE},
     digest_hex, image_reference,
     selector::Digest as ContentDigest,
     verify_platform, CacheIdentity, ImageReference, METADATA_LIMIT, PULL_TIMEOUT, RUNTIME_CONTRACT,
@@ -30,6 +30,12 @@ use super::{
 const LAYER_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const IMAGE_LIMIT: u64 = 4 * 1024 * 1024 * 1024;
 const CATALOG_LIMIT: u64 = 1024 * 1024;
+
+struct VerifiedCatalog {
+    digest: ContentDigest,
+    document: Vec<u8>,
+    image_versions: Option<Vec<u8>>,
+}
 
 pub(super) fn validate_architecture(architecture: &str) -> Result<()> {
     ensure!(
@@ -244,6 +250,33 @@ impl Puller {
             .context("catalog fetch exceeded five minutes")?
     }
 
+    /// Read the chosen catalog through the same authenticated, bounded OCI
+    /// transport and verified blob cache as the image catalog. Refreshes
+    /// request the reference selected by source policy, including its digest
+    /// for MCP catalogs.
+    pub async fn fetch_environment_catalog(
+        &self,
+        source: &crate::catalogs::ValidatedCatalogSource,
+        parent: &Path,
+    ) -> Result<crate::catalogs::CatalogArtifact> {
+        let artifact = tokio::time::timeout(
+            PULL_TIMEOUT,
+            self.fetch_catalog_artifact(
+                source.reference(),
+                crate::catalogs::catalog_media_type(source.kind()),
+                parent,
+                false,
+            ),
+        )
+        .await
+        .context("environment catalog fetch exceeded five minutes")??;
+        Ok(crate::catalogs::CatalogArtifact::new(
+            source.kind(),
+            artifact.digest,
+            artifact.document,
+        ))
+    }
+
     /// Fetch a catalog-pinned filesystem attached to the selected platform
     /// image. The caller supplies that image's verified original manifest
     /// digest, rather than its multi-platform index or normalized layout.
@@ -354,14 +387,35 @@ impl Puller {
 
     async fn fetch_catalog_inner(&self, reference: &str, parent: &Path) -> Result<(ContentDigest, Catalog)> {
         let reference = image_reference(reference)?;
+        let artifact = self
+            .fetch_catalog_artifact(&reference, CATALOG_MEDIA_TYPE, parent, false)
+            .await?;
+        let mut catalog = Catalog::parse(&artifact.document)?;
+        if let Some(versions) = artifact.image_versions {
+            catalog = catalog.with_software_versions(&versions)?;
+        }
+        Ok((artifact.digest, catalog))
+    }
+
+    async fn fetch_catalog_artifact(
+        &self,
+        reference: &Reference,
+        media_type: &str,
+        parent: &Path,
+        cache_only: bool,
+    ) -> Result<VerifiedCatalog> {
         if let Some(cache) = &self.cache {
             cache.prepare().await?;
         }
-        let token = self
-            .registry
-            .auth(&reference, &self.authentication, RegistryOperation::Pull)
-            .await?;
-        let bytes = self.manifest(&reference, token.as_deref()).await?;
+        let bytes = if cache_only {
+            self.cached_manifest(reference).await?
+        } else {
+            let token = self
+                .registry
+                .auth(reference, &self.authentication, RegistryOperation::Pull)
+                .await?;
+            self.manifest(reference, token.as_deref()).await?
+        };
         let identity = ContentDigest::parse(&sha256(&bytes))?;
         let manifest: OciImageManifest =
             serde_json::from_slice(&bytes).context("catalog must be a single OCI artifact manifest")?;
@@ -373,24 +427,59 @@ impl Puller {
             );
         };
         ensure!(
-            layer.media_type == CATALOG_MEDIA_TYPE,
-            "catalog layer media type is {:?}, expected {CATALOG_MEDIA_TYPE}",
+            layer.media_type == media_type,
+            "catalog layer media type is {:?}, expected {media_type}",
             layer.media_type
         );
+        let directory = staging(parent).await?;
+        let usage = if cache_only {
+            BlobUse::CacheOnly
+        } else {
+            BlobUse::Private
+        };
+        let document = self.catalog_blob(reference, layer, directory.path(), usage).await?;
+        let image_versions =
+            if media_type == CATALOG_MEDIA_TYPE && manifest.config.media_type == IMAGE_VERSIONS_MEDIA_TYPE {
+                Some(
+                    self.catalog_blob(reference, &manifest.config, directory.path(), usage)
+                        .await?,
+                )
+            } else {
+                None
+            };
+        if !cache_only {
+            if let Some(cache) = &self.cache {
+                cache
+                    .for_repository(reference)
+                    .publish_metadata(identity.as_str(), &bytes)
+                    .await?;
+            }
+        }
+        Ok(VerifiedCatalog {
+            digest: identity,
+            document,
+            image_versions,
+        })
+    }
+
+    async fn catalog_blob(
+        &self,
+        reference: &Reference,
+        descriptor: &OciDescriptor,
+        directory: &Path,
+        usage: BlobUse,
+    ) -> Result<Vec<u8>> {
         ensure!(
-            layer.size > 0 && layer.size as u64 <= CATALOG_LIMIT,
-            "catalog layer size {} is outside the 1 MiB limit",
-            layer.size
+            descriptor.size > 0 && descriptor.size as u64 <= CATALOG_LIMIT,
+            "catalog blob size {} is outside the 1 MiB limit",
+            descriptor.size
         );
         ensure!(
-            layer.urls.as_ref().is_none_or(Vec::is_empty),
+            descriptor.urls.as_ref().is_none_or(Vec::is_empty),
             "external catalog URLs are unsupported"
         );
-        let directory = staging(parent).await?;
-        self.blob(&reference, layer, directory.path(), BlobUse::Private, None)
-            .await?;
-        let document = tokio::fs::read(directory.path().join(digest_hex(&layer.digest)?)).await?;
-        Ok((identity, Catalog::parse(&document)?))
+        self.blob(reference, descriptor, directory, usage, None).await?;
+        Ok(tokio::fs::read(directory.join(digest_hex(&descriptor.digest)?)).await?)
     }
 
     async fn pull_inner(&self, reference: &str, parent: &Path, cache_only: bool) -> Result<ImageLayout> {

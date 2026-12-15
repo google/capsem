@@ -12,6 +12,36 @@ from capsem import VM, ExecResult, HttpError, Hypervisor, Registry, models
 from .facade_gateway import gateway
 
 
+def test_vm_tool_call_forwards_arguments_to_the_selected_sandbox() -> None:
+    async def run() -> None:
+        vm_id = "00000000-0000-4000-8000-000000000001"
+        async with gateway() as (url, state), Hypervisor(url, "token") as hv:
+            result = await hv.vm(id=vm_id).call_mcp_tool("local", "echo", {"value": "hello"})
+            assert result == {"jsonrpc": "2.0", "id": 1, "result": {"content": [], "data": {"value": "hello"}}}
+            [(method, path, body)] = state.requests
+            assert (method, path) == ("POST", f"/vms/{vm_id}/mcps/local/tools/echo/call")
+            assert json.loads(body) == {"value": "hello"}
+
+    asyncio.run(run())
+
+
+def test_vm_mcp_refresh_checks_returned_server_identity() -> None:
+    async def run() -> None:
+        vm_id = "00000000-0000-4000-8000-000000000001"
+        async with gateway() as (url, state), Hypervisor(url, "token") as hv:
+            vm = hv.vm(id=vm_id)
+            refreshed = await vm.refresh_mcp_server("local")
+            assert refreshed.server_id == "local" and refreshed.vm_id == vm_id
+            assert refreshed.owner_generation == "00000000-0000-4000-8000-000000000002"
+            [(method, path, body)] = state.requests
+            assert (method, path) == ("POST", f"/vms/{vm_id}/mcps/local/refresh")
+            assert not body
+            with pytest.raises(ValueError, match="refresh identity changed"):
+                await vm.refresh_mcp_server("other", request_timeout=1)
+
+    asyncio.run(run())
+
+
 def test_exec_result_prints_stdout_and_preserves_exact_bytes() -> None:
     result = ExecResult(
         exit_code=0,
@@ -62,26 +92,7 @@ def test_hypervisor_creation_defaults_and_connection_ownership() -> None:
             assert isinstance(await hv.debug.panics(since="5m", limit=3), models.PanicsResponse)
             assert isinstance(await hv.debug.triage(vm_id="vm-0", since="1h", limit=2), models.TriageResponse)
             assert isinstance(await hv.purge(all=True), models.PurgeResponse)
-            first_mcp_request = len(state.requests)
-            assert isinstance(await hv.mcp.info(), models.McpInfoResponse)
-            assert isinstance(await hv.mcp.servers(), list)
-            assert isinstance(await hv.mcp.default_permission(), models.McpDefaultPermissionResponse)
-            server = await hv.mcp.get("filesystem")
-            assert isinstance(await server.tools.list(), list)
-            assert isinstance(await server.refresh(), models.McpRefreshResponse)
-            assert await server.tools.call("read_file", {"path": "/tmp/x"}) is not None
-            assert [(method, path) for method, path, _ in state.requests[first_mcp_request:]] == [
-                ("GET", "/mcp/info"),
-                ("GET", "/mcp/servers/list"),
-                ("GET", "/mcp/default/info"),
-                ("GET", "/mcp/servers/list"),
-                ("GET", "/mcp/servers/filesystem/tools/list"),
-                ("POST", "/mcp/servers/filesystem/refresh"),
-                ("POST", "/mcp/servers/filesystem/tools/read_file/call"),
-            ]
-            assert json.loads(state.requests[-1][2]) == {"path": "/tmp/x"}
-            with pytest.raises(LookupError, match="expected one MCP server named 'missing'"):
-                await hv.mcp.get("missing")
+            assert not hasattr(hv, "mcp")
             assert isinstance(await hv.update(), models.UpdateActionResponse)
             assert json.loads(state.requests[-1][2]) == {"confirmed": True}
             restarted = await hv.restart()

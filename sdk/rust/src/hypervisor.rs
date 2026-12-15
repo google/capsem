@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::client::Client;
 use crate::{
     models, operations as api,
-    resources::{Debug, Mcp, Networks},
+    resources::{Debug, Networks},
     CreateOptions, Error, Images, LogOptions, Result, RunOptions, VmSelector, VM,
 };
 
@@ -71,6 +71,26 @@ impl Hypervisor {
         Networks(&self.client)
     }
 
+    pub fn environments(&self) -> crate::Environments<'_> {
+        crate::Environments(&self.client)
+    }
+
+    pub fn skills(&self) -> crate::Skills<'_> {
+        crate::Skills(&self.client)
+    }
+
+    pub fn rules(&self) -> crate::Rules<'_> {
+        crate::Rules(&self.client)
+    }
+
+    pub fn mcps(&self) -> crate::Mcps<'_> {
+        crate::Mcps(&self.client)
+    }
+
+    pub fn requests(&self) -> crate::Requests<'_> {
+        crate::Requests(&self.client)
+    }
+
     pub fn images(&self) -> Images<'_> {
         Images(&self.client)
     }
@@ -83,21 +103,27 @@ impl Hypervisor {
         crate::Connections(&self.client)
     }
 
-    /// The MCP servers every VM runs, from settings and corp config.
-    pub fn mcp(&self) -> Mcp<'_> {
-        Mcp(&self.client)
-    }
-
     pub fn debug(&self) -> Debug<'_> {
         Debug(&self.client)
     }
 
     pub(crate) fn provision_request(options: CreateOptions) -> Result<models::ProvisionRequest> {
+        if options.attach && options.environment.is_none() {
+            return Err(Error::InvalidInput("attached execution requires a saved environment"));
+        }
         if options.cpus == Some(0) {
             return Err(Error::InvalidInput("cpus must be positive"));
         }
         if options.image.is_none() && (!options.command.is_empty() || options.registry.is_some()) {
             return Err(Error::InvalidInput("container command and registry require an image"));
+        }
+        if let Some(environment) = &options.environment {
+            environment.validate().map_err(Error::InvalidInput)?;
+            if options.env.is_some() || options.image.is_some() {
+                return Err(Error::InvalidInput(
+                    "a saved environment cannot include inline variables or image overrides",
+                ));
+            }
         }
         let name = options.name.filter(|name| !name.is_empty());
         let (env, container) = match options.image {
@@ -118,6 +144,10 @@ impl Hypervisor {
         // the client asks the gateway anything.
         let ram_mb = Self::memory_mb(options.memory)?;
         Ok(models::ProvisionRequest {
+            environment: options.environment,
+            follow_image_updates: options.follow_image_updates,
+            from: options.from,
+            attach: options.attach,
             persistent: name.is_some(),
             name,
             cpus: options.cpus,
@@ -134,16 +164,23 @@ impl Hypervisor {
         self.client.clone()
     }
 
+    pub(crate) fn provision_has_container(body: &models::ProvisionRequest) -> Option<bool> {
+        // A saved revision may select an image without an inline container.
+        if body.attach || body.container.is_some() {
+            Some(true)
+        } else if body.environment.is_some() || body.from.is_some() {
+            None
+        } else {
+            Some(false)
+        }
+    }
+
     pub async fn create(&self, options: CreateOptions) -> Result<VM> {
-        let has_container = options.image.is_some();
-        let body = Self::provision_request(options)?;
-        let result = api::create_vm(
-            &self.client.transport,
-            &api::CreateVmParams { body },
-            self.client.create_options(),
-        )
-        .await?;
-        VM::created(self.client.clone(), result.id, result.name, Some(has_container))
+        let mut body = Self::provision_request(options)?;
+        let has_container = Self::provision_has_container(&body);
+        let call_options = crate::prepare_create(&self.client.transport, &mut body, self.client.options).await?;
+        let result = api::create_vm(&self.client.transport, &api::CreateVmParams { body }, call_options).await?;
+        VM::created(self.client.clone(), result.id, result.name, has_container)
     }
 
     pub async fn log(&self, source: models::HostLogSource, options: LogOptions) -> Result<models::HostLogsResponse> {
@@ -162,20 +199,16 @@ impl Hypervisor {
         }
         let call = self.client.command_options(options.timeout_secs);
         let ram_mb = Self::memory_mb(options.memory)?;
-        api::run_vm(
-            &self.client.transport,
-            &api::RunVmParams {
-                body: models::RunRequest {
-                    command: command.into(),
-                    timeout_secs: options.timeout_secs,
-                    ram_mb,
-                    cpus: options.cpus,
-                    env: options.env,
-                },
-            },
-            call,
-        )
-        .await
+        let body = models::RunRequest {
+            command: command.into(),
+            timeout_secs: options.timeout_secs,
+            ram_mb,
+            cpus: options.cpus,
+            env: options.env,
+            environment: options.environment,
+        };
+        body.validate_environment().map_err(Error::InvalidInput)?;
+        api::run_vm(&self.client.transport, &api::RunVmParams { body }, call).await
     }
 
     pub async fn purge(&self, all: bool) -> Result<models::PurgeResponse> {

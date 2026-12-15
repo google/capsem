@@ -25,6 +25,7 @@ class Images:
         image: str,
         *,
         registry: Registry | None = None,
+        refresh: bool | None = None,
         request_timeout: float | None = None,
     ) -> models.ImagePullResponse:
         """Prefetch an admitted image; registry access belongs to this call only."""
@@ -36,5 +37,5 @@ class Images:
         if registry is not None:
             request.registry = registry._wire()
         return await api.pull_image(
-            self._transport, body=request, request_timeout=request_timeout
+            self._transport, body=request, refresh=refresh, request_timeout=request_timeout
         )

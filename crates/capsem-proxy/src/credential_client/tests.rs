@@ -11,15 +11,12 @@ async fn remote_substitution_preserves_correlated_headers_and_reports_disconnect
     let serving = tokio::spawn(async move {
         let (sender, receiver) =
             ipc_channel::channel_from_std::<ProxyCredentialResponse, ProxyCredentialRequest>(service).unwrap();
-        let ProxyCredentialRequest::Substitute {
+        let ProxyCredentialRequest {
             request_id,
             headers,
             query,
             ..
-        } = receiver.recv().await.unwrap()
-        else {
-            panic!("expected substitution request")
-        };
+        } = receiver.recv().await.unwrap();
         sender
             .send(ProxyCredentialResponse::Substituted {
                 request_id,
@@ -33,7 +30,7 @@ async fn remote_substitution_preserves_correlated_headers_and_reports_disconnect
     let mut headers = http::HeaderMap::new();
     headers.insert("x-test", http::HeaderValue::from_static("ordinary"));
     let result = client
-        .substitute_upstream("example.com", None, &mut headers, Some("page=1"))
+        .substitute_upstream("example.com", None, None, &mut headers, Some("page=1"))
         .unwrap();
     assert_eq!(headers["x-test"], "ordinary");
     assert_eq!(result.query.as_deref(), Some("page=1"));
@@ -61,12 +58,9 @@ fn remote_substitution_does_not_panic_on_the_proxy_current_thread_runtime() {
         runtime.block_on(async move {
             let (sender, receiver) =
                 ipc_channel::channel_from_std::<ProxyCredentialResponse, ProxyCredentialRequest>(service).unwrap();
-            let ProxyCredentialRequest::Substitute {
+            let ProxyCredentialRequest {
                 request_id, headers, ..
-            } = receiver.recv().await.unwrap()
-            else {
-                panic!("expected substitution request")
-            };
+            } = receiver.recv().await.unwrap();
             sender
                 .send(ProxyCredentialResponse::Substituted {
                     request_id,
@@ -84,7 +78,7 @@ fn remote_substitution_does_not_panic_on_the_proxy_current_thread_runtime() {
         .unwrap();
     runtime.block_on(async move {
         client
-            .substitute_upstream("example.com", None, &mut http::HeaderMap::new(), None)
+            .substitute_upstream("example.com", None, None, &mut http::HeaderMap::new(), None)
             .unwrap();
     });
     serving.join().unwrap();

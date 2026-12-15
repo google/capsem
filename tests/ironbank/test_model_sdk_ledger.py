@@ -23,7 +23,7 @@ from helpers.constants import (
     ASSETS_DIR,
 )
 from helpers.debug_session import debug_session
-from helpers.gateway import GatewayInstance, TcpHttpClient
+from helpers.gateway import TcpHttpClient
 from helpers.mock_server import MOCK_SERVER_BINARY, start_mock_server, stop_process
 from helpers.service import (
     ServiceInstance,
@@ -31,6 +31,7 @@ from helpers.service import (
     vm_name,
     vm_session_db_path,
 )
+from helpers.service_gateway import ServiceGateway
 from helpers.session_ledger import ledger_totals, open_session_ledger
 from ironbank.model_client_config import (
     HERMETIC_ANTHROPIC_MODEL,
@@ -102,7 +103,10 @@ def _mock_routes(ready: dict) -> str:
         for host in (WORKLOAD_OLLAMA_HOST, WORKLOAD_REPLAY_HOST, "api.openai.com")
     )
 
-RAW_SDK_SECRET = "capsem_test_sdk_api_key_repeat_0123456789abcdef"
+# File imports retain the uploaded source. Construct the synthetic HTTP
+# credential inside the guest so the archive scan tests the network boundary.
+SDK_KEY_PARTS = ("capsem_test_sdk_api_key_", "repeat_0123456789abcdef")
+RAW_SDK_SECRET = "".join(SDK_KEY_PARTS)
 RAW_CODEX_SECRET = "capsem_test_codex_cli_key_0123456789abcdef"
 RAW_CODEX_BROKER_SECRET = "sk-capsem-test-codex-cli-key-0123456789abcdef"
 EXPECTED_POEM = "Capsem ironbank poem\nledgers count the sparks\nno secret crosses raw"
@@ -213,7 +217,7 @@ def _assert_raw_secret_not_in_db(conn: sqlite3.Connection) -> None:
 def _sdk_probe_script(base_url: str) -> str:
     payload = {
         "base_url": f"{base_url.rstrip('/')}/v1",
-        "api_key_parts": ["capsem_test_sdk_api_key_", "repeat_0123456789abcdef"],
+        "api_key_parts": SDK_KEY_PARTS,
         "model": "gemma4:latest",
         "poem_path": "/workspace/poem.md",
     }
@@ -276,16 +280,18 @@ def _sdk_probe_script(base_url: str) -> str:
     ).strip()
 
 
-def _broker_replay_script(base_url: str, credential_ref: str) -> str:
+def _observed_credential_refusal_script(base_url: str, credential_ref: str) -> str:
     payload = {
         "base_url": f"{base_url.rstrip('/')}/v1",
         "echo_url": f"{base_url.rstrip('/')}/echo",
         "credential_ref": credential_ref,
+        "api_key_parts": SDK_KEY_PARTS,
         "model": "gemma4:latest",
     }
     return textwrap.dedent(
         f"""
         import json
+        import urllib.error
         import urllib.parse
         import urllib.request
 
@@ -302,29 +308,35 @@ def _broker_replay_script(base_url: str, credential_ref: str) -> str:
             }},
             method="POST",
         )
-        with urllib.request.urlopen(echo_req, timeout=30) as response:
-            echo = json.loads(response.read().decode("utf-8"))
-
         query_echo_req = urllib.request.Request(
             cfg["echo_url"] + "?access_token=" + urllib.parse.quote(cfg["credential_ref"], safe=""),
-            data=b"broker query replay",
+            data=b"observed credential reference",
             headers={{"Content-Type": "text/plain"}},
             method="POST",
         )
-        with urllib.request.urlopen(query_echo_req, timeout=30) as response:
-            query_echo = json.loads(response.read().decode("utf-8"))
 
-        client = OpenAI(base_url=cfg["base_url"], api_key=cfg["credential_ref"])
+        def refused(request):
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    return response.status
+            except urllib.error.HTTPError as error:
+                with error:
+                    error_text = error.read().decode("utf-8")
+                assert "explicit HTTP binding" in error_text
+                assert cfg["credential_ref"] not in error_text
+                return error.code
+
+        header_status = refused(echo_req)
+        query_status = refused(query_echo_req)
+        client = OpenAI(base_url=cfg["base_url"], api_key="".join(cfg["api_key_parts"]))
         completion = client.chat.completions.create(
             model=cfg["model"],
-            messages=[{{"role": "user", "content": "Replay the Capsem ironbank poem."}}],
+            messages=[{{"role": "user", "content": "Run the Capsem ironbank poem again."}}],
         )
         message = completion.choices[0].message
         result = {{
-            "echo_has_authorization": echo["has_authorization"],
-            "echo_authorization_is_broker_ref": echo["authorization_is_broker_ref"],
-            "query_echo_has_access_token": query_echo["query_has_access_token"],
-            "query_echo_has_broker_ref": query_echo["query_has_broker_ref"],
+            "header_status": header_status,
+            "query_status": query_status,
             "model": completion.model,
             "content": message.content,
             "usage_total": completion.usage.total_tokens if completion.usage else 0,
@@ -339,10 +351,9 @@ def _broker_oauth_replay_script(base_url: str, credential_base_url: str) -> str:
     host-loopback mock.
 
     The broker treats a hermetic OAuth endpoint as one only on a loopback name
-    (127.0.0.1, localhost): it captures the token bodies and redacts the
-    response there. A container workload cannot reach that loopback, its own
+    (127.0.0.1, localhost): it redacts token fields from the ledger there. A container workload cannot reach that loopback, its own
     is its own, so this half of the replay stays a VM-target exec; it needs
-    only the runtime's python3. API-key response capture separately uses the
+    only the runtime's python3. API-key response redaction separately uses the
     explicitly overridden provider origin, preserving its host binding.
     """
     payload = {
@@ -807,7 +818,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
     service = ServiceInstance()
     client = None
     mock_proc = None
-    gateway: GatewayInstance | None = None
+    gateway: ServiceGateway | None = None
     gateway_client: TcpHttpClient | None = None
     session_id = vm_name("ironbank-sdk")
     sessions = contextlib.ExitStack()
@@ -864,7 +875,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
         os.environ["CAPSEM_CORP_CONFIG"] = str(corp_path)
         service.start()
         client = service.client()
-        gateway = GatewayInstance(uds_path=service.uds_path)
+        gateway = ServiceGateway(service)
         gateway.start()
         gateway_client = TcpHttpClient(gateway.base_url, gateway.token)
         mock_base_url = WORKLOAD_OLLAMA_URL
@@ -1127,7 +1138,8 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
 
             replay_script_name = f"ironbank-broker-replay-{uuid.uuid4().hex[:8]}.py"
             replay_base_url = mock_base_url.replace(WORKLOAD_OLLAMA_HOST, WORKLOAD_REPLAY_HOST)
-            replay_script = _broker_replay_script(replay_base_url, credential_ref).encode()
+            replay_script = _observed_credential_refusal_script(replay_base_url, credential_ref).encode()
+            assert RAW_SDK_SECRET.encode() not in replay_script
             replay_upload = client.post_bytes(
                 f"/vms/{vm_id}/files/content?path={replay_script_name}",
                 replay_script,
@@ -1158,11 +1170,9 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
             replay_result = json.loads(replay_line.split("=", 1)[1])
             assert replay_result == {
                 "content": EXPECTED_POEM,
-                "echo_authorization_is_broker_ref": False,
-                "echo_has_authorization": True,
+                "header_status": 502,
                 "model": "gemma4:latest",
-                "query_echo_has_access_token": True,
-                "query_echo_has_broker_ref": False,
+                "query_status": 502,
                 "usage_total": 78,
             }
 
@@ -1245,27 +1255,21 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                     ORDER BY id
                     """
                 ).fetchall(),
-                lambda rows: len(rows) >= 1,
+                lambda rows: len(rows) >= 2,
             )
-            replay_echo = next(row for row in echo_rows if not row["query"])
-            _assert_event_id(replay_echo["event_id"])
-            assert replay_echo["credential_ref"] == credential_ref
-            assert replay_echo["decision"] == "allowed"
-            assert replay_echo["status_code"] == 200
-            assert RAW_SDK_SECRET not in (replay_echo["request_headers"] or "")
-            assert credential_ref not in (replay_echo["request_headers"] or "")
-            assert "authorization: hash:" in (replay_echo["request_headers"] or "")
-            assert '"authorization_is_broker_ref":false' in (
-                replay_echo["response_body_preview"] or ""
-            )
-
-            query_echo = next(
-                row for row in echo_rows if row["query"] == "[REDACTED]"
-            )
-            assert query_echo["credential_ref"] == credential_ref
-            assert credential_ref not in (query_echo["query"] or "")
-            assert RAW_SDK_SECRET not in (query_echo["query"] or "")
-            assert '"query_has_broker_ref":false' in (query_echo["response_body_preview"] or "")
+            assert len(echo_rows) == 2
+            for row in echo_rows:
+                _assert_event_id(row["event_id"])
+                assert row["decision"] == "error"
+                assert row["status_code"] == 502
+                assert RAW_SDK_SECRET not in (row["request_headers"] or "")
+                assert credential_ref not in (row["request_headers"] or "")
+                assert row["response_body_preview"] is None
+            assert {row["query"] or "" for row in echo_rows} == {"", "[REDACTED]"}
+            requests = [
+                json.loads(line) for line in Path(ready["request_log"]).read_text().splitlines()
+            ]
+            assert not any(row.get("path") == "/echo" for row in requests)
 
             token_rows = _eventually(
                 lambda: conn.execute(
@@ -1794,48 +1798,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
             assert sanitizer_runtime["applied_count"] > 0
             assert sanitizer_runtime["detection_count"] > 0
 
-            substitutions = conn.execute(
-                """
-                SELECT *
-                FROM substitution_events
-                WHERE substitution_ref = ?
-                ORDER BY id
-                """,
-                (credential_ref,),
-            ).fetchall()
-            assert substitutions
-            assert {"captured", "brokered", "injected"} <= {
-                row["outcome"] for row in substitutions
-            }
-            assert all(row["material_class"] == "credential" for row in substitutions)
-            assert all(row["algorithm"] == "blake3" for row in substitutions)
-            assert all(row["substitution_ref"] == credential_ref for row in substitutions)
-            assert all(row["event_type"] == "http.request" for row in substitutions)
-            assert len(substitutions) >= len(net_rows)
-            injected_sources = {row["source"] for row in substitutions if row["outcome"] == "injected"}
-            assert "http.header.authorization" in injected_sources
-            assert "http.query.access_token" in injected_sources
-
-            body_substitutions = conn.execute(
-                """
-                SELECT *
-                FROM substitution_events
-                WHERE source LIKE 'http.body.%'
-                ORDER BY id
-                """
-            ).fetchall()
-            sources = {row["source"] for row in body_substitutions}
-            assert "http.body.request.$.access_token" in sources
-            assert "http.body.request.form.code" in sources
-            assert "http.body.response.$.access_token" in sources
-            assert "http.body.response.$.refresh_token" in sources
-            assert "http.body.response.$.id_token" in sources
-            assert "http.body.response.$.api_key" in sources
-            assert {row["outcome"] for row in body_substitutions} == {
-                "captured",
-                "brokered",
-            }
-            assert all(row["substitution_ref"].startswith("credential:blake3:") for row in body_substitutions)
+            assert conn.execute("SELECT * FROM substitution_events").fetchall() == []
 
             poem_rows = _eventually(
                 lambda: conn.execute(
@@ -2489,48 +2452,10 @@ def test_codex_cli_poem_path_pays_full_ledger_debt_blackbox():
 
             assert _public_traffic(conn, session_id) == ([], [])
 
-            substitutions = _eventually(
-                lambda: conn.execute(
-                    """
-                    SELECT *
-                    FROM substitution_events
-                    WHERE substitution_ref = ?
-                    ORDER BY id
-                    """,
-                    (broker_echo_net["credential_ref"],),
-                ).fetchall(),
-                lambda rows: {row["outcome"] for row in rows} >= {"captured", "brokered"},
-            )
-            substitution_outcomes = {row["outcome"] for row in substitutions}
-            assert {"captured", "brokered"} <= substitution_outcomes
-            for row in substitutions:
-                _assert_event_id(row["event_id"])
-                assert row["material_class"] == "credential"
-                assert row["source"] == "http.header.authorization"
-                assert row["event_type"] == "http.request"
-                assert row["algorithm"] == "blake3"
-                assert row["substitution_ref"] == broker_echo_net["credential_ref"]
-                assert row["provider"] == "openai"
-                assert row["confidence"] is None
-                assert row["trace_id"] == broker_echo_net["trace_id"]
-                context = json.loads(row["context_json"])
-                assert context["domain"] == "ollama.capsem.test"
-                assert context["header"] == "authorization"
-
-            substitution_security_rows = conn.execute(
-                """
-                SELECT *
-                FROM security_rule_events
-                WHERE event_id IN (
-                    SELECT event_id
-                    FROM substitution_events
-                    WHERE substitution_ref = ?
-                )
-                ORDER BY id
-                """,
+            assert conn.execute(
+                "SELECT outcome FROM substitution_events WHERE substitution_ref = ?",
                 (broker_echo_net["credential_ref"],),
-            ).fetchall()
-            assert substitution_security_rows == []
+            ).fetchall() == []
 
             file_rows = _eventually(
                 lambda: conn.execute(

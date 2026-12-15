@@ -79,9 +79,15 @@ ROOT_FILE_LITERAL = re.compile(
     rf"{'|'.join(re.escape(path) for path in OBSOLETE_ROOT_FILES)})"
     rf"(?![A-Za-z0-9_.-])"
 )
+PINNED_ACTION_USE = re.compile(
+    r"(?m)^[ \t]*(?:-[ \t]+)?uses:[ \t]+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}[ \t]*$"
+)
 
 
 def _tokens(text: str) -> list[str]:
+    # A pinned owner/repository reference in a uses field is a GitHub Action.
+    # Relative action paths and paths in other fields still need ownership.
+    text = PINNED_ACTION_USE.sub("", text)
     matches = [match.group("path") for match in PATH_LITERAL.finditer(text)]
     matches.extend(match.group("path") for match in ROOT_FILE_LITERAL.finditer(text))
     return sorted(matches)
@@ -183,6 +189,13 @@ def test_external_url_path_is_not_repository_debt() -> None:
     assert _tokens("https://example.test/docs/reference/index.html") == [], (
         PATH_OWNERSHIP_RATIONALE
     )
+
+
+def test_pinned_github_action_ref_is_not_repository_debt() -> None:
+    ref = "docker/setup-buildx-action@" + "b" * 40
+    assert _tokens(f"    - uses: {ref}\n") == []
+    assert _tokens(f"      path: {ref}\n") == [ref]
+    assert _tokens("    - uses: ./docker/old-action\n") == ["docker/old-action"]
 
 
 @pytest.mark.parametrize(

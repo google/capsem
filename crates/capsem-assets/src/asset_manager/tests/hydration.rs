@@ -154,6 +154,7 @@ async fn download_missing_assets_skips_direct_arch_dev_layout() {
     }
     let manifest = ManifestV2 {
         format: 2,
+        catalogs: None,
         refresh_policy: "24h".to_string(),
         asset_base: None,
         assets: AssetsSection {
@@ -501,6 +502,7 @@ fn declared_manifest(asset_base: String) -> ManifestV2 {
     }
     ManifestV2 {
         format: 2,
+        catalogs: None,
         refresh_policy: "24h".to_string(),
         asset_base: Some(asset_base),
         assets: AssetsSection {
@@ -749,52 +751,40 @@ async fn runtime_download_deadline_is_shared_across_files() {
         })
         .await
     });
-    // Read an actual byte before pausing, so virtual time cannot outrun TCP setup.
-    let first = tokio::time::timeout(Duration::from_secs(3), progress.recv())
+    // Keep the entire real I/O wait shorter than one simulated tick, so real
+    // time cannot move the shared deadline into an earlier tick.
+    let wall_deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let mut update = tokio::time::timeout(Duration::from_secs(3), progress.recv())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(first.bytes_done, 1);
-    // Keep the paused clock from auto-advancing while real loopback I/O settles.
-    let clock = tokio::spawn(async {
-        loop {
-            tokio::task::yield_now().await;
-        }
-    });
-    tokio::time::pause();
-    let wall_deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let mut done = first.done;
+    assert_eq!(update.bytes_done, 1);
     let mut elapsed = 0;
-    while !task.is_finished() {
-        // At the shared deadline, let the transfer observe its timeout without
-        // advancing again for progress already queued by the preceding byte.
-        // Otherwise scheduler order can make the observer report 920 seconds
-        // even though the request expired at 900.
-        if !done && elapsed < 900 {
+    loop {
+        // Wait for TCP setup and filesystem writes on the real clock. Advance
+        // only while a response body is waiting for its next fixture byte.
+        let file_complete = update.done || update.bytes_total.is_some_and(|total| update.bytes_done >= total);
+        if !file_complete && elapsed < 900 {
+            tokio::time::pause();
             tokio::time::advance(Duration::from_secs(20)).await;
+            tokio::time::resume();
             elapsed += 20;
             next_byte.notify_one();
         }
-        loop {
-            if task.is_finished() {
-                break;
-            }
-            if let Ok(update) = progress.try_recv() {
-                // The final byte arrives before the separate `done` update.
-                // Do not advance across that gap: the next file can already
-                // be opening its real TCP connection (with a 10-second budget).
-                done = update.done || update.bytes_total.is_some_and(|total| update.bytes_done >= total);
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < wall_deadline,
-                "the real loopback transfer stopped making progress"
-            );
-            tokio::task::yield_now().await;
-        }
+        let remaining = wall_deadline.saturating_duration_since(std::time::Instant::now());
+        let Some(next) = tokio::time::timeout(remaining, progress.recv())
+            .await
+            .unwrap_or_else(|_| {
+                panic!(
+                    "loopback transfer stalled after {elapsed}s of simulated time: {} at {} bytes",
+                    update.logical_name, update.bytes_done
+                )
+            })
+        else {
+            break;
+        };
+        update = next;
     }
-    tokio::time::resume();
-    clock.abort();
     let error = task
         .await
         .unwrap()

@@ -79,6 +79,45 @@ fn hydration_restores_the_runtime_cache_from_disk() {
 }
 
 #[test]
+fn http_file_credential_rotation_and_revocation_survive_store_reopen() {
+    let _lock = ENV_LOCK.lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("credentials.json");
+    let _guard = StorePathGuard::redirect(&path);
+    let placement = HttpCredentialPlacement::Header("authorization".into());
+    let destination = url::Url::parse("https://packages.example").unwrap();
+    let store = CredentialStore::default();
+    let material = store
+        .register_http(
+            HttpCredentialBinding::new(destination.as_str(), placement.clone()).unwrap(),
+            "fixture-original",
+            CredentialPersistence::File,
+        )
+        .unwrap();
+    let approved = [material.id];
+    let reference = store.http_reference(material.id, &approved).unwrap().unwrap();
+    assert!(!path.exists());
+    drop(store);
+
+    let reopened = CredentialStore::default();
+    assert!(reopened.rotate_http(material.id, "fixture-rotated").unwrap());
+    let second_reader = CredentialStore::default();
+    assert_eq!(
+        second_reader
+            .resolve_http(&approved, &reference, &destination, &placement)
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        "fixture-rotated"
+    );
+    assert!(reopened.revoke_http(material.id).unwrap());
+    assert!(second_reader
+        .resolve_http(&approved, &reference, &destination, &placement)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn injected_file_credentials_survive_restart_and_memory_credentials_never_touch_disk() {
     let _lock = ENV_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -104,7 +143,6 @@ fn injected_file_credentials_survive_restart_and_memory_credentials_never_touch_
     let contents = std::fs::read_to_string(&path).unwrap();
     assert!(contents.contains("file-private-token"));
     assert!(!contents.contains("memory-private-token"));
-    assert_eq!(store.memory_credentials().unwrap().len(), 1);
     store.clear_for_test();
     assert_eq!(store.hydrate_from_durable_store().unwrap(), 1);
     assert_eq!(

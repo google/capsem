@@ -3,6 +3,7 @@
 pub mod broker;
 mod durable;
 mod grants;
+mod http_binding;
 mod oauth;
 mod provider;
 mod store;
@@ -11,6 +12,7 @@ pub use durable::STORE_PATH_ENV;
 pub use grants::{
     GrantAuthority, GrantCapability, GrantError, GrantHandle, GrantLimits, GrantSession, GrantStopPolicy, GrantTarget,
 };
+pub use http_binding::{HttpCredentialBinding, HttpCredentialPlacement};
 pub use oauth::{
     AuthorizationParameters, CallbackExchange, GoogleAccessLease, GoogleAuthorization, GoogleConnection,
     GoogleConnectionError, GoogleConnectionMetadata, GoogleConnectionState, GoogleConnectionStatus, GoogleIdentity,
@@ -23,7 +25,7 @@ pub use provider::CredentialProvider;
 pub use store::{
     broker_reference_replay_available, credential_store_account, credential_store_status,
     hydrate_credential_runtime_cache_from_durable_store, resolve_broker_reference_for_provider, CredentialPersistence,
-    CredentialStore, CredentialStoreStatus,
+    CredentialStore, CredentialStoreStatus, HttpCredentialMetadata,
 };
 
 /// Return whether `value` is an opaque broker-owned credential reference.

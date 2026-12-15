@@ -26,6 +26,8 @@ from tests.qualification import agent_credentials
 from tests.qualification.candidate import agent_process_name
 
 pytestmark = pytest.mark.integration
+# Keep the workload alive while the explicit agent turn initializes its own state.
+AGENT_SESSION_ARGS = ("sleep", "infinity")
 
 
 @pytest.fixture
@@ -61,6 +63,7 @@ def test_the_agent_completes_a_turn_and_its_tool_call_lands(model_service, candi
         "agent",
         layout=candidate.layout,
         image_name=candidate.name,
+        args=AGENT_SESSION_ARGS,
         env=agent_credentials.environment(expect),
     ) as vm_id:
         agent_credentials.prepare(client, vm_id, expect)

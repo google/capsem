@@ -8,10 +8,17 @@
 use super::types::SettingsFile;
 
 /// settings.toml carries the user's settings and the user's policy: every
-/// registry setting, security rules (inline or through `rule_files`), AI
+/// registry setting, referenced rule packs, AI
 /// providers, plugin modes and MCP servers. Corporate integration and network
-/// mechanics stay corp-only.
+/// mechanics stay corp-only. The loader separately checks the authored TOML
+/// before merging any referenced rules.
 pub fn validate_settings_toml_contract(file: &SettingsFile) -> Result<(), String> {
+    if file.environment_plugins.is_some() {
+        return Err("settings.toml cannot define corporate environment plugin overrides".into());
+    }
+    if file.catalogs.is_some() {
+        return Err("settings.toml cannot define corporate catalog source overrides".into());
+    }
     if file.refresh_policy.is_some() {
         return Err("settings.toml cannot define corp refresh metadata".to_string());
     }

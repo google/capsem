@@ -659,7 +659,7 @@ class TestGenerateDefaultsJsonConformance:
         If this fails, run: just _generate-settings
         """
         defaults = generate_defaults_json(real_config)
-        expected = generate_mock_ts(defaults, mcp_tools=[])
+        expected = generate_mock_ts(defaults)
         generated = PROJECT_ROOT / "web" / "app" / "src" / "lib" / "mock-settings.generated.ts"
         if not generated.is_file():
             # Gitignored and produced by `just _generate-settings`: a fresh

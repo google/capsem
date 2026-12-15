@@ -1,5 +1,7 @@
 use super::*;
 mod credential_grants;
+#[path = "tests/environment_plugins.rs"]
+mod environment_plugins;
 use crate::credential_broker::{broker_observed_credential, CredentialObservation, CredentialProvider};
 use crate::net::ai_traffic::provider::ProviderKind;
 use crate::net::policy_config::{
@@ -53,10 +55,13 @@ impl SecurityPlugin for TracePlugin {
     fn apply(
         &self,
         mut event: SecurityEvent,
-        _config: SecurityPluginConfig,
+        _config: &CompiledPluginConfiguration,
     ) -> Result<SecurityPluginResult, SecurityActionError> {
-        event.action_trace.push(PolicyActionId::CredentialBrokerSubstitute);
-        event.credential_ref = Some(format!("credential:blake3:{:0<64}", self.id.replace('_', "")));
+        let trace = event.trace_id.get_or_insert_default();
+        if !trace.is_empty() {
+            trace.push('|');
+        }
+        trace.push_str(self.id);
         Ok(SecurityPluginResult::applied(event))
     }
 }
@@ -75,10 +80,10 @@ impl SecurityPlugin for MarkDecisionPlugin {
     fn apply(
         &self,
         mut event: SecurityEvent,
-        _config: SecurityPluginConfig,
+        _config: &CompiledPluginConfiguration,
     ) -> Result<SecurityPluginResult, SecurityActionError> {
         event.request_decision(SecurityDecisionKind::Block);
-        event.action_trace.push(PolicyActionId::CredentialBrokerCapture);
+        event.trace_id = Some("mark_decision".into());
         Ok(SecurityPluginResult::applied(event))
     }
 }
@@ -101,7 +106,7 @@ impl SecurityPlugin for DecisionPlugin {
     fn apply(
         &self,
         mut event: SecurityEvent,
-        _config: SecurityPluginConfig,
+        _config: &CompiledPluginConfiguration,
     ) -> Result<SecurityPluginResult, SecurityActionError> {
         event.request_decision(self.requested);
         Ok(SecurityPluginResult::applied(event))
@@ -154,10 +159,14 @@ mod effective_decision;
 mod event_contract;
 #[path = "tests/materialization.rs"]
 mod materialization;
+#[path = "tests/observations.rs"]
+mod observations;
 #[path = "tests/plugin_boundaries.rs"]
 mod plugin_boundaries;
 #[path = "tests/plugin_execution.rs"]
 mod plugin_execution;
+#[path = "tests/plugin_privileges.rs"]
+mod plugin_privileges;
 
 fn net_write(credential_ref: Option<&str>) -> WriteOp {
     WriteOp::NetEvent(NetEvent {

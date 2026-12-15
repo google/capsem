@@ -1,6 +1,6 @@
 """Shared route-matrix assertions for the settings-scope UI/API surfaces.
 
-Assets, plugins and MCP are answered once for the whole service: policy is
+Assets and plugins are answered once for the whole service: policy is
 the built-in defaults, the user's settings.toml and the corp config.
 """
 
@@ -9,6 +9,26 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+RETIRED_GLOBAL_MCP_ROUTES = (
+    ("GET", "/mcp/info"),
+    ("GET", "/mcp/default/info"),
+    ("PATCH", "/mcp/default/edit"),
+    ("GET", "/mcp/servers/list"),
+    ("GET", "/mcp/servers/local/tools/list"),
+    ("POST", "/mcp/servers/local/refresh"),
+    ("POST", "/mcp/servers/local/tools/echo/call"),
+    ("PATCH", "/mcp/servers/local/tools/echo/edit"),
+    ("GET", "/mcp/policy"),
+    ("GET", "/mcp/servers"),
+    ("GET", "/mcp/tools"),
+    ("POST", "/mcp/tools/refresh"),
+    ("POST", "/mcp/tools/local__echo/approve"),
+    ("POST", "/mcp/tools/local__echo/call"),
+)
+
+VM_MCP_SERVER_FIELDS = {"name", "kind", "enabled", "connected", "tool_count"}
+VM_MCP_TOOL_FIELDS = {"namespaced_name", "original_name", "description", "input_schema", "annotations", "definition_digest"}
 
 CREDENTIAL_BROKER_KEYS = frozenset({"plugin_id", "store", "inventory", "grants", "corp_constraints"})
 
@@ -46,16 +66,6 @@ def settings_route_specs() -> list[RouteSpec]:
             CREDENTIAL_BROKER_KEYS,
             dict,
         ),
-        RouteSpec(
-            "GET",
-            "/mcp/info",
-            None,
-            frozenset({"server_count", "manual_server_count", "builtin_local_enabled"}),
-            dict,
-        ),
-        RouteSpec("GET", "/mcp/default/info", None, frozenset({"action", "source", "rule_id"}), dict),
-        RouteSpec("GET", "/mcp/servers/list", None, frozenset(), list),
-        RouteSpec("GET", "/mcp/servers/local/tools/list", None, frozenset(), list),
     ]
 
 

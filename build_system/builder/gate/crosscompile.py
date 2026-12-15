@@ -15,6 +15,7 @@ from . import hostimage, installplan
 from .actions import Call
 from .command import GateCommand
 from .content import RuntimeContent
+from .contentcheck import ContentComplete
 from .execution import Kind, Needs, Requires, Speed, step
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
 from .packagerail import PackageRail
@@ -234,15 +235,28 @@ class CrossCompileCommand(
                 config, selected if selected.is_absolute() else config.path(str(selected))
             )
         plan = Plan(self.name)
+        # Standalone callers supply preexisting runtime content. Reject invalid
+        # input before preparing either Docker image. The package phase checks
+        # the content again before materializing its dependencies.
+        preflight = plan.phase(f"package.{target.name}").add(
+            step(
+                "content-preflight",
+                ContentComplete(content, target=target),
+                kind=Kind.STATIC_TEST,
+                needs=frozenset({Needs.DISK}),
+                speed=Speed.FAST,
+            )
+        )
+        hostimage.fragment(plan, config, after=(preflight,))
         # The complete candidate composes `install-image` in its static phase
         # before it reaches the package lanes. This standalone command has no
         # such caller, yet a native package's `prove` phase boots the exact deb
         # in that image. Own the prerequisite here so a clean machine cannot
         # build the package and then fail by trying to pull our local-only
         # `capsem-install-test` tag from a registry.
-        after = ()
+        after = (preflight,)
         if target == config.host_arch() and not defer_proof:
-            after = (installplan.fragment(plan, config),)
+            after = (installplan.fragment(plan, config, after=after),)
         fragment(
             plan,
             config,

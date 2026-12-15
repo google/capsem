@@ -9,6 +9,7 @@ use super::*;
 mod retirement;
 
 mod approval;
+mod bounds;
 mod fragmentation;
 
 fn request(method: &str, params: serde_json::Value) -> JsonRpcRequest {
@@ -382,7 +383,13 @@ async fn oversized_mcp_response_returns_error_and_preserves_next_reply() {
     capsem_proto::encode_mcp_frame(first.stream_id, 0, &first.process_name, &first.payload).unwrap();
     let decoded: JsonRpcResponse = serde_json::from_slice(&first.payload).unwrap();
     assert_eq!(decoded.id, Some(json!(1)));
-    assert!(decoded.error.is_some());
+    assert!(
+        decoded.result.is_none(),
+        "oversized output must not be a truncated success"
+    );
+    let error = decoded.error.unwrap();
+    assert!(error.message.contains("exceeds"));
+    assert!(error.message.contains("tool may already have run"), "{}", error.message);
 
     let small = ok_response(json!({"content": "ok"}));
     send_response(&tx, 10, "codex", &small).await.unwrap();
@@ -931,4 +938,42 @@ async fn each_transport_is_recorded_under_its_own_name() {
         assert_eq!(rows["rows"][0][0], transport.as_str(), "{rows}");
         assert_eq!(rows["rows"][0][1], "codex", "{rows}");
     }
+}
+
+/// A saved environment's per-tool rule matches the namespaced framed call.
+#[test]
+fn a_saved_tool_permission_is_the_rule_a_call_is_enforced_by() {
+    use crate::environment::EnvironmentPolicyInputs;
+    use crate::net::policy_config::{ActivePolicyFile, SecurityRuleAction, SettingsFile};
+    use capsem_config::environment::EnvironmentSpecification;
+
+    let environment: EnvironmentSpecification = serde_json::from_value(json!({
+        "name": "framed MCP policy",
+        "mcps": { "permissions": {
+            "local": { "default": "allow", "tools": { "fetch_http": "block" } }
+        } }
+    }))
+    .unwrap();
+    let corp = SettingsFile::default();
+    let inputs = EnvironmentPolicyInputs::new(&environment, &environment, &corp);
+    let rules = ActivePolicyFile::from_environment(&inputs, None)
+        .expect("active policy builds")
+        .compile_security_rule_set()
+        .expect("rules compile");
+
+    let enforced = |tool: &str| {
+        let summary = interpret_mcp_method(&request("tools/call", json!({"name": tool, "arguments": {}})));
+        let event = mcp_security_event_from_summary(RuntimeSecurityEventType::McpToolCall, &summary, "agent", None);
+        let evaluation = rules.evaluate(&event).expect("call evaluates");
+        let rule = evaluation.enforcement_rules()[0];
+        (rule.rule_id.clone(), rule.action)
+    };
+    assert_eq!(
+        enforced("local__fetch_http"),
+        ("environment.mcps.local.tool_0".to_string(), SecurityRuleAction::Block)
+    );
+    assert_eq!(
+        enforced("local__echo"),
+        ("environment.mcps.local.default".to_string(), SecurityRuleAction::Allow)
+    );
 }

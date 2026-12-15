@@ -11,12 +11,11 @@
 //! ledger, so what these tools do that only this process can see -- the HTTP
 //! requests it makes -- goes back to it as records on each tool result (see `capsem_proto::mcp_contracts::builtin_ledger`).
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rmcp::handler::server::{router::Router, wrapper::Parameters, ServerHandler};
-use rmcp::model::{CallToolResult, ContentBlock, Implementation, InitializeResult, Meta, ServerCapabilities};
+use rmcp::model::{CallToolResult, ContentBlock, Implementation, InitializeResult, ServerCapabilities};
 use rmcp::schemars::{self, JsonSchema};
 use rmcp::{tool, tool_router, ServiceExt};
 use serde::{Deserialize, Serialize};
@@ -24,7 +23,9 @@ use tracing::info;
 
 use capsem_core::mcp::builtin_tools;
 use capsem_core::mcp::builtin_tools::BuiltinHttpClient;
-use capsem_core::net::policy_config::{SecurityPluginConfig, SecurityRuleSet};
+use capsem_core::net::policy_config::SecurityRuleSet;
+use capsem_core::security_engine::SecurityPluginPolicy;
+use capsem_mcp_transport::http_transport::BrokerHttpClient;
 use capsem_mcp_transport::native_worker::PreparedMcpWorker;
 use capsem_proto::mcp_contracts::builtin_ledger::{self, BuiltinLedgerRecord, BUILTIN_LEDGER_META_KEY};
 use capsem_proto::mcp_contracts::JsonRpcResponse;
@@ -90,7 +91,7 @@ struct HttpHeadersParams {
 struct BuiltinHandler {
     http_client: BuiltinHttpClient,
     security_rules: Arc<SecurityRuleSet>,
-    plugin_policy: Arc<BTreeMap<String, SecurityPluginConfig>>,
+    plugin_policy: SecurityPluginPolicy,
 }
 
 impl ServerHandler for BuiltinHandler {
@@ -200,9 +201,10 @@ fn tool_result(outcome: Result<String, String>, records: &[BuiltinLedgerRecord])
         Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
     };
     if !records.is_empty() {
-        let mut meta = Meta::new();
-        meta.insert(BUILTIN_LEDGER_META_KEY.to_string(), builtin_ledger::encode(records));
-        result.meta = Some(meta);
+        result
+            .meta
+            .get_or_insert_with(Default::default)
+            .insert(BUILTIN_LEDGER_META_KEY.to_string(), builtin_ledger::encode(records));
     }
     result
 }
@@ -272,19 +274,23 @@ async fn run(vm_id: String, trace_id: String) -> Result<()> {
         .await?;
     capsem_guard::watch_parent_or_exit(Some(parent.get()))?;
 
+    serve_builtin(worker.control, worker.http).await
+}
+
+async fn serve_builtin(control: tokio::net::UnixStream, http: BrokerHttpClient) -> Result<()> {
     let handler = BuiltinHandler {
-        http_client: BuiltinHttpClient::brokered(worker.http),
+        http_client: BuiltinHttpClient::brokered(http),
         // Brokered requests use only the coordinator's receipt; local policy
         // collections are unused by this mode and never grant permission.
         security_rules: Arc::new(SecurityRuleSet::new(Vec::new())),
-        plugin_policy: Arc::new(BTreeMap::new()),
+        plugin_policy: SecurityPluginPolicy::default(),
     };
 
     let tools = BuiltinHandler::tool_router();
     info!(tool_count = tools.list_all().len(), "registered tools");
 
     let router = Router::new(handler).with_tools(tools);
-    let transport = worker.control.into_split();
+    let transport = control.into_split();
 
     router.serve(transport).await?.waiting().await?;
 

@@ -221,7 +221,8 @@ def inventory(
         storage = categories(policy, runner=runner)
         containers, used_images = _containers(policy, runner)
         images = _owned_images(policy, runner, used_images)
-        volumes = dockervolumes.inventory(policy, runner=runner)
+        build = next((row for row in storage if row.name == "Build Cache"), None)
+        volumes, build_bytes = dockervolumes.inventory(policy, build=build, runner=runner)
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
         return RuntimeInventory(
             runtime_id=runtime_id,
@@ -232,14 +233,13 @@ def inventory(
             owned_bytes=0,
             error=str(error),
         )
-    build = next((row for row in storage if row.name == "Build Cache"), None)
     build_resource = (
         (
             RuntimeResource(
                 kind=ResourceKind.BUILD_CACHE,
                 identity="buildkit",
-                names=("BuildKit shared cache",),
-                logical_bytes=build.logical_bytes,
+                names=("BuildKit cache",),
+                logical_bytes=build_bytes,
                 created_ns=0,
                 last_used_ns=0,
                 active=False,

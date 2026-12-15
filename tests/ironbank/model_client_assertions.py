@@ -81,8 +81,6 @@ def assert_one_model_client(
         domain=result["domain"],
         path=result["path"],
         model=result["model"],
-        credential_provider=result.get("credential_provider"),
-        credential_source=result.get("credential_source"),
     )
     run = ModelLedgerRun(
         db_path=env.db_path,
@@ -120,8 +118,6 @@ def assert_live_model_client(
         domain=result["domain"],
         path=result["path"],
         model=result["model"],
-        credential_provider=result.get("credential_provider"),
-        credential_source=result.get("credential_source"),
     )
     run = ModelLedgerRun(
         db_path=env.db_path,
@@ -165,7 +161,6 @@ def assert_two_turn_model_client(env: ModelClientEnvironment, script: str) -> di
         dns_qname=result["dns_qname"],
         dns_ip=result["dns_ip"],
         turns=turns,
-        credential_provider=result.get("credential_provider") or result["provider"],
     )
     raw_secret = "sk-" + result["credential_nonce"]
     db_path = env.settle_ledger()

@@ -20,9 +20,6 @@ ADMIN_PACKAGE_INSPECTION = (
 )
 ADMIN_RENDER = PROJECT_ROOT / "crates" / "capsem-admin" / "src" / "assets_channel_render.rs"
 ADMIN_VALIDATION = PROJECT_ROOT / "crates" / "capsem-admin" / "src" / "assets_channel_validation.rs"
-ADMIN_CHANNEL_BUILD_TESTS = (
-    PROJECT_ROOT / "crates" / "capsem-admin" / "src" / "tests" / "channel_build.rs"
-)
 DIFF_POLICY = Path(check_release_graph_diff.__file__)
 DIFF_POLICY_TESTS = PROJECT_ROOT / "tests" / "capsem-release" / "test_release_lane_diff_policy.py"
 
@@ -37,7 +34,11 @@ def test_package_rows_are_not_binary_rows() -> None:
     assert "pub package: String" not in source
     assert "pub installed_path: String" in source
     assert "pub sbom_component_ref: String" in source
-    assert "package_inventory_rows_are_separate_from_binary_rows" in sibling_tests(RELEASE_GRAPH)
+    assert "mod package_inventory;" in sibling_tests(RELEASE_GRAPH)
+    inventory_tests = RELEASE_GRAPH.parent / "release_graph" / "tests" / "package_inventory.rs"
+    assert "fn package_inventory_rows_are_separate_from_binary_rows" in inventory_tests.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_every_packaged_executable_has_hashes_and_sbom_ref() -> None:
@@ -63,14 +64,14 @@ def test_sha1_only_spdx_is_rejected() -> None:
     package_inspection = ADMIN_PACKAGE_INSPECTION.read_text(encoding="utf-8")
     render = ADMIN_RENDER.read_text(encoding="utf-8")
     validation = ADMIN_VALIDATION.read_text(encoding="utf-8")
-    tests = ADMIN_CHANNEL_BUILD_TESTS.read_text(encoding="utf-8")
+    tests = sibling_tests(ADMIN_PACKAGE_INSPECTION)
 
-    assert "fn validate_host_spdx_sbom_bytes" in render
+    assert "fn host_spdx_file_refs" in package_inspection
     assert "let blake3 = capsem_crypto::blake3::hash(&bytes).to_hex().to_string();" in package_inspection
     assert "blake3: file.blake3.clone()" in render
     assert "channel manifest host binary {} has malformed blake3" in validation
-    assert 'algorithm.eq_ignore_ascii_case("SHA256")' in render
-    assert "missing SHA256 checksum" in render
+    assert 'algorithm.eq_ignore_ascii_case("SHA256")' in package_inspection
+    assert "missing SHA256 checksum" in package_inspection
     assert "host_spdx_requires_sha256_file_checksums" in tests
 
 

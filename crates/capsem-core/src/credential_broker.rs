@@ -1,22 +1,21 @@
-use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::borrow::Cow;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use capsem_credentials::HttpCredentialPlacement;
 pub use capsem_credentials::{
     broker_reference_replay_available, credential_store_account, credential_store_status,
     hydrate_credential_runtime_cache_from_durable_store, is_broker_reference, resolve_broker_reference_for_provider,
     CredentialProvider, CredentialStore, CredentialStoreStatus, STORE_PATH_ENV,
 };
+use capsem_crypto::secrets::Zeroizing;
 use capsem_logger::{credential_reference, DbWriter, SubstitutionEvent};
-use tracing::warn;
+use capsem_proto::credential_reference::is_http_credential_reference;
 
 use crate::net::ai_traffic::provider::ProviderKind;
 use crate::net::policy_config::SecurityRuleSet;
-use crate::security_engine::RuntimeSecurityEventType;
 
 #[cfg(test)]
 pub(crate) static TEST_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-static LOGGED_CREDENTIAL_OBSERVATIONS: OnceLock<Mutex<HashSet<LoggedCredentialObservation>>> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CredentialObservation {
@@ -71,13 +70,18 @@ impl CredentialObservation {
 
 impl CredentialInjection {
     pub fn redacted_event(&self, outcome: &str) -> SubstitutionEvent {
+        let algorithm = if capsem_proto::credential_reference::is_http_credential_reference(&self.credential_ref) {
+            "random"
+        } else {
+            "blake3"
+        };
         SubstitutionEvent {
             event_id: None,
             timestamp: std::time::SystemTime::now(),
             material_class: "credential".to_string(),
             source: self.source.clone(),
             event_type: self.event_type.clone(),
-            algorithm: "blake3".to_string(),
+            algorithm: algorithm.to_string(),
             substitution_ref: self.credential_ref.clone(),
             outcome: outcome.to_string(),
             provider: self.provider.map(|provider| provider.as_str().to_string()),
@@ -99,27 +103,6 @@ pub fn broker_observed_credential(observation: &CredentialObservation) -> Result
         store_account,
         newly_captured,
     })
-}
-
-pub fn parse_env_credentials(source_path: &str, content: &str) -> Vec<CredentialObservation> {
-    content
-        .lines()
-        .filter_map(parse_env_assignment)
-        .filter_map(|(name, raw_value)| {
-            provider_for_env_name(name).map(|provider| CredentialObservation {
-                provider,
-                raw_value: raw_value.to_string(),
-                source: format!("{source_path}:{name}"),
-                event_type: Some(RuntimeSecurityEventType::FileEvent.as_str().to_string()),
-                trace_id: None,
-                context_json: Some(format!(
-                    r#"{{"path":"{}","env":"{}"}}"#,
-                    json_escape(source_path),
-                    json_escape(name)
-                )),
-            })
-        })
-        .collect()
 }
 
 pub fn detect_http_credential(domain: &str, header_name: &str, header_value: &[u8]) -> Option<CredentialObservation> {
@@ -212,6 +195,21 @@ pub fn detect_http_body_credentials(
     found
 }
 
+/// Test the runtime substitution grammar without resolving stored credentials
+/// or constructing observations. Used to refuse forwarding opaque references
+/// when the broker has not requested substitution.
+pub(crate) fn has_brokered_http_references(headers: &http::HeaderMap, query: Option<&str>) -> bool {
+    headers
+        .values()
+        .any(|value| value.to_str().ok().and_then(header_broker_reference).is_some())
+        || query.is_some_and(|query| {
+            query.split('&').any(|part| {
+                part.split_once('=')
+                    .is_some_and(|(_, value)| percent_decode(value).is_ok_and(|decoded| is_broker_reference(&decoded)))
+            })
+        })
+}
+
 pub fn detect_brokered_http_references(
     domain: &str,
     ai_provider: Option<ProviderKind>,
@@ -225,7 +223,7 @@ pub fn detect_brokered_http_references(
         let Some(reference) = value
             .to_str()
             .ok()
-            .and_then(|value| header_broker_reference(value).map(str::to_string))
+            .and_then(|value| header_broker_reference(value).map(Cow::into_owned))
         else {
             continue;
         };
@@ -295,136 +293,6 @@ pub fn redact_observed_credentials_in_text(text: &str, observations: &[Credentia
     redacted
 }
 
-pub async fn broker_and_log_observations(
-    db: &DbWriter,
-    rules: &SecurityRuleSet,
-    observations: Vec<CredentialObservation>,
-) -> Option<String> {
-    broker_and_log_observations_with_credentials(
-        db,
-        rules,
-        std::sync::Arc::new(crate::net::proxy_engine::LocalProxyCredentials),
-        observations,
-    )
-    .await
-}
-
-pub async fn broker_and_log_observations_with_credentials(
-    db: &DbWriter,
-    rules: &SecurityRuleSet,
-    credentials: std::sync::Arc<dyn crate::net::proxy_engine::ProxyCredentials>,
-    observations: Vec<CredentialObservation>,
-) -> Option<String> {
-    let mut first_ref = None;
-    let mut seen = HashSet::new();
-    for observation in observations {
-        let reference = observation.credential_ref();
-        let key = (
-            observation.provider,
-            reference.clone(),
-            observation.source.clone(),
-            observation.event_type.clone(),
-            observation.trace_id.clone(),
-            observation.context_json.clone(),
-        );
-        if !seen.insert(key) {
-            continue;
-        }
-        if first_ref.is_none() {
-            first_ref = Some(reference);
-        }
-        let brokered = match tokio::task::spawn_blocking({
-            let observation = observation.clone();
-            let credentials = std::sync::Arc::clone(&credentials);
-            move || credentials.capture(&observation)
-        })
-        .await
-        {
-            Ok(Ok(brokered)) => brokered,
-            Ok(Err(error)) => {
-                warn!(
-                    provider = observation.provider.as_str(),
-                    source = observation.source.as_str(),
-                    error = %error,
-                    "credential broker: failed to save observed credential"
-                );
-                crate::security_engine::emit_substitution_security_write_and_rules(
-                    db,
-                    rules,
-                    observation.redacted_event("error"),
-                )
-                .await;
-                continue;
-            }
-            Err(error) => {
-                warn!(
-                    provider = observation.provider.as_str(),
-                    source = observation.source.as_str(),
-                    error = %error,
-                    "credential broker: save task failed"
-                );
-                crate::security_engine::emit_substitution_security_write_and_rules(
-                    db,
-                    rules,
-                    observation.redacted_event("error"),
-                )
-                .await;
-                continue;
-            }
-        };
-
-        let first_logged_in_session = mark_credential_observation_logged(db, &observation, &brokered.credential_ref);
-        if first_logged_in_session {
-            crate::security_engine::emit_substitution_security_write_and_rules(
-                db,
-                rules,
-                observation.redacted_event("captured"),
-            )
-            .await;
-        }
-        if first_logged_in_session {
-            crate::security_engine::emit_substitution_security_write_and_rules(
-                db,
-                rules,
-                observation.redacted_event("brokered"),
-            )
-            .await;
-        }
-    }
-    first_ref
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct LoggedCredentialObservation {
-    db_path: PathBuf,
-    provider: CredentialProvider,
-    credential_ref: String,
-    source: String,
-    event_type: Option<String>,
-}
-
-fn mark_credential_observation_logged(
-    db: &DbWriter,
-    observation: &CredentialObservation,
-    credential_ref: &str,
-) -> bool {
-    let key = LoggedCredentialObservation {
-        db_path: db.path().to_path_buf(),
-        provider: observation.provider,
-        credential_ref: credential_ref.to_string(),
-        source: observation.source.clone(),
-        event_type: observation.event_type.clone(),
-    };
-    // Recover the set on lock poison rather than defaulting to "first seen":
-    // returning true on every poisoned call would re-emit duplicate credential
-    // ledger rows. into_inner() keeps the dedup set intact.
-    let mut logged = LOGGED_CREDENTIAL_OBSERVATIONS
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    logged.insert(key)
-}
-
 pub async fn log_brokered_injections(db: &DbWriter, rules: &SecurityRuleSet, injections: Vec<CredentialInjection>) {
     for injection in injections {
         crate::security_engine::emit_substitution_security_write_and_rules(
@@ -442,49 +310,106 @@ pub struct BrokeredUpstreamCredentials {
     pub query: Option<String>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialResponseRewrite {
+    pub credential_ref: String,
+    pub raw_value: String,
+}
+
+impl std::fmt::Debug for CredentialResponseRewrite {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CredentialResponseRewrite")
+            .field("credential_ref", &self.credential_ref)
+            .field("raw_value", &"<redacted>")
+            .finish()
+    }
+}
+
 pub fn substitute_brokered_upstream_credentials(
     domain: &str,
     ai_provider: Option<ProviderKind>,
     headers: &mut http::HeaderMap,
     query: Option<&str>,
 ) -> Result<BrokeredUpstreamCredentials, String> {
-    let provider_hint = credential_provider_for_request(domain, ai_provider);
+    let provider = credential_provider_for_request(domain, ai_provider);
+    validate_credential_slots(provider, headers, query)?;
+    substitute_credentials(headers, query, |reference, _| {
+        if is_http_credential_reference(reference) {
+            return Err("HTTP credential request requires sandbox authorization".into());
+        }
+        resolve_broker_reference(provider, reference)
+    })
+}
+
+pub struct HttpCredentialAuthority<'a> {
+    pub store: &'a CredentialStore,
+    pub origin: &'a reqwest::Url,
+    pub approved: &'a [uuid::Uuid],
+}
+
+pub fn substitute_scoped_upstream_credentials(
+    headers: &mut http::HeaderMap,
+    query: Option<&str>,
+    authority: Option<&HttpCredentialAuthority<'_>>,
+) -> Result<BrokeredUpstreamCredentials, String> {
+    substitute_credentials(headers, query, |reference, placement| {
+        if !is_http_credential_reference(reference) {
+            return Err("credential reference requires an explicit HTTP binding".into());
+        }
+        let authority = authority.ok_or("HTTP credential request requires sandbox authorization")?;
+        authority
+            .store
+            .resolve_http(authority.approved, reference, authority.origin, &placement)?
+            .map(|secret| secret.as_str().to_owned())
+            .ok_or_else(|| "HTTP credential is not approved for this sandbox, origin or placement".into())
+    })
+}
+
+fn substitute_credentials(
+    headers: &mut http::HeaderMap,
+    query: Option<&str>,
+    resolve: impl Fn(&str, HttpCredentialPlacement) -> Result<String, String>,
+) -> Result<BrokeredUpstreamCredentials, String> {
     let mut credential_ref = None;
 
-    for value in headers.values_mut() {
-        let text = value
-            .to_str()
-            .map_err(|e| format!("broker reference header is not UTF-8: {e}"))?;
-        let Some(substitution) = substitute_brokered_header_value(text, provider_hint, &mut credential_ref)? else {
+    for (name, value) in headers.iter_mut() {
+        let Ok(text) = value.to_str() else {
             continue;
         };
-        *value = http::header::HeaderValue::from_str(&substitution)
+        let resolve_header =
+            |reference: &str| resolve(reference, HttpCredentialPlacement::Header(name.as_str().to_owned()));
+        let Some(substitution) = substitute_brokered_header_value(text, resolve_header, &mut credential_ref)? else {
+            continue;
+        };
+        let mut materialized = http::header::HeaderValue::from_str(&substitution)
             .map_err(|e| format!("stored credential is not valid header value: {e}"))?;
+        materialized.set_sensitive(true);
+        *value = materialized;
     }
 
-    let query = match query {
-        Some(q) => Some(substitute_brokered_query(q, provider_hint, &mut credential_ref)?),
-        None => None,
-    };
+    let query = query
+        .map(|query| substitute_brokered_query(query, resolve, &mut credential_ref))
+        .transpose()?;
 
     Ok(BrokeredUpstreamCredentials { credential_ref, query })
 }
 
 fn substitute_brokered_header_value(
     value: &str,
-    provider_hint: Option<CredentialProvider>,
+    resolve: impl Fn(&str) -> Result<String, String>,
     credential_ref: &mut Option<String>,
 ) -> Result<Option<String>, String> {
     let trimmed = value.trim();
     if is_broker_reference(trimmed) {
-        let raw = resolve_broker_reference(provider_hint, trimmed)?;
+        let raw = resolve(trimmed)?;
         if credential_ref.is_none() {
             *credential_ref = Some(trimmed.to_string());
         }
         return Ok(Some(raw));
     }
     if let Some(reference) = bearer_value(trimmed).filter(|reference| is_broker_reference(reference)) {
-        let raw = resolve_broker_reference(provider_hint, reference)?;
+        let raw = resolve(reference)?;
         if credential_ref.is_none() {
             *credential_ref = Some(reference.to_string());
         }
@@ -495,12 +420,27 @@ fn substitute_brokered_header_value(
         };
         return Ok(Some(format!("{prefix}{raw}")));
     }
+    if let Some(userinfo) = basic_userinfo(trimmed) {
+        if let Some((username, reference)) = userinfo.split_once(':') {
+            if is_broker_reference(reference) && !is_http_credential_reference(reference) {
+                return Err("Basic credential references require an explicit HTTP binding".into());
+            }
+            if is_http_credential_reference(reference) {
+                let raw = resolve(reference)?;
+                if credential_ref.is_none() {
+                    *credential_ref = Some(reference.to_owned());
+                }
+                let materialized = Zeroizing::new(format!("{username}:{raw}"));
+                return Ok(Some(format!("Basic {}", BASE64.encode(materialized.as_bytes()))));
+            }
+        }
+    }
     Ok(None)
 }
 
 fn substitute_brokered_query(
     query: &str,
-    provider_hint: Option<CredentialProvider>,
+    resolve: impl Fn(&str, HttpCredentialPlacement) -> Result<String, String>,
     credential_ref: &mut Option<String>,
 ) -> Result<String, String> {
     let mut changed = false;
@@ -512,7 +452,7 @@ fn substitute_brokered_query(
         };
         let decoded = percent_decode(value)?;
         if is_broker_reference(&decoded) {
-            let raw = resolve_broker_reference(provider_hint, &decoded)?;
+            let raw = resolve(&decoded, HttpCredentialPlacement::Query(percent_decode(name)?))?;
             if credential_ref.is_none() {
                 *credential_ref = Some(decoded);
             }
@@ -527,6 +467,60 @@ fn substitute_brokered_query(
         Ok(parts.join("&"))
     } else {
         Ok(query.to_string())
+    }
+}
+
+fn validate_credential_slots(
+    provider_hint: Option<CredentialProvider>,
+    headers: &http::HeaderMap,
+    query: Option<&str>,
+) -> Result<(), String> {
+    for (name, value) in headers {
+        let text = value
+            .to_str()
+            .map_err(|e| format!("broker reference header is not UTF-8: {e}"))?;
+        if header_broker_reference(text).is_some_and(|reference| !is_http_credential_reference(&reference))
+            && !credential_header_slot(provider_hint, name.as_str())
+        {
+            return Err(format!(
+                "credential broker reference is not in an approved credential slot for {}",
+                name.as_str()
+            ));
+        }
+    }
+    for part in query.unwrap_or_default().split('&') {
+        let Some((name, value)) = part.split_once('=') else {
+            continue;
+        };
+        let decoded = percent_decode(value)?;
+        if is_broker_reference(&decoded)
+            && !is_http_credential_reference(&decoded)
+            && !credential_query_slot(provider_hint, name)
+        {
+            return Err(format!(
+                "credential broker reference is not in an approved credential slot for query parameter {name}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn credential_header_slot(provider: Option<CredentialProvider>, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    match provider {
+        Some(CredentialProvider::Anthropic) => matches!(name.as_str(), "authorization" | "x-api-key"),
+        Some(CredentialProvider::Google) => matches!(name.as_str(), "authorization" | "x-goog-api-key"),
+        Some(CredentialProvider::OpenAi) => matches!(name.as_str(), "authorization" | "api-key"),
+        Some(CredentialProvider::Github) => name == "authorization",
+        Some(CredentialProvider::Mcp) | None => false,
+    }
+}
+
+fn credential_query_slot(provider: Option<CredentialProvider>, name: &str) -> bool {
+    match provider {
+        Some(CredentialProvider::Google) => matches!(name, "key" | "access_token"),
+        Some(CredentialProvider::Github) => name == "access_token",
+        _ => false,
     }
 }
 
@@ -623,7 +617,7 @@ fn host_is_or_under(domain: &str, suffix: &str) -> bool {
             .is_some_and(|prefix| !prefix.is_empty() && !prefix.ends_with('.'))
 }
 
-fn percent_decode(value: &str) -> Result<String, String> {
+pub(crate) fn percent_decode(value: &str) -> Result<String, String> {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -649,7 +643,7 @@ fn percent_decode(value: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|e| format!("query value is not UTF-8: {e}"))
 }
 
-fn percent_encode_query_value(value: &str) -> String {
+pub(crate) fn percent_encode_query_value(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
@@ -659,31 +653,6 @@ fn percent_encode_query_value(value: &str) -> String {
         }
     }
     out
-}
-
-fn parse_env_assignment(line: &str) -> Option<(&str, &str)> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return None;
-    }
-    let trimmed = trimmed.strip_prefix("export ").unwrap_or(trimmed);
-    let (name, value) = trimmed.split_once('=')?;
-    let name = name.trim();
-    let value = unquote(value.trim());
-    if name.is_empty() || value.is_empty() {
-        return None;
-    }
-    Some((name, value))
-}
-
-fn provider_for_env_name(name: &str) -> Option<CredentialProvider> {
-    match name {
-        "ANTHROPIC_API_KEY" => Some(CredentialProvider::Anthropic),
-        "OPENAI_API_KEY" => Some(CredentialProvider::OpenAi),
-        "GEMINI_API_KEY" | "GOOGLE_API_KEY" => Some(CredentialProvider::Google),
-        "GITHUB_TOKEN" | "GH_TOKEN" => Some(CredentialProvider::Github),
-        _ => None,
-    }
 }
 
 fn provider_for_token(domain: &str, header_name: &str, token: &str) -> Option<CredentialProvider> {
@@ -838,24 +807,27 @@ fn bearer_value(value: &str) -> Option<&str> {
     value.strip_prefix("Bearer ").or_else(|| value.strip_prefix("bearer "))
 }
 
-fn header_broker_reference(value: &str) -> Option<&str> {
+fn header_broker_reference(value: &str) -> Option<Cow<'_, str>> {
     let trimmed = value.trim();
     if is_broker_reference(trimmed) {
-        return Some(trimmed);
+        return Some(Cow::Borrowed(trimmed));
     }
-    bearer_value(trimmed).filter(|reference| is_broker_reference(reference))
+    if let Some(reference) = bearer_value(trimmed).filter(|reference| is_broker_reference(reference)) {
+        return Some(Cow::Borrowed(reference));
+    }
+    let userinfo = basic_userinfo(trimmed)?;
+    let (_, reference) = userinfo.split_once(':')?;
+    is_broker_reference(reference).then(|| Cow::Owned(reference.to_owned()))
 }
 
-fn unquote(value: &str) -> &str {
-    if value.len() >= 2 {
-        let bytes = value.as_bytes();
-        if (bytes[0] == b'"' && bytes[value.len() - 1] == b'"')
-            || (bytes[0] == b'\'' && bytes[value.len() - 1] == b'\'')
-        {
-            return &value[1..value.len() - 1];
-        }
+pub(crate) fn basic_userinfo(value: &str) -> Option<Zeroizing<String>> {
+    let (scheme, encoded) = value.trim().split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
     }
-    value
+    String::from_utf8(BASE64.decode(encoded.trim_start()).ok()?)
+        .ok()
+        .map(Zeroizing::new)
 }
 
 fn json_escape(value: &str) -> String {

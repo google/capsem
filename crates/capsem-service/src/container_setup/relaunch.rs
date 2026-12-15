@@ -1,11 +1,9 @@
 //! A recorded workload under a new owner: a fork, a `--from` clone, a resume.
 //!
-//! The guest relaunches a `ready` stage on every boot (capsem-init), so mostly
-//! the host side needs restoring: the live status that routes exec into the
-//! workload, and the surface grant. A stage whose first launch died before
-//! `ready` is the one case the owner starts itself (`needs_relaunch`). An exposure lives in the VM owner process
-//! that made it, so a new owner never inherits one; it is granted again once
-//! the workload runs.
+//! Cold boots await service policy admission before restarting the recorded
+//! workload from host-owned controls. Live runtime markers prevent duplicate
+//! starts on reconnect. An exposure belongs to its original VM owner, so a
+//! new owner receives a fresh one after the workload reports running.
 //!
 //! The image itself needs nothing from here. A relaunch unpacks from the
 //! session's own image share, which is host-only and survives a stop, or not
@@ -41,7 +39,7 @@ pub(crate) fn carry_launch_record(source: &std::path::Path, destination: &std::p
 /// to a workload that is not there. The stage is guest-written, so it is
 /// reached and cleared without following links. Never call on a booted VM.
 pub(crate) fn forget_previous_run(session_dir: &std::path::Path) -> Result<(), String> {
-    use capsem_core::container::{STAGE, STAGE_EXITED, STAGE_FAILED, STAGE_RUNNING};
+    use capsem_core::container::{STAGE, STAGE_EXITED, STAGE_FAILED, STAGE_PREPARING, STAGE_RUNNING};
     use std::ffi::OsStr;
     refresh_staged_workspace_owner(session_dir)?;
     let absent = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
@@ -55,7 +53,7 @@ pub(crate) fn forget_previous_run(session_dir: &std::path::Path) -> Result<(), S
         Err(e) if absent(&e) => return Ok(()),
         Err(e) => return Err(format!("open the workload stage of {}: {e}", session_dir.display())),
     };
-    for marker in [STAGE_RUNNING, STAGE_FAILED, STAGE_EXITED] {
+    for marker in [STAGE_RUNNING, STAGE_FAILED, STAGE_EXITED, STAGE_PREPARING] {
         match stage.remove_non_directory(OsStr::new(marker)) {
             Err(e) if !absent(&e) => return Err(format!("clear the {marker} marker: {e}")),
             _ => {}
@@ -74,13 +72,21 @@ pub(crate) fn refresh_staged_workspace_owner(session_dir: &std::path::Path) -> R
 /// Put VM `id`'s recorded workload back under this owner: live again, with
 /// no exposure, and its surface granted once the workload reports running.
 /// A VM without a record has no workload and is left alone.
+#[cfg(test)]
 pub(crate) fn restore(state: &Arc<ServiceState>, id: &str) {
+    let _ = restore_with_transport(state, id, false);
+}
+
+fn restore_with_transport(state: &Arc<ServiceState>, id: &str, attach: bool) -> Result<(), String> {
     let Ok(session_dir) = resolve_session_dir(state, id) else {
-        return;
+        return Ok(());
     };
     let Some(record) = read_launch_record(&session_dir) else {
-        return;
+        return Ok(());
     };
+    if attach && !needs_relaunch(state, id) {
+        return Err("attached startup requires a workload that has not run in this generation".into());
+    }
     let app = record.app.clone();
     let manifest = record.manifest.clone();
     let owner = match record
@@ -104,6 +110,9 @@ pub(crate) fn restore(state: &Arc<ServiceState>, id: &str) {
         _ => None,
     };
     let mut status = record.starting();
+    if attach {
+        status.state = ContainerState::Staged;
+    }
     if let Some(surface) = status.surface.as_mut() {
         surface.exposure_id = None;
     }
@@ -111,35 +120,61 @@ pub(crate) fn restore(state: &Arc<ServiceState>, id: &str) {
     state.containers.advance(id, generation, |live| *live = status);
     state.containers.pin_image(id, generation, manifest, owner);
     state.containers.set_app(id, generation, app);
-    if needs_relaunch(state, id) {
+    if !attach && needs_relaunch(state, id) {
         relaunch_in_background(state, id, generation);
     }
-    grant_surface_in_background(state, id, generation);
+    if !attach {
+        grant_surface_in_background(state, id, generation);
+    }
+    Ok(())
 }
 
 /// A restored guest may be ready while its workload is still starting. Keep
 /// launch-record I/O off the async worker and await this boot's workload marker.
-pub(crate) async fn restore_ready(state: &Arc<ServiceState>, id: &str) -> Result<(), AppError> {
-    let restore_id = id.to_owned();
-    let has_workload = state
-        .off_worker(move |state| {
-            restore(&state, &restore_id);
-            state.containers.status(&restore_id).is_some()
-        })
-        .await?;
-    if has_workload {
+#[cfg(test)]
+async fn restore_ready(state: &Arc<ServiceState>, id: &str) -> Result<(), AppError> {
+    restore_ready_with_transport(state, id, false).await
+}
+
+pub(crate) async fn restore_ready_with_transport(
+    state: &Arc<ServiceState>,
+    id: &str,
+    attach: bool,
+) -> Result<(), AppError> {
+    if prepare_restore(state, id, attach).await? {
         require_ready(state, id).await?;
     }
     Ok(())
 }
 
-/// Whether VM `id` holds a staged workload its boot did not start: capsem-init
-/// relaunches only a stage the launcher marked `ready`, which it does once the
-/// image is unpacked. A first launch that died before then left a stage with
-/// its options and no marker, which nothing else would ever start. A boot that
-/// found `ready` launched it already, so this never starts a second workload.
+/// Dispatch preparation under the native lifecycle boundary. Waiting for its
+/// workload is a separate, original-owner operation after native locks release.
+pub(crate) async fn prepare_restore(state: &Arc<ServiceState>, id: &str, attach: bool) -> Result<bool, AppError> {
+    let started = crate::environment_launch::prepare_image(state, id, attach).await?;
+    let restore_id = id.to_owned();
+    let has_workload = started
+        || state
+            .off_worker(move |state| {
+                restore_with_transport(&state, &restore_id, attach)?;
+                Ok::<_, String>(state.containers.status(&restore_id).is_some())
+            })
+            .await?
+            .map_err(|error| AppError::new(StatusCode::CONFLICT, error))?;
+    Ok(has_workload)
+}
+
+/// Cold boots clear runtime markers and await service policy admission. A
+/// service reconnect to a live workload must not start it a second time.
 pub(crate) fn needs_relaunch(state: &ServiceState, id: &str) -> bool {
-    staged_marker(state, id, "options.json") && !staged_marker(state, id, capsem_core::container::STAGE_READY)
+    let trusted = resolve_session_dir(state, id).ok().is_some_and(|session| {
+        ContainedDir::open_root(&session)
+            .and_then(|root| root.descend(capsem_core::session::IMAGE_SHARE_DIR.as_ref()))
+            .and_then(|image| image.entry_kind("options.json".as_ref()))
+            .is_ok_and(|kind| kind == Some(EntryKind::File))
+    });
+    trusted
+        && !staged_marker(state, id, capsem_core::container::STAGE_RUNNING)
+        && !staged_marker(state, id, capsem_core::container::STAGE_EXITED)
 }
 
 /// Start VM `id`'s staged workload the way a create does, detached.
@@ -147,15 +182,38 @@ fn relaunch_in_background(state: &Arc<ServiceState>, id: &str, generation: u64) 
     let Some(lease) = state.containers.work_lease(id, generation) else {
         return;
     };
-    let Ok(uds_path) = running_uds_path(state, id) else {
+    let owner = state
+        .instances
+        .lock()
+        .unwrap()
+        .get(id)
+        .map(crate::owner_connection::OwnerConnection::capture);
+    let Some(Ok(owner)) = owner else {
         return;
     };
     let (state, id) = (Arc::clone(state), id.to_owned());
     tokio::spawn(async move {
+        tokio::select! {
+            () = state.containers.wait_for_predecessors(&id, generation) => {},
+            () = lease.cancelled() => return,
+        }
+        if !state.containers.advance(&id, generation, |_| {}) {
+            return;
+        }
+        let preparation = match crate::environment_launch::preparation_policy(&state, &owner).await {
+            Ok(preparation) => preparation,
+            Err(error) => {
+                state.containers.advance(&id, generation, |status| {
+                    status.state = ContainerState::Failed;
+                    status.error = Some(error);
+                });
+                return;
+            }
+        };
         let reply = tokio::select! {
-            reply = send_ipc_command(
+            reply = crate::vm_files::send_owner_command(
             &state,
-            &uds_path,
+            &owner,
             ServiceToProcess::Exec {
                 id: state.next_job_id(),
                 command: capsem_core::container::detached_launch_command(),
@@ -165,6 +223,7 @@ fn relaunch_in_background(state: &Arc<ServiceState>, id: &str, generation: u64) 
         ) => reply,
             () = lease.cancelled() => return,
         };
+        drop(preparation);
         match reply {
             Ok(ProcessToService::ExecResult { exit_code: 0, .. }) => {
                 info!(

@@ -15,13 +15,14 @@
   const loadLogs = () => import('../views/LogsView.svelte').then(m => m.default);
   const loadServiceLogs = () => import('../views/ServiceLogsView.svelte').then(m => m.default);
   const loadFiles = () => import('../views/FilesView.svelte').then(m => m.default);
+  const loadSandboxMcps = () => import('../views/SandboxMcpView.svelte').then(m => m.default);
   const loadCreateDialog = () => import('./CreateSandboxDialog.svelte').then(m => m.default);
   import { tabStore } from '../../stores/tabs.svelte.ts';
   import { gatewayStore } from '../../stores/gateway.svelte.ts';
   import { vmStore } from '../../stores/vms.svelte.ts';
   import { openUrl } from '../../api';
 
-  const vmViews = ['terminal', 'ui', 'stats', 'logs', 'files'] as const;
+  const vmViews = ['terminal', 'ui', 'stats', 'logs', 'files', 'mcps'] as const;
 
   function handleExternalLinkClick(e: MouseEvent) {
     const a = (e.target as Element | null)?.closest('a');
@@ -166,6 +167,10 @@
               {:else if tab.view === 'files'}
                 <div class="absolute inset-0">
                   {#await loadFiles() then Component}<Component vmId={tab.vmId} />{/await}
+                </div>
+              {:else if tab.view === 'mcps'}
+                <div class="absolute inset-0">
+                  {#await loadSandboxMcps() then Component}<Component vmId={tab.vmId} />{/await}
                 </div>
               {/if}
             </div>

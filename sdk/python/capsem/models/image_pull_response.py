@@ -11,3 +11,4 @@ class ImagePullResponse(Model):
     digest: StrictStr
     image: StrictStr
     resolved: StrictStr
+    resolved_version: StrictStr | None = None

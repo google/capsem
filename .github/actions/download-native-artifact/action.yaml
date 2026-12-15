@@ -1,0 +1,49 @@
+name: Download original native image
+description: Read an exact GitHub artifact and retry once if the download produced no files.
+inputs:
+  artifact-id:
+    description: Exact artifact ID returned by the upload in this job.
+    required: true
+  path:
+    description: Private download directory allocated by the native transfer owner.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download original artifact
+      id: first
+      continue-on-error: true
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: ${{ inputs.path }}
+        merge-multiple: true
+        digest-mismatch: error
+
+    - name: Wait for the uploaded ID if no files were extracted
+      if: ${{ success() && steps.first.outcome == 'failure' }}
+      shell: bash
+      env:
+        NATIVE_DOWNLOAD_PATH: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        [[ -n "$NATIVE_DOWNLOAD_PATH" && ! -L "$NATIVE_DOWNLOAD_PATH" ]]
+        if [[ -e "$NATIVE_DOWNLOAD_PATH" ]]; then
+          [[ -d "$NATIVE_DOWNLOAD_PATH" ]]
+          member=$(find "$NATIVE_DOWNLOAD_PATH" -mindepth 1 -maxdepth 1 -print -quit)
+          if [[ -n "$member" ]]; then
+            echo "::error::The failed artifact download extracted files. Refusing to retry."
+            exit 1
+          fi
+        fi
+        # GitHub's artifact listings can lag behind a successful upload.
+        sleep 60
+
+    - name: Retry the same original artifact
+      if: ${{ success() && steps.first.outcome == 'failure' }}
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: ${{ inputs.path }}
+        merge-multiple: true
+        digest-mismatch: error

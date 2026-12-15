@@ -35,6 +35,36 @@ flowchart LR
 
 Environment variables can override the default settings and corp paths for testing.
 
+## Environment revision storage
+
+The service owns each environment's current document at
+`~/.capsem/environments/<id>/environment.toml`. Its identity and specification
+must match a complete committed revision in the logger-owned
+`~/.capsem/sessions/host.db`. Revision time comes from that ledger record.
+Hand-edited, missing, oversized or linked files cannot become current authority.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Committing: persist prepared revision
+  Committing --> Committed: durably publish TOML
+  Committing --> Committed: recovery verifies prepared file
+  Committing --> RecoveredUnapplied: recovery verifies predecessor
+  RecoveredUnapplied --> Committing: explicit operator retry
+```
+
+One coordinator serializes each environment's commits and reads. It flushes
+the prepared revision before publishing the complete TOML file through a held
+private-directory descriptor, then commits the ledger row. Dropping a request's
+response does not cancel accepted work. Independent environments can progress
+concurrently.
+
+Before serving, startup recovery reads pending revisions in bounded cursor
+pages. A missing, unknown or mismatched file leaves the affected revision
+pending and reports an explicit failure. Other environments remain independent.
+History and recovery facts stay in the existing ledger and archive; there is no
+second journal or service-owned history cache. Purging a historical variable
+value requires first removing that value from the current configuration.
+
 ## Settings Grammar
 
 The settings TOML uses a formal grammar with four node types, distinguished by key presence:
@@ -195,10 +225,14 @@ Accepts a batch of changes as `{ setting_id: value, ... }`. Behavior:
 Bool toggles use `save_settings` immediately. Text, number, file, and list
 changes accumulate locally and are sent as a batch when the user clicks Save.
 
-Security rules are stored under `profiles.rules` (the user rule table's name;
-it does not refer to a VM profile), `corp.rules`, or referenced rule files.
-`settings.toml` can point at shared rule packs (relative paths resolve next to
-`settings.toml`):
+Use **Settings → Environments** to edit access rules, detection rules, and MCP
+permissions. If an older `settings.toml` contains `[profiles.rules]`, copy the
+rules to a separate backup and remove that table. Recreate the rules in the
+environment editor before starting affected sandboxes. Capsem refuses to load
+the file while the legacy table is present.
+
+Existing `rule_files` references still load shared rule packs for sessions
+that use the host policy. Relative paths resolve next to `settings.toml`.
 
 ```toml
 [rule_files]
@@ -206,10 +240,9 @@ enforcement = "rules/enforcement.toml"
 sigma = "rules/detection.yaml"
 ```
 
-Rule edits never go through the settings save endpoint. Plugin and MCP
-permissions are edited through `/plugins/{plugin_id}/edit` and
-`/mcp/...` routes, which validate the whole next `settings.toml` and refuse
-anything corp already decides.
+Rule edits use the environment editor. Per-tool MCP permissions are part of
+a saved environment revision. The `/plugins/{plugin_id}/edit` route validates
+the whole next `settings.toml` and refuses settings controlled by corporate policy.
 
 ## Frontend Architecture
 

@@ -9,8 +9,10 @@ Appending is the contract. A runtime may pin any digest a catalog ever
 listed, so a version is never dropped or rewritten -- a rebuild of the same
 inputs is a new version beside the old one, not a replacement.
 
-Usage: catalog.py --channel C --registry R --records DIR [--previous FILE] --out FILE
-Prints `true` when the catalog gained a version, `false` when it did not.
+The catalog layer preserves its existing schema. A separate OCI config blob
+holds publisher-declared software versions keyed by immutable image reference.
+
+Prints `true` when the catalog or its version metadata changed.
 """
 
 from __future__ import annotations
@@ -32,6 +34,11 @@ SCHEMA_VERSION = 1
 #: (uid 1000), the workspace at /workspace, and the agent on PATH.
 CONTRACT = 1
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+SEMVER = re.compile(
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
 
 
 class CatalogError(ValueError):
@@ -67,8 +74,21 @@ def _digest(record: Mapping[str, Any], field: str) -> str:
     return value
 
 
-def versions(records: Iterable[Mapping[str, Any]], registry: str) -> dict[str, dict[str, Any]]:
-    """One catalog version per rebuilt image, from its index and platform records."""
+def _validate_software_version(value: object) -> str:
+    match = SEMVER.fullmatch(value) if isinstance(value, str) and len(value) <= 1024 else None
+    if match is None or any(int(component) > 2**64 - 1 for component in match.groups()[:3]):
+        raise CatalogError("invalid image software version")
+    prerelease = match.group(4)
+    if prerelease and any(part.isdigit() and len(part) > 1 and part.startswith("0") for part in prerelease.split(".")):
+        raise CatalogError("invalid image software version")
+    assert isinstance(value, str)
+    return value
+
+
+def _version_outputs(
+    records: Iterable[Mapping[str, Any]], registry: str,
+) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    """Correlate each rebuilt index with its platform evidence and optional version."""
     indexes: dict[str, Mapping[str, Any]] = {}
     platforms: dict[str, list[Mapping[str, Any]]] = {}
     for record in records:
@@ -81,6 +101,7 @@ def versions(records: Iterable[Mapping[str, Any]], registry: str) -> dict[str, d
         else:
             raise CatalogError(f"record {dict(record)} is neither an index nor a platform")
     found: dict[str, dict[str, Any]] = {}
+    software: dict[str, str] = {}
     for name, index in sorted(indexes.items()):
         legs = platforms.get(name, [])
         if not legs or {leg["key"] for leg in legs} != {index["key"]}:
@@ -92,8 +113,14 @@ def versions(records: Iterable[Mapping[str, Any]], registry: str) -> dict[str, d
         arches = sorted(leg["arch"] for leg in legs)
         if len(set(arches)) != len(arches):
             raise CatalogError(f"{name}: an architecture has two records")
+        reference = f"{registry}/{name}@{_digest(index, 'digest')}"
+        declared = legs[0].get("version")
+        if any(leg.get("version") != declared for leg in legs):
+            raise CatalogError(f"{name}: architectures disagree on the image software version")
+        if declared is not None:
+            software[reference] = _validate_software_version(declared)
         found[name] = {
-            "image": f"{registry}/{name}@{_digest(index, 'digest')}",
+            "image": reference,
             "platforms": [f"linux/{arch}" for arch in arches],
             "contract": CONTRACT,
             "obom": {leg["arch"]: _digest(leg, "obom") for leg in legs},
@@ -109,7 +136,43 @@ def versions(records: Iterable[Mapping[str, Any]], registry: str) -> dict[str, d
     orphans = sorted(set(platforms) - set(indexes))
     if orphans:
         raise CatalogError(f"platform records without an index: {', '.join(orphans)}")
-    return found
+    return found, software
+
+
+def versions(records: Iterable[Mapping[str, Any]], registry: str) -> dict[str, dict[str, Any]]:
+    """One catalog row per rebuilt image, preserving the catalog layer schema."""
+    return _version_outputs(records, registry)[0]
+
+
+def merge_software_versions(
+    previous: Mapping[str, Any] | None, new: Mapping[str, str], catalog: Mapping[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    known = {
+        row["image"] for entry in catalog["entries"].values() for row in entry["versions"]
+    }
+    merged: dict[str, str] = {}
+    if previous is not None:
+        if (
+            not isinstance(previous, Mapping)
+            or previous.keys() != {"schema_version", "versions"}
+            or type(previous["schema_version"]) is not int
+            or previous["schema_version"] != 1
+            or not isinstance(previous["versions"], dict)
+        ):
+            raise CatalogError("invalid image software version metadata")
+        for reference, label in previous["versions"].items():
+            if reference not in known:
+                raise CatalogError("image software version metadata refers to an unlisted image")
+            merged[reference] = _validate_software_version(label)
+    changed = False
+    for reference, label in new.items():
+        if reference not in known:
+            raise CatalogError("image software version metadata refers to an unlisted image")
+        if reference in merged and merged[reference] != label:
+            raise CatalogError("image software version changed for an existing digest")
+        changed |= reference not in merged
+        merged[reference] = label
+    return {"schema_version": 1, "versions": merged}, changed
 
 
 def merge(
@@ -173,25 +236,31 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--registry", required=True)
     parser.add_argument("--records", required=True, type=Path)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--previous-versions", type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--versions-out", required=True, type=Path)
     args = parser.parse_args(argv)
     records = [json.loads(path.read_text()) for path in sorted(args.records.glob("*.json"))]
     previous = None
     if args.previous is not None:
         previous = json.loads(args.previous.read_text())
+    previous_versions = json.loads(args.previous_versions.read_text()) if args.previous_versions else None
+    entries, software_versions = _version_outputs(records, args.registry)
     generated_at = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     catalog, changed = merge(
         previous,
         channel=args.channel,
         generated_at=generated_at,
         described=descriptions(),
-        new=versions(records, args.registry),
+        new=entries,
         surfaces=surfaces(),
         metadata=metadata(),
     )
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
-    print("true" if changed else "false")
+    version_metadata, version_changed = merge_software_versions(previous_versions, software_versions, catalog)
+    for path, document in ((args.out, catalog), (args.versions_out, version_metadata)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
+    print("true" if changed or version_changed else "false")
 
 
 if __name__ == "__main__":

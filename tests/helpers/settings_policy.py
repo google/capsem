@@ -1,4 +1,4 @@
-"""Write policy into a test service's own settings.toml.
+"""Write policy into a test service's referenced enforcement rule pack.
 
 Policy is the built-in defaults, the user's `$CAPSEM_HOME/settings.toml` and
 the corp config. A test that needs a rule writes it here: before the VM is
@@ -9,7 +9,7 @@ every running VM's policy.
 from __future__ import annotations
 
 import json
-import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -24,20 +24,17 @@ def file_name_condition(action: str, names: list[str]) -> str:
 
 
 def write_settings_rule(home_dir: Path, rule_id: str, **rule: Any) -> None:
-    """Set one `[profiles.rules.<rule_id>]` rule; `match` is the CEL condition.
-
-    Only that table is replaced or appended: the rest of settings.toml -- an
-    `[images]` grant, a plugin mode the service wrote -- is left byte for byte.
-    """
-    path = Path(home_dir) / "settings.toml"
-    text = path.read_text() if path.exists() else ""
-    header = f"[profiles.rules.{rule_id}]"
-    text = re.sub(rf"(?m)^{re.escape(header)}\n(?:[^\[\n][^\n]*\n|\n)*", "", text)
-    table = tomli_w.dumps({"profiles": {"rules": {rule_id: {"name": rule_id, **rule}}}})
-    separator = "\n" if text and not text.endswith("\n\n") else ""
-    if text and not text.endswith("\n"):
-        separator = "\n\n"
-    path.write_text(text + separator + table)
+    """Set one user rule in the fixture's enforcement pack."""
+    settings_path = Path(home_dir) / "settings.toml"
+    settings = tomllib.loads(settings_path.read_text()) if settings_path.exists() else {}
+    references = settings.setdefault("rule_files", {})
+    add_reference = "enforcement" not in references
+    rules_path = settings_path.parent / references.setdefault("enforcement", "test-enforcement.toml")
+    pack = tomllib.loads(rules_path.read_text()) if rules_path.exists() else {}
+    pack.setdefault("profiles", {}).setdefault("rules", {})[rule_id] = {"name": rule_id, **rule}
+    rules_path.write_text(tomli_w.dumps(pack))
+    if add_reference:
+        settings_path.write_text(tomli_w.dumps(settings))
 
 
 def reload_policy(client: Any) -> dict[str, Any]:
@@ -48,6 +45,6 @@ def reload_policy(client: Any) -> dict[str, Any]:
 
 
 def apply_settings_rule(service: Any, rule_id: str, **rule: Any) -> dict[str, Any]:
-    """Write one rule into the service's settings.toml and reload running VMs."""
+    """Write one rule into the test rule pack and reload running VMs."""
     write_settings_rule(service.home_dir, rule_id, **rule)
     return reload_policy(service.client())

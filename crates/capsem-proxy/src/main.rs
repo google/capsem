@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use capsem_core::credential_broker::{BrokeredCredential, BrokeredUpstreamCredentials, CredentialObservation};
+use capsem_core::credential_broker::BrokeredUpstreamCredentials;
 use capsem_core::net::ai_traffic::provider::ProviderKind;
 use capsem_core::net::proxy_engine::{
     ProxyCapabilityFuture, ProxyCredentials, ProxyEngine, ProxyLedger, ProxyPolicyHandle, ProxyRuntimePolicy,
@@ -748,13 +748,10 @@ impl ProxyLedger for UnavailableLedger {
 struct UnavailableCredentials;
 
 impl ProxyCredentials for UnavailableCredentials {
-    fn capture(&self, _observation: &CredentialObservation) -> std::result::Result<BrokeredCredential, String> {
-        Err("proxy credential capability is not attached".to_string())
-    }
-
     fn substitute_upstream(
         &self,
         _domain: &str,
+        _https_port: Option<u16>,
         _ai_provider: Option<ProviderKind>,
         _headers: &mut http::HeaderMap,
         _query: Option<&str>,

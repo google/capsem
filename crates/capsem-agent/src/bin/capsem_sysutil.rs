@@ -11,10 +11,13 @@
 // Lifecycle commands use vsock:5004 independently of the agent. Browser
 // requests use only the guest-local socket, not direct host authority.
 
+#[path = "../preparation.rs"]
+mod preparation;
+
 #[path = "../vsock_io.rs"]
 mod vsock_io;
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::process;
 use std::thread;
 use std::time::Duration;
@@ -89,6 +92,20 @@ fn print_help(cmd: &str) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = command_name(&args[0]);
+
+    if cmd == "capsem-prepare" {
+        process::exit(preparation::run(&args[1..]));
+    }
+
+    if cmd == "capsem-credential-login" {
+        if args.len() != 1
+            || submit_credential_login(capsem_proto::browser::BROWSER_SOCKET, io::stdin().lock()).is_err()
+        {
+            eprintln!("[capsem] credential login submission failed");
+            process::exit(1);
+        }
+        return;
+    }
 
     if matches!(cmd, "xdg-open" | "capsem-open") {
         if open_browser(capsem_proto::browser::BROWSER_SOCKET, &args[1..]).is_err() {
@@ -185,6 +202,28 @@ fn main() {
             }
         }
     }
+}
+
+fn submit_credential_login(socket: impl AsRef<std::path::Path>, input: impl Read) -> io::Result<()> {
+    use capsem_crypto::secrets::Zeroizing;
+    use capsem_proto::credential_login::{CredentialLoginSubmission, MAX_LOGIN_MATERIAL_BYTES};
+
+    // Allow JSON escapes while bounding the explicit submission before parsing.
+    const MAX_JSON_BYTES: usize = MAX_LOGIN_MATERIAL_BYTES * 6 + 256;
+    let mut buffer = Zeroizing::new(Vec::new());
+    input.take(MAX_JSON_BYTES as u64 + 1).read_to_end(&mut buffer)?;
+    if buffer.len() > MAX_JSON_BYTES {
+        return Err(io::Error::from(io::ErrorKind::InvalidData));
+    }
+    let submission: CredentialLoginSubmission =
+        serde_json::from_slice(&buffer).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    submission.ticket.validate().map_err(io::Error::other)?;
+    let frame =
+        Zeroizing::new(encode_guest_msg(&GuestToHost::CredentialLogin { submission }).map_err(io::Error::other)?);
+    let sender = std::os::unix::net::UnixDatagram::unbound()?;
+    sender.set_write_timeout(Some(Duration::from_secs(2)))?;
+    sender.send_to(&frame, socket)?;
+    Ok(())
 }
 
 fn open_browser(socket: impl AsRef<std::path::Path>, args: &[String]) -> io::Result<()> {

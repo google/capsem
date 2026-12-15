@@ -17,7 +17,7 @@ from tests.ironbank.test_model_client_ledger_contract import ModelClientEnv
 pytestmark = pytest.mark.integration
 
 
-def test_agy_replay_records_google_credential_broker_events(
+def test_agy_replay_redacts_google_credentials_without_registering_them(
     model_client_env: ModelClientEnv,
 ) -> None:
     result = assert_one_model_client(
@@ -44,7 +44,7 @@ def test_agy_replay_records_google_credential_broker_events(
 
         substitution_rows = conn.execute(
             """
-            SELECT provider, source, outcome, algorithm, material_class, substitution_ref
+            SELECT outcome
             FROM substitution_events
             WHERE substitution_ref = ?
             ORDER BY id
@@ -52,14 +52,7 @@ def test_agy_replay_records_google_credential_broker_events(
             (credential_ref,),
         ).fetchall()
 
-    assert substitution_rows, credential_ref
-    assert {"captured", "brokered"} <= {row["outcome"] for row in substitution_rows}
-    assert all(row["provider"] == "google" for row in substitution_rows)
-    assert all(row["algorithm"] == "blake3" for row in substitution_rows)
-    assert all(row["material_class"] == "credential" for row in substitution_rows)
-    assert "http.header.authorization" in {
-        row["source"] for row in substitution_rows if row["outcome"] == "captured"
-    }
+    assert substitution_rows == []
 
 
 def test_image_inputs_do_not_bake_agy_oauth_token_material() -> None:

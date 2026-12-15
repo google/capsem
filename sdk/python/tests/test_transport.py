@@ -11,7 +11,9 @@ from pydantic import BaseModel
 
 
 @asynccontextmanager
-async def gateway(response: bytes | None = None) -> AsyncIterator[tuple[str, list[tuple[str, str, bytes, dict[str, str]]]]]:
+async def gateway(
+    response: bytes | None = None, *, response_ready: asyncio.Event | None = None,
+) -> AsyncIterator[tuple[str, list[tuple[str, str, bytes, dict[str, str]]]]]:
     received: list[tuple[str, str, bytes, dict[str, str]]] = []
 
     async def handle(request: web.Request) -> web.Response:
@@ -21,8 +23,8 @@ async def gateway(response: bytes | None = None) -> AsyncIterator[tuple[str, lis
             return web.Response(status=403, text="denied")
         if request.path == "/redirect":
             return web.Response(status=307, headers={"Location": "/unexpected"})
-        if request.path == "/wait":
-            await asyncio.sleep(0.1)
+        if response_ready is not None:
+            await response_ready.wait()
         return web.Response(body=response if response is not None else payload or b'{"success":true}', content_type="application/octet-stream")
 
     app = web.Application(client_max_size=10 * 1024 * 1024)
@@ -102,10 +104,20 @@ def test_http_errors_preserve_status_and_never_replay_mutations(path: str, statu
 
 def test_timeout_is_bounded_and_does_not_retry() -> None:
     async def run() -> None:
-        async with gateway() as (url, received), Transport(url, "token", timeout=0.02) as client:
-            with pytest.raises(TimeoutError):
-                await client.request(Method.POST, "/wait")
-            assert len(received) == 1
+        response_ready = asyncio.Event()
+        async with gateway(response_ready=response_ready) as (url, received), Transport(url, "token", timeout=1) as client:
+            request = asyncio.create_task(client.request(Method.POST, "/wait"))
+            try:
+                done, _ = await asyncio.wait({request}, timeout=5)
+                assert request in done, "the SDK did not enforce its request timeout"
+                with pytest.raises(TimeoutError):
+                    request.result()
+                assert [(method, path) for method, path, _, _ in received] == [("POST", "/wait")]
+            finally:
+                response_ready.set()
+                if not request.done():
+                    request.cancel()
+                    await asyncio.gather(request, return_exceptions=True)
 
     asyncio.run(run())
 

@@ -278,6 +278,19 @@ fn tui_story_suite_covers_create_stop_resume_navigation_help_latency_and_human_l
         "the resume request still routes by immutable session id"
     );
 
+    app.set_control_message("stopped main-session");
+    assert_eq!(
+        app.handle_key(key(KeyCode::Char('r'), KeyModifiers::ALT)),
+        AppAction::Consumed
+    );
+    let start = render_app_snapshot(&app, 100, 24).expect("render start confirmation");
+    assert!(start.contains("stopped main-session"));
+    assert!(start.contains("Enter confirms; Esc cancels"));
+    assert_eq!(
+        app.handle_key(key(KeyCode::Esc, KeyModifiers::NONE)),
+        AppAction::Consumed
+    );
+
     assert_eq!(
         app.handle_key(key(KeyCode::Char('n'), KeyModifiers::ALT)),
         AppAction::Consumed

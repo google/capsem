@@ -9,6 +9,7 @@
   import { WebLinksAddon } from '@xterm/addon-web-links';
   import '@xterm/xterm/css/xterm.css';
   import { TERMINAL_OPTIONS } from '../../terminal/terminal-config';
+  import { withTerminalFont } from '../../terminal/fonts';
   import { getTheme, DEFAULT_THEME } from '../../terminal/themes';
   import { TerminalInputCoalescer } from '../../terminal/io-coalescer';
   import { SessionProjection } from '../../terminal/session-projection';
@@ -30,7 +31,7 @@
   let ws: WebSocket | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempt = $state(0);
-  let destroyed = false;
+  const lifetime = new AbortController();
   let connectionGeneration = 0;
   let everConnected = false;
   let projection: SessionProjection | null = null;
@@ -51,6 +52,7 @@
   const initialMode = (params.get('mode') === 'light' ? 'light' : 'dark') as 'light' | 'dark';
   const initialFontSize = Math.max(8, Math.min(32, Number(params.get('fontSize')) || 14));
   const initialFontFamily = params.get('fontFamily') ?? '';
+  let wantedFontFamily = initialFontFamily;
 
   // Sync the body background to the terminal theme BEFORE first paint so the
   // overlay (which inherits body bg) matches the eventual terminal surface.
@@ -109,7 +111,7 @@
   }
 
   function scheduleReconnect(reason: string): void {
-    if (destroyed) return;
+    if (lifetime.signal.aborted) return;
     postToParent({ type: 'disconnected', reason });
     if (reconnectAttempt >= MAX_RECONNECT) {
       showOverlay('Connection failed');
@@ -133,7 +135,7 @@
   }
 
   async function connect(): Promise<void> {
-    if (destroyed) return;
+    if (lifetime.signal.aborted) return;
     const generation = ++connectionGeneration;
     inputCoalescer?.reset();
     if (!vmId) {
@@ -147,7 +149,7 @@
     }
 
     const connection = await fetchConnection();
-    if (destroyed || generation !== connectionGeneration) return;
+    if (lifetime.signal.aborted || generation !== connectionGeneration) return;
     if (!connection) {
       scheduleReconnect('token fetch failed');
       return;
@@ -166,7 +168,7 @@
     socket.binaryType = 'arraybuffer';
 
     socket.onopen = () => {
-      if (socket !== ws || destroyed) return;
+      if (socket !== ws || lifetime.signal.aborted) return;
       console.log('[terminal] ws-open vmId=%s', vmId);
       reconnectAttempt = 0;
       postToParent({ type: 'connected' });
@@ -235,7 +237,19 @@
     const bg = terminal.options.theme?.background ?? '#000';
     document.body.style.backgroundColor = bg;
     if (fontSize >= 8 && fontSize <= 32) terminal.options.fontSize = fontSize;
-    if (fontFamily) terminal.options.fontFamily = fontFamily;
+    // The latest request wins, however long an earlier font takes to load.
+    wantedFontFamily = fontFamily;
+    if (fontFamily && fontFamily !== terminal.options.fontFamily) {
+      // Measure only once the font is here; see lib/terminal/fonts.ts.
+      const target = terminal;
+      const size = target.options.fontSize ?? initialFontSize;
+      void withTerminalFont(document.fonts, fontFamily, size, lifetime.signal, false, () => {
+        if (terminal !== target || wantedFontFamily !== fontFamily) return;
+        target.options.fontFamily = fontFamily;
+        requestDimensions();
+        target.refresh(0, target.rows - 1);
+      });
+    }
     requestDimensions();
     terminal.refresh(0, terminal.rows - 1);
   }
@@ -262,8 +276,17 @@
     window.addEventListener('message', onMessage);
     window.addEventListener('focus', onWindowFocus);
 
-    await document.fonts.ready;
+    await withTerminalFont(
+      document.fonts,
+      initialFontFamily || (TERMINAL_OPTIONS.fontFamily ?? 'monospace'),
+      initialFontSize,
+      lifetime.signal,
+      true,
+      openTerminal,
+    );
+  });
 
+  async function openTerminal(): Promise<void> {
     terminal = new Terminal({
       ...TERMINAL_OPTIONS,
       theme: getTheme(initialTheme),
@@ -310,10 +333,10 @@
     void initialMode;
 
     await connect();
-  });
+  }
 
   onDestroy(() => {
-    destroyed = true;
+    lifetime.abort();
     connectionGeneration++;
     window.removeEventListener('message', onMessage);
     window.removeEventListener('focus', onWindowFocus);

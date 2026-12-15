@@ -35,10 +35,13 @@ COPY developer-tools.json install-developer-tools.py /tmp/
 RUN python3 /tmp/install-developer-tools.py "$TARGETARCH" /tmp/developer-tools.json \
     && rm /tmp/install-developer-tools.py /tmp/developer-tools.json
 
+COPY skills/capsem-sandbox/SKILL.md /usr/local/share/capsem/skills/capsem-sandbox/SKILL.md
+
 # Agents refuse to skip their permission prompts as root, and nothing in a
 # session needs it. Container root still owns the workspace, which is mounted
 # at /workspace.
-RUN useradd --create-home --uid 1000 --shell /bin/bash capsem
+RUN chmod 0444 /usr/local/share/capsem/skills/capsem-sandbox/SKILL.md \
+    && useradd --create-home --uid 1000 --shell /bin/bash capsem
 USER capsem
 WORKDIR /workspace
 ENV PATH=/home/capsem/.local/bin:/usr/local/bin:/usr/bin:/bin \

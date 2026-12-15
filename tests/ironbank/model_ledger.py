@@ -28,8 +28,6 @@ class ModelLedgerSpec:
     domain: str
     path: str
     model: str
-    credential_provider: str | None = None
-    credential_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +62,6 @@ class TwoTurnModelLedgerSpec:
     dns_qname: str
     dns_ip: str
     turns: tuple[ModelLedgerTurn, ModelLedgerTurn]
-    credential_provider: str | None = None
 
 
 def assert_model_ledger_exchange(spec: ModelLedgerSpec, run: ModelLedgerRun) -> None:
@@ -218,10 +215,8 @@ def assert_model_ledger_exchange(spec: ModelLedgerSpec, run: ModelLedgerRun) -> 
                 assert spec.reasoning in response_body, dict(row)
 
         _assert_security_rows(conn, [row["event_id"] for row in (*model_rows, *net_rows)])
-        credential_refs = _assert_brokered_model_credentials(
+        credential_refs = _assert_model_credential_observations(
             conn,
-            provider=spec.credential_provider or spec.provider,
-            expected_source=spec.credential_source,
             model_rows=model_rows,
             tool_rows=tool_rows,
             response_rows=response_rows,
@@ -338,10 +333,8 @@ def assert_two_turn_model_ledger_exchange(
             assert row["bytes_sent"] > 0
             assert row["bytes_received"] > 0
 
-        credential_refs = _assert_brokered_model_credentials(
+        credential_refs = _assert_model_credential_observations(
             conn,
-            provider=spec.credential_provider or spec.provider,
-            expected_source=None,
             model_rows=model_rows,
             tool_rows=tool_rows,
             response_rows=response_rows,
@@ -539,10 +532,8 @@ def assert_live_model_ledger_exchange(
         assert spec.output in last_response, dict(net_rows[-1])
 
         _assert_security_rows(conn, [row["event_id"] for row in (*model_rows, *net_rows)])
-        credential_refs = _assert_brokered_model_credentials(
+        credential_refs = _assert_model_credential_observations(
             conn,
-            provider=spec.credential_provider or spec.provider,
-            expected_source=spec.credential_source,
             model_rows=model_rows,
             tool_rows=tool_rows,
             response_rows=response_rows,
@@ -799,11 +790,9 @@ def _assert_security_rows(conn: sqlite3.Connection, event_ids: list[str]) -> Non
         assert all(archive.security_payload(row["event_id"]) for row in rows)
 
 
-def _assert_brokered_model_credentials(
+def _assert_model_credential_observations(
     conn: sqlite3.Connection,
     *,
-    provider: str,
-    expected_source: str | None,
     model_rows: list[sqlite3.Row],
     tool_rows: list[sqlite3.Row],
     response_rows: list[sqlite3.Row],
@@ -841,24 +830,7 @@ def _assert_brokered_model_credentials(
         """,
         (credential_ref,),
     ).fetchall()
-    assert rows, f"missing substitution_events for {credential_ref}"
-    outcomes = {row["outcome"] for row in rows}
-    assert {"captured", "brokered"} <= outcomes, [dict(row) for row in rows]
-    assert all(row["material_class"] == "credential" for row in rows)
-    assert all(row["algorithm"] == "blake3" for row in rows)
-    assert all(row["provider"] == provider for row in rows), [dict(row) for row in rows]
-    assert all(row["confidence"] is None for row in rows)
-    assert all(row["trace_id"] for row in rows)
-    captured_sources = {row["source"] for row in rows if row["outcome"] == "captured"}
-    expected_sources = {
-        "openai": "http.header.authorization",
-        "anthropic": "http.header.x-api-key",
-        "google": "http.header.x-goog-api-key",
-    }
-    expected_source = expected_source or expected_sources.get(provider)
-    assert expected_source is not None, provider
-    assert expected_source in captured_sources, [dict(row) for row in rows]
-
+    assert rows == [], [dict(row) for row in rows]
     return credential_refs
 
 

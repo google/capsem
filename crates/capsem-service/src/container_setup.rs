@@ -1,5 +1,5 @@
-//! Service-owned container workloads: pull an OCI image on the host, stage it
-//! into the VM's workspace and start the guest launcher.
+//! Service-owned container workloads: pull an OCI image on the host, stage
+//! host-owned controls on its read-only share and start the guest launcher.
 //!
 //! The service coordinates; it never forwards workload bytes. Registry access
 //! lives only in the setup task and is dropped with it.
@@ -17,9 +17,13 @@ use std::sync::atomic::Ordering;
 use tracing::debug;
 
 mod activity;
+mod launch;
+#[cfg(test)]
+use launch::run;
+pub(crate) use launch::{stage_carried_plan, start, start_selected};
 mod cache_owners;
 mod metadata;
-pub(crate) use metadata::source_app;
+pub(crate) use metadata::{recorded_image, recorded_image_at, source_app};
 mod progress;
 mod registry;
 use registry::RegistryImages;
@@ -27,7 +31,9 @@ pub(crate) mod images;
 mod relaunch;
 #[cfg(test)]
 pub(crate) use relaunch::restore;
-pub(crate) use relaunch::{carry_launch_record, drop_carried_image, forget_previous_run, restore_ready};
+pub(crate) use relaunch::{
+    carry_launch_record, drop_carried_image, forget_previous_run, prepare_restore, restore_ready_with_transport,
+};
 
 const CREATE_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(110);
 
@@ -72,7 +78,7 @@ impl From<ImageFetch> for ImageFetchOptions {
 }
 
 mod image_source;
-pub(crate) use image_source::ImageSource;
+pub(crate) use image_source::{CatalogPolicyFuture, ImageSource};
 
 pub(crate) type PolicyFuture =
     Pin<Box<dyn Future<Output = anyhow::Result<capsem_core::container::admission::ImagePolicy>> + Send>>;
@@ -107,6 +113,24 @@ impl Default for ContainerSetups {
 }
 
 impl ContainerSetups {
+    /// Aborting an async setup cannot stop its already-running blocking
+    /// writer. A successor must drain those leases before changing the share.
+    async fn wait_for_predecessors(&self, id: &str, generation: u64) {
+        let retired = self.retiring.lock().unwrap().get(id).cloned().unwrap_or_default();
+        for activity in retired {
+            if activity.generation() != generation {
+                activity.wait().await;
+            }
+        }
+    }
+
+    pub(crate) fn environment_catalog_puller(&self) -> anyhow::Result<capsem_assets::oci::Puller> {
+        self.source.environment_catalog_puller()
+    }
+    pub(crate) fn environment_catalog_policy(&self) -> CatalogPolicyFuture {
+        self.source.environment_catalog_policy()
+    }
+
     pub(crate) fn with_source(source: Box<dyn ImageSource>) -> Self {
         Self {
             records: Mutex::new(HashMap::new()),
@@ -227,11 +251,22 @@ impl ContainerSetups {
     }
 
     /// Record how an attached workload ended.
-    pub(crate) fn finish_attach(&self, id: &str, generation: u64, outcome: Result<i32, String>) {
+    fn finish_attach(
+        &self,
+        id: &str,
+        generation: u64,
+        outcome: Result<i32, String>,
+        preparation_failure: Option<String>,
+    ) {
         self.advance(id, generation, |status| match outcome {
             Ok(code) => {
-                status.state = ContainerState::Exited;
+                status.state = if preparation_failure.is_some() {
+                    ContainerState::Failed
+                } else {
+                    ContainerState::Exited
+                };
                 status.exit_code = Some(code);
+                status.error = preparation_failure;
             }
             Err(error) => {
                 status.state = ContainerState::Failed;
@@ -275,241 +310,6 @@ fn admit(
     Err(refusal.unwrap_or_else(|| "container image refused".into()))
 }
 
-/// Pull, stage and start `spec` in VM `id` in the background.
-pub(crate) fn start(state: &Arc<ServiceState>, id: String, spec: ContainerSpec) {
-    let generation = state.containers.begin(&id, &spec.image);
-    let Some(lease) = state.containers.work_lease(&id, generation) else {
-        return;
-    };
-    let task = tokio::spawn({
-        let state = Arc::clone(state);
-        let id = id.clone();
-        async move {
-            let _lease = lease;
-            if let Err(error) = run(&state, &id, generation, spec).await {
-                warn!(vm_id = id.as_str(), error = %error, "container setup failed");
-                state.containers.advance(&id, generation, |status| {
-                    status.state = ContainerState::Failed;
-                    status.error = Some(error);
-                });
-            }
-        }
-    });
-    state.containers.attach_task(&id, generation, task.abort_handle());
-}
-
-async fn run(state: &Arc<ServiceState>, id: &str, generation: u64, spec: ContainerSpec) -> Result<(), String> {
-    let started = std::time::Instant::now();
-    // One resolver for every entrypoint: a catalog name becomes the pinned
-    // digest it names here, and is an explicit reference from then on.
-    let mut decision = images::Decision::new(state).await?;
-    let requested = decision.resolve(&spec.image).await?;
-    // Sources are checked before any registry access: a refused registry is
-    // never contacted.
-    decision.check_source(&requested).await?;
-    let admission = ServiceToProcess::AdmitContainerPull {
-        id: state.next_job_id(),
-        image: requested.pull.clone(),
-        registry: requested.registry.clone(),
-        digest: requested.identity.digest().map(ToString::to_string),
-    };
-    let (uds_path, vm_generation) = {
-        let instances = state.instances.lock().unwrap();
-        let instance = instances.get(id).ok_or_else(|| format!("sandbox not found: {id}"))?;
-        let snapshot = (instance.uds_path.clone(), instance.generation);
-        drop(instances);
-        snapshot
-    };
-    let vm = capsem_core::managed_sessions::VmBinding::new(id.to_owned(), vm_generation)
-        .map_err(|error| error.to_string())?;
-    // Admission and staging are host work. The launched owner has its
-    // security context and ledger; guest readiness is needed only to exec.
-    use crate::vm_files::launch::{wait_for_launch, LaunchWait};
-    match wait_for_launch(
-        &uds_path.with_extension("ready"),
-        &uds_path.with_extension("launched"),
-        || state.instances.lock().unwrap().contains_key(id),
-        std::time::Duration::from_secs(30),
-    )
-    .await
-    {
-        LaunchWait::Ready | LaunchWait::Launched => {}
-        LaunchWait::Crashed => return Err("container owner exited before launch".into()),
-        LaunchWait::TimedOut => return Err("container owner did not launch within 30s".into()),
-    }
-    match send_ipc_command(state, &uds_path, admission, Some(5)).await? {
-        ProcessToService::ContainerPullAdmission { error: None, .. } => {}
-        ProcessToService::ContainerPullAdmission {
-            error: Some(error),
-            policy_refused,
-            ..
-        } => {
-            let kind = if policy_refused {
-                "policy refused"
-            } else {
-                "security admission failed"
-            };
-            return Err(format!("container pull {kind}: {error}"));
-        }
-        other => return Err(format!("unexpected container pull admission reply: {other:?}")),
-    }
-    debug!(
-        vm_id = id,
-        stage = "owner_admission",
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "container startup stage"
-    );
-    let started = std::time::Instant::now();
-    let access = spec.registry.unwrap_or_default();
-    let image = state
-        .containers
-        .source
-        .pull(
-            requested.pull.clone(),
-            access.clone(),
-            decision.parent.clone(),
-            ImageFetch::PreferCached.into(),
-        )
-        .await
-        .map_err(|e| format!("pull {}: {e:#}", requested.pull))?;
-    debug!(
-        vm_id = id,
-        stage = "image_pull",
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "container startup stage"
-    );
-    let started = std::time::Instant::now();
-    // Admission is on the resolved digest, before anything is staged.
-    let resolved = decision.admit(&requested, &image).await?;
-    if !state.containers.set_app(id, generation, decision.app(&resolved).await) {
-        return Err("container setup was cancelled".into());
-    }
-    let rootfs = decision
-        .published_root(&requested, &image, &resolved, access, ImageFetch::PreferCached.into())
-        .await?;
-    debug!(
-        vm_id = id,
-        stage = "published_root",
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "container startup stage"
-    );
-    let started = std::time::Instant::now();
-    // An image whose surface labels are not exactly one valid declaration is
-    // refused here, before staging: nothing of it runs and nothing is exposed.
-    let declared = tokio::task::spawn_blocking({
-        let root = image.root.clone();
-        move || stage::image_surface(&root)
-    })
-    .await
-    .map_err(|e| format!("read image surface: {e}"))?
-    .map_err(|e| format!("container image refused: {e:#}"))?;
-    if !state.containers.advance(id, generation, |status| {
-        status.state = ContainerState::Staging;
-        status.digest = Some(image.digest.clone());
-        status.surface = api_surface(declared);
-        status.resolved = Some(resolved.to_string());
-    }) {
-        return Ok(());
-    }
-
-    let attach = spec.attach;
-    let (ram_mb, cpus) = state
-        .instances
-        .lock()
-        .unwrap()
-        .get(id)
-        .map(|vm| (vm.ram_mb, vm.cpus))
-        .ok_or_else(|| format!("VM {id} stopped before its container was staged"))?;
-    let resources = capsem_core::container::workload_resources(ram_mb, cpus).map_err(|e| format!("{e:#}"))?;
-    let (manifest, rootfs) = share_image(state, id, generation, &image, rootfs).await?;
-    let cache_owner = image.cache_key.clone().map(|key| cache_owners::CacheOwner { key, vm });
-    if !state
-        .containers
-        .pin_image(id, generation, Some(manifest.clone()), cache_owner)
-    {
-        return Ok(());
-    }
-    let staged_image = stage::StageImage {
-        manifest: &manifest,
-        rootfs: rootfs.as_ref().map(|(digest, integrity, size)| stage::RootfsFile {
-            digest,
-            integrity,
-            size: *size,
-        }),
-    };
-    let plan = stage::stage_plan(staged_image, &spec.args, &spec.env, resources, declared)
-        .map_err(|e| format!("plan stage: {e:#}"))?;
-    for file in plan {
-        if !state.containers.advance(id, generation, |_| {}) {
-            return Ok(());
-        }
-        stage_file(state, id, generation, file).await?;
-    }
-    debug!(
-        vm_id = id,
-        stage = "image_stage",
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "container startup stage"
-    );
-    let started = std::time::Instant::now();
-
-    wait_for_vm_ready(&uds_path, 30, Some(state), Some(id))
-        .await
-        .map_err(|error| format!("container guest did not become ready: {error}"))?;
-    debug!(
-        vm_id = id,
-        stage = "guest_ready_wait",
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "container startup stage"
-    );
-    if attach {
-        // A `container` stream starts it; the launch record is written then.
-        state
-            .containers
-            .advance(id, generation, |status| status.state = ContainerState::Staged);
-        return Ok(());
-    }
-    if !state
-        .containers
-        .advance(id, generation, |status| status.state = ContainerState::Starting)
-    {
-        return Ok(());
-    }
-    let uds_path = running_uds_path(state, id).map_err(AppError::into_message)?;
-    let started = std::time::Instant::now();
-    let reply = send_ipc_command(
-        state,
-        &uds_path,
-        ServiceToProcess::Exec {
-            id: state.next_job_id(),
-            command: capsem_core::container::detached_launch_command(),
-            target: capsem_proto::ipc::ExecTarget::Vm,
-        },
-        Some(30),
-    )
-    .await?;
-    match reply {
-        ProcessToService::ExecResult { exit_code: 0, .. } => record_launched(state, id)?,
-        ProcessToService::ExecResult { exit_code, .. } => return Err(format!("container launcher exited {exit_code}")),
-        other => return Err(format!("unexpected launch reply: {other:?}")),
-    }
-    debug!(
-        vm_id = id,
-        stage = "launcher_dispatch",
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "container startup stage"
-    );
-    let started = std::time::Instant::now();
-    grant_surface(state, id, generation).await;
-    debug!(
-        vm_id = id,
-        stage = "workload_ready",
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "container startup stage"
-    );
-    Ok(())
-}
-
 /// How long a launched GUI workload may take to report itself running before
 /// its surface is given up on. Unpacking a large desktop image dominates.
 const SURFACE_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
@@ -541,7 +341,17 @@ pub(crate) async fn grant_surface(state: &Arc<ServiceState>, id: &str, generatio
     if surface.exposure_id.is_some() {
         return;
     }
-    let options = capsem_foundation::poll::PollOpts::new("container-surface-running", SURFACE_READY_TIMEOUT);
+    let preparation = match crate::environment_launch::preparation_timeout(state, id).await {
+        Ok(timeout) => timeout,
+        Err(error) => {
+            warn!(vm_id = id, %error, "container preparation owner unavailable");
+            return;
+        }
+    };
+    let options = capsem_foundation::poll::PollOpts::new(
+        "container-surface-running",
+        SURFACE_READY_TIMEOUT.saturating_add(preparation),
+    );
     let observed = tokio::select! {
         observed = wait_observed(state, id, options) => observed,
         () = lease.cancelled() => return,
@@ -588,7 +398,7 @@ pub(crate) async fn grant_surface(state: &Arc<ServiceState>, id: &str, generatio
     if !recorded {
         // The admission RPC can outlive this workload generation. Its new
         // exposure belongs to this attempt and must not escape retirement.
-        let revoked = crate::router_runtime::exposures::handle_delete_exposure(
+        let revoked = crate::router_runtime::exposures::revoke_exposure(
             State(Arc::clone(state)),
             Path((id.to_owned(), exposure.id.clone())),
         )
@@ -681,27 +491,55 @@ fn read_launch_record(session_dir: &std::path::Path) -> Option<LaunchRecord> {
 /// live record, which stays `starting` for a detached workload. The shared
 /// poll primitive provides the deadline and backoff; callers never retry the
 /// mutation that created the VM.
-pub(crate) async fn wait_for_create(
+pub(crate) async fn wait_for_create(state: &Arc<ServiceState>, id: &str) -> Result<ContainerStatusResponse, AppError> {
+    let preparation = crate::environment_launch::preparation_timeout(state, id)
+        .await
+        .map_err(|error| AppError::new(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    wait_for_create_budget(state, id, preparation).await
+}
+
+async fn wait_for_create_budget(
     state: &Arc<ServiceState>,
     id: &str,
-) -> Result<ContainerStatusResponse, capsem_proto::poll::TimedOut> {
+    preparation: std::time::Duration,
+) -> Result<ContainerStatusResponse, AppError> {
     wait_observed(
         state,
         id,
         capsem_foundation::poll::PollOpts {
             label: "container-create-ready",
-            ..vm_ready_poll_opts(CREATE_READY_TIMEOUT.as_secs())
+            ..vm_ready_poll_opts(CREATE_READY_TIMEOUT.saturating_add(preparation).as_secs())
         },
     )
     .await
+    .map_err(|timed_out| AppError::create_timeout(id, timed_out.attempts))
 }
 
 /// Create, resume and carried-image clones share the same workload barrier.
 /// A timeout leaves setup with its service owner; terminal failures are errors.
 pub(crate) async fn require_ready(state: &Arc<ServiceState>, id: &str) -> Result<(), AppError> {
-    let status = wait_for_create(state, id)
-        .await
-        .map_err(|t| AppError::create_timeout(id, t.attempts))?;
+    let status = wait_for_create(state, id).await?;
+    ready_outcome(id, status)
+}
+
+/// The producer captured this owner and its verified budget before releasing
+/// native exclusion. Never reselect a replacement owner or its startup timing.
+pub(crate) async fn require_owner_ready(
+    state: &Arc<ServiceState>,
+    owner: &owner_connection::OwnerConnection,
+    preparation: std::time::Duration,
+) -> Result<(), AppError> {
+    let ended = || AppError::new(StatusCode::CONFLICT, "original workload readiness owner ended".into());
+    owner.validate(state, false).map_err(|_| ended())?;
+    let status = tokio::select! {
+        result = wait_for_create_budget(state, owner.id(), preparation) => result?,
+        () = owner.revoked() => return Err(ended()),
+    };
+    owner.validate(state, false).map_err(|_| ended())?;
+    ready_outcome(owner.id(), status)
+}
+
+fn ready_outcome(id: &str, status: ContainerStatusResponse) -> Result<(), AppError> {
     match status.state {
         ContainerState::Running | ContainerState::Staged => Ok(()),
         ContainerState::Exited | ContainerState::Failed => Err(AppError::new(
@@ -715,7 +553,7 @@ pub(crate) async fn require_ready(state: &Arc<ServiceState>, id: &str) -> Result
                     .unwrap_or_else(|| "no failure detail".into()))
             ),
         )),
-        ContainerState::Pulling | ContainerState::Staging | ContainerState::Starting => {
+        ContainerState::Pulling | ContainerState::Staging | ContainerState::Starting | ContainerState::Preparing => {
             unreachable!("container readiness returned a pending state")
         }
     }
@@ -735,7 +573,7 @@ async fn wait_observed(
         };
         (!matches!(
             status.state,
-            ContainerState::Pulling | ContainerState::Staging | ContainerState::Starting
+            ContainerState::Pulling | ContainerState::Staging | ContainerState::Starting | ContainerState::Preparing
         ))
         .then_some(status)
     })
@@ -799,20 +637,68 @@ fn observe(
     let Some(mut status) = live.or_else(|| read_launch_record(&session_dir).map(LaunchRecord::starting)) else {
         return Ok(None);
     };
-    if matches!(status.state, ContainerState::Starting | ContainerState::Running) {
+    if matches!(
+        status.state,
+        ContainerState::Starting | ContainerState::Preparing | ContainerState::Running
+    ) {
         if let Some(exited) = exited_marker(state, id) {
             status.state = ContainerState::Exited;
             status.exit_code = exited.code;
-        } else if status.state == ContainerState::Starting {
+        } else if matches!(status.state, ContainerState::Starting | ContainerState::Preparing) {
             if staged_marker(state, id, capsem_core::container::STAGE_RUNNING) {
                 status.state = ContainerState::Running;
             } else if staged_marker(state, id, capsem_core::container::STAGE_FAILED) {
                 status.state = ContainerState::Failed;
-                status.error = Some("the workload did not start; `capsem logs` shows why".into());
+                status.error = Some(
+                    failed_marker(state, id)
+                        .unwrap_or_else(|| "the workload did not start; `capsem logs` shows why".into()),
+                );
+            } else if staged_marker(state, id, capsem_core::container::STAGE_PREPARING) {
+                status.state = ContainerState::Preparing;
             }
         }
     }
     Ok(Some(status))
+}
+
+/// Read only a bounded regular marker. Generic legacy markers retain their
+/// existing message. Guest-written diagnostics must also be safe at this boundary.
+fn failed_marker(state: &ServiceState, id: &str) -> Option<String> {
+    use std::io::Read as _;
+    let path = format!(
+        "{}/{}",
+        capsem_core::container::STAGE,
+        capsem_core::container::STAGE_FAILED
+    );
+    let (parent, name) = resolve_workspace_target(state, id, &path, false).ok()?;
+    let file = parent.open_file(&name, ContainedOpenOptions::read_only()).ok()?;
+    if file.metadata().ok()?.len() > 64 * 1024 {
+        return None;
+    }
+    let mut message = String::new();
+    file.take(64 * 1024).read_to_string(&mut message).ok()?;
+    if message
+        .chars()
+        .any(|character| character.is_control() && !matches!(character, '\n' | '\t'))
+    {
+        return None;
+    }
+    message.starts_with("startup ").then_some(message)
+}
+
+/// Settle attachment once with bounded preparation diagnostics, off the async
+/// worker. Observations of an exited container gain no new filesystem reads.
+pub(crate) async fn finish_attach(state: &Arc<ServiceState>, id: &str, generation: u64, outcome: Result<i32, String>) {
+    let (outcome, failure) = if outcome.is_ok() {
+        let observed = id.to_owned();
+        match state.off_worker(move |state| failed_marker(&state, &observed)).await {
+            Ok(failure) => (outcome, failure),
+            Err(error) => (Err(error.into_message()), None),
+        }
+    } else {
+        (outcome, None)
+    };
+    state.containers.finish_attach(id, generation, outcome, failure);
 }
 
 /// A workload that ran and ended, as its stage records it.
@@ -900,8 +786,8 @@ async fn share_image(
     .map_err(|e| format!("share image: {e:#}"))
 }
 
-/// Write one staged control file into the VM's workspace through the same
-/// contained, no-follow writer and import ledger a file upload uses.
+/// Audit the control import, then publish it on the host-only read-only share.
+/// The workspace receives markers only; it never supplies executable controls.
 async fn stage_file(
     state: &Arc<ServiceState>,
     id: &str,
@@ -913,16 +799,7 @@ async fn stage_file(
         .work_lease(id, generation)
         .ok_or("container stage cancelled")?;
     let path = format!("{}/{}", capsem_core::container::STAGE, file.name);
-    let target_id = id.to_owned();
-    let target_path = path.clone();
-    let (parent, name, lease) = state
-        .off_worker(move |state| {
-            let (parent, name) = resolve_workspace_target(&state, &target_id, &target_path, true)?;
-            Ok::<_, AppError>((parent, name, lease))
-        })
-        .await
-        .map_err(AppError::into_message)?
-        .map_err(AppError::into_message)?;
+    let session_dir = resolve_session_dir(state, id).map_err(AppError::into_message)?;
     let preview = file_security_preview_bytes(&file.bytes);
     let size = file.bytes.len() as u64;
     let uds_path = running_uds_path(state, id).map_err(AppError::into_message)?;
@@ -933,13 +810,16 @@ async fn stage_file(
     {
         return Err(format!("file import policy rewrote staged image file {}", file.name));
     }
+    if !state.containers.advance(id, generation, |_| {}) {
+        return Err("container stage was cancelled".into());
+    }
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let _lease = lease;
-        use std::io::Write;
-        parent
-            .open_file(&name, ContainedOpenOptions::write_create_truncate(0o644))
-            .and_then(|mut output| output.write_all(&file.bytes))
-            .map_err(|e| format!("write staged {}: {e}", file.name))
+        capsem_core::session::open_workspace(&session_dir)
+            .and_then(|workspace| workspace.descend_or_create(capsem_core::container::STAGE.as_ref(), 0o700))
+            .map_err(|error| format!("prepare workload runtime markers: {error}"))?;
+        capsem_core::session::publish_launch_control(&session_dir, &file.name, &file.bytes)
+            .map_err(|e| format!("write trusted launch control {}: {e:#}", file.name))
     })
     .await
     .map_err(|e| format!("stage task: {e}"))?

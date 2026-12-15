@@ -45,6 +45,7 @@ async fn real_ipc_disconnect_cancels_its_original_pending_mcp_request() {
         id: 1,
         namespaced_name: "fixture__echo".into(),
         arguments_json: "{}".into(),
+        caller: None,
     })
     .await
     .unwrap();

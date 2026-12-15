@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from capsem_builder.gate.config import for_root
 from helpers.bounded import bounded
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -35,8 +36,9 @@ def host_arch():
 @pytest.fixture(scope="session")
 def built_binaries():
     """Build all daemon crates once for the session."""
+    timeout = for_root(PROJECT_ROOT).signing.build_timeout_seconds
     result = subprocess.run(
-        bounded(["cargo", "build"] + [arg for c in DAEMON_CRATES for arg in ["-p", c]], 300),
+        bounded(["cargo", "build"] + [arg for c in DAEMON_CRATES for arg in ["-p", c]], timeout),
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,

@@ -8,7 +8,11 @@ use capsem_proto::ledger::{
 use capsem_proto::ledger_counters::LedgerCounters;
 use serde::{Deserialize, Serialize};
 
+use crate::events::environment::purge::{EnvironmentVariablePurgeExecution, EnvironmentVariablePurgeRecord};
 use crate::{BodyDirection, RetainOutcome, WriteOp};
+
+mod environment;
+pub use environment::{LedgerEnvironmentQuery, LedgerEnvironmentReply};
 
 /// Every large result streams in independently bounded pieces.
 pub const MAX_LEDGER_STREAM_CHUNK_BYTES: usize = 256 * 1024;
@@ -19,7 +23,7 @@ const MAX_LEDGER_COLUMN_BYTES: usize = 128;
 const MAX_LEDGER_CELL_BYTES: usize = 1024 * 1024;
 const MAX_LEDGER_RESULT_SETS: usize = 16;
 const MAX_EVENT_ID_BYTES: usize = 12;
-const MAX_TIMESTAMP_BYTES: usize = 64;
+pub(crate) const MAX_TIMESTAMP_BYTES: usize = 64;
 const SNAPSHOT_ID_BYTES: usize = 16;
 
 pub type LedgerResponse = capsem_proto::ledger::LedgerResponse<LedgerReply>;
@@ -54,12 +58,18 @@ pub enum LedgerCommand {
     Query {
         query: LedgerQuery,
     },
+    EnvironmentRead {
+        query: LedgerEnvironmentQuery,
+    },
     ReadBodies {
         event_id: String,
     },
     Counters,
     Retain {
         cutoff: String,
+    },
+    PurgeVariableHistory {
+        execution: EnvironmentVariablePurgeExecution,
     },
     /// Stream a WARC as bounded `WarcChunk` replies followed by `WarcComplete`.
     ExportWarc,
@@ -75,8 +85,10 @@ impl LedgerOperation for LedgerCommand {
         match self {
             Self::Admit { .. } | Self::AdmitBatch { .. } => LedgerCapability::Admit,
             Self::Flush => LedgerCapability::Flush,
-            Self::Query { .. } | Self::ReadBodies { .. } | Self::Counters => LedgerCapability::Read,
-            Self::Retain { .. } => LedgerCapability::Retain,
+            Self::Query { .. } | Self::EnvironmentRead { .. } | Self::ReadBodies { .. } | Self::Counters => {
+                LedgerCapability::Read
+            }
+            Self::Retain { .. } | Self::PurgeVariableHistory { .. } => LedgerCapability::Retain,
             Self::ExportWarc => LedgerCapability::Export,
             Self::Snapshot { .. } => LedgerCapability::Snapshot,
             Self::Shutdown => LedgerCapability::Shutdown,
@@ -90,7 +102,11 @@ impl LedgerOperation for LedgerCommand {
                     return Err(LedgerProtocolError::InvalidOperation);
                 }
             }
+            Self::PurgeVariableHistory { execution } => execution
+                .validate()
+                .map_err(|_| LedgerProtocolError::InvalidOperation)?,
             Self::Query { query } => query.validate()?,
+            Self::EnvironmentRead { query } => query.validate()?,
             Self::ReadBodies { event_id } if !valid_event_id(event_id) => {
                 return Err(LedgerProtocolError::InvalidOperation)
             }
@@ -278,6 +294,9 @@ pub enum LedgerReply {
     Query {
         sets: Vec<LedgerRows>,
     },
+    EnvironmentRead {
+        reply: Box<LedgerEnvironmentReply>,
+    },
     Counters {
         counters: Box<LedgerCounters>,
         read_cache_epoch: u64,
@@ -295,6 +314,9 @@ pub enum LedgerReply {
     BodiesComplete,
     Retained {
         outcome: RetainOutcome,
+    },
+    VariableHistoryPurged {
+        record: Box<EnvironmentVariablePurgeRecord>,
     },
     WarcChunk {
         offset: u64,
@@ -323,6 +345,8 @@ impl LedgerReply {
                     && first_admission_id.checked_add(u64::from(*accepted) - 1) == Some(*through_admission_id)
             }
             Self::Durable { .. } | Self::Counters { .. } | Self::BodiesComplete | Self::Retained { .. } => true,
+            Self::VariableHistoryPurged { record } => record.validate().is_ok(),
+            Self::EnvironmentRead { reply } => reply.validate().is_ok(),
             Self::Query { sets } => {
                 sets.len() <= MAX_LEDGER_RESULT_SETS && sets.iter().all(|rows| rows.validate().is_ok())
             }

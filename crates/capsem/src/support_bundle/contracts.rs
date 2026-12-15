@@ -54,9 +54,9 @@ pub(super) fn runtime_boundary_debug_contract() -> serde_json::Value {
             "/plugins/list",
             "/plugins/{plugin_id}/info",
             "/plugins/credential_broker/credentials/info",
-            "/mcp/info",
-            "/mcp/default/info",
-            "/mcp/servers/list"
+            "/mcps/list",
+            "/vms/{id}/mcps",
+            "/vms/{id}/mcps/{server_id}/tools"
         ],
     })
 }

@@ -39,9 +39,14 @@ def main() -> int:
         default=os.environ.get("RELEASE_CHANNEL_PROJECT", "release"),
         help="Cloudflare Pages project name.",
     )
-    parser.add_argument(
+    branches = parser.add_mutually_exclusive_group()
+    branches.add_argument(
         "--production-branch",
         help="Branch Cloudflare must declare as production for this deployment.",
+    )
+    branches.add_argument(
+        "--preview-branch",
+        help="Branch that must be distinct from Cloudflare's production branch.",
     )
     args = parser.parse_args()
 
@@ -53,7 +58,9 @@ def main() -> int:
         return 1
 
     response = fetch_cloudflare_project(args.account_id, args.api_token, args.project)
-    ok, detail = validate_project_response(response, args.project, args.production_branch)
+    ok, detail = validate_project_response(
+        response, args.project, args.production_branch, preview_branch=args.preview_branch
+    )
     if ok:
         print(detail)
         return 0
@@ -97,6 +104,8 @@ def validate_project_response(
     response: CloudflareResponse,
     expected_project: str,
     expected_production_branch: str | None = None,
+    *,
+    preview_branch: str | None = None,
 ) -> tuple[bool, str]:
     payload = response.payload
     visible = (
@@ -111,6 +120,16 @@ def validate_project_response(
         result = payload["result"]
         assert isinstance(result, dict)
         production_branch = result.get("production_branch")
+        if preview_branch is not None and (
+            not isinstance(production_branch, str)
+            or not production_branch.strip()
+            or preview_branch == production_branch
+        ):
+            return (
+                False,
+                f"Cloudflare Pages project {expected_project} cannot verify {preview_branch!r} "
+                f"as a preview branch with production branch {production_branch!r}.",
+            )
         if (
             expected_production_branch is not None
             and production_branch != expected_production_branch

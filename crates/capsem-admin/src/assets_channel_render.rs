@@ -1227,53 +1227,6 @@ pub(super) fn package_sbom_file_name(package_id: &str) -> String {
     format!("{package_id}-sbom.spdx.json")
 }
 
-pub(super) fn validate_host_spdx_sbom_bytes(bytes: &[u8], path: &Path) -> Result<()> {
-    let document: serde_json::Value =
-        serde_json::from_slice(bytes).with_context(|| format!("parse host SPDX SBOM {}", path.display()))?;
-    let spdx_version = document
-        .get("spdxVersion")
-        .and_then(|value| value.as_str())
-        .ok_or_else(|| anyhow!("{} spdxVersion missing", path.display()))?;
-    if spdx_version != "SPDX-2.3" {
-        return Err(anyhow!(
-            "{} spdxVersion mismatch: expected SPDX-2.3, got {spdx_version}",
-            path.display()
-        ));
-    }
-    if let Some(files) = document.get("files") {
-        let files = files
-            .as_array()
-            .ok_or_else(|| anyhow!("{} SPDX files must be an array", path.display()))?;
-        for file in files {
-            let spdx_id = file
-                .get("SPDXID")
-                .and_then(|value| value.as_str())
-                .unwrap_or("<unknown>");
-            let checksums = file
-                .get("checksums")
-                .and_then(|value| value.as_array())
-                .ok_or_else(|| anyhow!("{} SPDX file {spdx_id} missing checksums with SHA256", path.display()))?;
-            let has_sha256 = checksums.iter().any(|checksum| {
-                checksum
-                    .get("algorithm")
-                    .and_then(|value| value.as_str())
-                    .is_some_and(|algorithm| algorithm.eq_ignore_ascii_case("SHA256"))
-                    && checksum
-                        .get("checksumValue")
-                        .and_then(|value| value.as_str())
-                        .is_some_and(|value| value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit()))
-            });
-            if !has_sha256 {
-                return Err(anyhow!(
-                    "{} SPDX file {spdx_id} missing SHA256 checksum",
-                    path.display()
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn validate_vm_cyclonedx_obom_bytes(bytes: &[u8], path: &Path) -> Result<()> {
     let document: serde_json::Value =
         serde_json::from_slice(bytes).with_context(|| format!("parse VM CycloneDX OBOM {}", path.display()))?;

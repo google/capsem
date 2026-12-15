@@ -1,7 +1,7 @@
 import { getContainerStatus } from '../api';
 import { defaultSessionView, type SurfaceProfile } from '../models/surface';
 
-export type TabView = 'new-tab' | 'overview' | 'terminal' | 'ui' | 'stats' | 'files' | 'logs' | 'settings' | 'about';
+export type TabView = 'new-tab' | 'overview' | 'terminal' | 'ui' | 'stats' | 'files' | 'mcps' | 'logs' | 'settings' | 'about';
 
 export interface Tab {
   id: string;

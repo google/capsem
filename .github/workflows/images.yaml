@@ -256,6 +256,9 @@ jobs:
           for workspace in web/app sdk/typescript mcp/typescript build_system/release_site; do
             pnpm --dir "$workspace" install --frozen-lockfile
           done
+      - name: Install browser for graphical image qualification
+        if: steps.published.outputs.build == 'true' && (matrix.image == 'antigravity-desktop' || matrix.image == 'claude-desktop')
+        run: uv run --project build_system --frozen --group docs python -m playwright install --with-deps chromium
       - name: Build the image
         if: steps.published.outputs.build == 'true'
         run: |
@@ -324,10 +327,17 @@ jobs:
           INVENTORY: ${{ steps.attach.outputs.inventory }}
         run: |
           mkdir -p records
+          version=""
+          if [ "$BUILT" = true ]; then
+            version="$(docker image inspect --format '{{json .Config.Labels}}' capsem-image:local \
+              | jq -r '.["org.capsem.software.version"] // empty')"
+          fi
           jq -n --arg image "$IMAGE" --arg arch "$ARCH" --arg key "$KEY" --argjson built "$BUILT" \
             --arg digest "$DIGEST" --arg obom "$OBOM" --arg erofs "$EROFS" --arg inventory "$INVENTORY" \
+            --arg version "$version" \
             '{kind: "platform", image: $image, arch: $arch, key: $key, built: $built}
-             + (if $built then {digest: $digest, obom: $obom, erofs: $erofs, inventory: $inventory} else {} end)' \
+             + (if $built then {digest: $digest, obom: $obom, erofs: $erofs, inventory: $inventory} else {} end)
+             + (if $version != "" then {version: $version} else {} end)' \
             > "records/$IMAGE-$ARCH.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -419,20 +429,7 @@ jobs:
         id: merge
         env:
           CATALOG_ONLY: ${{ inputs.catalog_only || false }}
-        run: |
-          mkdir -p records
-          previous=()
-          exists="$(sh images/ci/published.sh "$REGISTRY/catalog:$CHANNEL")"
-          if [ "$exists" = true ]; then
-            oras pull --output previous "$REGISTRY/catalog:$CHANNEL"
-            previous=(--previous previous/catalog.json)
-          elif [ "$CATALOG_ONLY" = true ]; then
-            echo "metadata refresh requires an existing catalog" >&2
-            exit 1
-          fi
-          changed="$(uv run --project build_system --frozen python images/ci/catalog.py --channel "$CHANNEL" \
-            --registry "$REGISTRY" --records records "${previous[@]}" --out catalog/catalog.json)"
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+        run: bash images/ci/merge-catalog.sh
       - name: Verify GHCR and catalog coverage
         env:
           GH_TOKEN: ${{ github.token }}
@@ -448,5 +445,6 @@ jobs:
             exit 1
           fi
           oras push --artifact-type application/vnd.capsem.catalog.v1+json \
+            --config image-versions.json:application/vnd.capsem.image-versions.v1+json \
             "$immutable" catalog.json:application/vnd.capsem.catalog.v1+json
           oras tag "$immutable" "$CHANNEL"

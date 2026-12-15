@@ -50,6 +50,78 @@ pub(super) fn reader_loop(
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
         match request {
+            ReadRequest::CatalogRevocation { key, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    catalog_revocations::execute(&reader, &key).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
+            ReadRequest::EnvironmentVariablePurges { query, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    environment::purges::execute(&reader, &query).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
+            ReadRequest::EnvironmentApplications { query, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    environment::applications::execute(&reader, &query).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
+            ReadRequest::EnvironmentReferences { query, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    environment::references::execute(&reader, &query).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
+            ReadRequest::EnvironmentRequests { query, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    environment::requests::execute(&reader, &query).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
+            ReadRequest::EnvironmentRequestSnapshot { query, mode, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    environment::requests::capture(&reader, &path, &query, mode, &codecs).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
+            ReadRequest::EnvironmentSnapshot { query, mode, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    environment::snapshot::capture(&reader, &path, &query, mode, &codecs).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
+            ReadRequest::EnvironmentRevisions { query, reply } => {
+                let result = observe_change(&reader).and_then(|observed| {
+                    environment::execute(&reader, &query).map(|value| Observed {
+                        changed: commit(&reader, observed),
+                        value,
+                    })
+                });
+                let _ = reply.send(result);
+            }
             ReadRequest::Ready { reply } => {
                 let started = Instant::now();
                 let result =
@@ -172,18 +244,18 @@ pub(super) fn reader_loop(
                 reply,
             } => {
                 let result = observe_change(&reader).and_then(|observed| {
-                    super::bodies::capture_body_rows(reader.connection(), &path, queries, requested_ids, &codecs).map(
-                        |value| Observed {
+                    super::bodies::capture_body_rows(&reader, &path, queries, requested_ids, &codecs).map(|value| {
+                        Observed {
                             changed: commit(&reader, observed),
                             value,
-                        },
-                    )
+                        }
+                    })
                 });
                 let _ = reply.send(result);
             }
             ReadRequest::CaptureWarc { reply } => {
                 let result = observe_change(&reader).and_then(|observed| {
-                    super::warc_export::capture_warc(reader.connection(), &path, &codecs).map(|value| Observed {
+                    super::warc_export::capture_warc(&reader, &path, &codecs).map(|value| Observed {
                         changed: commit(&reader, observed),
                         value,
                     })

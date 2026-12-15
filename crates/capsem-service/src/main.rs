@@ -4,14 +4,12 @@ use axum::{
     body::Bytes,
     extract::{Path, Query, State},
     response::IntoResponse,
-    routing::{delete, get, patch, post, put},
+    routing::get,
     Json, Router,
 };
+use caller_auth::routing::{delete, patch, post, put};
 use capsem_cache::{BoundedCache, GenerationCache, IdentityCache, KeyedIdentityCache};
-use capsem_core::{
-    mcp::ToolCacheEntry,
-    net::policy_config::{DetectionLevel, SecurityPluginConfig, SecurityPluginMode, SecurityRuleAction, SettingsFile},
-};
+use capsem_core::net::policy_config::{DetectionLevel, SecurityPluginConfig, SecurityPluginMode};
 use capsem_foundation::ipc_channel::{channel_from_std, Receiver, Sender};
 use capsem_foundation::unix::process::ensure_open_file_limit;
 use capsem_proto::ipc::{FileBoundaryAction, ProcessToService, ServiceToProcess};
@@ -30,10 +28,13 @@ mod active_policy;
 mod approval_routes;
 mod approval_runtime;
 use active_policy::push_policy_to_running_instances;
+mod agent_access;
 mod asset_background;
 mod asset_routes;
 mod blocking;
+mod caller_auth;
 mod container_setup;
+mod gateway_channel;
 mod gateway_grant;
 mod guest_lifecycle;
 mod host_ledger;
@@ -49,7 +50,10 @@ mod policy_mutation;
 use policy_mutation::{apply_policy_mutation, MutationRoute, PolicyMutation};
 mod connection_routes;
 mod credential_routes;
+mod environment_launch;
+mod environment_routes;
 mod ledger_worker;
+mod lifecycle_readiness;
 mod mcp_routes;
 mod plugin_routes;
 mod private_routes;
@@ -217,6 +221,7 @@ const ACTIVE_POLICY_DIR: &str = "vm";
 const ACTIVE_POLICY_FILE: &str = "active_policy.toml";
 
 pub struct ServiceState {
+    caller_authority: Arc<caller_auth::Authority>,
     managed: managed_routes::Runtime,
     connections: connection_routes::Runtime,
     approvals: approval_runtime::Runtime,
@@ -241,6 +246,8 @@ pub struct ServiceState {
     /// v2 manifest (None in dev mode where assets use logical names)
     manifest: RwLock<Option<Arc<capsem_assets::asset_manager::ManifestV2>>>,
     current_version: String,
+    /// Last verified and effective catalog status for the operator overview.
+    catalog_status: environment_routes::CatalogStatusCache,
     /// In-memory asset reconciliation progress. Service startup and explicit
     /// /assets/ensure share this single rail with status so status can
     /// explain both.
@@ -250,7 +257,6 @@ pub struct ServiceState {
     /// Route-owned MCP tool cache loaded once at service startup and refreshed
     /// by explicit MCP discovery routes. Hot MCP list routes must not read the
     /// tool cache JSON from disk.
-    mcp_tool_cache: Mutex<Vec<ToolCacheEntry>>,
     /// Effective plugin settings loaded on the first plugin route read and
     /// invalidated by every service-owned policy edit or explicit reload.
     /// Hot plugin list polls must not parse settings and corp TOML per request.
@@ -259,6 +265,8 @@ pub struct ServiceState {
     /// events and policy mutations. Routes call `write`; they must never open
     /// SQLite directly or hold a side `DbWriter`.
     host_ledger: Arc<capsem_logger::DbHandle>,
+    /// Owns current environment publication and recovery using the host ledger.
+    environments: Arc<capsem_service::environment_revisions::EnvironmentRevisions>,
     /// The `/stats` fold of the host ledger, see `host_ledger.rs`.
     host_stats: Mutex<host_ledger::HostStats>,
     /// Last wall-clock millisecond when preserved boot logs were scanned for
@@ -336,6 +344,7 @@ struct AssetReconcileState {
 }
 
 pub struct ProvisionOptions<'a> {
+    pub environment: Option<capsem_logger::events::EnvironmentRevisionParent>,
     pub id: &'a str,
     pub name: &'a str,
     pub ram_mb: u64,
@@ -352,6 +361,9 @@ pub struct ProvisionOptions<'a> {
 /// The persistent session a new one is cloned from (`--from`).
 pub struct CloneFrom {
     pub source: String,
+    pub expected: Option<capsem_api::VmLifecycleSelection>,
+    /// Service-owned cancellation inputs for a managed producer waiting on selection.
+    pub cancel: Option<[tokio_util::sync::CancellationToken; 2]>,
     /// The new session names its own image: the source's staged image is
     /// not launched, while its workspace and image volumes carry over.
     pub replace_image: bool,
@@ -362,6 +374,8 @@ impl CloneFrom {
     pub fn keeping_image(source: impl Into<String>) -> Self {
         Self {
             source: source.into(),
+            expected: None,
+            cancel: None,
             replace_image: false,
         }
     }

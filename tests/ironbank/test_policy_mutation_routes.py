@@ -1,7 +1,7 @@
 """Ironbank policy mutation route contract.
 
 These tests use only the public service routes, the user's settings.toml and
-the host mutation ledger. The contract: plugin and MCP permission controls
+the host mutation ledger. The contract: plugin and default MCP permission controls
 edit settings.toml, a value the corp config sets is refused, and every applied
 edit is recorded exactly in `policy_mutation_events`.
 """
@@ -66,7 +66,7 @@ def _mutation_rows(service: ServiceInstance) -> list[dict[str, Any]]:
 
 def _assert_applied(row: dict[str, Any], *, category: str, target_kind: str, target_key: str,
                     operation: str, rule_id: str | None) -> None:
-    assert row["actor"] == "service-api"
+    assert row["actor"] == "operator"
     assert row["category"] == category
     assert row["target_kind"] == target_kind
     assert row["target_key"] == target_key
@@ -96,26 +96,8 @@ def test_policy_mutation_routes_edit_settings_and_record_the_ledger(monkeypatch:
         service.start()
         client = service.client()
 
-        mcp_default = client.patch("/mcp/default/edit", {"action": "ask"}, timeout=30)
-        assert set(mcp_default) == {"action", "mutation"}
-        assert mcp_default["action"] == "ask"
-        assert mcp_default["mutation"]["target_kind"] == "mcp_default"
-        assert client.get("/mcp/default/info") == {
-            "action": "ask",
-            "source": "settings",
-            "rule_id": "default.mcp",
-        }
-        assert _settings(service)["default"]["mcp"]["action"] == "ask"
-
-        mcp_tool = client.patch("/mcp/servers/local/tools/probe/edit", {"action": "block"}, timeout=30)
-        assert mcp_tool["server_id"] == "local"
-        assert mcp_tool["tool_id"] == "probe"
-        assert mcp_tool["action"] == "block"
-        tool_rule_id = mcp_tool["mutation"]["rule_id"]
-        assert tool_rule_id.startswith("profiles.rules.")
-        tool_rule = _settings(service)["profiles"]["rules"][tool_rule_id.removeprefix("profiles.rules.")]
-        assert tool_rule["action"] == "block"
-        assert tool_rule["match"] == 'mcp.server.name == "local" && mcp.tool_call.name == "probe"'
+        blocked = client.patch("/plugins/dummy_pre_eicar/edit", {"mode": "block"}, timeout=30)
+        assert blocked["id"] == "dummy_pre_eicar" and blocked["config"]["mode"] == "block"
 
         plugin = client.patch(
             "/plugins/dummy_pre_eicar/edit",
@@ -141,10 +123,6 @@ def test_policy_mutation_routes_edit_settings_and_record_the_ledger(monkeypatch:
         assert status == 422
         assert "unknown field" in rejected
 
-        status, unconfigured = _status(
-            client, "PATCH", "/mcp/servers/not-configured/tools/probe/edit", {"action": "block"}
-        )
-        assert status == 400, (status, unconfigured)
         assert (service.home_dir / "settings.toml").read_bytes() == before_refusals
 
         settings_hash = f"blake3:{blake3.blake3(before_refusals).hexdigest()}"
@@ -157,21 +135,17 @@ def test_policy_mutation_routes_edit_settings_and_record_the_ledger(monkeypatch:
             (row["category"], row["target_kind"], row["target_key"], row["operation"])
             for row in rows
         ] == [
-            ("mcp", "mcp_default", "default.mcp", "permission"),
-            ("mcp", "mcp_tool", "local/probe", "permission"),
+            ("plugin", "plugin", "dummy_pre_eicar", "edit"),
             ("plugin", "plugin", "dummy_pre_eicar", "edit"),
         ]
-        _assert_applied(rows[0], category="mcp", target_kind="mcp_default", target_key="default.mcp",
-                        operation="permission", rule_id="default.mcp")
-        _assert_applied(rows[1], category="mcp", target_kind="mcp_tool", target_key="local/probe",
-                        operation="permission", rule_id=tool_rule_id)
-        _assert_applied(rows[2], category="plugin", target_kind="plugin", target_key="dummy_pre_eicar",
+        _assert_applied(rows[0], category="plugin", target_kind="plugin", target_key="dummy_pre_eicar",
+                        operation="edit", rule_id=None)
+        _assert_applied(rows[1], category="plugin", target_kind="plugin", target_key="dummy_pre_eicar",
                         operation="edit", rule_id=None)
         # Each edit starts from the file the previous one wrote.
         assert rows[1]["old_hash"] == rows[0]["new_hash"]
-        assert rows[2]["old_hash"] == rows[1]["new_hash"]
-        assert rows[2]["new_hash"] == settings_hash
-        assert rows[2]["new_size"] == len(before_refusals)
+        assert rows[1]["new_hash"] == settings_hash
+        assert rows[1]["new_size"] == len(before_refusals)
     finally:
         service.stop()
 

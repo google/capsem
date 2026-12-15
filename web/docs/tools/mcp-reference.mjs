@@ -12,7 +12,12 @@ const START = '<!-- MCP-TOOLS:START -->';
 const END = '<!-- MCP-TOOLS:END -->';
 
 export async function listHostTools() {
-  const server = createServer({gatewayUrl: 'http://127.0.0.1:1', token: 'documentation-only', timeoutMs: 1000});
+  const server = createServer({
+    gatewayUrl: 'http://127.0.0.1:1',
+    accessId: '00000000-0000-4000-8000-000000000000',
+    capability: '0'.repeat(64),
+    timeoutMs: 1000,
+  });
   const client = new Client({name: 'capsem-reference', version: '1'});
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {

@@ -5,6 +5,7 @@ use super::*;
 
 mod approval_fixture;
 mod content_filters;
+mod credential_scope;
 mod deadlines;
 mod host_normalization;
 mod http_approval_drain;

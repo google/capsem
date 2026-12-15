@@ -141,6 +141,7 @@ async fn image_pull_outlives_the_transport_default_without_weakening_explicit_de
     assert!(matches!(hv.images().list(false).await, Err(Error::Transport(error)) if error.is_timeout()));
     let transport = crate::transport::Transport::new(&server.url, "private-token", Duration::from_secs(30)).unwrap();
     let params = crate::operations::PullImageParams {
+        refresh: None,
         body: crate::models::ImagePullRequest {
             image: "code".into(),
             registry: None,
