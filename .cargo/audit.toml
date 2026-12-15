@@ -18,16 +18,6 @@ ignore = [
   # RELEASE.md 8.2 build-tool exception expires 2026-12-16 (OSV mirror).
   "RUSTSEC-2026-0440",
 
-  # --- glib VariantStrIter unsoundness (RUSTSEC-2024-0429) ---------------
-  # Via webkit2gtk -> wry -> Tauri, and tray-icon/muda, on Linux: all pin
-  # gtk-rs 0.18. We never use VariantStrIter. Leaves when Tauri moves on.
-  "RUSTSEC-2024-0429",
-
-  # --- proc-macro-error unmaintained (RUSTSEC-2024-0370) -----------------
-  # Only glib-macros and gtk3-macros 0.18 depend on it. Review by 2027-01-13.
-  # It runs in the compiler, not in anything we ship.
-  "RUSTSEC-2024-0370",
-
   # chrono is absent from the product, OCI and Linux desktop Cargo graphs.
   # serde_with 3.23/3.24 records its disabled optional chrono feature in all
   # three lockfiles, which lockfile-only scanners cannot distinguish from an

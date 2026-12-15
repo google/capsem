@@ -1,2 +1,2 @@
-sha256 = "bf2942b06c05e6498a6f91b2da23d7e0f420feaa07bca13af085f324673dab18"
-reason = "Align tauri-utils with the desktop plugin at 2.10.3 to replace urlpattern 0.3 and remove five unmaintained unic crates."
+sha256 = "64cf56219571f26e6e12db4d86986d112c9fc983bbd097919604517f6a3334a5"
+reason = "Move the Linux app and tray to GTK 0.19 and glib 0.22 with Tauri 2.13 to eliminate RUSTSEC-2024-0429 and the unmaintained proc-macro-error dependency."

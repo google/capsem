@@ -11,7 +11,7 @@
 
 [package]
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.92"
 name = "tauri-plugin-single-instance"
 version = "2.4.4"
 authors = ["Tauri Programme within The Commons Conservancy"]
