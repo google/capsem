@@ -316,9 +316,19 @@ async fn death_fails_current_and_queued_policy_requests_explicitly() {
 #[tokio::test]
 async fn stalled_shutdown_is_killed_and_reaped_within_the_bound() {
     let worker = fake("stall_shutdown").await.unwrap();
+    // Pause only after the real child is ready. The stalled shutdown must
+    // consume the production deadline, while reaping still uses real I/O.
+    tokio::time::pause();
+    let deadline_start = tokio::time::Instant::now();
     let started = std::time::Instant::now();
     let error = worker.shutdown().await.unwrap_err();
     assert!(format!("{error:#}").contains("bounded shutdown timed out"), "{error:#}");
+    // Tokio rounds the virtual deadline up to the next millisecond.
+    let elapsed = deadline_start.elapsed();
+    assert!(
+        (Duration::from_secs(5)..=Duration::from_millis(5001)).contains(&elapsed),
+        "{elapsed:?}"
+    );
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 

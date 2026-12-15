@@ -32,10 +32,8 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(2);
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg(all(test, not(feature = "native-acceptance")))]
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(2);
-#[cfg(any(not(test), feature = "native-acceptance"))]
+// Reaping a real child includes scheduler and process-exit latency even in tests.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
-#[cfg(all(test, not(feature = "native-acceptance")))]
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(200);
 const COMMAND_QUEUE_CAPACITY: usize = 16;
 
 type ControlSender = DescriptorSender<PROXY_CONTROL_FRAME_SIZE, PROXY_CONTROL_MAX_FDS>;
