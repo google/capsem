@@ -25,6 +25,7 @@ use capsem_core::mcp::builtin_tools;
 use capsem_core::mcp::builtin_tools::BuiltinHttpClient;
 use capsem_core::net::policy_config::SecurityRuleSet;
 use capsem_core::security_engine::SecurityPluginPolicy;
+use capsem_mcp_transport::http_transport::BrokerHttpClient;
 use capsem_mcp_transport::native_worker::PreparedMcpWorker;
 use capsem_proto::mcp_contracts::builtin_ledger::{self, BuiltinLedgerRecord, BUILTIN_LEDGER_META_KEY};
 use capsem_proto::mcp_contracts::JsonRpcResponse;
@@ -273,8 +274,12 @@ async fn run(vm_id: String, trace_id: String) -> Result<()> {
         .await?;
     capsem_guard::watch_parent_or_exit(Some(parent.get()))?;
 
+    serve_builtin(worker.control, worker.http).await
+}
+
+async fn serve_builtin(control: tokio::net::UnixStream, http: BrokerHttpClient) -> Result<()> {
     let handler = BuiltinHandler {
-        http_client: BuiltinHttpClient::brokered(worker.http),
+        http_client: BuiltinHttpClient::brokered(http),
         // Brokered requests use only the coordinator's receipt; local policy
         // collections are unused by this mode and never grant permission.
         security_rules: Arc::new(SecurityRuleSet::new(Vec::new())),
@@ -285,7 +290,7 @@ async fn run(vm_id: String, trace_id: String) -> Result<()> {
     info!(tool_count = tools.list_all().len(), "registered tools");
 
     let router = Router::new(handler).with_tools(tools);
-    let transport = worker.control.into_split();
+    let transport = control.into_split();
 
     router.serve(transport).await?.waiting().await?;
 
