@@ -1,2 +1,2 @@
-sha256 = "51e36ac84b78b769b59be2d49952c72043a7e95abfbfe9f3ccfd22adecab354f"
-reason = "Update serde, serde_core, and serde_derive to 1.0.230 after 1.0.229 was yanked, and serde_json to 1.0.157 to satisfy the dependency audit."
+sha256 = "bf2942b06c05e6498a6f91b2da23d7e0f420feaa07bca13af085f324673dab18"
+reason = "Align tauri-utils with the desktop plugin at 2.10.3 to replace urlpattern 0.3 and remove five unmaintained unic crates."

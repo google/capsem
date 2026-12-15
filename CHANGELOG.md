@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Updated the desktop URL pattern parser to remove five unmaintained Unicode dependencies.
+
 - Added: Operators can register a credential manually or save the result of a VM application login. An agent can request access once per sandbox by binding ID or exact HTTPS origin and request field, then reuse the approved reference.
 
 - Security: The credential broker resolves an approved reference only at its exact HTTPS origin and header or query field. Normal workspace and HTTP activity keeps redacted audit evidence without saving credential material.
