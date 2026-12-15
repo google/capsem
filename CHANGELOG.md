@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Requesting a revoked credential by binding ID now reports that it is unavailable instead of returning its old sandbox review.
+
 - Fixed: Closing a terminal while its font loads now cancels pending terminal setup and redraws.
 
 - Security: Extended the build-only exception for unmaintained proc-macro-error (RUSTSEC-2024-0370) through 2027-01-12. Only the Linux GTK compiler plugins use it.

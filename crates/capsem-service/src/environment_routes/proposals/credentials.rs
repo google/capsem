@@ -67,6 +67,7 @@ async fn request_access_owned(
         .map_err(unavailable)?;
     let (metadata, pending) = select(&state, &owner, input, &approved).await?;
     let binding_id = metadata.id;
+    let active_binding = approved.contains(&binding_id);
     let reference = state
         .off_worker(move |_| CredentialStore::global().http_reference(binding_id, &approved))
         .await?
@@ -83,6 +84,15 @@ async fn request_access_owned(
             },
             credential_ref,
         }));
+    }
+
+    // A live policy can outlast a revoked or memory-only credential.
+    // Its historical approval cannot supply the missing material.
+    if active_binding {
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "credential binding unavailable".into(),
+        ));
     }
 
     let review = match pending {

@@ -339,12 +339,20 @@ async fn delegated_credential_request_reuses_one_review_for_the_bound_sandbox() 
         vec![],
         vec![capsem_api::AgentSessionScope::new(id(4), sibling_generation).unwrap()],
     );
-    let sibling = app.operator_request(send(id(4), &sibling_bearer)).await.unwrap();
+    let sibling = app
+        .clone()
+        .operator_request(send(id(4), &sibling_bearer))
+        .await
+        .unwrap();
     assert_eq!(sibling.status(), StatusCode::OK);
     let body = axum::body::to_bytes(sibling.into_body(), 32 * 1024).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["kind"], "review");
     assert!(body.get("credential_ref").is_none());
+
+    assert!(CredentialStore::global().revoke_http(credential.id).unwrap());
+    let revoked = app.operator_request(send(id(3), &bearer)).await.unwrap();
+    assert_eq!(revoked.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
