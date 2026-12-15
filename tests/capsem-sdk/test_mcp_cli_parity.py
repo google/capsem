@@ -41,6 +41,9 @@ MCP_TO_CLI: dict[str, str | tuple[None, str]] = {
     "capsem_vm_logs": "logs",
     "capsem_status": "status",
     "capsem_history": "history",
+    # CLI `requests` handles environment review. These tools serve sandbox callers.
+    "capsem_list_credentials": (None, "lists authorized binding metadata for a running sandbox"),
+    "capsem_request_credential": (None, "requests or polls sandbox credential access through the gateway"),
     # Saved environment and catalog operations exposed through the gateway.
     "capsem_environment_create": (None, "creates a saved environment through the gateway"),
     "capsem_environment_get": (None, "reads a saved environment or an exact revision"),
