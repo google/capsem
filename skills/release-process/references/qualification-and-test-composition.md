@@ -290,11 +290,12 @@ valid identical-source journal returns immediately. Otherwise unknown and
 high-impact paths remain eligible, while explicitly low-impact paths under the
 ten-commit cadence are refused with their exact `focus-test` owners. The
 exceptional `just test <source-commit> force "<reason>"` records its reason
-before work. After a failed or interrupted attempt, an explicitly approved,
-reasoned retry remains available even if that attempt was forced. Otherwise
-consecutive forced attempts are refused; only a successful normal complete run
-resets the rail. A forced run that passes is complete proof for its
-exact commit like any other; failed and interrupted attempts never are.
+before work. Follow RELEASE.md §8.2 after failure or interruption. Iterate
+with focused tests and batch fixes. Once the relevant fix passes focused
+checks, use the reasoned retry without further approval. Ask before repeating
+the full run without a relevant change. Only a complete passing run qualifies
+the tested tree.
+
 Admission state itself never authorizes publication or reuses a behavioral
 verdict across source identities.
 

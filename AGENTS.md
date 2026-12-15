@@ -317,13 +317,21 @@ the earlier journal does not qualify the changed tree.
 A proof covers the tested commit and any commit with the identical Git tree.
 Fast-forward `main` to the tested commit (or merge only when the merge commit's
 tree equals it); anything else merged in needs its own proof, so do not merge
-anything else into `main` while its proof runs. Low-impact repeats are refused before expensive work and routed
-to focused owners; `just test <source-commit> force "<reason>"` is the audited
-exception. After a failed or interrupted attempt, an explicitly approved,
-reasoned retry remains available even if that attempt was forced. Otherwise
-consecutive forced attempts are refused; only successful normal complete proof
-resets that rail. Direct release commands and `just test` own their timeouts,
-journal, teardown, and network boundary; do not wrap or nest them.
+anything else into `main` while its proof runs.
+
+**Use focused tests while fixing failures.** Reproduce the failure with the
+smallest relevant test or `just focus-test <owner>`. Iterate there, batch
+related fixes, and return to full qualification once the focused checks pass
+and the candidate is ready. Never start a full run after each line edit.
+
+Follow RELEASE.md §8.2 for retries. After a failed or interrupted run, a
+relevant code, test, or build configuration fix verified by focused checks
+needs no further approval. Ask before repeating a full run without such a
+change. A cache cleanup or a new commit containing only prose still counts as
+unchanged. Use `just test <source-commit> force "<reason>"` for the retry,
+naming the failure, fix, and focused result. This does not authorize forcing
+a release. Direct release commands and `just test` own their timeouts,
+journal, teardown, and network boundary. Do not wrap or nest them.
 
 Implementation-specific invariants belong beside their executable tests and in
 the routed release references. If prose here disagrees with `RELEASE.md`, fix

@@ -249,9 +249,10 @@ artifact frontiers instead of rebuilding them. Low-impact paths are routed by
 commit distance. Release commands consume its journal: they refuse a source
 without a passing run for the same commit or tree.
 
-After a failed or interrupted full attempt, automatic retries are refused.
-Use focused checks; obtain explicit approval for each reasoned full retry.
-The existing run journals supply this guard, not another history store.
+After failure or interruption, follow RELEASE.md §8.2. Iterate with focused
+checks. A verified fix can proceed to full qualification without asking again.
+A retry without a relevant change, including after cache cleanup alone,
+requires approval. The runner records the reason in the existing journal.
 
 `sccache --stop-server` acknowledges shutdown before its daemon drains clients
 and exits. The last cache owner retains startup and exclusive cache-use locks

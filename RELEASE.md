@@ -596,17 +596,25 @@ owners in `config/cache.toml`; before ten commits have accumulated, `just test`
 MUST refuse and print those exact owners instead of spending the complete
 runtime. At ten commits the complete proof is eligible again.
 
-The exceptional spelling is
-`just test <source-commit> force "<reason>"`. Its non-empty reason MUST be
-recorded before work starts. After a failed or interrupted full attempt,
-automatic full runs MUST be refused regardless of changed paths or commit
-count; agents MUST obtain explicit approval for each reasoned retry. Focused
-checks remain available; release commands still require a passing proof. An approved
-retry after failure MUST remain possible even if the failed attempt was forced.
-Otherwise a second consecutive forced attempt MUST be refused; only successful
-non-forced complete proof resets that rail. Failed attempts are spending
-history, never successful qualification evidence. Exact successful journal
-reuse remains available without running the full plan again.
+After a failed or interrupted full run, agents MUST diagnose the failure and
+iterate with the smallest reproducer or the relevant `just focus-test <owner>`.
+Verify the fix there and batch related changes before running full qualification
+again. Never use the full run as the feedback loop for individual edits.
+
+When a relevant code, test, or build configuration fix passes focused checks
+and the candidate is ready for qualification, agents MAY retry without asking
+for approval. If there is no relevant change since the last full attempt,
+agents MUST obtain explicit approval before spending another full run. A new
+commit alone does not count. For example, clearing a cache or editing prose
+does not change the code under test.
+
+The runner refuses automatic retries after failure or interruption. For an
+eligible retry, use `just test <source-commit> force "<reason>"` and record
+the failure, what changed, and the focused result before work starts. This
+retry is available even if the failed attempt was forced. Otherwise consecutive
+forced attempts remain prohibited until a normal full run succeeds. A failed
+attempt never qualifies a release. Reusing a valid complete journal requires
+no approval and runs no tests.
 
 Before starting Docker/Colima, bootstrap, package, runtime, asset, or VM work,
 `just test` MUST run one checked-in private `_test-fast` module. That same
