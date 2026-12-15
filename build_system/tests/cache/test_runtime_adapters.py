@@ -299,3 +299,34 @@ def test_tart_inventory_rejects_missing_oci_backing_directory(tmp_path: Path) ->
     assert not report.available
     assert report.error and "base" in report.error
     assert not report.resources
+
+
+@pytest.mark.parametrize(
+    ("rows", "owned"),
+    [
+        ([{"Shared": "true", "Size": "15GB"}, {"Shared": "false", "Size": "1GB"}], 1_000_000_000),
+        ([{"Shared": False, "Size": "1GB"}, {"Shared": True, "Size": "15GB"}], 1_000_000_000),
+        ([{"Shared": "true", "Size": "15GB"}], 16_000_000_000),
+        ([{"Shared": "unknown", "Size": "15GB"}, {"Shared": False, "Size": "1GB"}], 16_000_000_000),
+    ],
+)
+def test_buildkit_budget_counts_private_layers_only_with_complete_inventory(rows, owned) -> None:
+    # The builder ignores layers shared with images when applying a byte target.
+    # Keep the full native total when the two Docker snapshots disagree.
+    def runner(argv: tuple[str, ...], _timeout: int) -> RuntimeCommandResult:
+        if argv[1:4] == ("system", "df", "-v"):
+            return command(argv, json.dumps({"Volumes": [], "BuildCache": rows}))
+        if argv[1:3] == ("system", "df"):
+            return command(
+                argv,
+                '{"Type":"Build Cache","TotalCount":"2","Active":"0","Size":"16GB","Reclaimable":"1GB"}',
+            )
+        if argv[1:3] in (("container", "ls"), ("image", "ls")):
+            return command(argv)
+        raise AssertionError(argv)
+
+    report = dockeradapter.inventory("docker", docker_policy(), runner=runner, now_ns=1)
+    assert report.available
+    assert report.native_bytes == 16_000_000_000
+    assert report.owned_bytes == owned
+    assert report.resources[0].logical_bytes == owned
