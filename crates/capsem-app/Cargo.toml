@@ -2,7 +2,7 @@
 name = "capsem-app"
 version.workspace = true
 edition = "2021"
-rust-version.workspace = true
+rust-version = "1.92"
 license.workspace = true
 description.workspace = true
 homepage.workspace = true
