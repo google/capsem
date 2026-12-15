@@ -103,7 +103,10 @@ def _mock_routes(ready: dict) -> str:
         for host in (WORKLOAD_OLLAMA_HOST, WORKLOAD_REPLAY_HOST, "api.openai.com")
     )
 
-RAW_SDK_SECRET = "capsem_test_sdk_api_key_repeat_0123456789abcdef"
+# File imports retain the uploaded source. Construct the synthetic HTTP
+# credential inside the guest so the archive scan tests the network boundary.
+SDK_KEY_PARTS = ("capsem_test_sdk_api_key_", "repeat_0123456789abcdef")
+RAW_SDK_SECRET = "".join(SDK_KEY_PARTS)
 RAW_CODEX_SECRET = "capsem_test_codex_cli_key_0123456789abcdef"
 RAW_CODEX_BROKER_SECRET = "sk-capsem-test-codex-cli-key-0123456789abcdef"
 EXPECTED_POEM = "Capsem ironbank poem\nledgers count the sparks\nno secret crosses raw"
@@ -214,7 +217,7 @@ def _assert_raw_secret_not_in_db(conn: sqlite3.Connection) -> None:
 def _sdk_probe_script(base_url: str) -> str:
     payload = {
         "base_url": f"{base_url.rstrip('/')}/v1",
-        "api_key_parts": ["capsem_test_sdk_api_key_", "repeat_0123456789abcdef"],
+        "api_key_parts": SDK_KEY_PARTS,
         "model": "gemma4:latest",
         "poem_path": "/workspace/poem.md",
     }
@@ -282,7 +285,7 @@ def _observed_credential_refusal_script(base_url: str, credential_ref: str) -> s
         "base_url": f"{base_url.rstrip('/')}/v1",
         "echo_url": f"{base_url.rstrip('/')}/echo",
         "credential_ref": credential_ref,
-        "fixture_key": RAW_SDK_SECRET,
+        "api_key_parts": SDK_KEY_PARTS,
         "model": "gemma4:latest",
     }
     return textwrap.dedent(
@@ -325,7 +328,7 @@ def _observed_credential_refusal_script(base_url: str, credential_ref: str) -> s
 
         header_status = refused(echo_req)
         query_status = refused(query_echo_req)
-        client = OpenAI(base_url=cfg["base_url"], api_key=cfg["fixture_key"])
+        client = OpenAI(base_url=cfg["base_url"], api_key="".join(cfg["api_key_parts"]))
         completion = client.chat.completions.create(
             model=cfg["model"],
             messages=[{{"role": "user", "content": "Run the Capsem ironbank poem again."}}],
@@ -1136,6 +1139,7 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
             replay_script_name = f"ironbank-broker-replay-{uuid.uuid4().hex[:8]}.py"
             replay_base_url = mock_base_url.replace(WORKLOAD_OLLAMA_HOST, WORKLOAD_REPLAY_HOST)
             replay_script = _observed_credential_refusal_script(replay_base_url, credential_ref).encode()
+            assert RAW_SDK_SECRET.encode() not in replay_script
             replay_upload = client.post_bytes(
                 f"/vms/{vm_id}/files/content?path={replay_script_name}",
                 replay_script,

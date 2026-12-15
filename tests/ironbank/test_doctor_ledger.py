@@ -327,11 +327,12 @@ def test_capsem_doctor_pays_protocol_and_security_ledger_debt():
             "fs_events",
             "exec_events",
             "security_rule_events",
-            "substitution_events",
         ):
             assert _count(conn, table) > 0, f"{table} should contain doctor evidence"
             assert "event_id" in _table_columns(conn, table), f"{table} must carry event_id"
+        # Observations identify credentials without granting a substitution.
         assert _table_columns(conn, "substitution_events") == EXPECTED_SUBSTITUTION_COLUMNS
+        assert _count(conn, "substitution_events") == 0
 
         model_net = _single(
             conn,
@@ -542,8 +543,6 @@ def test_capsem_doctor_pays_protocol_and_security_ledger_debt():
         assert mcp_security["rule_id"]
         assert security_payload(conn, mcp_security["event_id"])
         assert json.loads(mcp_security["rule_json"])
-
-        assert conn.execute("SELECT * FROM substitution_events").fetchall() == []
 
         dns = _single(conn, "SELECT * FROM dns_events ORDER BY id DESC LIMIT 1")
         _assert_ledger_id(dns["event_id"])
