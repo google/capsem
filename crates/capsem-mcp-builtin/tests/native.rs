@@ -134,3 +134,19 @@ async fn native_builtin_uses_only_its_inherited_http_and_returns_policy_ledger_r
         .success());
     broker.abort();
 }
+
+#[test]
+fn version_flags_report_the_package_version_without_worker_bootstrap() {
+    for flag in ["--version", "-V"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_capsem-mcp-builtin"))
+            .arg(flag)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{flag} failed: {output:?}");
+        assert_eq!(
+            output.stdout,
+            format!("capsem-mcp-builtin {}\n", env!("CARGO_PKG_VERSION")).as_bytes()
+        );
+    }
+}
