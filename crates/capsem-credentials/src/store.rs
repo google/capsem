@@ -6,6 +6,7 @@ use serde::Serialize;
 use tracing::{info, warn};
 
 use crate::durable;
+use crate::oauth::Secret;
 use crate::provider::credential_provider_from_str;
 use crate::{is_broker_reference, CredentialProvider};
 
@@ -24,7 +25,7 @@ static CREDENTIAL_STORE: OnceLock<CredentialStore> = OnceLock::new();
 /// and startup/reload hydrates RAM from durable storage. Status callers only
 /// see memory-owned state and cannot accidentally read durable credentials.
 pub struct CredentialStore {
-    cache: Mutex<HashMap<String, String>>,
+    cache: Mutex<HashMap<String, Secret>>,
     memory_refs: Mutex<HashSet<String>>,
     durable_lock: Mutex<()>,
     status: Mutex<CredentialStoreStatusState>,
@@ -84,25 +85,26 @@ impl CredentialStore {
             .durable_lock
             .lock()
             .map_err(|_| "credential durable store lock poisoned".to_string())?;
-        if let Some(existing) = self.cache_get(provider, credential_ref)? {
-            if existing == raw_value {
-                return Ok(false);
-            }
-            return Err(format!(
-                "credential reference collision for provider {} and ref {credential_ref}",
-                provider.as_str()
-            ));
-        }
-        if self
-            .cache
-            .lock()
-            .map_err(|_| "credential runtime cache lock poisoned".to_string())?
-            .len()
-            >= durable::MAX_CAPTURED_CREDENTIALS
         {
-            return Err("credential runtime store is full".to_string());
+            let mut cache = self
+                .cache
+                .lock()
+                .map_err(|_| "credential runtime cache lock poisoned".to_string())?;
+            let key = credential_store_key(provider, credential_ref);
+            if let Some(existing) = cache.get(&key) {
+                if capsem_crypto::secrets::constant_time_eq(existing.expose().as_bytes(), raw_value.as_bytes()) {
+                    return Ok(false);
+                }
+                return Err(format!(
+                    "credential reference collision for provider {} and ref {credential_ref}",
+                    provider.as_str()
+                ));
+            }
+            if cache.len() >= durable::MAX_CAPTURED_CREDENTIALS {
+                return Err("credential runtime store is full".to_string());
+            }
+            cache.insert(key, Secret::new(raw_value.to_string()));
         }
-        self.cache_insert(provider, credential_ref, raw_value)?;
         if let Err(error) = durable::write(provider, credential_ref, raw_value) {
             self.mark_error(error.clone());
             warn!(
@@ -125,7 +127,13 @@ impl CredentialStore {
         if !is_broker_reference(credential_ref) {
             return Ok(None);
         }
-        if let Some(raw_value) = self.cache_get(provider, credential_ref)? {
+        if let Some(raw_value) = self
+            .cache
+            .lock()
+            .map_err(|_| "credential runtime cache lock poisoned".to_string())?
+            .get(&credential_store_key(provider, credential_ref))
+            .map(|secret| secret.expose().to_owned())
+        {
             return Ok(Some(raw_value));
         }
         let _durable_guard = self
@@ -134,13 +142,17 @@ impl CredentialStore {
             .map_err(|_| "credential durable store lock poisoned".to_string())?;
         match durable::read(provider, credential_ref) {
             Ok(raw_value) => {
-                self.cache_insert(provider, credential_ref, &raw_value)?;
+                let owned = raw_value.expose().to_owned();
+                self.cache
+                    .lock()
+                    .map_err(|_| "credential runtime cache lock poisoned".to_string())?
+                    .insert(credential_store_key(provider, credential_ref), raw_value);
                 self.clear_error();
                 info!(
                     provider = provider.as_str(),
                     credential_ref, "credential store: hydrated credential on runtime miss"
                 );
-                Ok(Some(raw_value))
+                Ok(Some(owned))
             }
             Err(error) => {
                 self.mark_error(error.clone());
@@ -150,7 +162,9 @@ impl CredentialStore {
     }
 
     pub fn replay_available_in_memory(&self, provider: CredentialProvider, credential_ref: &str) -> bool {
-        self.cache_get(provider, credential_ref).ok().flatten().is_some()
+        self.cache
+            .lock()
+            .is_ok_and(|cache| cache.contains_key(&credential_store_key(provider, credential_ref)))
     }
 
     pub fn hydrate_from_durable_store(&self) -> Result<usize, String> {
@@ -210,21 +224,26 @@ impl CredentialStore {
         *self.status.lock().unwrap() = CredentialStoreStatusState::default();
     }
 
+    #[cfg(test)]
     fn cache_insert(&self, provider: CredentialProvider, credential_ref: &str, raw_value: &str) -> Result<(), String> {
         self.cache
             .lock()
             .map_err(|_| "credential runtime cache lock poisoned".to_string())?
-            .insert(credential_store_key(provider, credential_ref), raw_value.to_string());
+            .insert(
+                credential_store_key(provider, credential_ref),
+                Secret::new(raw_value.to_string()),
+            );
         Ok(())
     }
 
-    fn cache_get(&self, provider: CredentialProvider, credential_ref: &str) -> Result<Option<String>, String> {
+    #[cfg(test)]
+    fn cache_get(&self, provider: CredentialProvider, credential_ref: &str) -> Result<Option<Secret>, String> {
         Ok(self
             .cache
             .lock()
             .map_err(|_| "credential runtime cache lock poisoned".to_string())?
             .get(&credential_store_key(provider, credential_ref))
-            .cloned())
+            .map(|secret| Secret::new(secret.expose().to_owned())))
     }
 
     fn mark_hydrated(&self, count: usize) {

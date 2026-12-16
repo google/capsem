@@ -28,7 +28,7 @@ impl CredentialStore {
         let key = credential_store_key(provider, &reference);
         let mut cache = self.cache.lock().map_err(|_| "credential store unavailable")?;
         let mut memory = self.memory_refs.lock().map_err(|_| "credential store unavailable")?;
-        cache.insert(key.clone(), value.to_owned());
+        cache.insert(key.clone(), Secret::new(value.to_owned()));
         if persistence == CredentialPersistence::Memory {
             memory.insert(key);
         } else {
@@ -51,7 +51,7 @@ impl CredentialStore {
                 Some(CredentialMaterial {
                     provider: provider.to_owned(),
                     credential_ref: credential_ref.to_owned(),
-                    value: cache.get(key)?.clone(),
+                    value: cache.get(key)?.expose().to_owned(),
                 })
             })
             .collect())
@@ -74,7 +74,7 @@ impl CredentialStore {
         let mut memory = self.memory_refs.lock().map_err(|_| "credential store unavailable")?;
         for entry in entries {
             let key = format!("{}:{}", entry.provider, entry.credential_ref);
-            cache.insert(key.clone(), entry.value);
+            cache.insert(key.clone(), Secret::new(entry.value));
             memory.insert(key);
         }
         drop(memory);
