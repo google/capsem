@@ -154,6 +154,7 @@ pub(super) struct LifecycleState {
     pub(super) stopping: bool,
     pub(super) terminal: bool,
     pub(super) replaced: bool,
+    pub(super) disappeared: bool,
     generation: u64,
 }
 
@@ -169,10 +170,15 @@ impl LifecycleState {
             stopping: false,
             terminal: false,
             replaced: false,
+            disappeared: false,
             generation: 0,
         };
         init.apply_observation(None, obs.clone());
         init
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Apply a freshly polled or watched observation monotonically if `expected_generation`
@@ -180,28 +186,51 @@ impl LifecycleState {
     ///
     /// Every accepted observation increments `generation` so an older in-flight `GET`
     /// completing after a newer watch event cannot regress state. An observation carrying a
-    /// different Pod UID marks the original Pod as replaced and stops further updates/logs.
+    /// different Pod UID marks the original Pod as replaced (even after teardown or terminal
+    /// state) so a retained handle never reads a replacement Pod's logs, while preserving any
+    /// existing `stop_reason` and terminal state.
     pub(super) fn apply_observation(&mut self, expected_generation: Option<u64>, obs: PodObservation) -> VmState {
-        if self.stopping || self.terminal {
-            return self.state;
-        }
-        if let Some(gen_id) = expected_generation {
-            if self.generation != gen_id {
-                return self.state;
-            }
-        }
+        self.try_apply_observation(expected_generation, obs).0
+    }
+
+    /// Like [`Self::apply_observation`], also returning `true` when the observation was
+    /// committed (rather than rejected as stale or post-terminal).
+    pub(super) fn try_apply_observation(
+        &mut self,
+        expected_generation: Option<u64>,
+        obs: PodObservation,
+    ) -> (VmState, bool) {
         if let (Some(expected), Some(observed)) = (self.expected_uid.as_deref(), obs.uid.as_deref()) {
             if observed != expected {
-                self.generation = self.generation.saturating_add(1);
+                if !self.replaced {
+                    self.generation = self.generation.saturating_add(1);
+                }
                 self.replaced = true;
-                self.terminal = true;
-                self.state = VmState::Stopped;
-                self.waiting_reason = None;
                 if self.stop_reason.is_none() {
                     self.stop_reason = Some("pod was replaced by a newer UID".to_string());
                 }
-                return self.state;
+                if !self.stopping && !self.terminal {
+                    self.terminal = true;
+                    self.state = VmState::Stopped;
+                    self.waiting_reason = None;
+                }
+                return (self.state, true);
             }
+        }
+        if self.stopping || self.terminal {
+            if obs.disappeared && !self.disappeared {
+                self.disappeared = true;
+                self.generation = self.generation.saturating_add(1);
+            }
+            return (self.state, false);
+        }
+        if let Some(gen_id) = expected_generation {
+            if self.generation != gen_id {
+                return (self.state, false);
+            }
+        }
+        if obs.disappeared {
+            self.disappeared = true;
         }
         self.generation = self.generation.saturating_add(1);
         self.state = obs.state;
@@ -213,7 +242,39 @@ impl LifecycleState {
                 self.stop_reason = obs.terminal_reason;
             }
         }
-        self.state
+        (self.state, true)
+    }
+}
+
+/// Resets `TeardownState` to `Idle` if the spawned teardown task terminates without publishing
+/// an outcome (for example, on panic or runtime cancellation) so `stop_async()` never wedges.
+struct TeardownTaskGuard {
+    teardown: Arc<Mutex<TeardownState>>,
+    lifecycle: Arc<Mutex<LifecycleState>>,
+    disarmed: bool,
+}
+
+impl TeardownTaskGuard {
+    fn disarm(&mut self) {
+        self.disarmed = true;
+    }
+}
+
+impl Drop for TeardownTaskGuard {
+    fn drop(&mut self) {
+        if self.disarmed {
+            return;
+        }
+        if let Ok(mut guard) = self.lifecycle.lock() {
+            if guard.teardown_error.is_none() {
+                guard.teardown_error = Some("kubernetes teardown task terminated unexpectedly".to_string());
+            }
+        }
+        if let Ok(mut guard) = self.teardown.lock() {
+            if !matches!(*guard, TeardownState::Completed) {
+                *guard = TeardownState::Idle;
+            }
+        }
     }
 }
 
@@ -311,8 +372,8 @@ impl KubernetesHypervisor {
     /// Provision a new sandbox Pod for an explicit `session_id` asynchronously.
     ///
     /// Cancellation-safe: provisioning executes on the dedicated I/O runtime; if the caller
-    /// drops the returned future mid-flight after creating the bundle, the spawned task runs
-    /// fail-closed `delete_bundle` cleanup before exiting.
+    /// drops the returned future mid-flight after creating the bundle (or before consuming the
+    /// ready handle), the guard schedules fail-closed `delete_bundle` cleanup on that runtime.
     ///
     /// Note: `vsock_ports` must be empty, and the returned `vsock_rx` sender is dropped
     /// immediately so `vsock_rx.recv().await` returns `None` instead of hanging callers
@@ -493,9 +554,15 @@ impl KubernetesPodHandle {
         &self.bundle.session_id
     }
 
-    /// Return the captured Kubernetes `metadata.uid` of the Pod, if returned at creation.
+    /// Return the captured Kubernetes `metadata.uid` of the Pod (always populated on
+    /// successful creation, because bundle creation requires a non-empty `metadata.uid`).
     pub fn pod_uid(&self) -> Option<&str> {
         self.uids.pod_uid.as_deref()
+    }
+
+    #[cfg(test)]
+    pub(super) fn lifecycle_generation(&self) -> u64 {
+        self.lifecycle.lock().map(|g| g.generation()).unwrap_or(0)
     }
 
     /// Return the quarantine reason if this Pod has been network-quarantined.
@@ -558,7 +625,7 @@ impl KubernetesPodHandle {
         let cursor = Arc::clone(&self.log_cursor);
         let lifecycle = Arc::clone(&self.lifecycle);
         run_on_io_runtime(&self.io_runtime, async move {
-            sync_logs_once(&client, &ns, &pod, &serial, &cursor, &lifecycle).await
+            sync_logs_once(&client, &ns, &pod, &serial, &cursor, &lifecycle, false).await
         })
         .await
     }
@@ -648,20 +715,75 @@ impl KubernetesPodHandle {
             let shutdown = self.shutdown.clone();
             let monitor_tasks = Arc::clone(&self.monitor_tasks);
             let teardown = Arc::clone(&self.teardown);
+            let mut task_guard = TeardownTaskGuard {
+                teardown: Arc::clone(&teardown),
+                lifecycle: Arc::clone(&lifecycle),
+                disarmed: false,
+            };
             rt.handle().spawn(async move {
                 let _keep_rt = keep_rt;
-                let _ = tokio::time::timeout(
-                    Duration::from_millis(250),
-                    sync_logs_once(
-                        &client,
-                        &bundle.namespace,
-                        &bundle.pod_name,
-                        &serial,
-                        &cursor,
-                        &lifecycle,
-                    ),
-                )
-                .await;
+                let already_closed = lifecycle.lock().is_ok_and(|g| g.replaced || g.disappeared);
+                let mut already_quarantined = false;
+                let mut uid_mismatch_err: Option<String> = None;
+                let can_drain = if already_closed {
+                    false
+                } else if uids.pod_uid.is_some() {
+                    match client
+                        .patch_quarantine_inner(&bundle.namespace, &bundle.pod_name, uids.pod_uid.as_deref(), true)
+                        .await
+                    {
+                        client::PatchOutcome::Applied => {
+                            already_quarantined = true;
+                            true
+                        }
+                        client::PatchOutcome::NotFound => {
+                            already_quarantined = true;
+                            if let Ok(mut guard) = lifecycle.lock() {
+                                guard.disappeared = true;
+                            }
+                            false
+                        }
+                        client::PatchOutcome::UidMismatch(msg) => {
+                            if let Ok(mut guard) = lifecycle.lock() {
+                                guard.replaced = true;
+                                if guard.stop_reason.is_none() {
+                                    guard.stop_reason = Some("pod was replaced by a newer UID".to_string());
+                                }
+                            }
+                            uid_mismatch_err = Some(format!(
+                                "refusing to tear down replaced sandbox Pod '{}': {msg}",
+                                bundle.pod_name
+                            ));
+                            false
+                        }
+                        client::PatchOutcome::Failed(err) => {
+                            already_quarantined = true;
+                            tracing::warn!(
+                                pod = %bundle.pod_name,
+                                error = %err,
+                                "failed to quarantine Pod prior to deletion; skipping unverified final log drain and removing allow NetworkPolicy while keeping unconditional deny policy active"
+                            );
+                            false
+                        }
+                    }
+                } else {
+                    true
+                };
+                if can_drain {
+                    let _ = tokio::time::timeout(
+                        Duration::from_millis(250),
+                        sync_logs_once(
+                            &client,
+                            &bundle.namespace,
+                            &bundle.pod_name,
+                            &serial,
+                            &cursor,
+                            &lifecycle,
+                            true,
+                        ),
+                    )
+                    .await;
+                }
                 shutdown.cancel();
                 let tasks = monitor_tasks
                     .lock()
@@ -672,7 +794,16 @@ impl KubernetesPodHandle {
                 }
                 let _ = serial.flush_async().await;
 
-                let outcome = client.delete_bundle(&bundle, &uids).await.map_err(|e| e.to_string());
+                let outcome = if let Some(msg) = uid_mismatch_err {
+                    Err(msg)
+                } else if already_quarantined {
+                    client
+                        .delete_bundle_after_quarantine(&bundle, &uids)
+                        .await
+                        .map_err(|e| e.to_string())
+                } else {
+                    client.delete_bundle(&bundle, &uids).await.map_err(|e| e.to_string())
+                };
                 match &outcome {
                     Ok(()) => {
                         if let Ok(mut guard) = lifecycle.lock() {
@@ -700,6 +831,7 @@ impl KubernetesPodHandle {
                         }
                     }
                 }
+                task_guard.disarm();
                 let _ = tx.send(Some(outcome));
             });
         }

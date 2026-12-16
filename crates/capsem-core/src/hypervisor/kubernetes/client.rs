@@ -66,7 +66,7 @@ impl PostError {
     }
 }
 
-enum PatchOutcome {
+pub(super) enum PatchOutcome {
     Applied,
     NotFound,
     UidMismatch(String),
@@ -448,12 +448,11 @@ impl KubeApiClient {
         &self,
         namespace: &str,
         pod_name: &str,
-    ) -> Result<(Option<String>, Option<PodObservation>)> {
+    ) -> Result<(String, Option<PodObservation>)> {
         let mut url = Url::parse(&format!("{}/api/v1/namespaces/{namespace}/pods", self.base_url))
             .context("constructing Kubernetes Pod list URL")?;
         url.query_pairs_mut()
-            .append_pair("fieldSelector", &format!("metadata.name={pod_name}"))
-            .append_pair("limit", "1");
+            .append_pair("fieldSelector", &format!("metadata.name={pod_name}"));
         let url_str = url.as_str();
         let resp = self
             .send_authed(&self.http, |c| c.get(url_str))
@@ -582,7 +581,7 @@ impl KubeApiClient {
         }
     }
 
-    async fn patch_quarantine_inner(
+    pub(super) async fn patch_quarantine_inner(
         &self,
         namespace: &str,
         pod_name: &str,
@@ -647,6 +646,23 @@ impl KubeApiClient {
     /// 4. Only after absence is confirmed, delete the unconditional deny `NetworkPolicy` and
     ///    `ServiceAccount` (each guarded by its captured UID).
     pub(crate) async fn delete_bundle(&self, bundle: &PodManifestBundle, uids: &CreatedBundleUids) -> Result<()> {
+        self.delete_bundle_inner(bundle, uids, false).await
+    }
+
+    pub(super) async fn delete_bundle_after_quarantine(
+        &self,
+        bundle: &PodManifestBundle,
+        uids: &CreatedBundleUids,
+    ) -> Result<()> {
+        self.delete_bundle_inner(bundle, uids, true).await
+    }
+
+    async fn delete_bundle_inner(
+        &self,
+        bundle: &PodManifestBundle,
+        uids: &CreatedBundleUids,
+        already_quarantined: bool,
+    ) -> Result<()> {
         let ns = &bundle.namespace;
         let pod_url = format!("{}/api/v1/namespaces/{ns}/pods/{}", self.base_url, bundle.pod_name);
         let netpol_url = format!(
@@ -664,23 +680,25 @@ impl KubeApiClient {
 
         let mut errors = Vec::new();
 
-        match self
-            .patch_quarantine_inner(ns, &bundle.pod_name, uids.pod_uid.as_deref(), true)
-            .await
-        {
-            PatchOutcome::Applied | PatchOutcome::NotFound => {}
-            PatchOutcome::UidMismatch(msg) => {
-                bail!(
-                    "refusing to tear down replaced sandbox Pod '{}': {msg}",
-                    bundle.pod_name
-                );
-            }
-            PatchOutcome::Failed(err) => {
-                tracing::warn!(
-                    pod = %bundle.pod_name,
-                    error = %err,
-                    "failed to quarantine Pod prior to deletion; removing allow NetworkPolicy while keeping unconditional deny policy active"
-                );
+        if !already_quarantined {
+            match self
+                .patch_quarantine_inner(ns, &bundle.pod_name, uids.pod_uid.as_deref(), true)
+                .await
+            {
+                PatchOutcome::Applied | PatchOutcome::NotFound => {}
+                PatchOutcome::UidMismatch(msg) => {
+                    bail!(
+                        "refusing to tear down replaced sandbox Pod '{}': {msg}",
+                        bundle.pod_name
+                    );
+                }
+                PatchOutcome::Failed(err) => {
+                    tracing::warn!(
+                        pod = %bundle.pod_name,
+                        error = %err,
+                        "failed to quarantine Pod prior to deletion; removing allow NetworkPolicy while keeping unconditional deny policy active"
+                    );
+                }
             }
         }
         record_delete_outcome(
@@ -892,7 +910,6 @@ pub(super) fn is_uid_mismatch_text(text: &str) -> bool {
         || lower.contains("uid in precondition")
         || lower.contains("uid precondition")
         || lower.contains("uid mismatch")
-        || lower.contains("precondition failed")
 }
 
 fn record_delete_outcome(errors: &mut Vec<String>, label: &str, outcome: DeleteOutcome) {

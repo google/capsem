@@ -46,20 +46,20 @@ async fn streaming_logs_continue_past_one_mib_and_deduplicate_without_stalling()
     // Calling sync_logs() on the same timestamped snapshot emits 0 duplicates.
     assert_eq!(handle.sync_logs().await.unwrap(), 0);
 
-    // Push > 1 MiB of timestamped lines (320 lines * 4 KiB = 1.25 MiB) plus a final sentinel.
-    // Verify via the durable serial_log (4 MiB cap) rather than a 256-slot broadcast receiver
-    // so zero bytes are lost to slow-subscriber lag and exact >1 MiB continuity is proven.
-    let payload = "x".repeat(4095);
+    // Push > 1 MiB of numbered timestamped lines (320 lines * 4 KiB = 1.25 MiB) plus a final sentinel.
+    // Verify exact byte length and ordering via the durable serial_log (4 MiB cap) rather than a
+    // 256-slot broadcast receiver so zero bytes or lines are lost.
+    let pad = "x".repeat(4090);
+    let mut expected = b"boot-start\n".to_vec();
     {
         let guard = mock_state.lock().unwrap();
         for i in 0..320u32 {
-            let line = format!(
-                "2026-12-16T18:00:{:02}.{:09}Z {payload}\n",
-                1 + (i / 100),
-                (i % 100) + 1
-            );
+            let body = format!("{i:04}:{pad}\n");
+            expected.extend_from_slice(body.as_bytes());
+            let line = format!("2026-12-16T18:00:{:02}.{:09}Z {body}", 1 + (i / 100), (i % 100) + 1);
             let _ = guard.log_tx.send(line);
         }
+        expected.extend_from_slice(b"AFTER_ONE_MIB\n");
         let _ = guard
             .log_tx
             .send("2026-12-16T18:00:10.000000001Z AFTER_ONE_MIB\n".to_string());
@@ -67,7 +67,7 @@ async fn streaming_logs_continue_past_one_mib_and_deduplicate_without_stalling()
 
     let saw_sentinel = poll_until(PollOpts::new("log-1mib", Duration::from_secs(5)), || async {
         capsem_foundation::telemetry::read_log_tail_bytes(&log_path, 4 * 1024 * 1024)
-            .is_some_and(|b| b.len() > 1024 * 1024 && b.ends_with(b"AFTER_ONE_MIB\n"))
+            .is_some_and(|b| b.ends_with(b"AFTER_ONE_MIB\n"))
             .then_some(())
     })
     .await;
@@ -75,6 +75,13 @@ async fn streaming_logs_continue_past_one_mib_and_deduplicate_without_stalling()
         saw_sentinel.is_ok(),
         "log stream must persist all > 1 MiB bytes without stalling"
     );
+    let persisted = capsem_foundation::telemetry::read_log_tail_bytes(&log_path, 4 * 1024 * 1024).unwrap();
+    assert_eq!(
+        persisted.len(),
+        expected.len(),
+        "log stream dropped or duplicated bytes across >1 MiB"
+    );
+    assert_eq!(persisted, expected, "log stream lines must match exact numbered order");
 
     // 400 ContainerCreating returns Ok(0); non-startup 400 returns Err.
     mock_state.lock().unwrap().log_status_override = Some((

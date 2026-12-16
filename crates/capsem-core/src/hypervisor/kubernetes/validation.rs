@@ -136,6 +136,10 @@ pub fn validate_api_url(url: &str) -> Result<Url> {
 /// - When `allow_cluster_dns` is `false`, the host must be a numeric IP literal because
 ///   the sandbox's `NetworkPolicy` blocks DNS egress.
 pub fn validate_gateway_url(url: &str, field: &str, allow_cluster_dns: bool) -> Result<Url> {
+    ensure!(
+        !url.contains("$$"),
+        "{field} must not contain '$$' (Kubernetes env-var expansion syntax)"
+    );
     let parsed = validate_api_url(url).with_context(|| format!("invalid {field}"))?;
     ensure!(
         parsed.scheme() == "https",
@@ -182,6 +186,7 @@ fn extract_raw_authority_host(authority: &str) -> Result<&str> {
 /// callers apply loopback and plaintext rules separately.
 pub(crate) fn is_forbidden_ip(ip: IpAddr) -> bool {
     const AWS_IPV6_IMDS: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+    const GCE_IPV6_IMDS: Ipv6Addr = Ipv6Addr::new(0xfd20, 0x00ce, 0, 0, 0, 0, 0, 0x0254);
     match ip {
         IpAddr::V4(v4) => is_forbidden_ipv4(v4),
         IpAddr::V6(v6) => {
@@ -200,6 +205,7 @@ pub(crate) fn is_forbidden_ip(ip: IpAddr) -> bool {
             v6.is_unspecified()
                 || v6.is_multicast()
                 || v6 == AWS_IPV6_IMDS
+                || v6 == GCE_IPV6_IMDS
                 || (segments[0] & 0xffc0) == 0xfe80
                 || (segments[0] == 0x2002
                     && is_forbidden_ipv4(Ipv4Addr::from((u32::from(segments[1]) << 16) | u32::from(segments[2]))))

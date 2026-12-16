@@ -68,8 +68,9 @@ virtualization (when configured with `kata-clh`). All network-isolation controls
      with Cilium conntrack enforcement or immediately call `stop_async()` / `stop()`.
    - During `create_bundle()`, after the Pod is created, best-effort `ownerReferences`
      (`blockOwnerDeletion: false`) pointing at the Pod are patched onto the `ServiceAccount`
-     and both `NetworkPolicy` objects so Kubernetes garbage collection reclaims them if the
-     controller crashes. If `POST Pod` returns an indeterminate error (timeout, transport error,
+     and both `NetworkPolicy` objects so Kubernetes garbage collection reclaims them once the
+     Pod is deleted (including if the controller crashed after creation, leaving an external
+     reaper or manual cleanup to delete the Pod). If `POST Pod` returns an indeterminate error (timeout, transport error,
      `429`, or `5xx`), rollback quarantines, deletes the allow policy, deletes the Pod, and
      waits for `404` before removing the unconditional deny policy and `ServiceAccount` (if the
      rollback `DELETE Pod` itself immediately returns `404`, the deny policy and `ServiceAccount`

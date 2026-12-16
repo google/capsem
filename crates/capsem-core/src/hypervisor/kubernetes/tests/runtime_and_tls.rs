@@ -332,17 +332,19 @@ async fn watch_error_resyncs_stale_get_ignored_uid_replacement_blocks_logs_and_s
 
     let (handle, _rx) = hv.boot_session("r2-sess", &test_vm_config(), &[]).await.unwrap();
     let handle = Arc::new(handle);
-    let _ = capsem_foundation::poll::poll_until(
+    let subscribed = capsem_foundation::poll::poll_until(
         capsem_foundation::poll::PollOpts::new("r2-sub", Duration::from_secs(3)),
         || async { (mock_state.lock().unwrap().watch_tx.receiver_count() >= 1).then_some(()) },
     )
     .await;
+    assert!(subscribed.is_ok(), "status watcher must subscribe to watch stream");
 
     // 1) Stale Pending GET snapshot captured before a newer Running watch event cannot regress state.
     mock_state.lock().unwrap().pods.get_mut(handle.pod_name()).unwrap()["status"] = json!({"phase": "Pending"});
     let entered = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());
     mock_state.lock().unwrap().pod_get_gate = Some((Arc::clone(&entered), Arc::clone(&release)));
+    let gen_before_watch = handle.lifecycle_generation();
     let stale_task = tokio::spawn({
         let h = Arc::clone(&handle);
         async move { h.refresh_state().await }
@@ -354,13 +356,23 @@ async fn watch_error_resyncs_stale_get_ignored_uid_replacement_blocks_logs_and_s
         "object": {"metadata": {"resourceVersion": "3"}, "status": {"phase": "Running"}}
     });
     let _ = mock_state.lock().unwrap().watch_tx.send(format!("{run_ev}\n"));
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let watch_committed = capsem_foundation::poll::poll_until(
+        capsem_foundation::poll::PollOpts::new("r2-watch-gen", Duration::from_secs(3)),
+        || async { (handle.lifecycle_generation() > gen_before_watch).then_some(()) },
+    )
+    .await;
+    assert!(
+        watch_committed.is_ok(),
+        "watch event must advance lifecycle generation before releasing stale GET"
+    );
     release.notify_one();
-    let _ = stale_task.await;
+    assert_eq!(stale_task.await.unwrap().unwrap(), VmState::Running);
     assert_eq!(handle.state(), VmState::Running);
 
-    // 2) Watch ERROR (`"status":"Failure"`) triggers LIST resync.
+    // 2) Watch ERROR (`"status":"Failure"`) triggers LIST resync; wait until generation advances
+    // (post-LIST commit barrier, not just request receipt).
     let pod_name = handle.pod_name().to_string();
+    let gen_before_list = handle.lifecycle_generation();
     let orig_uid = {
         let mut guard = mock_state.lock().unwrap();
         let pod = guard.pods.get_mut(&pod_name).unwrap();
@@ -374,17 +386,20 @@ async fn watch_error_resyncs_stale_get_ignored_uid_replacement_blocks_logs_and_s
     let listed = capsem_foundation::poll::poll_until(
         capsem_foundation::poll::PollOpts::new("r2-list", Duration::from_secs(3)),
         || async {
-            mock_state
+            let saw_list = mock_state
                 .lock()
                 .unwrap()
                 .events
                 .iter()
-                .any(|e| e == &format!("list:pods:{pod_name}"))
-                .then_some(())
+                .any(|e| e == &format!("list:pods:{pod_name}"));
+            (saw_list && handle.lifecycle_generation() > gen_before_list).then_some(())
         },
     )
     .await;
-    assert!(listed.is_ok(), "watch ERROR must trigger LIST resync");
+    assert!(
+        listed.is_ok(),
+        "watch ERROR must trigger LIST resync and commit observation"
+    );
 
     // 3) Replaced Pod UID marks original handle Stopped and blocks subsequent sync_logs().
     {
@@ -398,22 +413,132 @@ async fn watch_error_resyncs_stale_get_ignored_uid_replacement_blocks_logs_and_s
     // Restore original UID so serialized stop_async() exercises the full single-delete path.
     mock_state.lock().unwrap().pods.get_mut(&pod_name).unwrap()["metadata"]["uid"] = json!(orig_uid);
 
-    // 4) Concurrent stop_async() calls share a single deletion and preserve UID guard.
+    // 4) Concurrent stop_async() calls share a single deletion *attempt* (even counting 404s).
     let (s1, s2) = tokio::join!(handle.stop_async(), handle.stop_async());
     assert!(s1.is_ok() && s2.is_ok());
-    let expected_del = format!("delete:pod:{pod_name}");
-    let pod_deletes = mock_state
+    let expected_attempt = format!("delete-attempt:pod:{pod_name}");
+    let pod_delete_attempts = mock_state
         .lock()
         .unwrap()
         .events
         .iter()
-        .filter(|e| e.as_str() == expected_del)
+        .filter(|e| e.as_str() == expected_attempt)
         .count();
     assert_eq!(
-        pod_deletes, 1,
-        "concurrent stop_async calls must serialize into one delete"
+        pod_delete_attempts, 1,
+        "concurrent stop_async calls must serialize into one delete attempt"
     );
     assert_eq!(handle.stop_reason().as_deref(), Some("pod was replaced by a newer UID"));
+    assert_eq!(handle.sync_logs().await.unwrap(), 0);
+    assert!(format!("{handle:?}").contains(&pod_name));
 
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn stopped_handle_cannot_read_replacement_pod_logs_and_unread_guard_cleans_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let log_a = dir.path().join("a.log");
+    let writer_a = capsem_foundation::telemetry::CappedLogWriter::open(&log_a, 64 * 1024)
+        .unwrap()
+        .shared();
+    let mock_state = Arc::new(Mutex::new(MockKubeState {
+        expected_token: "iso-tok".to_string(),
+        watch_enabled: false,
+        ..Default::default()
+    }));
+    let server = spawn_mock_kube_api(Arc::clone(&mock_state)).await;
+    let mut cfg = KubernetesConfig::new(server.api_url.clone(), SAMPLE_IMAGE);
+    cfg.set_service_account_token("iso-tok");
+    let hv = KubernetesHypervisor::new(cfg.clone()).unwrap();
+
+    // 1) Boot session A, stop it, boot session B with the same session ID, verify A cannot read B's logs.
+    let mut vm_a = test_vm_config();
+    vm_a.serial_log = Some(writer_a);
+    let (handle_a, _) = hv.boot_session("reused-id", &vm_a, &[]).await.unwrap();
+    handle_a.stop_async().await.unwrap();
+
+    mock_state.lock().unwrap().pod_logs = "2026-12-16T18:00:20Z session-b-secret\n".to_string();
+    let (handle_b, _) = hv.boot_session("reused-id", &test_vm_config(), &[]).await.unwrap();
+    assert_ne!(handle_a.pod_uid(), handle_b.pod_uid());
+    assert_eq!(handle_a.refresh_state().await.unwrap(), VmState::Stopped);
+    assert_eq!(handle_a.sync_logs().await.unwrap(), 0);
+    let bytes_a = capsem_foundation::telemetry::read_log_tail_bytes(&log_a, 64 * 1024).unwrap_or_default();
+    assert!(!String::from_utf8_lossy(&bytes_a).contains("session-b-secret"));
+    handle_b.stop_async().await.unwrap();
+
+    // 2) Undetected UID replacement before stop_async() aborts without draining B's logs.
+    let log_c = dir.path().join("c.log");
+    let writer_c = capsem_foundation::telemetry::CappedLogWriter::open(&log_c, 64 * 1024)
+        .unwrap()
+        .shared();
+    let mut vm_c = test_vm_config();
+    vm_c.serial_log = Some(writer_c);
+    mock_state.lock().unwrap().pod_logs.clear();
+    let (handle_c, _) = hv.boot_session("swap-stop", &vm_c, &[]).await.unwrap();
+    // Wait for the background follow=true log pump to subscribe so swapping pod_logs below
+    // tests stop_async()'s UID-verified final drain deterministically without racing initial open.
+    let log_sub = capsem_foundation::poll::poll_until(
+        capsem_foundation::poll::PollOpts::new("swap-log-sub", Duration::from_secs(3)),
+        || async { (mock_state.lock().unwrap().log_tx.receiver_count() >= 1).then_some(()) },
+    )
+    .await;
+    assert!(log_sub.is_ok(), "background log pump must subscribe before UID swap");
+    {
+        let mut guard = mock_state.lock().unwrap();
+        guard.pods.get_mut(handle_c.pod_name()).unwrap()["metadata"]["uid"] = json!("uid-after-swap");
+        guard.pod_logs = "2026-12-16T18:00:30Z swapped-secret\n".to_string();
+    }
+    assert!(handle_c.stop_async().await.is_err());
+    let bytes_c = capsem_foundation::telemetry::read_log_tail_bytes(&log_c, 64 * 1024).unwrap_or_default();
+    assert!(!String::from_utf8_lossy(&bytes_c).contains("swapped-secret"));
+    mock_state.lock().unwrap().pods.clear();
+    mock_state.lock().unwrap().network_policies.clear();
+    mock_state.lock().unwrap().service_accounts.clear();
+
+    // 3) Dropping an unread oneshot containing an armed ProvisionedBundleGuard schedules cleanup.
+    let bundle = super::super::synthesize_sandbox_bundle(&cfg, "unread-guard", &test_vm_config(), &[]).unwrap();
+    let client = super::super::client::KubeApiClient::from_config(&cfg).unwrap();
+    let uids = client.create_bundle(&bundle).await.unwrap();
+    let rt = Arc::new(super::super::DedicatedIoRuntime::new().unwrap());
+    let (tx, rx) = oneshot::channel();
+    tx.send(super::super::ProvisionedBundleGuard(Some((
+        rt,
+        client,
+        bundle,
+        uids,
+        super::super::status::PodObservation::unknown(),
+    ))))
+    .ok()
+    .unwrap();
+    drop(rx);
+    let cleaned = capsem_foundation::poll::poll_until(
+        capsem_foundation::poll::PollOpts::new("unread-guard-clean", Duration::from_secs(3)),
+        || async {
+            let guard = mock_state.lock().unwrap();
+            (guard.pods.is_empty() && guard.network_policies.is_empty() && guard.service_accounts.is_empty())
+                .then_some(())
+        },
+    )
+    .await;
+    assert!(cleaned.is_ok(), "dropping unread ProvisionedBundleGuard must clean up");
+
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sync_hypervisor_boot_and_stop_work_on_multi_thread_runtime() {
+    let mock_state = Arc::new(Mutex::new(MockKubeState {
+        expected_token: "mt-tok".to_string(),
+        ..Default::default()
+    }));
+    let server = spawn_mock_kube_api(Arc::clone(&mock_state)).await;
+    let mut cfg = KubernetesConfig::new(server.api_url.clone(), SAMPLE_IMAGE);
+    cfg.set_service_account_token("mt-tok");
+    let hv = KubernetesHypervisor::new(cfg).unwrap();
+    let (handle, _rx) = hv.boot(&test_vm_config(), &[]).unwrap();
+    assert_eq!(handle.state(), VmState::Running);
+    handle.stop().unwrap();
+    assert_eq!(handle.state(), VmState::Stopped);
     server.stop().await;
 }

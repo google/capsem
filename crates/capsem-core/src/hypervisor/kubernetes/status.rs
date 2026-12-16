@@ -28,6 +28,8 @@ pub(crate) struct PodObservation {
     pub(crate) waiting_reason: Option<String>,
     pub(crate) resource_version: Option<String>,
     pub(crate) uid: Option<String>,
+    /// True when the API server explicitly confirmed the Pod no longer exists (`404`, `DELETED`, or empty `LIST`).
+    pub(crate) disappeared: bool,
 }
 
 impl PodObservation {
@@ -38,6 +40,7 @@ impl PodObservation {
             waiting_reason: None,
             resource_version: None,
             uid: None,
+            disappeared: false,
         }
     }
 
@@ -48,6 +51,7 @@ impl PodObservation {
             waiting_reason: None,
             resource_version: None,
             uid: None,
+            disappeared: true,
         }
     }
 
@@ -58,6 +62,7 @@ impl PodObservation {
             waiting_reason: None,
             resource_version: None,
             uid: None,
+            disappeared: true,
         }
     }
 
@@ -67,6 +72,7 @@ impl PodObservation {
         let mut obs = classify_pod_status(body);
         if matches!(obs.state, VmState::Stopped | VmState::Error) {
             obs.waiting_reason = None;
+            obs.disappeared = true;
             return obs;
         }
         Self {
@@ -75,6 +81,7 @@ impl PodObservation {
             waiting_reason: None,
             resource_version: obs.resource_version,
             uid: obs.uid,
+            disappeared: true,
         }
     }
 }
@@ -107,9 +114,7 @@ pub(crate) enum WatchEventObject {
 
 #[derive(Deserialize)]
 struct PodListResponse {
-    #[serde(default)]
     metadata: MetadataIdentity,
-    #[serde(default)]
     items: Vec<PodStatusResponse>,
 }
 
@@ -119,6 +124,8 @@ pub(crate) struct MetadataIdentity {
     pub(crate) uid: Option<String>,
     #[serde(default, rename = "resourceVersion")]
     pub(crate) resource_version: Option<String>,
+    #[serde(default, rename = "continue")]
+    pub(crate) continue_token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -197,9 +204,17 @@ pub(crate) fn decode_watch_event(line: &[u8]) -> Result<PodWatchEvent> {
     serde_json::from_slice(line).context("decoding Pod watch event JSON")
 }
 
-pub(crate) fn decode_pod_list(raw: &[u8]) -> Result<(Option<String>, Option<PodObservation>)> {
+pub(crate) fn decode_pod_list(raw: &[u8]) -> Result<(String, Option<PodObservation>)> {
     let list: PodListResponse = serde_json::from_slice(raw).context("decoding PodList JSON")?;
-    let list_rv = list.metadata.resource_version.filter(|s| !s.is_empty());
+    anyhow::ensure!(
+        list.metadata.continue_token.as_deref().is_none_or(str::is_empty),
+        "PodList response was paginated (non-empty metadata.continue); refusing partial resync"
+    );
+    let list_rv = list
+        .metadata
+        .resource_version
+        .filter(|s| !s.is_empty())
+        .context("PodList response missing non-empty metadata.resourceVersion")?;
     let obs = list.items.into_iter().next().map(classify_pod_status);
     Ok((list_rv, obs))
 }
@@ -272,6 +287,7 @@ pub(crate) fn classify_pod_status(body: PodStatusResponse) -> PodObservation {
                 waiting_reason: None,
                 resource_version,
                 uid,
+                disappeared: false,
             };
         }
         VmState::Stopped => {
@@ -282,6 +298,7 @@ pub(crate) fn classify_pod_status(body: PodStatusResponse) -> PodObservation {
                 waiting_reason: None,
                 resource_version,
                 uid,
+                disappeared: false,
             };
         }
         _ => {}
@@ -294,6 +311,7 @@ pub(crate) fn classify_pod_status(body: PodStatusResponse) -> PodObservation {
             waiting_reason: None,
             resource_version,
             uid,
+            disappeared: false,
         };
     }
 
@@ -318,6 +336,7 @@ pub(crate) fn classify_pod_status(body: PodStatusResponse) -> PodObservation {
                     waiting_reason: None,
                     resource_version,
                     uid,
+                    disappeared: false,
                 };
             }
             if transient_waiting.is_none() && !clean.is_empty() {
@@ -333,6 +352,7 @@ pub(crate) fn classify_pod_status(body: PodStatusResponse) -> PodObservation {
             waiting_reason: None,
             resource_version,
             uid,
+            disappeared: false,
         },
         VmState::Booting => {
             let unschedulable = body.status.conditions.iter().find_map(|cond| {
@@ -359,6 +379,7 @@ pub(crate) fn classify_pod_status(body: PodStatusResponse) -> PodObservation {
                 waiting_reason: unschedulable.or(transient_waiting),
                 resource_version,
                 uid,
+                disappeared: false,
             }
         }
         other => PodObservation {
@@ -367,6 +388,7 @@ pub(crate) fn classify_pod_status(body: PodStatusResponse) -> PodObservation {
             waiting_reason: transient_waiting,
             resource_version,
             uid,
+            disappeared: false,
         },
     }
 }

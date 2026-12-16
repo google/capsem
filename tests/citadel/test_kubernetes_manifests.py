@@ -146,13 +146,17 @@ def test_controller_rbac_is_namespaced_and_least_privilege() -> None:
         assert not bad, f"forbidden RBAC resources: {sorted(bad)}\n{KUBERNETES_MANIFEST_RATIONALE}"
         for group in rule["apiGroups"]:
             for resource in rule["resources"]:
-                actual_rules[(group, resource)] = set(rule["verbs"])
+                actual_rules.setdefault((group, resource), set()).update(rule["verbs"])
     assert actual_rules == {
         ("", "serviceaccounts"): {"create", "patch", "delete"},
         ("networking.k8s.io", "networkpolicies"): {"create", "patch", "delete"},
         ("", "pods"): {"create", "get", "list", "watch", "patch", "delete"},
         ("", "pods/log"): {"get"},
     }, KUBERNETES_MANIFEST_RATIONALE
+    rbs = [doc for doc in docs if doc["kind"] == "RoleBinding"]
+    assert len(rbs) == 1 and rbs[0]["metadata"]["namespace"] == "capsem-sandboxes"
+    assert rbs[0]["roleRef"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "capsem-sandbox-controller"}
+    assert rbs[0]["subjects"] == [{"kind": "ServiceAccount", "name": "capsem-controller", "namespace": "capsem-system"}]
 
 
 def test_admission_policies_are_fail_closed_and_in_parity() -> None:

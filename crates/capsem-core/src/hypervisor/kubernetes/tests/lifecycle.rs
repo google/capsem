@@ -424,6 +424,7 @@ pub(super) async fn spawn_mock_kube_api(state: Arc<Mutex<MockKubeState>>) -> Moc
                         return (StatusCode::UNAUTHORIZED, Json(json!({"error": "unauthorized"})));
                     }
                     let mut guard = st.lock().unwrap();
+                    guard.events.push(format!("delete-attempt:pod:{name}"));
                     if guard.fail_pod_delete {
                         return (StatusCode::FORBIDDEN, Json(json!({"reason": "Forbidden"})));
                     }

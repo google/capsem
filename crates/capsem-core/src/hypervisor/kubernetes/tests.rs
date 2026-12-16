@@ -15,8 +15,8 @@ use crate::vm::VmState;
 
 use super::logs::{BoundedLineSplitter, LogCursor, MAX_LOG_LINE_BYTES};
 use super::status::{
-    classify_pod_status, decode_pod_status, decode_watch_event, sanitize_error_snippet, PodObservation,
-    WatchEventObject, MAX_ERROR_SNIPPET_BYTES,
+    classify_pod_status, decode_pod_list, decode_pod_status, decode_watch_event, sanitize_error_snippet,
+    PodObservation, WatchEventObject, MAX_ERROR_SNIPPET_BYTES,
 };
 use super::{
     parse_k8s_quantity_bytes, pod_phase_to_vm_state, sanitize_pod_name, synthesize_sandbox_bundle, validate_api_url,
@@ -754,16 +754,55 @@ fn status_classification_and_error_snippet_sanitization() {
         "'$$' expansion syntax in command must be rejected"
     );
     cfg.command.clear();
-    cfg.controller_namespace = Some("capsem-ctrl".to_string());
-    cfg.namespace = "capsem-ctrl".to_string();
+    // Mutating namespace on a config loaded from a projected service-account directory (with a
+    // distinct gateway namespace) must fail validate() against the recorded controller_namespace.
+    let sa_dir = tempfile::tempdir().unwrap();
+    fs::write(sa_dir.path().join("token"), "tok-in-cluster\n").unwrap();
+    fs::write(
+        sa_dir.path().join("ca.crt"),
+        "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n",
+    )
+    .unwrap();
+    fs::write(sa_dir.path().join("namespace"), "capsem-ctrl\n").unwrap();
+    let mut loaded = KubernetesConfig::from_service_account_dir_with_env(sa_dir.path(), SAMPLE_IMAGE, |k| match k {
+        "KUBERNETES_SERVICE_HOST" => Some("10.96.0.1".to_string()),
+        "CAPSEM_K8S_NAMESPACE" => Some("capsem-sandboxes".to_string()),
+        "CAPSEM_K8S_GATEWAY_NAMESPACE" => Some("capsem-gateway".to_string()),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(loaded.gateway_namespace, "capsem-gateway");
+    loaded.namespace = "capsem-ctrl".to_string();
     assert!(
-        cfg.validate().is_err(),
+        loaded.validate().is_err(),
         "mutating namespace to recorded controller_namespace must fail validate()"
     );
+    assert!(
+        validate_gateway_url("https://10.96.0.2:8443/a$$b", "egress_proxy_url", false).is_err(),
+        "gateway URL containing '$$' must be rejected"
+    );
+    assert!(
+        super::validation::is_forbidden_ip("fd20:ce::254".parse().unwrap()),
+        "GCE IPv6 metadata address fd20:ce::254 must be rejected"
+    );
+    // Incomplete PodList JSON (missing items or empty/missing resourceVersion) must fail closed.
+    assert!(decode_pod_list(b"{}").is_err());
+    assert!(decode_pod_list(br#"{"metadata":{},"items":[]}"#).is_err());
+    assert!(decode_pod_list(br#"{"metadata":{"resourceVersion":""},"items":[]}"#).is_err());
+    assert!(decode_pod_list(br#"{"metadata":{"resourceVersion":"7"}}"#).is_err());
+    assert!(decode_pod_list(br#"{"metadata":{"resourceVersion":"7","continue":"tok"},"items":[]}"#).is_err());
+    assert_eq!(
+        decode_pod_list(br#"{"metadata":{"resourceVersion":"7"},"items":[]}"#).unwrap(),
+        ("7".to_string(), None)
+    );
 
-    // UID mismatch detection must not false-positive on Pod names containing "uid" (e.g. "liquid").
+    // UID mismatch detection must not false-positive on Pod names containing "uid" or on
+    // ResourceVersion precondition failures.
     assert!(!super::client::is_uid_mismatch_text(
         r#"Pod "capsem-sbx-liquid-123" is invalid: spec.activeDeadlineSeconds"#
+    ));
+    assert!(!super::client::is_uid_mismatch_text(
+        "Precondition failed: ResourceVersion in precondition: 12"
     ));
     assert!(super::client::is_uid_mismatch_text(
         r#"Pod "capsem-sbx-x" is invalid: metadata.uid: field is immutable"#
@@ -771,6 +810,11 @@ fn status_classification_and_error_snippet_sanitization() {
     assert!(super::client::is_uid_mismatch_text(
         "the UID in the precondition (a) does not match the UID in record (b)"
     ));
+    // Debug formatting must never leak the bearer token.
+    let mut dbg_cfg = KubernetesConfig::new("http://127.0.0.1:8080", SAMPLE_IMAGE);
+    dbg_cfg.set_service_account_token("super-secret-k8s-token-xyz");
+    let dbg_hv = KubernetesHypervisor::new(dbg_cfg).unwrap();
+    assert!(!format!("{dbg_hv:?}").contains("super-secret-k8s-token-xyz"));
 }
 
 #[test]
