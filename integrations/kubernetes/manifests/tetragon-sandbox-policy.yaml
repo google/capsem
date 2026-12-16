@@ -1,0 +1,93 @@
+# Audit-only (`action: Post`) defense-in-depth host kprobe telemetry for Capsem
+# sandbox Pods using Cilium Tetragon (`cilium.io/v1alpha1`).
+#
+# Scoped via `podSelector: {}` to every Pod in `capsem-sandboxes` so a mislabeled
+# Pod cannot evade observation, and intentionally omits `NotIn ["host_ns"]`
+# namespace exclusions so processes that transition into `host_ns` still emit events.
+#
+# IMPORTANT: Do NOT blindly change `sys_ptrace` or `sys_mount` to `action: Sigkill`.
+# gVisor `runsc` legitimately invokes `ptrace` (including `PTRACE_ATTACH` in
+# `systrap` mode to bootstrap stub threads) and `mount(2)` during container
+# initialization; killing those syscalls unconditionally will terminate sandboxes.
+# Operators who want enforcement (`Sigkill`) must first exclude the verified host
+# runtime binaries via `matchBinaries` after profiling their node runtime.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: capsem-sandbox-runtime-guard
+  namespace: capsem-sandboxes
+  labels:
+    app.kubernetes.io/part-of: capsem
+spec:
+  podSelector: {}
+  kprobes:
+    - call: "sys_ptrace"
+      syscall: true
+      args:
+        - index: 0
+          type: "int64"
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_process_vm_readv"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_process_vm_writev"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_pidfd_getfd"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_mount"
+      syscall: true
+      args:
+        - index: 0
+          type: "string"
+        - index: 1
+          type: "string"
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_fsopen"
+      syscall: true
+      args:
+        - index: 0
+          type: "string"
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_fsmount"
+      syscall: true
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_move_mount"
+      syscall: true
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_open_tree"
+      syscall: true
+      selectors:
+        - matchActions:
+            - action: Post
+    - call: "sys_mount_setattr"
+      syscall: true
+      selectors:
+        - matchActions:
+            - action: Post

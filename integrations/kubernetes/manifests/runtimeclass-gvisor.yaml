@@ -1,0 +1,27 @@
+# Reference RuntimeClass for gVisor (`runsc`).
+#
+# Note: `RuntimeClass` cannot enforce the `runsc` platform; configure
+# `platform = "systrap"` in each sandbox node's containerd / `runsc` config.
+# On clusters that already define a `gvisor` RuntimeClass (e.g., GKE Sandbox),
+# rename this object (for example `capsem-gvisor`) and configure
+# `KubernetesRuntime::Custom` alongside `allowed_runtime_classes` to avoid collisions.
+# Tune `overhead.podFixed` to match measured runtime overhead on your node images.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+  labels:
+    app.kubernetes.io/part-of: capsem
+handler: runsc
+overhead:
+  podFixed:
+    cpu: 100m
+    memory: 128Mi
+scheduling:
+  nodeSelector:
+    capsem.dev/gvisor: "true"
+  tolerations:
+    - key: capsem.dev/sandbox
+      operator: Equal
+      value: "true"
+      effect: NoSchedule

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add an experimental library-only Kubernetes sandbox backend (`capsem_core::hypervisor::kubernetes`) and reference manifests under `integrations/kubernetes/` (not yet wired into `capsem-process`, `capsem-service`, or the CLI) running ephemeral Pod-Security-`restricted` agent Pods on allowlisted `gvisor` or `kata-clh` RuntimeClasses with per-session zero-RBAC ServiceAccounts, default-deny NetworkPolicies, native `ValidatingAdmissionPolicy` and Kyverno `v1` admission policies, least-privilege controller RBAC, streaming logs/watch, and UID-guarded fail-closed teardown.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.

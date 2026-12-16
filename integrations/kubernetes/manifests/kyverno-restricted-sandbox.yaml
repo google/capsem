@@ -1,0 +1,244 @@
+# Kyverno ValidatingPolicy invariants for Capsem sandbox Pods and NetworkPolicies.
+#
+# Requires Kyverno >= 1.17 (`policies.kyverno.io/v1`). Note that `v1beta1` was
+# introduced in Kyverno 1.16 (not 1.15). For clusters without Kyverno CRDs, apply
+# the equivalent zero-CRD `validating-admission-policy.yaml` (Kubernetes >= 1.30).
+#
+# If you customize `gateway_namespace` or `gateway_pod_selector` in
+# `KubernetesConfig`, update the egress peer selector below to match.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: capsem-sandbox-restricted-invariants
+  labels:
+    app.kubernetes.io/part-of: capsem
+spec:
+  failurePolicy: Fail
+  validationActions:
+    - Deny
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: capsem-sandboxes
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+  variables:
+    - name: isQuarantineLabelUpdate
+      expression: >-
+        request.operation == 'UPDATE' &&
+        (!has(request.subResource) || request.subResource == '') &&
+        object.spec == oldObject.spec &&
+        has(object.metadata.labels) &&
+        'capsem.dev/quarantined' in object.metadata.labels &&
+        object.metadata.labels['capsem.dev/quarantined'] == 'true'
+    - name: allContainers
+      expression: >-
+        (has(object.spec.containers) ? object.spec.containers : []) +
+        (has(object.spec.initContainers) ? object.spec.initContainers : []) +
+        (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])
+  validations:
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        !has(oldObject.metadata.labels) ||
+        !('capsem.dev/quarantined' in oldObject.metadata.labels) ||
+        oldObject.metadata.labels['capsem.dev/quarantined'] != 'true' ||
+        (has(object.metadata.labels) &&
+         'capsem.dev/quarantined' in object.metadata.labels &&
+         object.metadata.labels['capsem.dev/quarantined'] == 'true')
+      message: "Once capsem.dev/quarantined is set to 'true', it cannot be removed or reverted."
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        !has(oldObject.metadata.labels) ||
+        !('capsem.dev/session' in oldObject.metadata.labels) ||
+        (has(object.metadata.labels) &&
+         'capsem.dev/session' in object.metadata.labels &&
+         object.metadata.labels['capsem.dev/session'] == oldObject.metadata.labels['capsem.dev/session'])
+      message: "The capsem.dev/session label is immutable after Pod creation."
+    - expression: >-
+        has(object.metadata.labels) &&
+        'app.kubernetes.io/part-of' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/part-of'] == 'capsem' &&
+        'app.kubernetes.io/managed-by' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/managed-by'] == 'capsem' &&
+        'app.kubernetes.io/component' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/component'] == 'sandbox' &&
+        'capsem.dev/session' in object.metadata.labels &&
+        size(object.metadata.labels['capsem.dev/session']) > 0 &&
+        'capsem.dev/quarantined' in object.metadata.labels &&
+        object.metadata.labels['capsem.dev/quarantined'] in ['false', 'true']
+      message: >-
+        Capsem sandbox Pods must carry app.kubernetes.io/{part-of=capsem,managed-by=capsem,component=sandbox},
+        a non-empty capsem.dev/session label, and capsem.dev/quarantined in ['false', 'true'].
+    - expression: >-
+        variables.isQuarantineLabelUpdate ||
+        (has(object.spec.runtimeClassName) &&
+         object.spec.runtimeClassName in ['gvisor', 'kata-clh'])
+      message: "Capsem sandbox Pods must declare runtimeClassName gvisor or kata-clh."
+    - expression: >-
+        variables.isQuarantineLabelUpdate ||
+        (has(object.spec.automountServiceAccountToken) &&
+         object.spec.automountServiceAccountToken == false &&
+         has(object.spec.enableServiceLinks) &&
+         object.spec.enableServiceLinks == false)
+      message: "Capsem sandbox Pods must set automountServiceAccountToken=false and enableServiceLinks=false."
+    # Once every sandbox node supports CRI user namespaces, tighten the hostUsers
+    # clause to `has(object.spec.hostUsers) && object.spec.hostUsers == false`.
+    - expression: >-
+        variables.isQuarantineLabelUpdate ||
+        ((!has(object.spec.hostNetwork) || object.spec.hostNetwork == false) &&
+         (!has(object.spec.hostPID) || object.spec.hostPID == false) &&
+         (!has(object.spec.hostIPC) || object.spec.hostIPC == false) &&
+         (!has(object.spec.shareProcessNamespace) || object.spec.shareProcessNamespace == false) &&
+         (!has(object.spec.hostUsers) || object.spec.hostUsers == false))
+      message: "Capsem sandbox Pods must not share host or cross-container namespaces."
+    - expression: >-
+        variables.isQuarantineLabelUpdate ||
+        (has(object.spec.securityContext) &&
+         has(object.spec.securityContext.runAsNonRoot) &&
+         object.spec.securityContext.runAsNonRoot == true &&
+         has(object.spec.securityContext.runAsUser) &&
+         object.spec.securityContext.runAsUser != 0 &&
+         (!has(object.spec.securityContext.runAsGroup) || object.spec.securityContext.runAsGroup != 0) &&
+         (!has(object.spec.securityContext.fsGroup) || object.spec.securityContext.fsGroup != 0) &&
+         (!has(object.spec.securityContext.supplementalGroups) ||
+          object.spec.securityContext.supplementalGroups.all(g, g != 0)) &&
+         has(object.spec.securityContext.seccompProfile) &&
+         has(object.spec.securityContext.seccompProfile.type) &&
+         object.spec.securityContext.seccompProfile.type == 'RuntimeDefault')
+      message: >-
+        Pod securityContext must enforce runAsNonRoot=true, non-zero runAsUser/runAsGroup/fsGroup/supplementalGroups,
+        and RuntimeDefault seccompProfile.
+    # Kubernetes core/validation enforces a single VolumeSource field per Volume, so
+    # requiring has(v.emptyDir) acts as a strict allowlist (excluding newer sources
+    # such as `image` volumes on Kubernetes 1.31+ as well as legacy sources).
+    - expression: >-
+        variables.isQuarantineLabelUpdate ||
+        !has(object.spec.volumes) ||
+        object.spec.volumes.all(v,
+          has(v.emptyDir) &&
+          has(v.emptyDir.sizeLimit) &&
+          quantity(v.emptyDir.sizeLimit).isGreaterThan(quantity('0')) &&
+          !has(v.hostPath) &&
+          !has(v.projected) &&
+          !has(v.secret) &&
+          !has(v.configMap) &&
+          !has(v.downwardAPI) &&
+          !has(v.csi) &&
+          !has(v.persistentVolumeClaim) &&
+          !has(v.ephemeral) &&
+          !has(v.nfs)
+        )
+      message: "Capsem sandbox Pods may mount size-limited emptyDir volumes only (sizeLimit > 0)."
+    - expression: >-
+        variables.isQuarantineLabelUpdate ||
+        (size(variables.allContainers) > 0 &&
+         variables.allContainers.all(c,
+           has(c.image) &&
+           c.image.matches('^[^\\s@]+@sha256:[0-9a-f]{64}$') &&
+           (!has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0)) &&
+           has(c.securityContext) &&
+           has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot == true &&
+           has(c.securityContext.runAsUser) && c.securityContext.runAsUser != 0 &&
+           (!has(c.securityContext.runAsGroup) || c.securityContext.runAsGroup != 0) &&
+           has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
+           has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
+           (!has(c.securityContext.privileged) || c.securityContext.privileged == false) &&
+           has(c.securityContext.procMount) && c.securityContext.procMount == 'Default' &&
+           has(c.securityContext.capabilities) &&
+           has(c.securityContext.capabilities.drop) &&
+           'ALL' in c.securityContext.capabilities.drop &&
+           (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0) &&
+           has(c.securityContext.seccompProfile) &&
+           has(c.securityContext.seccompProfile.type) &&
+           c.securityContext.seccompProfile.type == 'RuntimeDefault'
+         ))
+      message: >-
+        All sandbox containers (including init and ephemeral) must be sha256 digest-pinned, avoid hostPort,
+        run as non-root with read-only rootfs, procMount Default, drop ALL capabilities with zero added,
+        disallow privilege escalation, and use RuntimeDefault seccomp.
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: capsem-sandbox-networkpolicy-invariants
+  labels:
+    app.kubernetes.io/part-of: capsem
+spec:
+  failurePolicy: Fail
+  validationActions:
+    - Deny
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: capsem-sandboxes
+    resourceRules:
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["networkpolicies"]
+  validations:
+    - expression: >-
+        has(object.spec.policyTypes) &&
+        'Ingress' in object.spec.policyTypes &&
+        'Egress' in object.spec.policyTypes
+      message: "NetworkPolicies in capsem-sandboxes must declare both Ingress and Egress policyTypes."
+    - expression: >-
+        !has(object.spec.ingress) || size(object.spec.ingress) == 0
+      message: "NetworkPolicies in capsem-sandboxes must not permit ingress traffic."
+    - expression: >-
+        !has(object.spec.egress) ||
+        size(object.spec.egress) == 0 ||
+        (has(object.spec.podSelector) &&
+         has(object.spec.podSelector.matchLabels) &&
+         (!has(object.spec.podSelector.matchExpressions) || size(object.spec.podSelector.matchExpressions) == 0) &&
+         'capsem.dev/session' in object.spec.podSelector.matchLabels &&
+         size(object.spec.podSelector.matchLabels['capsem.dev/session']) > 0 &&
+         'capsem.dev/quarantined' in object.spec.podSelector.matchLabels &&
+         object.spec.podSelector.matchLabels['capsem.dev/quarantined'] == 'false')
+      message: "Allow-egress NetworkPolicies must target a specific unquarantined session Pod."
+    - expression: >-
+        !has(object.spec.egress) ||
+        object.spec.egress.all(rule,
+          has(rule.to) && size(rule.to) > 0 &&
+          has(rule.ports) && size(rule.ports) > 0 &&
+          rule.to.all(peer,
+            !has(peer.ipBlock) &&
+            has(peer.namespaceSelector) &&
+            has(peer.namespaceSelector.matchLabels) &&
+            (!has(peer.namespaceSelector.matchExpressions) || size(peer.namespaceSelector.matchExpressions) == 0) &&
+            size(peer.namespaceSelector.matchLabels) == 1 &&
+            'kubernetes.io/metadata.name' in peer.namespaceSelector.matchLabels &&
+            has(peer.podSelector) &&
+            has(peer.podSelector.matchLabels) &&
+            (!has(peer.podSelector.matchExpressions) || size(peer.podSelector.matchExpressions) == 0) &&
+            (
+              (peer.namespaceSelector.matchLabels['kubernetes.io/metadata.name'] == 'capsem-system' &&
+               'app.kubernetes.io/part-of' in peer.podSelector.matchLabels &&
+               peer.podSelector.matchLabels['app.kubernetes.io/part-of'] == 'capsem' &&
+               'app.kubernetes.io/component' in peer.podSelector.matchLabels &&
+               peer.podSelector.matchLabels['app.kubernetes.io/component'] == 'gateway' &&
+               rule.ports.all(p,
+                 (!has(p.protocol) || p.protocol == 'TCP') &&
+                 has(p.port) && type(p.port) == int &&
+                 p.port >= 1 && p.port <= 65535 &&
+                 !has(p.endPort)
+               )) ||
+              (peer.namespaceSelector.matchLabels['kubernetes.io/metadata.name'] == 'kube-system' &&
+               size(peer.podSelector.matchLabels) == 1 &&
+               'k8s-app' in peer.podSelector.matchLabels &&
+               peer.podSelector.matchLabels['k8s-app'] == 'kube-dns' &&
+               rule.ports.all(p,
+                 (!has(p.protocol) || p.protocol in ['TCP', 'UDP']) &&
+                 has(p.port) && type(p.port) == int &&
+                 p.port in [53, 5353] &&
+                 !has(p.endPort)
+               ))
+            )
+          )
+        )
+      message: >-
+        Sandbox NetworkPolicy egress may target only Capsem gateway Pods in capsem-system (explicit TCP ports)
+        or kube-dns Pods in kube-system (TCP/UDP 53 or 5353), with no ipBlock or wildcard selectors.

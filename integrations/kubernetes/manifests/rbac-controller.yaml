@@ -1,0 +1,57 @@
+# Minimal namespaced RBAC for the Capsem Kubernetes sandbox controller.
+#
+# Run the controller under `ServiceAccount/capsem-controller` in a dedicated
+# control-plane namespace (`capsem-system`), separate from `capsem-sandboxes`
+# (enforced by `KubernetesConfig::from_in_cluster_env()` and retained across
+# subsequent `validate()` calls whenever the projected `namespace` file exists).
+#
+# Why each verb is requested:
+# - `patch` on `serviceaccounts` and `networkpolicies`: attaches best-effort
+#   `metadata.ownerReferences` (`blockOwnerDeletion: false`) pointing at the
+#   session Pod for Kubernetes garbage collection if the controller crashes.
+# - `list` and `watch` on `pods`: drives the `fieldSelector=metadata.name=...`
+#   streaming status watcher.
+# - `patch` on `pods`: sets `capsem.dev/quarantined: "true"` via merge patch.
+# - `get` on `pods/log`: streams bounded container logs (`follow=true&timestamps=true`).
+#
+# Intentionally omitted: `pods/exec`, `pods/attach`, `pods/portforward`,
+# `secrets`, `configmaps`, `roles`, `rolebindings`, `serviceaccounts/token`,
+# `nodes`, and any cluster-scoped access. Pair with `validating-admission-policy.yaml`
+# (or `kyverno-restricted-sandbox.yaml`) so even a compromised controller cannot
+# create unhardened Pods or permissive NetworkPolicies.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: capsem-sandbox-controller
+  namespace: capsem-sandboxes
+  labels:
+    app.kubernetes.io/part-of: capsem
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["create", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: capsem-sandbox-controller
+  namespace: capsem-sandboxes
+  labels:
+    app.kubernetes.io/part-of: capsem
+subjects:
+  - kind: ServiceAccount
+    name: capsem-controller
+    namespace: capsem-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: capsem-sandbox-controller

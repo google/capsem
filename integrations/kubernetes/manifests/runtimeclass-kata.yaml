@@ -1,0 +1,26 @@
+# Reference RuntimeClass for Kata Containers with Cloud Hypervisor (`kata-clh`).
+#
+# Requires bare-metal nodes or nested virtualization (`/dev/kvm`).
+# On clusters using `kata-deploy` (which may pre-create `kata-clh`), rename this
+# object (for example `capsem-kata-clh`) and configure `KubernetesRuntime::Custom`
+# alongside `allowed_runtime_classes` to avoid collisions.
+# Tune `overhead.podFixed` to match measured guest VM overhead on your node images.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: kata-clh
+  labels:
+    app.kubernetes.io/part-of: capsem
+handler: kata-clh
+overhead:
+  podFixed:
+    cpu: 250m
+    memory: 256Mi
+scheduling:
+  nodeSelector:
+    capsem.dev/kata: "true"
+  tolerations:
+    - key: capsem.dev/sandbox
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
