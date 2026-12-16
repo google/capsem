@@ -72,6 +72,24 @@ pub fn open_regular_file_no_follow(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// Open a regular file for reading without blocking on a FIFO/special file,
+/// following symbolic links.
+///
+/// Reserved for trusted paths whose normal on-disk representation uses symlink
+/// indirection (such as Kubernetes projected ServiceAccount volume entries
+/// pointing into `..data/`). The opened descriptor is checked via `fstat` to
+/// reject FIFOs, sockets, devices, and directories. Never use on
+/// guest-writable paths.
+pub fn open_regular_file_nonblocking(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|error| context(error, "open regular file non-blocking", path))?;
+    require_regular_file(&file, path)?;
+    Ok(file)
+}
+
 /// Read a regular file whose inode belongs only to this path. Worker-owned
 /// diagnostics must not alias an unrelated file through a hard link either.
 pub fn open_single_link_file_no_follow(path: &Path) -> io::Result<File> {

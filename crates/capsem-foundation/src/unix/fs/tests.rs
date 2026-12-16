@@ -306,3 +306,43 @@ fn descriptor_owner_no_external_write_validation_accepts0755_without_chmod() {
     }
     assert_eq!(std::fs::read(path).unwrap(), b"preserve");
 }
+
+#[test]
+fn open_regular_file_nonblocking_follows_symlinks_and_rejects_fifo_without_blocking() {
+    let temp = tempfile::tempdir().unwrap();
+    let data_dir = temp.path().join("..2026_12_16");
+    std::fs::create_dir(&data_dir).unwrap();
+    let target = data_dir.join("token");
+    std::fs::write(&target, b"projected-jwt").unwrap();
+    let dot_data = temp.path().join("..data");
+    symlink(&data_dir, &dot_data).unwrap();
+    let projected_link = temp.path().join("token");
+    symlink("..data/token", &projected_link).unwrap();
+
+    // Regular file and projected-volume-style symlink chain both succeed.
+    let mut direct = super::open_regular_file_nonblocking(&target).unwrap();
+    let mut contents = String::new();
+    std::io::Read::read_to_string(&mut direct, &mut contents).unwrap();
+    assert_eq!(contents, "projected-jwt");
+
+    let mut via_link = super::open_regular_file_nonblocking(&projected_link).unwrap();
+    contents.clear();
+    std::io::Read::read_to_string(&mut via_link, &mut contents).unwrap();
+    assert_eq!(contents, "projected-jwt");
+
+    // Directory is rejected.
+    let dir_err = super::open_regular_file_nonblocking(temp.path()).unwrap_err();
+    assert_eq!(dir_err.kind(), std::io::ErrorKind::InvalidInput);
+
+    // FIFO with no writer returns immediately with InvalidInput instead of blocking.
+    let fifo = temp.path().join("token-fifo");
+    nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR).unwrap();
+    let fifo_err = super::open_regular_file_nonblocking(&fifo).unwrap_err();
+    assert_eq!(fifo_err.kind(), std::io::ErrorKind::InvalidInput);
+
+    // Symlink pointing at a FIFO is also rejected immediately.
+    let fifo_link = temp.path().join("token-fifo-link");
+    symlink(&fifo, &fifo_link).unwrap();
+    let link_err = super::open_regular_file_nonblocking(&fifo_link).unwrap_err();
+    assert_eq!(link_err.kind(), std::io::ErrorKind::InvalidInput);
+}
