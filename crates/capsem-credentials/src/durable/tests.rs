@@ -153,7 +153,7 @@ fn two_processes_capturing_concurrently_keep_every_entry() {
     for prefix in ["a", "b"] {
         for index in 0..CHILD_WRITER_ENTRIES {
             let account = credential_store_account(CredentialProvider::OpenAi, &format!("{prefix}-{index}"));
-            if map.get(&account).map(String::as_str) != Some(&format!("secret-{prefix}-{index}")) {
+            if map.get(&account).map(Secret::expose) != Some(&format!("secret-{prefix}-{index}")) {
                 missing.push(account);
             }
         }
@@ -203,7 +203,9 @@ fn store_lock_file_is_owner_only_and_never_the_store_itself() {
     assert_eq!(mode_of(&lock), 0o600);
     assert_eq!(mode_of(&store), 0o600);
     assert_eq!(
-        disk_store_read(&store, CredentialProvider::Github, "ref-1").unwrap(),
+        disk_store_read(&store, CredentialProvider::Github, "ref-1")
+            .unwrap()
+            .expose(),
         "secret-1"
     );
 }
@@ -234,4 +236,97 @@ fn durable_store_refuses_oversized_secret() {
     )
     .is_err());
     assert!(!path.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn disk_store_load_rejects_symlinks_hardlinks_fifos_writable_and_oversized_files() {
+    let dir = tempfile::tempdir().unwrap();
+
+    // Missing file returns an empty map without error.
+    assert!(disk_store_load(&dir.path().join("missing.json")).unwrap().is_empty());
+
+    // Symlink to an existing JSON file must be refused rather than followed.
+    let target = dir.path().join("target.json");
+    write_secret_file(&target, b"{}").unwrap();
+    let link = dir.path().join("link.json");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(disk_store_load(&link).is_err(), "symlink store must be rejected");
+
+    // Dangling symlink must be refused rather than silently treated as empty.
+    let dangling = dir.path().join("dangling.json");
+    std::os::unix::fs::symlink(dir.path().join("does-not-exist.json"), &dangling).unwrap();
+    assert!(
+        disk_store_load(&dangling).is_err(),
+        "dangling symlink store must be rejected"
+    );
+
+    // Hard link (nlink > 1) must be refused.
+    let hard = dir.path().join("hard.json");
+    std::fs::hard_link(&target, &hard).unwrap();
+    assert!(disk_store_load(&hard).is_err(), "hard-linked store must be rejected");
+
+    // FIFO must be refused immediately without blocking.
+    let fifo = dir.path().join("store.fifo");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    assert!(disk_store_load(&fifo).is_err(), "FIFO store must be rejected");
+
+    // Group-writable or world-writable file must be refused.
+    let writable = dir.path().join("writable.json");
+    write_secret_file(&writable, b"{}").unwrap();
+    std::fs::set_permissions(&writable, std::fs::Permissions::from_mode(0o660)).unwrap();
+    assert!(
+        disk_store_load(&writable).is_err(),
+        "group-writable store must be rejected"
+    );
+
+    // Current-user 0644 file (no external write) remains readable for compatibility.
+    let mode_644 = dir.path().join("mode644.json");
+    write_secret_file(&mode_644, b"{}").unwrap();
+    std::fs::set_permissions(&mode_644, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(disk_store_load(&mode_644).unwrap().is_empty());
+
+    // Store at exactly MAX_STORE_BYTES is accepted; MAX_STORE_BYTES + 1 is refused.
+    let exact = dir.path().join("exact.json");
+    write_secret_file(&exact, &vec![b' '; MAX_STORE_BYTES]).unwrap();
+    assert!(disk_store_load(&exact).unwrap().is_empty());
+
+    let oversized = dir.path().join("oversized.json");
+    write_secret_file(&oversized, &vec![b' '; MAX_STORE_BYTES + 1]).unwrap();
+    let err = disk_store_load(&oversized).unwrap_err();
+    assert!(err.contains("size limit"), "unexpected oversized error: {err}");
+
+    // Unicode whitespace and vertical tab/form feed remain treated as an empty store.
+    let whitespace = dir.path().join("whitespace.json");
+    write_secret_file(&whitespace, "\u{00a0}\x0b\x0c\n\t ".as_bytes()).unwrap();
+    assert!(disk_store_load(&whitespace).unwrap().is_empty());
+}
+
+#[test]
+fn disk_store_write_refuses_serialized_store_exceeding_size_limit_without_overwriting() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("credential-store.json");
+    let escaped_value = "\x01".repeat(MAX_CREDENTIAL_BYTES);
+    let mut entries = HashMap::new();
+    for index in 0..341 {
+        entries.insert(format!("openai:ref-{index:03}"), escaped_value.as_str());
+    }
+    let initial = serde_json::to_vec(&entries).unwrap();
+    assert!(initial.len() <= MAX_STORE_BYTES);
+    write_secret_file(&path, &initial).unwrap();
+
+    let err = disk_store_write(&path, CredentialProvider::OpenAi, "ref-overflow", &escaped_value).unwrap_err();
+    assert!(err.contains("size limit"), "unexpected write overflow error: {err}");
+    assert_eq!(std::fs::read(&path).unwrap(), initial);
+    let leftovers: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|name| name.contains(".tmp."))
+        .collect();
+    assert!(leftovers.is_empty(), "no temp files may survive: {leftovers:?}");
 }

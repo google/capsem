@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Harden `capsem-credentials` durable store I/O and runtime cache to reuse `open_single_link_file_no_follow`, `validate_owner_no_external_write`, bounded `Zeroizing` reads/writes (8 MiB cap), zeroizing/redacted `Secret` cache entries, and constant-time equality in `CredentialStore::capture`.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.

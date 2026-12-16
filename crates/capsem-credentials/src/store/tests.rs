@@ -81,6 +81,38 @@ fn capture_limit_refuses_new_secret_without_caching_it() {
         .unwrap_err();
     assert!(error.contains("full"));
     assert_eq!(store.status().cached_count, durable::MAX_CAPTURED_CREDENTIALS);
-    assert_eq!(store.cache_get(CredentialProvider::OpenAi, "new-ref").unwrap(), None);
+    assert!(store
+        .cache_get(CredentialProvider::OpenAi, "new-ref")
+        .unwrap()
+        .is_none());
     assert!(!store.capture(CredentialProvider::OpenAi, "ref-0", "existing").unwrap());
+}
+
+#[test]
+fn capture_treats_identical_value_as_idempotent_and_rejects_collision_without_leaking_secret() {
+    let store = CredentialStore::default();
+    store
+        .cache_insert(CredentialProvider::OpenAi, "ref-collide", "first-secret-alpha")
+        .unwrap();
+    assert!(!store
+        .capture(CredentialProvider::OpenAi, "ref-collide", "first-secret-alpha")
+        .unwrap());
+    let err = store
+        .capture(CredentialProvider::OpenAi, "ref-collide", "second-secret-beta")
+        .unwrap_err();
+    assert!(err.contains("collision"));
+    assert!(!err.contains("first-secret-alpha"));
+    assert!(!err.contains("second-secret-beta"));
+    assert_eq!(
+        format!(
+            "{:?}",
+            store
+                .cache_get(CredentialProvider::OpenAi, "ref-collide")
+                .unwrap()
+                .unwrap()
+        ),
+        "[REDACTED]"
+    );
+    assert!(store.replay_available_in_memory(CredentialProvider::OpenAi, "ref-collide"));
+    assert!(!store.replay_available_in_memory(CredentialProvider::OpenAi, "ref-missing"));
 }
