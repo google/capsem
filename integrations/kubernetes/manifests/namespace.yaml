@@ -9,6 +9,15 @@ metadata:
     pod-security.kubernetes.io/audit: restricted
     pod-security.kubernetes.io/warn: restricted
 ---
+# Concurrency math: `pods: "32"` is the hard ceiling for 1-CPU Pods.
+# With `synthesize_sandbox_bundle` (`limits.cpu = cpu_count`, `requests.cpu = 250m * cpu_count`,
+# `limits.memory = ram_bytes`, `requests.memory = ram_bytes / 2`):
+# - 2-CPU / 2-GiB Pods: `limits.cpu: "32"` permits 16 excluding RuntimeClass overhead
+#   (15 with reference `gvisor` 100m overhead; 14 with `kata-clh` 250m overhead).
+# - 4-CPU / 4-GiB Pods: `limits.cpu: "32"` permits 8 excluding RuntimeClass overhead
+#   (7 with reference `gvisor` or `kata-clh` overhead).
+# `count/serviceaccounts` (64) and `count/networkpolicies.networking.k8s.io` (128)
+# leave headroom for terminating bundles alongside the baseline default-deny policy.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -19,8 +28,12 @@ spec:
     pods: "32"
     requests.cpu: "16"
     requests.memory: 32Gi
+    requests.ephemeral-storage: 32Gi
     limits.cpu: "32"
     limits.memory: 64Gi
+    limits.ephemeral-storage: 128Gi
+    count/serviceaccounts: "64"
+    count/networkpolicies.networking.k8s.io: "128"
 ---
 apiVersion: v1
 kind: LimitRange

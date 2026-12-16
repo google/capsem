@@ -1,11 +1,21 @@
-# Baseline namespace-wide default-deny and quarantine NetworkPolicies.
+# Baseline namespace-wide default-deny NetworkPolicy for `capsem-sandboxes`.
+#
+# HARD PREREQUISITE: A NetworkPolicy-enforcing CNI plugin (such as Cilium or Calico)
+# must be installed and active. Clusters using non-enforcing CNIs silently accept
+# NetworkPolicy objects without restricting traffic.
+#
+# Custom namespace: If you override `CAPSEM_K8S_NAMESPACE` (or `KubernetesConfig::namespace`),
+# apply this manifest in that namespace as well before launching sandboxes.
 #
 # Note on Kubernetes additive NetworkPolicy semantics:
 # - Multiple NetworkPolicies matching the same Pod are unioned (additive).
-# - Per-session allow policies synthesized by `capsem-core::hypervisor::kubernetes`
-#   match `capsem.dev/quarantined: "false"`, so flipping that label to `"true"`
-#   immediately removes the Pod from the allow policy and leaves it covered solely
-#   by these deny-all policies.
+# - This single `podSelector: {}` policy denies all ingress and egress for every Pod
+#   in the namespace (including quarantined Pods), so a separate quarantine-selector
+#   deny-all policy is intentionally omitted as redundant.
+# - Per-session allow policies synthesized by `capsem_core::hypervisor::kubernetes`
+#   match `capsem.dev/quarantined: "false"`, while the per-session deny policy matches
+#   `capsem.dev/session` unconditionally. Flipping `capsem.dev/quarantined` to `"true"`
+#   (or deleting the allow policy) leaves the Pod under deny-all isolation.
 # - Conntrack caveat: standard iptables-based CNIs may not sever already-established
 #   TCP flows on label change alone. For instant mid-connection cutoff, pair with a
 #   policy-aware CNI (e.g. Cilium conntrack policy enforcement) or delete the Pod
@@ -19,23 +29,6 @@ metadata:
     app.kubernetes.io/part-of: capsem
 spec:
   podSelector: {}
-  policyTypes:
-    - Ingress
-    - Egress
-  ingress: []
-  egress: []
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: capsem-sandbox-quarantine
-  namespace: capsem-sandboxes
-  labels:
-    app.kubernetes.io/part-of: capsem
-spec:
-  podSelector:
-    matchLabels:
-      capsem.dev/quarantined: "true"
   policyTypes:
     - Ingress
     - Egress

@@ -1,12 +1,17 @@
+# Illustrative ServiceAccount and Pod mirroring `synthesize_sandbox_bundle` output
+# (2-CPU / 2-GiB defaults, with an example 24-hex BLAKE3 suffix matching `sanitize_pod_name`).
+# At runtime the controller also synthesizes the per-session unconditional deny and
+# conditional allow NetworkPolicies and attaches Pod `ownerReferences`.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: capsem-sa-example
+  name: capsem-sa-example-0123456789abcdef01234567
   namespace: capsem-sandboxes
   labels:
+    app.kubernetes.io/part-of: capsem
     app.kubernetes.io/managed-by: capsem
     app.kubernetes.io/component: sandbox
-    capsem.dev/session: s-example
+    capsem.dev/session: s-example-0123456789abcdef01234567
     capsem.dev/runtime: gvisor
     capsem.dev/quarantined: "false"
 automountServiceAccountToken: false
@@ -14,19 +19,20 @@ automountServiceAccountToken: false
 apiVersion: v1
 kind: Pod
 metadata:
-  name: capsem-sbx-example
+  name: capsem-sbx-example-0123456789abcdef01234567
   namespace: capsem-sandboxes
   labels:
+    app.kubernetes.io/part-of: capsem
     app.kubernetes.io/managed-by: capsem
     app.kubernetes.io/component: sandbox
-    capsem.dev/session: s-example
+    capsem.dev/session: s-example-0123456789abcdef01234567
     capsem.dev/runtime: gvisor
     capsem.dev/quarantined: "false"
   annotations:
     capsem.dev/runtime-class: gvisor
 spec:
   runtimeClassName: gvisor
-  serviceAccountName: capsem-sa-example
+  serviceAccountName: capsem-sa-example-0123456789abcdef01234567
   automountServiceAccountToken: false
   enableServiceLinks: false
   shareProcessNamespace: false
@@ -41,6 +47,7 @@ spec:
     runAsUser: 65532
     runAsGroup: 65532
     fsGroup: 65532
+    fsGroupChangePolicy: OnRootMismatch
     seccompProfile:
       type: RuntimeDefault
   containers:
@@ -93,4 +100,4 @@ spec:
     - name: tmp
       emptyDir:
         medium: Memory
-        sizeLimit: 256Mi
+        sizeLimit: 128Mi
