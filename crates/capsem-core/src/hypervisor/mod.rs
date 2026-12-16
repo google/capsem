@@ -1,7 +1,8 @@
 //! Hypervisor abstraction layer.
 //!
 //! Defines platform-agnostic traits for VM lifecycle management.
-//! Each backend (Apple VZ, KVM, crosvm) implements these traits.
+//! Each backend (Apple VZ, KVM, and the experimental library-only Kubernetes
+//! backend) implements these traits.
 
 #[cfg(target_os = "macos")]
 pub mod apple_vz;

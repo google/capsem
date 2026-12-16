@@ -1,88 +1,93 @@
-//! Lightweight Kubernetes REST API client built on `capsem-core`'s existing `reqwest` + `rustls` stack.
+//! Hardened Kubernetes REST API client built on `capsem-core`'s existing `reqwest` + `rustls` stack.
 
 use std::fmt;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
-use anyhow::{bail, ensure, Context, Result};
-use capsem_crypto::secrets::Zeroizing;
-use reqwest::StatusCode;
-use serde::Deserialize;
+use anyhow::{bail, Context, Result};
+use capsem_foundation::poll::{poll_until, PollOpts};
+use http::header::{AUTHORIZATION, CONTENT_TYPE};
+use reqwest::{StatusCode, Url};
 use serde_json::{json, Value};
-
-use crate::vm::VmState;
 
 use super::config::{validate_api_url, KubernetesConfig};
 use super::manifest::{PodManifestBundle, LABEL_QUARANTINED};
+use super::status::{decode_created_meta, decode_pod_list, decode_pod_status, PodObservation};
+use super::transport::{
+    build_tls_config, drain_bounded_response, read_bounded_exact, read_bounded_sanitized_text, SafeKubeDnsResolver,
+    TokenSource, MAX_ERROR_BODY_BYTES,
+};
 
-/// Maximum bytes accepted from a single Kubernetes Pod `/log` snapshot (1 MiB).
-const MAX_POD_LOG_BYTES: usize = 1024 * 1024;
+/// Maximum bytes accepted from a single one-shot Kubernetes Pod `/log` sync (1 MiB).
+/// Streaming `follow=true` reads are bounded per line (`MAX_LOG_LINE_BYTES`) rather than total length.
+pub(crate) const MAX_ONESHOT_LOG_BYTES: usize = 1024 * 1024;
 
-/// Maximum bytes accepted from a Kubernetes `GET Pod` status payload (256 KiB).
-const MAX_POD_STATUS_BYTES: usize = 256 * 1024;
+/// Maximum bytes accepted from a Kubernetes `GET Pod` / `POST` status payload or watch line (256 KiB).
+pub(crate) const MAX_POD_STATUS_BYTES: usize = 256 * 1024;
 
-/// Maximum bytes read from an error or keep-alive drain response body (16 KiB).
-const MAX_ERROR_BODY_BYTES: usize = 16 * 1024;
+/// Default per-request HTTP timeout for non-streaming Kubernetes API calls.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Initial poll interval while waiting for a deleted Pod to terminate before removing quarantine policies.
-const POD_TERMINATION_POLL_INITIAL: Duration = Duration::from_millis(50);
-
-/// Maximum poll interval during Pod termination backoff.
-const POD_TERMINATION_POLL_MAX: Duration = Duration::from_millis(500);
-
-/// Terminal container waiting reasons mapped directly onto [`VmState::Error`].
-const TERMINAL_WAITING_REASONS: &[&str] = &[
-    "ImagePullBackOff",
-    "ErrImagePull",
-    "CreateContainerConfigError",
-    "CreateContainerError",
-    "CrashLoopBackOff",
-    "InvalidImageName",
-    "RunContainerError",
-];
-
-#[derive(Deserialize)]
-struct PodStatusResponse {
-    #[serde(default)]
-    metadata: PodMetadataSummary,
-    #[serde(default)]
-    status: PodStatusSummary,
+/// Captured Kubernetes object UIDs and initial Pod `resourceVersion` returned by `POST`.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CreatedBundleUids {
+    pub(crate) service_account_uid: Option<String>,
+    pub(crate) quarantine_policy_uid: Option<String>,
+    pub(crate) network_policy_uid: Option<String>,
+    pub(crate) pod_uid: Option<String>,
+    pub(crate) pod_resource_version: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
-struct PodMetadataSummary {
-    #[serde(rename = "deletionTimestamp")]
-    deletion_timestamp: Option<String>,
+/// Outcome of requesting a Kubernetes Pod `/log` stream or snapshot.
+pub(crate) enum LogFetchOutcome {
+    Ready(reqwest::Response),
+    NotReady,
+    NotFound,
 }
 
-#[derive(Default, Deserialize)]
-struct PodStatusSummary {
-    phase: Option<String>,
-    reason: Option<String>,
-    #[serde(default, rename = "containerStatuses")]
-    container_statuses: Vec<ContainerStatusSummary>,
+/// Outcome of requesting a Kubernetes Pod `watch=true` stream.
+pub(crate) enum WatchOpenOutcome {
+    Stream(reqwest::Response),
+    Unsupported,
+    Gone,
 }
 
-#[derive(Default, Deserialize)]
-struct ContainerStatusSummary {
-    state: Option<ContainerStateSummary>,
+enum PostError {
+    Conflict(anyhow::Error),
+    Rejected(anyhow::Error),
+    Indeterminate(anyhow::Error),
 }
 
-#[derive(Default, Deserialize)]
-struct ContainerStateSummary {
-    waiting: Option<ContainerWaitingSummary>,
+impl PostError {
+    fn into_error(self, context: &str) -> anyhow::Error {
+        match self {
+            Self::Conflict(err) | Self::Rejected(err) | Self::Indeterminate(err) => err.context(context.to_string()),
+        }
+    }
 }
 
-#[derive(Default, Deserialize)]
-struct ContainerWaitingSummary {
-    reason: Option<String>,
+enum PatchOutcome {
+    Applied,
+    NotFound,
+    UidMismatch(String),
+    Failed(anyhow::Error),
+}
+
+enum DeleteOutcome {
+    Deleted,
+    NotFound,
+    UidMismatch(String),
+    Failed(anyhow::Error),
 }
 
 /// Minimal Kubernetes API client scoped to Pod, ServiceAccount, and NetworkPolicy lifecycle.
 #[derive(Clone)]
 pub(crate) struct KubeApiClient {
     http: reqwest::Client,
+    stream_http: reqwest::Client,
     base_url: String,
-    token: Option<Zeroizing<String>>,
+    auth: Arc<TokenSource>,
+    has_auth: bool,
     pod_termination_wait: Duration,
 }
 
@@ -90,7 +95,7 @@ impl fmt::Debug for KubeApiClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("KubeApiClient")
             .field("base_url", &self.base_url)
-            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("token", &self.has_auth.then_some("<redacted>"))
             .field("pod_termination_wait", &self.pod_termination_wait)
             .finish()
     }
@@ -101,35 +106,43 @@ impl KubeApiClient {
     pub(crate) fn from_config(config: &KubernetesConfig) -> Result<Self> {
         config.validate()?;
         let parsed = validate_api_url(&config.api_server)?;
-        let _ = capsem_crypto::tls::provider().install_default();
+        let is_https = parsed.scheme() == "https";
+        let tls_config = build_tls_config(is_https, config.ca_pem.as_deref(), config.allow_public_ca_roots)?;
+        let resolver = Arc::new(SafeKubeDnsResolver);
 
-        let mut builder = reqwest::Client::builder()
+        let http = reqwest::Client::builder()
             .no_proxy()
-            .min_tls_version(reqwest::tls::Version::TLS_1_2)
-            .https_only(parsed.scheme() == "https")
+            .https_only(is_https)
+            .use_preconfigured_tls(tls_config.clone())
+            .dns_resolver(Arc::clone(&resolver))
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none());
+            .timeout(REQUEST_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .context("failed to build Kubernetes HTTP client")?;
 
-        if let Some(ca_pem) = &config.ca_pem {
-            let certs = reqwest::Certificate::from_pem_bundle(ca_pem)
-                .context("failed to parse Kubernetes cluster CA PEM bundle")?;
-            ensure!(
-                !certs.is_empty(),
-                "Kubernetes cluster CA PEM bundle contained no certificates"
-            );
-            builder = builder.tls_built_in_root_certs(false);
-            for cert in certs {
-                builder = builder.add_root_certificate(cert);
-            }
-        }
+        let stream_http = reqwest::Client::builder()
+            .no_proxy()
+            .https_only(is_https)
+            .use_preconfigured_tls(tls_config)
+            .dns_resolver(resolver)
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .context("failed to build Kubernetes streaming HTTP client")?;
 
-        let http = builder.build().context("failed to build Kubernetes HTTP client")?;
-        let wait_secs = config.termination_grace_period_secs.saturating_add(5).min(35);
+        let has_auth = config.service_account_token.is_some() || config.token_path.is_some();
+        let auth = Arc::new(TokenSource::new(
+            config.service_account_token.clone(),
+            config.token_path.clone(),
+        )?);
+        let wait_secs = config.termination_grace_period_secs.saturating_add(15).min(60);
         Ok(Self {
             http,
+            stream_http,
             base_url: parsed.as_str().trim_end_matches('/').to_string(),
-            token: config.service_account_token.clone(),
+            auth,
+            has_auth,
             pod_termination_wait: Duration::from_secs(wait_secs),
         })
     }
@@ -140,19 +153,42 @@ impl KubeApiClient {
         self
     }
 
-    fn apply_auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        match &self.token {
-            Some(token) => req.bearer_auth(token.as_str()),
-            None => req,
+    async fn send_authed<F>(
+        &self,
+        client: &reqwest::Client,
+        build: F,
+    ) -> std::result::Result<reqwest::Response, reqwest::Error>
+    where
+        F: Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    {
+        let mut req = build(client);
+        let used_gen = if let Some((header, generation)) = self.auth.current_header().await {
+            req = req.header(AUTHORIZATION, header);
+            Some(generation)
+        } else {
+            None
+        };
+        let resp = req.send().await?;
+        if resp.status() == StatusCode::UNAUTHORIZED && self.auth.reload_on_unauthorized(used_gen).await {
+            drain_bounded_response(resp).await;
+            let mut retry = build(client);
+            if let Some((header, _)) = self.auth.current_header().await {
+                retry = retry.header(AUTHORIZATION, header);
+            }
+            return retry.send().await;
         }
+        Ok(resp)
     }
 
-    /// Create the per-session ServiceAccount, quarantine and allow NetworkPolicies, and Pod.
+    /// Create the per-session ServiceAccount, unconditional deny NetworkPolicy, allow
+    /// NetworkPolicy, and Pod, returning their captured UIDs.
     ///
-    /// Fails closed on `409 Conflict` and rolls back ONLY resources created by this call in
-    /// reverse order, ensuring a duplicate or colliding session cannot destroy an existing
-    /// live session's Pod or NetworkPolicies.
-    pub(crate) async fn create_bundle(&self, bundle: &PodManifestBundle) -> Result<()> {
+    /// Fails closed on `409 Conflict` and rolls back ONLY resources created by this call.
+    /// If the final `POST Pod` fails with an indeterminate outcome (timeout, transport error,
+    /// `429`, or `5xx`), the Pod may have been persisted by the API server; rollback
+    /// quarantines and deletes the Pod and waits for `404` before removing the deny policy
+    /// and ServiceAccount, retaining the deny policy fail-closed if absence is not proven.
+    pub(crate) async fn create_bundle(&self, bundle: &PodManifestBundle) -> Result<CreatedBundleUids> {
         let ns = &bundle.namespace;
         let sa_create_url = format!("{}/api/v1/namespaces/{ns}/serviceaccounts", self.base_url);
         let sa_delete_url = format!("{sa_create_url}/{}", bundle.service_account_name);
@@ -167,113 +203,358 @@ impl KubeApiClient {
         let pod_create_url = format!("{}/api/v1/namespaces/{ns}/pods", self.base_url);
         let pod_delete_url = format!("{pod_create_url}/{}", bundle.pod_name);
 
-        let steps: [(&'static str, &str, &str, &Value); 4] = [
+        let mut uids = CreatedBundleUids::default();
+        let mut created: Vec<(&'static str, String, Option<String>)> = Vec::with_capacity(3);
+
+        let aux_steps: [(&'static str, &str, &str, &Value, u8); 3] = [
             (
                 "sandbox ServiceAccount",
                 &sa_create_url,
                 &sa_delete_url,
                 &bundle.service_account,
+                0,
             ),
             (
                 "sandbox quarantine NetworkPolicy",
                 &netpol_create_url,
                 &qtn_delete_url,
                 &bundle.quarantine_policy,
+                1,
             ),
             (
-                "sandbox default-deny NetworkPolicy",
+                "sandbox allow NetworkPolicy",
                 &netpol_create_url,
                 &net_delete_url,
                 &bundle.network_policy,
+                2,
             ),
-            ("sandbox Pod", &pod_create_url, &pod_delete_url, &bundle.pod),
         ];
 
-        let mut created: Vec<(&'static str, String)> = Vec::with_capacity(steps.len());
-        for (label, create_url, delete_url, body) in steps {
-            if let Err(err) = self
-                .post_resource(create_url, body)
-                .await
-                .with_context(|| format!("creating {label}"))
-            {
-                for (rb_label, rb_url) in created.into_iter().rev() {
-                    if let Err(rb_err) = self.delete_resource(&rb_url).await {
-                        tracing::warn!(resource = rb_label, error = %rb_err, "failed to roll back sandbox resource");
+        for (label, create_url, delete_url, body, slot) in aux_steps {
+            match self.post_resource(create_url, body).await {
+                Ok((uid, _rv)) => {
+                    match slot {
+                        0 => uids.service_account_uid.clone_from(&uid),
+                        1 => uids.quarantine_policy_uid.clone_from(&uid),
+                        2 => uids.network_policy_uid.clone_from(&uid),
+                        _ => {}
                     }
+                    created.push((label, delete_url.to_string(), uid));
                 }
-                return Err(err);
+                Err(post_err) => {
+                    // For step 1/2 (quarantine/allow NetworkPolicy), step 0 already proved we
+                    // freshly created the unique ServiceAccount (409 on conflict), so an
+                    // indeterminate 5xx/timeout can be safely swept without touching another session.
+                    if slot >= 1 && matches!(post_err, PostError::Indeterminate(_)) {
+                        created.push((label, delete_url.to_string(), None));
+                    }
+                    self.rollback_created(created).await;
+                    return Err(post_err.into_error(&format!("creating {label}")));
+                }
             }
-            created.push((label, delete_url.to_string()));
         }
-        Ok(())
+
+        match self.post_resource(&pod_create_url, &bundle.pod).await {
+            Ok((pod_uid, pod_rv)) => {
+                uids.pod_uid = pod_uid;
+                uids.pod_resource_version = pod_rv;
+                if let Some(ref pod_uid) = uids.pod_uid {
+                    self.attach_owner_references(
+                        bundle,
+                        pod_uid,
+                        [
+                            (
+                                "sandbox ServiceAccount",
+                                &sa_delete_url,
+                                uids.service_account_uid.as_deref(),
+                            ),
+                            (
+                                "sandbox quarantine NetworkPolicy",
+                                &qtn_delete_url,
+                                uids.quarantine_policy_uid.as_deref(),
+                            ),
+                            (
+                                "sandbox allow NetworkPolicy",
+                                &net_delete_url,
+                                uids.network_policy_uid.as_deref(),
+                            ),
+                        ],
+                    )
+                    .await;
+                }
+                Ok(uids)
+            }
+            Err(post_err) => {
+                let indeterminate = matches!(post_err, PostError::Indeterminate(_));
+                if indeterminate {
+                    self.rollback_after_indeterminate_pod_create(bundle, &pod_delete_url, &uids)
+                        .await;
+                } else {
+                    self.rollback_created(created).await;
+                }
+                Err(post_err.into_error("creating sandbox Pod"))
+            }
+        }
     }
 
-    /// Query the Pod's current status and map it onto [`VmState`] plus an optional diagnostic reason.
-    pub(crate) async fn get_pod_status(&self, namespace: &str, pod_name: &str) -> Result<(VmState, Option<String>)> {
+    async fn rollback_created(&self, created: Vec<(&'static str, String, Option<String>)>) {
+        for (rb_label, rb_url, uid) in created.into_iter().rev() {
+            match self.delete_resource(&rb_url, uid.as_deref()).await {
+                DeleteOutcome::Deleted | DeleteOutcome::NotFound => {}
+                DeleteOutcome::UidMismatch(msg) => {
+                    tracing::warn!(resource = rb_label, detail = %msg, "skipping rollback of replaced sandbox resource");
+                }
+                DeleteOutcome::Failed(rb_err) => {
+                    tracing::warn!(resource = rb_label, error = %rb_err, "failed to roll back sandbox resource");
+                }
+            }
+        }
+    }
+
+    async fn rollback_after_indeterminate_pod_create(
+        &self,
+        bundle: &PodManifestBundle,
+        pod_delete_url: &str,
+        uids: &CreatedBundleUids,
+    ) {
+        let ns = &bundle.namespace;
+        let netpol_base = format!(
+            "{}/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies",
+            self.base_url
+        );
+        let net_url = format!("{netpol_base}/{}", bundle.network_policy_name);
+        let qtn_url = format!("{netpol_base}/{}", bundle.quarantine_policy_name);
+        let sa_url = format!(
+            "{}/api/v1/namespaces/{ns}/serviceaccounts/{}",
+            self.base_url, bundle.service_account_name
+        );
+
+        let _ = self.patch_quarantine_inner(ns, &bundle.pod_name, None, true).await;
+        // `quarantine_policy` matches `LABEL_SESSION` unconditionally, so removing the allow
+        // policy immediately closes egress even if the quarantine label PATCH failed.
+        let _ = self.delete_resource(&net_url, uids.network_policy_uid.as_deref()).await;
+
+        let pod_absent = match self.delete_resource(pod_delete_url, None).await {
+            DeleteOutcome::NotFound => {
+                // An indeterminate POST Pod (e.g. client timeout or 502/504 from an upstream
+                // proxy) may still be in flight and land after this 404. Retain the
+                // unconditional deny policy and ServiceAccount fail-closed rather than
+                // risking a late-landing Pod without its per-session deny policy.
+                tracing::warn!(
+                    pod = %bundle.pod_name,
+                    "DELETE Pod returned 404 after indeterminate create; retaining quarantine NetworkPolicy and ServiceAccount fail-closed in case POST Pod lands late"
+                );
+                false
+            }
+            DeleteOutcome::Deleted => match self.wait_for_pod_absent(ns, &bundle.pod_name, None).await {
+                Ok(absent) => absent,
+                Err(err) => {
+                    tracing::warn!(pod = %bundle.pod_name, error = %err, "failed to confirm Pod absence after indeterminate create; retaining quarantine NetworkPolicy");
+                    false
+                }
+            },
+            DeleteOutcome::UidMismatch(msg) => {
+                tracing::warn!(pod = %bundle.pod_name, detail = %msg, "UID mismatch during indeterminate create rollback; retaining quarantine NetworkPolicy");
+                false
+            }
+            DeleteOutcome::Failed(err) => {
+                tracing::warn!(pod = %bundle.pod_name, error = %err, "failed to delete potentially persisted Pod after indeterminate create; retaining quarantine NetworkPolicy");
+                false
+            }
+        };
+
+        if pod_absent {
+            let _ = self
+                .delete_resource(&qtn_url, uids.quarantine_policy_uid.as_deref())
+                .await;
+            let _ = self.delete_resource(&sa_url, uids.service_account_uid.as_deref()).await;
+        } else {
+            tracing::warn!(
+                pod = %bundle.pod_name,
+                policy = %bundle.quarantine_policy_name,
+                "retained quarantine NetworkPolicy fail-closed after indeterminate Pod create"
+            );
+        }
+    }
+
+    async fn attach_owner_references(
+        &self,
+        bundle: &PodManifestBundle,
+        pod_uid: &str,
+        targets: [(&'static str, &String, Option<&str>); 3],
+    ) {
+        let owner_ref = json!({
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "name": bundle.pod_name,
+            "uid": pod_uid,
+            "controller": true,
+            "blockOwnerDeletion": false
+        });
+        for (label, url, target_uid) in targets {
+            let mut metadata = json!({ "ownerReferences": [owner_ref.clone()] });
+            if let Some(uid) = target_uid {
+                metadata["uid"] = json!(uid);
+            }
+            let patch = json!({ "metadata": metadata });
+            match self
+                .send_authed(&self.http, |c| {
+                    c.patch(url.as_str())
+                        .header(CONTENT_TYPE, "application/merge-patch+json")
+                        .json(&patch)
+                })
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => {
+                    drain_bounded_response(resp).await;
+                }
+                Ok(resp) => {
+                    let status = resp.status();
+                    let snippet = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
+                    tracing::warn!(resource = label, %status, detail = %snippet, "failed to attach Pod ownerReference");
+                }
+                Err(err) => {
+                    tracing::warn!(resource = label, error = %err, "failed to attach Pod ownerReference");
+                }
+            }
+        }
+    }
+
+    /// Query the Pod's current status and classify it into a [`PodObservation`].
+    pub(crate) async fn get_pod_status(&self, namespace: &str, pod_name: &str) -> Result<PodObservation> {
         let url = format!("{}/api/v1/namespaces/{namespace}/pods/{pod_name}", self.base_url);
         let resp = self
-            .apply_auth(self.http.get(&url))
-            .send()
+            .send_authed(&self.http, |c| c.get(&url))
             .await
             .context("GET Pod failed")?;
         let status = resp.status();
         if status == StatusCode::NOT_FOUND {
             drain_bounded_response(resp).await;
-            return Ok((VmState::Stopped, None));
+            return Ok(PodObservation::not_found());
         }
         if !status.is_success() {
             let snippet = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
             bail!("Kubernetes GET Pod returned HTTP {status}: {snippet}");
         }
-        let raw = read_bounded_bytes(resp, MAX_POD_STATUS_BYTES)
+        let raw = read_bounded_exact(resp, MAX_POD_STATUS_BYTES)
             .await
-            .context("reading bounded Pod status response")?;
-        let body: PodStatusResponse = serde_json::from_slice(&raw).context("decoding Pod status JSON")?;
-
-        if body.metadata.deletion_timestamp.is_some() {
-            return Ok((VmState::Stopping, None));
-        }
-        for cs in &body.status.container_statuses {
-            if let Some(reason) = cs
-                .state
-                .as_ref()
-                .and_then(|s| s.waiting.as_ref())
-                .and_then(|w| w.reason.as_deref())
-            {
-                if TERMINAL_WAITING_REASONS.contains(&reason) {
-                    return Ok((VmState::Error, Some(format!("container waiting: {reason}"))));
-                }
-            }
-        }
-        let phase = body.status.phase.as_deref().unwrap_or("Unknown");
-        let vm_state = pod_phase_to_vm_state(phase);
-        let reason = if vm_state == VmState::Error {
-            Some(
-                body.status
-                    .reason
-                    .unwrap_or_else(|| "pod entered Failed phase".to_string()),
-            )
-        } else {
-            None
-        };
-        Ok((vm_state, reason))
+            .context("reading Pod status response")?;
+        decode_pod_status(&raw)
     }
 
-    /// Fetch a bounded snapshot of the sandbox container's stdout/stderr log bytes (capped at 1 MiB).
-    pub(crate) async fn fetch_pod_logs(&self, namespace: &str, pod_name: &str) -> Result<Vec<u8>> {
-        let url = format!(
-            "{}/api/v1/namespaces/{namespace}/pods/{pod_name}/log?container=sandbox&limitBytes={MAX_POD_LOG_BYTES}",
+    /// Perform a name-filtered `LIST` returning the collection `resourceVersion` (needed to
+    /// resume a watch after HTTP `410 Gone` or a watch `ERROR` event) and the Pod if present.
+    pub(crate) async fn list_pod_for_watch(
+        &self,
+        namespace: &str,
+        pod_name: &str,
+    ) -> Result<(Option<String>, Option<PodObservation>)> {
+        let mut url = Url::parse(&format!("{}/api/v1/namespaces/{namespace}/pods", self.base_url))
+            .context("constructing Kubernetes Pod list URL")?;
+        url.query_pairs_mut()
+            .append_pair("fieldSelector", &format!("metadata.name={pod_name}"))
+            .append_pair("limit", "1");
+        let url_str = url.as_str();
+        let resp = self
+            .send_authed(&self.http, |c| c.get(url_str))
+            .await
+            .context("LIST Pod failed")?;
+        let status = resp.status();
+        if !status.is_success() {
+            let snippet = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
+            bail!("Kubernetes LIST Pod returned HTTP {status}: {snippet}");
+        }
+        let raw = read_bounded_exact(resp, MAX_POD_STATUS_BYTES)
+            .await
+            .context("reading PodList response")?;
+        decode_pod_list(&raw)
+    }
+
+    /// Open a streaming `watch=true` request scoped to `pod_name`.
+    pub(crate) async fn open_pod_watch(
+        &self,
+        namespace: &str,
+        pod_name: &str,
+        resource_version: Option<&str>,
+    ) -> Result<WatchOpenOutcome> {
+        let mut url = Url::parse(&format!("{}/api/v1/namespaces/{namespace}/pods", self.base_url))
+            .context("constructing Kubernetes Pod watch URL")?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("watch", "true");
+            pairs.append_pair("fieldSelector", &format!("metadata.name={pod_name}"));
+            pairs.append_pair("timeoutSeconds", "300");
+            if let Some(rv) = resource_version.filter(|rv| !rv.is_empty()) {
+                pairs.append_pair("resourceVersion", rv);
+            }
+        }
+        let url_str = url.as_str();
+        let resp = self
+            .send_authed(&self.stream_http, |c| c.get(url_str))
+            .await
+            .context("GET Pod watch failed")?;
+        let status = resp.status();
+        if matches!(status, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) {
+            drain_bounded_response(resp).await;
+            return Ok(WatchOpenOutcome::Unsupported);
+        }
+        if status == StatusCode::GONE {
+            drain_bounded_response(resp).await;
+            return Ok(WatchOpenOutcome::Gone);
+        }
+        if !status.is_success() {
+            let snippet = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
+            bail!("Kubernetes Pod watch returned HTTP {status}: {snippet}");
+        }
+        Ok(WatchOpenOutcome::Stream(resp))
+    }
+
+    /// Open a streaming (`follow=true&timestamps=true`) Pod `/log` request without the 30s
+    /// total request timeout.
+    pub(crate) async fn fetch_pod_logs_stream(
+        &self,
+        namespace: &str,
+        pod_name: &str,
+        since_time: Option<&str>,
+    ) -> Result<LogFetchOutcome> {
+        let mut url = format!(
+            "{}/api/v1/namespaces/{namespace}/pods/{pod_name}/log?container=sandbox&follow=true&timestamps=true",
             self.base_url
         );
+        if let Some(ts) = since_time {
+            url.push_str("&sinceTime=");
+            url.push_str(ts);
+        }
+        self.fetch_logs_url(&self.stream_http, &url).await
+    }
+
+    /// Perform a single-shot incremental (`timestamps=true&limitBytes=1MiB`) Pod `/log` request.
+    pub(crate) async fn fetch_pod_logs_once(
+        &self,
+        namespace: &str,
+        pod_name: &str,
+        since_time: Option<&str>,
+    ) -> Result<LogFetchOutcome> {
+        let mut url = format!(
+            "{}/api/v1/namespaces/{namespace}/pods/{pod_name}/log?container=sandbox&timestamps=true&limitBytes={MAX_ONESHOT_LOG_BYTES}",
+            self.base_url
+        );
+        if let Some(ts) = since_time {
+            url.push_str("&sinceTime=");
+            url.push_str(ts);
+        }
+        self.fetch_logs_url(&self.http, &url).await
+    }
+
+    async fn fetch_logs_url(&self, client: &reqwest::Client, url: &str) -> Result<LogFetchOutcome> {
         let resp = self
-            .apply_auth(self.http.get(&url))
-            .send()
+            .send_authed(client, |c| c.get(url))
             .await
             .context("GET Pod logs failed")?;
         let status = resp.status();
         if status == StatusCode::NOT_FOUND {
             drain_bounded_response(resp).await;
-            return Ok(Vec::new());
+            return Ok(LogFetchOutcome::NotFound);
         }
         if status == StatusCode::BAD_REQUEST {
             let snippet = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
@@ -281,7 +562,7 @@ impl KubeApiClient {
                 || snippet.contains("PodInitializing")
                 || snippet.contains("waiting to start")
             {
-                return Ok(Vec::new());
+                return Ok(LogFetchOutcome::NotReady);
             }
             bail!("Kubernetes GET Pod logs returned HTTP 400: {snippet}");
         }
@@ -289,52 +570,83 @@ impl KubeApiClient {
             let snippet = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
             bail!("Kubernetes GET Pod logs returned HTTP {status}: {snippet}");
         }
-        read_bounded_bytes(resp, MAX_POD_LOG_BYTES).await
+        Ok(LogFetchOutcome::Ready(resp))
     }
 
-    /// Flip `capsem.dev/quarantined` to `"true"` via merge patch, triggering the quarantine NetworkPolicy.
-    pub(crate) async fn quarantine_pod(&self, namespace: &str, pod_name: &str) -> Result<()> {
-        self.patch_quarantine(namespace, pod_name, false).await
+    /// Flip `capsem.dev/quarantined` to `"true"` via merge patch (with optional UID check).
+    pub(crate) async fn quarantine_pod(&self, namespace: &str, pod_name: &str, uid: Option<&str>) -> Result<()> {
+        match self.patch_quarantine_inner(namespace, pod_name, uid, false).await {
+            PatchOutcome::Applied | PatchOutcome::NotFound => Ok(()),
+            PatchOutcome::UidMismatch(msg) => bail!("Kubernetes PATCH Pod quarantine UID mismatch: {msg}"),
+            PatchOutcome::Failed(err) => Err(err),
+        }
     }
 
-    async fn patch_quarantine(&self, namespace: &str, pod_name: &str, ignore_not_found: bool) -> Result<()> {
+    async fn patch_quarantine_inner(
+        &self,
+        namespace: &str,
+        pod_name: &str,
+        uid: Option<&str>,
+        ignore_not_found: bool,
+    ) -> PatchOutcome {
         let url = format!("{}/api/v1/namespaces/{namespace}/pods/{pod_name}", self.base_url);
-        let patch = json!({
-            "metadata": {
-                "labels": {
-                    LABEL_QUARANTINED: "true"
-                }
+        let mut metadata = json!({
+            "labels": {
+                LABEL_QUARANTINED: "true"
             }
         });
-        let resp = self
-            .apply_auth(
-                self.http
-                    .patch(&url)
-                    .header("content-type", "application/merge-patch+json")
-                    .json(&patch),
-            )
-            .send()
+        if let Some(u) = uid {
+            metadata["uid"] = json!(u);
+        }
+        let patch = json!({ "metadata": metadata });
+        let resp = match self
+            .send_authed(&self.http, |c| {
+                c.patch(&url)
+                    .header(CONTENT_TYPE, "application/merge-patch+json")
+                    .json(&patch)
+            })
             .await
-            .context("PATCH Pod quarantine label failed")?;
+        {
+            Ok(resp) => resp,
+            Err(err) => {
+                return PatchOutcome::Failed(anyhow::Error::new(err).context("PATCH Pod quarantine label failed"))
+            }
+        };
         let status = resp.status();
-        if status.is_success() || (ignore_not_found && status == StatusCode::NOT_FOUND) {
+        if status.is_success() {
             drain_bounded_response(resp).await;
-            return Ok(());
+            return PatchOutcome::Applied;
+        }
+        if ignore_not_found && status == StatusCode::NOT_FOUND {
+            drain_bounded_response(resp).await;
+            return PatchOutcome::NotFound;
         }
         let text = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
-        bail!("Kubernetes PATCH Pod quarantine returned HTTP {status}: {text}");
+        if uid.is_some()
+            && matches!(status, StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY)
+            && is_uid_mismatch_text(&text)
+        {
+            return PatchOutcome::UidMismatch(text);
+        }
+        PatchOutcome::Failed(anyhow::anyhow!(
+            "Kubernetes PATCH Pod quarantine returned HTTP {status}: {text}"
+        ))
     }
 
-    /// Delete the sandbox bundle fail-closed with zero unrestricted-egress teardown window:
+    /// Delete the sandbox bundle fail-closed with UID preconditions when captured:
     ///
-    /// 1. Quarantine the Pod (best-effort, ignoring `404`) and delete the allow `NetworkPolicy`
-    ///    first while keeping the deny-all quarantine `NetworkPolicy` active.
-    /// 2. Delete the Pod.
-    /// 3. Poll `GET Pod` until `404` confirms the Pod has terminated.
-    /// 4. Only after the Pod is gone, delete the quarantine `NetworkPolicy` and `ServiceAccount`.
-    ///    If the Pod does not terminate within the bounded wait, the quarantine `NetworkPolicy`
-    ///    is deliberately retained fail-closed and an error is returned.
-    pub(crate) async fn delete_bundle(&self, bundle: &PodManifestBundle) -> Result<()> {
+    /// 1. Quarantine the Pod (ignoring `404`) and delete the allow `NetworkPolicy` first
+    ///    while keeping the unconditional per-session deny `NetworkPolicy` active. Because the
+    ///    deny policy matches `LABEL_SESSION` regardless of `LABEL_QUARANTINED`, removing the
+    ///    allow policy immediately remains fail-closed even when the quarantine `PATCH` fails
+    ///    (on `UidMismatch`, abort before touching the allow policy or Pod).
+    /// 2. Delete the Pod with `preconditions.uid` (when captured). On UID mismatch, abort
+    ///    without deleting a replacement Pod.
+    /// 3. Poll `GET Pod` until `404` (or a different UID) confirms the Pod is gone, using
+    ///    `capsem_foundation::poll::poll_until` bounded by a hard `tokio::time::timeout_at`.
+    /// 4. Only after absence is confirmed, delete the unconditional deny `NetworkPolicy` and
+    ///    `ServiceAccount` (each guarded by its captured UID).
+    pub(crate) async fn delete_bundle(&self, bundle: &PodManifestBundle, uids: &CreatedBundleUids) -> Result<()> {
         let ns = &bundle.namespace;
         let pod_url = format!("{}/api/v1/namespaces/{ns}/pods/{}", self.base_url, bundle.pod_name);
         let netpol_url = format!(
@@ -352,66 +664,80 @@ impl KubeApiClient {
 
         let mut errors = Vec::new();
 
-        // Step 1: Sever egress before terminating the Pod.
-        // Only delete the allow NetworkPolicy early when quarantine succeeded; if PATCH
-        // fails, retain `network_policy` until the Pod is confirmed gone (`404`) so the
-        // Pod never drops to zero matching NetworkPolicies on clusters without a
-        // namespace-wide baseline deny policy.
-        let quarantined = match self.patch_quarantine(ns, &bundle.pod_name, true).await {
-            Ok(()) => true,
-            Err(err) => {
+        match self
+            .patch_quarantine_inner(ns, &bundle.pod_name, uids.pod_uid.as_deref(), true)
+            .await
+        {
+            PatchOutcome::Applied | PatchOutcome::NotFound => {}
+            PatchOutcome::UidMismatch(msg) => {
+                bail!(
+                    "refusing to tear down replaced sandbox Pod '{}': {msg}",
+                    bundle.pod_name
+                );
+            }
+            PatchOutcome::Failed(err) => {
                 tracing::warn!(
                     pod = %bundle.pod_name,
                     error = %err,
-                    "failed to quarantine Pod prior to deletion; deferring allow NetworkPolicy removal until Pod 404"
+                    "failed to quarantine Pod prior to deletion; removing allow NetworkPolicy while keeping unconditional deny policy active"
                 );
-                false
-            }
-        };
-        if quarantined {
-            if let Err(err) = self.delete_resource(&netpol_url).await {
-                errors.push(format!("deleting sandbox NetworkPolicy: {err}"));
             }
         }
+        record_delete_outcome(
+            &mut errors,
+            "sandbox allow NetworkPolicy",
+            self.delete_resource(&netpol_url, uids.network_policy_uid.as_deref())
+                .await,
+        );
 
-        // Step 2: Request Pod deletion. If DELETE fails, retain active NetworkPolicies
-        // fail-closed immediately rather than polling a Pod that was never marked for deletion.
-        let pod_delete_ok = match self.delete_resource(&pod_url).await {
-            Ok(()) => true,
-            Err(err) => {
+        let pod_absent_check = match self.delete_resource(&pod_url, uids.pod_uid.as_deref()).await {
+            DeleteOutcome::NotFound => Some(true),
+            DeleteOutcome::Deleted => None,
+            DeleteOutcome::UidMismatch(msg) => {
+                errors.push(format!("deleting sandbox Pod skipped due to UID mismatch: {msg}"));
+                Some(false)
+            }
+            DeleteOutcome::Failed(err) => {
                 errors.push(format!("deleting sandbox Pod: {err}"));
-                false
+                Some(false)
             }
         };
 
-        // Step 3: Wait until GET Pod returns 404 before lifting remaining NetworkPolicies and SA.
-        if pod_delete_ok {
-            match self.wait_for_pod_absent(ns, &bundle.pod_name).await {
-                Ok(true) => {
-                    if !quarantined {
-                        if let Err(err) = self.delete_resource(&netpol_url).await {
-                            errors.push(format!("deleting deferred sandbox NetworkPolicy: {err}"));
-                        }
-                    }
-                    if let Err(err) = self.delete_resource(&qtn_url).await {
-                        errors.push(format!("deleting sandbox quarantine NetworkPolicy: {err}"));
-                    }
-                    if let Err(err) = self.delete_resource(&sa_url).await {
-                        errors.push(format!("deleting sandbox ServiceAccount: {err}"));
-                    }
-                }
+        let pod_absent = match pod_absent_check {
+            Some(known) => known,
+            None => match self
+                .wait_for_pod_absent(ns, &bundle.pod_name, uids.pod_uid.as_deref())
+                .await
+            {
+                Ok(true) => true,
                 Ok(false) => {
                     errors.push(format!(
                         "sandbox Pod '{}' did not terminate within {:?}; retained quarantine NetworkPolicy fail-closed",
                         bundle.pod_name, self.pod_termination_wait
                     ));
+                    false
                 }
                 Err(err) => {
                     errors.push(format!(
                         "verifying sandbox Pod termination (retained quarantine NetworkPolicy fail-closed): {err}"
                     ));
+                    false
                 }
-            }
+            },
+        };
+
+        if pod_absent {
+            record_delete_outcome(
+                &mut errors,
+                "sandbox quarantine NetworkPolicy",
+                self.delete_resource(&qtn_url, uids.quarantine_policy_uid.as_deref())
+                    .await,
+            );
+            record_delete_outcome(
+                &mut errors,
+                "sandbox ServiceAccount",
+                self.delete_resource(&sa_url, uids.service_account_uid.as_deref()).await,
+            );
         }
 
         if !errors.is_empty() {
@@ -420,110 +746,163 @@ impl KubeApiClient {
         Ok(())
     }
 
-    async fn wait_for_pod_absent(&self, namespace: &str, pod_name: &str) -> Result<bool> {
+    async fn wait_for_pod_absent(&self, namespace: &str, pod_name: &str, expected_uid: Option<&str>) -> Result<bool> {
         let url = format!("{}/api/v1/namespaces/{namespace}/pods/{pod_name}", self.base_url);
-        let deadline = Instant::now() + self.pod_termination_wait;
-        let mut backoff = POD_TERMINATION_POLL_INITIAL;
-        loop {
-            let resp = self
-                .apply_auth(self.http.get(&url))
-                .send()
-                .await
-                .context("polling GET Pod during teardown")?;
-            let status = resp.status();
-            if status == StatusCode::NOT_FOUND {
-                drain_bounded_response(resp).await;
-                return Ok(true);
-            }
-            if !status.is_success() {
+        let deadline = tokio::time::Instant::now() + self.pod_termination_wait;
+        let opts = PollOpts::new("k8s-pod-absent", self.pod_termination_wait);
+        let outcome = tokio::time::timeout_at(
+            deadline,
+            poll_until(opts, || async {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    return Some(Ok(false));
+                }
+                let resp = match self.send_authed(&self.http, |c| c.get(&url).timeout(remaining)).await {
+                    Ok(resp) => resp,
+                    Err(err) => {
+                        tracing::debug!(pod = %pod_name, error = %err, "transient GET Pod error during teardown; retrying");
+                        return None;
+                    }
+                };
+                let status = resp.status();
+                if status == StatusCode::NOT_FOUND {
+                    drain_bounded_response(resp).await;
+                    return Some(Ok(true));
+                }
+                if status.is_success() {
+                    if let Some(expected) = expected_uid {
+                        if let Ok(raw) = read_bounded_exact(resp, MAX_POD_STATUS_BYTES).await {
+                            if let Ok((Some(observed_uid), _)) = decode_created_meta(&raw) {
+                                if observed_uid != expected {
+                                    return Some(Ok(true));
+                                }
+                            }
+                        }
+                    } else {
+                        drain_bounded_response(resp).await;
+                    }
+                    return None;
+                }
                 let snippet = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
-                bail!("Kubernetes GET Pod during teardown returned HTTP {status}: {snippet}");
-            }
-            drain_bounded_response(resp).await;
-            let now = Instant::now();
-            if now >= deadline {
-                return Ok(false);
-            }
-            tokio::time::sleep(backoff.min(deadline.saturating_duration_since(now))).await;
-            backoff = (backoff * 2).min(POD_TERMINATION_POLL_MAX);
+                if status == StatusCode::REQUEST_TIMEOUT
+                    || status == StatusCode::TOO_MANY_REQUESTS
+                    || status.is_server_error()
+                {
+                    tracing::debug!(pod = %pod_name, %status, "retryable HTTP status during teardown wait");
+                    return None;
+                }
+                Some(Err(anyhow::anyhow!(
+                    "Kubernetes GET Pod during teardown returned HTTP {status}: {snippet}"
+                )))
+            }),
+        )
+        .await;
+
+        match outcome {
+            Ok(Ok(res)) => res,
+            Ok(Err(_)) | Err(_) => Ok(false),
         }
     }
 
-    async fn post_resource(&self, url: &str, body: &Value) -> Result<()> {
+    async fn post_resource(
+        &self,
+        url: &str,
+        body: &Value,
+    ) -> std::result::Result<(Option<String>, Option<String>), PostError> {
         let resp = self
-            .apply_auth(self.http.post(url).json(body))
-            .send()
+            .send_authed(&self.http, |c| c.post(url).json(body))
             .await
-            .with_context(|| format!("POST {url} failed"))?;
+            .map_err(|err| PostError::Indeterminate(anyhow::Error::new(err).context(format!("POST {url} failed"))))?;
         let status = resp.status();
         if status.is_success() {
-            drain_bounded_response(resp).await;
-            return Ok(());
+            let raw = read_bounded_exact(resp, MAX_POD_STATUS_BYTES).await.map_err(|err| {
+                PostError::Indeterminate(err.context(format!("POST {url} response could not be read within bounds")))
+            })?;
+            let (uid, rv) = decode_created_meta(&raw).map_err(|err| {
+                PostError::Indeterminate(err.context(format!("POST {url} returned undecodable metadata")))
+            })?;
+            if uid.is_none() {
+                return Err(PostError::Indeterminate(anyhow::anyhow!(
+                    "POST {url} succeeded (HTTP {status}) without metadata.uid"
+                )));
+            }
+            return Ok((uid, rv));
         }
         let text = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
-        bail!("Kubernetes POST {url} returned HTTP {status}: {text}");
-    }
-
-    async fn delete_resource(&self, url: &str) -> Result<()> {
-        let resp = self
-            .apply_auth(self.http.delete(url))
-            .send()
-            .await
-            .with_context(|| format!("DELETE {url} failed"))?;
-        let status = resp.status();
-        if status.is_success() || status == StatusCode::NOT_FOUND {
-            drain_bounded_response(resp).await;
-            return Ok(());
-        }
-        let text = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
-        bail!("Kubernetes DELETE {url} returned HTTP {status}: {text}");
-    }
-}
-
-async fn read_bounded_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    while out.len() < max_bytes {
-        let Some(chunk) = resp.chunk().await.context("reading Kubernetes HTTP response chunk")? else {
-            break;
-        };
-        let remaining = max_bytes - out.len();
-        let take = chunk.len().min(remaining);
-        out.extend_from_slice(&chunk[..take]);
-    }
-    Ok(out)
-}
-
-async fn drain_bounded_response(resp: reqwest::Response) {
-    let _ = read_bounded_bytes(resp, MAX_ERROR_BODY_BYTES).await;
-}
-
-async fn read_bounded_sanitized_text(resp: reqwest::Response, max_bytes: usize) -> String {
-    match read_bounded_bytes(resp, max_bytes).await {
-        Ok(bytes) => sanitize_error_snippet(&bytes),
-        Err(_) => String::new(),
-    }
-}
-
-fn sanitize_error_snippet(raw: &[u8]) -> String {
-    let lossy = String::from_utf8_lossy(raw);
-    let mut out = String::with_capacity(lossy.len());
-    for ch in lossy.chars() {
-        if ch.is_control() {
-            out.push(' ');
+        let err = anyhow::anyhow!("Kubernetes POST {url} returned HTTP {status}: {text}");
+        if status == StatusCode::CONFLICT {
+            Err(PostError::Conflict(err))
+        } else if status.is_server_error()
+            || status == StatusCode::TOO_MANY_REQUESTS
+            || status == StatusCode::REQUEST_TIMEOUT
+        {
+            Err(PostError::Indeterminate(err))
         } else {
-            out.push(ch);
+            Err(PostError::Rejected(err))
         }
     }
-    out.trim().to_string()
+
+    async fn delete_resource(&self, url: &str, uid: Option<&str>) -> DeleteOutcome {
+        let delete_opts = uid.map(|u| {
+            json!({
+                "apiVersion": "v1",
+                "kind": "DeleteOptions",
+                "preconditions": { "uid": u }
+            })
+        });
+        let resp = match self
+            .send_authed(&self.http, |c| {
+                let req = c.delete(url);
+                match &delete_opts {
+                    Some(opts) => req.json(opts),
+                    None => req,
+                }
+            })
+            .await
+        {
+            Ok(resp) => resp,
+            Err(err) => return DeleteOutcome::Failed(anyhow::Error::new(err).context(format!("DELETE {url} failed"))),
+        };
+        let status = resp.status();
+        if status == StatusCode::NOT_FOUND {
+            drain_bounded_response(resp).await;
+            return DeleteOutcome::NotFound;
+        }
+        if status.is_success() {
+            drain_bounded_response(resp).await;
+            return DeleteOutcome::Deleted;
+        }
+        let text = read_bounded_sanitized_text(resp, MAX_ERROR_BODY_BYTES).await;
+        if uid.is_some()
+            && (status == StatusCode::PRECONDITION_FAILED
+                || (status == StatusCode::CONFLICT && is_uid_mismatch_text(&text)))
+        {
+            return DeleteOutcome::UidMismatch(text);
+        }
+        DeleteOutcome::Failed(anyhow::anyhow!(
+            "Kubernetes DELETE {url} returned HTTP {status}: {text}"
+        ))
+    }
 }
 
-/// Map a Kubernetes Pod `status.phase` string onto Capsem's unified [`VmState`].
-pub fn pod_phase_to_vm_state(phase: &str) -> VmState {
-    match phase {
-        "Pending" => VmState::Booting,
-        "Running" => VmState::Running,
-        "Succeeded" => VmState::Stopped,
-        "Failed" => VmState::Error,
-        _ => VmState::Unknown,
+pub(super) fn is_uid_mismatch_text(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("metadata.uid")
+        || lower.contains("uid in the precondition")
+        || lower.contains("uid in precondition")
+        || lower.contains("uid precondition")
+        || lower.contains("uid mismatch")
+        || lower.contains("precondition failed")
+}
+
+fn record_delete_outcome(errors: &mut Vec<String>, label: &str, outcome: DeleteOutcome) {
+    match outcome {
+        DeleteOutcome::Deleted | DeleteOutcome::NotFound => {}
+        DeleteOutcome::UidMismatch(msg) => {
+            errors.push(format!("deleting {label} skipped due to UID mismatch: {msg}"));
+        }
+        DeleteOutcome::Failed(err) => {
+            errors.push(format!("deleting {label}: {err}"));
+        }
     }
 }

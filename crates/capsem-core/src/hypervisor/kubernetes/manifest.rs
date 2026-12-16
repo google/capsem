@@ -9,9 +9,11 @@ use serde_json::{json, Value};
 use crate::vm::config::VmConfig;
 
 use super::config::{
-    sanitize_pod_name, validate_k8s_label_value, KubernetesConfig, MAX_SANDBOX_CPU_COUNT, MAX_SANDBOX_RAM_MIB,
-    MIN_SANDBOX_RAM_MIB, SANDBOX_NON_ROOT_UID,
+    parse_k8s_quantity_bytes, sanitize_pod_name, validate_k8s_label_value, validate_session_id, KubernetesConfig,
+    MAX_SANDBOX_CPU_COUNT, MAX_SANDBOX_RAM_MIB, MIN_APP_RAM_RESERVE_MIB, MIN_SANDBOX_RAM_MIB, SANDBOX_NON_ROOT_UID,
 };
+
+const MIB: u64 = 1024 * 1024;
 
 /// Label key tagging every Kubernetes object belonging to a Capsem session.
 pub const LABEL_SESSION: &str = "capsem.dev/session";
@@ -19,7 +21,7 @@ pub const LABEL_SESSION: &str = "capsem.dev/session";
 /// Label key identifying the runtime isolation class of a sandbox Pod.
 pub const LABEL_RUNTIME: &str = "capsem.dev/runtime";
 
-/// Label key toggled to `"true"` to sever all Pod network traffic immediately.
+/// Label key toggled to `"true"` to remove the Pod from the allow `NetworkPolicy`.
 pub const LABEL_QUARANTINED: &str = "capsem.dev/quarantined";
 
 /// Complete set of Kubernetes objects synthesized for one Capsem sandbox session.
@@ -40,21 +42,30 @@ pub struct PodManifestBundle {
 /// Synthesize a hardened, Pod-Security-`restricted` Kubernetes object bundle
 /// from a Capsem [`KubernetesConfig`] and [`VmConfig`].
 ///
-/// Security invariants enforced unconditionally:
-/// - `runtimeClassName` set to the configured sandbox runtime (`gvisor` / `kata-clh`)
+/// Only `vm_config.cpu_count`, `vm_config.ram_bytes` (must be exact MiB alignment),
+/// and `vm_config.serial_log` (consumed by `KubernetesHypervisor::boot_session`) are
+/// used by the Kubernetes backend. `vm_config.kernel_path` is ignored because Pods
+/// boot `config.sandbox_image`; all other optional VM storage, hash, cmdline,
+/// VirtioFS, checkpoint, and `vsock_ports` inputs are rejected fail-closed.
+///
+/// Security invariants enforced unconditionally (network rules require a
+/// `NetworkPolicy`-enforcing CNI plugin such as Cilium or Calico):
+/// - Allowlisted `runtimeClassName` (`gvisor` / `kata-clh` by default; never `runc`/`crun`/`youki`)
 /// - Digest-pinned container image (`@sha256:...`)
 /// - `automountServiceAccountToken: false`, `enableServiceLinks: false`, `shareProcessNamespace: false`
-/// - `hostNetwork: false`, `hostPID: false`, `hostIPC: false`
-/// - `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`, `fsGroup: 65532`
+/// - `hostNetwork: false`, `hostPID: false`, `hostIPC: false` (plus `hostUsers: false` when `isolate_user_namespace`)
+/// - `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`, `fsGroup: 65532`,
+///   `fsGroupChangePolicy: "OnRootMismatch"`
 /// - `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `procMount: "Default"`
 /// - `capabilities.drop: ["ALL"]`, `seccompProfile.type: "RuntimeDefault"`
-/// - Size-capped `emptyDir` volumes for `/tmp` (Memory) and `/workspace` only (zero `hostPath`)
-/// - Explicit CPU/memory/ephemeral-storage requests and limits and bounded `terminationGracePeriodSeconds`
-/// - Default-deny `NetworkPolicy` permitting only configured gateway ports on gateway-labeled
-///   Pods in `gateway_namespace` (plus opt-in CoreDNS only when `allow_cluster_dns = true`),
-///   implicitly blocking IMDS (`169.254.169.254/32`), the Kubernetes API server, and DNS tunneling
-/// - Dedicated quarantine `NetworkPolicy` matching `capsem.dev/quarantined: "true"` while the
-///   normal allow-egress policy requires `capsem.dev/quarantined: "false"`
+/// - Size-capped `emptyDir` volumes for `/tmp` (Memory, leaving >= 128 MiB app RAM) and
+///   `/workspace` (<= `ephemeral_storage_limit`) only (zero `hostPath`)
+/// - Explicit CPU/memory/ephemeral-storage requests and limits and bounded `terminationGracePeriodSeconds` (1..=30)
+/// - Unconditional per-session deny-all `NetworkPolicy` matching `capsem.dev/session` alone
+///   (so removing or corrupting `capsem.dev/quarantined` can never leave the Pod un-isolated)
+/// - Per-session allow `NetworkPolicy` matching `capsem.dev/session` + `capsem.dev/quarantined: "false"`
+///   permitting only configured gateway `targetPort`s on `gateway_pod_selector` Pods in
+///   `gateway_namespace` (plus opt-in CoreDNS UDP/TCP 53 & 5353 when `allow_cluster_dns = true`)
 pub fn synthesize_sandbox_bundle(
     config: &KubernetesConfig,
     session_id: &str,
@@ -62,15 +73,35 @@ pub fn synthesize_sandbox_bundle(
     vsock_ports: &[u32],
 ) -> Result<PodManifestBundle> {
     config.validate()?;
+    validate_session_id(session_id)?;
+    ensure!(
+        vsock_ports.is_empty(),
+        "Kubernetes sandbox backend does not support virtio-vsock ports; configure egress_proxy_url / mcp_gateway_url instead"
+    );
     ensure!(
         vm_config.cpu_count >= 1 && vm_config.cpu_count <= MAX_SANDBOX_CPU_COUNT,
         "cpu_count ({}) must be in [1, {MAX_SANDBOX_CPU_COUNT}]",
         vm_config.cpu_count
     );
-    let ram_mib = vm_config.ram_bytes / (1024 * 1024);
+    let min_ram_bytes = MIN_SANDBOX_RAM_MIB * MIB;
+    let max_ram_bytes = MAX_SANDBOX_RAM_MIB * MIB;
     ensure!(
-        (MIN_SANDBOX_RAM_MIB..=MAX_SANDBOX_RAM_MIB).contains(&ram_mib),
-        "ram_bytes ({ram_mib} MiB) must be in [{MIN_SANDBOX_RAM_MIB}, {MAX_SANDBOX_RAM_MIB}] MiB"
+        (min_ram_bytes..=max_ram_bytes).contains(&vm_config.ram_bytes),
+        "ram_bytes ({}) must be in [{min_ram_bytes}, {max_ram_bytes}] bytes ({MIN_SANDBOX_RAM_MIB}..={MAX_SANDBOX_RAM_MIB} MiB)",
+        vm_config.ram_bytes
+    );
+    ensure!(
+        vm_config.ram_bytes.is_multiple_of(MIB),
+        "ram_bytes ({}) must be an exact multiple of 1 MiB ({MIB} bytes)",
+        vm_config.ram_bytes
+    );
+    let ram_mib = vm_config.ram_bytes / MIB;
+    let tmp_bytes = parse_k8s_quantity_bytes(&config.tmp_size_limit, "tmp_size_limit")?;
+    let max_tmp_for_ram = vm_config.ram_bytes.saturating_sub(MIN_APP_RAM_RESERVE_MIB * MIB);
+    ensure!(
+        tmp_bytes <= max_tmp_for_ram,
+        "memory-backed tmp_size_limit ({}) must leave at least {MIN_APP_RAM_RESERVE_MIB}Mi of application RAM inside ram_bytes ({ram_mib}Mi)",
+        config.tmp_size_limit
     );
     ensure!(
         vm_config.virtio_fs_shares.is_empty(),
@@ -79,6 +110,32 @@ pub fn synthesize_sandbox_bundle(
     ensure!(
         vm_config.checkpoint_path.is_none(),
         "Kubernetes sandbox backend does not support VM checkpoint_path restore"
+    );
+    ensure!(
+        vm_config.initrd_path.is_none(),
+        "Kubernetes sandbox backend does not support initrd_path"
+    );
+    ensure!(
+        vm_config.disk_path.is_none(),
+        "Kubernetes sandbox backend does not support disk_path"
+    );
+    ensure!(
+        vm_config.scratch_disk_path.is_none(),
+        "Kubernetes sandbox backend does not support scratch_disk_path"
+    );
+    ensure!(
+        vm_config.machine_identifier_path.is_none(),
+        "Kubernetes sandbox backend does not support machine_identifier_path"
+    );
+    ensure!(
+        vm_config.expected_kernel_hash.is_none()
+            && vm_config.expected_initrd_hash.is_none()
+            && vm_config.expected_disk_hash.is_none(),
+        "Kubernetes sandbox backend does not support local VM asset hashes; pin sandbox_image by @sha256 digest"
+    );
+    ensure!(
+        vm_config.kernel_cmdline.is_empty(),
+        "Kubernetes sandbox backend does not support kernel_cmdline"
     );
 
     let pod_name = sanitize_pod_name("capsem-sbx", session_id)?;
@@ -95,6 +152,7 @@ pub fn synthesize_sandbox_bundle(
     };
 
     let mut labels = config.extra_labels.clone();
+    labels.insert("app.kubernetes.io/part-of".to_string(), "capsem".to_string());
     labels.insert("app.kubernetes.io/managed-by".to_string(), "capsem".to_string());
     labels.insert("app.kubernetes.io/component".to_string(), "sandbox".to_string());
     labels.insert(LABEL_SESSION.to_string(), session_label.clone());
@@ -102,10 +160,6 @@ pub fn synthesize_sandbox_bundle(
     labels.insert(LABEL_QUARANTINED.to_string(), "false".to_string());
 
     let mut annotations = BTreeMap::new();
-    if !vsock_ports.is_empty() {
-        let joined = vsock_ports.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-        annotations.insert("capsem.dev/vsock-ports".to_string(), joined);
-    }
     annotations.insert("capsem.dev/runtime-class".to_string(), runtime_class.to_string());
 
     let mut env = vec![
@@ -115,18 +169,34 @@ pub fn synthesize_sandbox_bundle(
         json!({ "name": "TMPDIR", "value": "/tmp" }),
     ];
     let mut gateway_ports = BTreeSet::new();
+    let mut mcp_host: Option<String> = None;
+    if let Some(mcp) = &config.mcp_gateway_url {
+        let parsed = Url::parse(mcp).context("invalid mcp_gateway_url")?;
+        let url_port = parsed
+            .port_or_known_default()
+            .with_context(|| format!("could not determine TCP port for mcp_gateway_url: {mcp:?}"))?;
+        gateway_ports.insert(config.mcp_gateway_target_port.unwrap_or(url_port));
+        if let Some(host) = parsed.host_str() {
+            mcp_host = Some(host.trim_start_matches('[').trim_end_matches(']').to_string());
+        }
+    }
     if let Some(proxy) = &config.egress_proxy_url {
-        gateway_ports.insert(extract_gateway_port(proxy, "egress_proxy_url")?);
+        let url_port = extract_gateway_port(proxy, "egress_proxy_url")?;
+        gateway_ports.insert(config.egress_proxy_target_port.unwrap_or(url_port));
+        let mut no_proxy = String::from("127.0.0.1,localhost,::1");
+        if let Some(host) = &mcp_host {
+            no_proxy.push(',');
+            no_proxy.push_str(host);
+        }
         env.push(json!({ "name": "HTTPS_PROXY", "value": proxy }));
         env.push(json!({ "name": "HTTP_PROXY", "value": proxy }));
         env.push(json!({ "name": "https_proxy", "value": proxy }));
         env.push(json!({ "name": "http_proxy", "value": proxy }));
         env.push(json!({ "name": "CAPSEM_EGRESS_PROXY", "value": proxy }));
-        env.push(json!({ "name": "NO_PROXY", "value": "127.0.0.1,localhost" }));
-        env.push(json!({ "name": "no_proxy", "value": "127.0.0.1,localhost" }));
+        env.push(json!({ "name": "NO_PROXY", "value": no_proxy }));
+        env.push(json!({ "name": "no_proxy", "value": no_proxy }));
     }
     if let Some(mcp) = &config.mcp_gateway_url {
-        gateway_ports.insert(extract_gateway_port(mcp, "mcp_gateway_url")?);
         env.push(json!({ "name": "CAPSEM_MCP_GATEWAY", "value": mcp }));
     }
 
@@ -196,6 +266,7 @@ pub fn synthesize_sandbox_bundle(
             "runAsUser": SANDBOX_NON_ROOT_UID,
             "runAsGroup": SANDBOX_NON_ROOT_UID,
             "fsGroup": SANDBOX_NON_ROOT_UID,
+            "fsGroupChangePolicy": "OnRootMismatch",
             "seccompProfile": {
                 "type": "RuntimeDefault"
             }
@@ -217,7 +288,9 @@ pub fn synthesize_sandbox_bundle(
             }
         ]
     });
-
+    if config.isolate_user_namespace {
+        pod_spec["hostUsers"] = json!(false);
+    }
     if !config.node_selector.is_empty() {
         pod_spec["nodeSelector"] = json!(config.node_selector);
     }
@@ -238,6 +311,9 @@ pub fn synthesize_sandbox_bundle(
 
     let mut egress_rules = Vec::new();
     if config.allow_cluster_dns {
+        // Port 5353 is included solely as the standard non-root CoreDNS container targetPort
+        // (NetworkPolicy is evaluated post-DNAT). Destination peers remain strictly scoped to
+        // kube-system Pods matching k8s-app=kube-dns (not multicast mDNS 224.0.0.251).
         egress_rules.push(json!({
             "to": [
                 {
@@ -275,9 +351,7 @@ pub fn synthesize_sandbox_bundle(
                         }
                     },
                     "podSelector": {
-                        "matchLabels": {
-                            "app.kubernetes.io/component": "gateway"
-                        }
+                        "matchLabels": config.gateway_pod_selector
                     }
                 }
             ],
@@ -306,6 +380,10 @@ pub fn synthesize_sandbox_bundle(
         }
     });
 
+    // Unconditional per-session deny policy: matches LABEL_SESSION regardless of
+    // LABEL_QUARANTINED. Because NetworkPolicies are additive, removing or corrupting
+    // the quarantine label drops the Pod out of `network_policy` above while keeping
+    // it strictly selected and isolated here.
     let quarantine_policy = json!({
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
@@ -317,8 +395,7 @@ pub fn synthesize_sandbox_bundle(
         "spec": {
             "podSelector": {
                 "matchLabels": {
-                    LABEL_SESSION: session_label,
-                    LABEL_QUARANTINED: "true"
+                    LABEL_SESSION: session_label
                 }
             },
             "policyTypes": ["Ingress", "Egress"],

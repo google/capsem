@@ -6,10 +6,10 @@ use std::time::UNIX_EPOCH;
 use thiserror::Error;
 use tracing::debug_span;
 
-const MIN_CPU: u32 = 1;
-const MAX_CPU: u32 = 8;
-const MIN_RAM: u64 = 256 * 1024 * 1024; // 256 MB
-const MAX_RAM: u64 = 16 * 1024 * 1024 * 1024; // 16 GB
+pub(crate) const MIN_CPU: u32 = 1;
+pub(crate) const MAX_CPU: u32 = 8;
+pub(crate) const MIN_RAM: u64 = 256 * 1024 * 1024; // 256 MB
+pub(crate) const MAX_RAM: u64 = 16 * 1024 * 1024 * 1024; // 16 GB
 
 /// Every flag the guest kernel boots with, after the console.
 ///
