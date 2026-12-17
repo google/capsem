@@ -456,12 +456,7 @@ impl BlobCache {
                 .strip_prefix("receipt-")
                 .and_then(|key| super::CacheKey::parse(key).ok());
             let identity = name.strip_prefix("immutable-").unwrap_or(&name);
-            let owned = partial
-                || receipt.is_some()
-                || (matches!(identity.len(), 64 | 129)
-                    && identity
-                        .split('-')
-                        .all(|part| digest_hex(&format!("sha256:{part}")).is_ok()));
+            let owned = partial || receipt.is_some() || inventory::is_owned_blob_identity(identity);
             if entry.kind == EntryKind::File && owned && (stale || used > target || partial) {
                 if let Some(key) = &receipt {
                     if !matches!(receipts::read(directory, key), Ok(Some(_))) {

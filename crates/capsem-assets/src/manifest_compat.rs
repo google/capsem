@@ -64,7 +64,21 @@ pub mod time_format {
     {
         let s = String::deserialize(deserializer)?;
         // Parse ISO 8601 subset: YYYY-MM-DDTHH:MM:SS (with optional trailing Z or offset)
-        if s.len() >= 19 && s.as_bytes()[10] == b'T' {
+        let bytes = s.as_bytes();
+        let is_digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
+        if s.len() >= 19
+            && bytes[4] == b'-'
+            && bytes[7] == b'-'
+            && bytes[10] == b'T'
+            && bytes[13] == b':'
+            && bytes[16] == b':'
+            && is_digits(0..4)
+            && is_digits(5..7)
+            && is_digits(8..10)
+            && is_digits(11..13)
+            && is_digits(14..16)
+            && is_digits(17..19)
+        {
             let bad = |field: &str| serde::de::Error::custom(format!("invalid {field} in datetime: {s}"));
             let year = s[0..4].parse::<u64>().map_err(|_| bad("year"))?;
             let month = s[5..7].parse::<u64>().map_err(|_| bad("month"))?;
@@ -72,6 +86,28 @@ pub mod time_format {
             let hour = s[11..13].parse::<u64>().map_err(|_| bad("hour"))?;
             let min = s[14..16].parse::<u64>().map_err(|_| bad("minute"))?;
             let sec = s[17..19].parse::<u64>().map_err(|_| bad("second"))?;
+
+            if year < 1970 {
+                return Err(bad("year"));
+            }
+            if !(1..=12).contains(&month) {
+                return Err(bad("month"));
+            }
+            let days_in_month = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+            let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+            let max_day = days_in_month[month as usize] + u64::from(month == 2 && is_leap);
+            if !(1..=max_day).contains(&day) {
+                return Err(bad("day"));
+            }
+            if hour >= 24 {
+                return Err(bad("hour"));
+            }
+            if min >= 60 {
+                return Err(bad("minute"));
+            }
+            if sec >= 60 {
+                return Err(bad("second"));
+            }
 
             let mut days = 0u64;
             for y in 1970..year {
@@ -81,8 +117,6 @@ pub mod time_format {
                     365
                 };
             }
-            let days_in_month = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-            let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
             for m in 1..month {
                 days += days_in_month[m as usize];
                 if m == 2 && is_leap {

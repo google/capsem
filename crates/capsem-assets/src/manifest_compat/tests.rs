@@ -117,3 +117,30 @@ fn time_format_rejects_empty() {
         "empty timestamp should fail, not silently return epoch"
     );
 }
+
+#[test]
+fn time_format_rejects_non_ascii_and_out_of_range_fields_without_panicking() {
+    for invalid in [
+        "\u{00e9}\u{00e9}\u{00e9}\u{00e9}\u{00e9}T00:00:00Z", // 2-byte UTF-8 chars placing 'T' at byte 10
+        "1969-12-31T23:59:59Z",
+        "2026-00-10T00:00:00Z",
+        "2026-13-10T00:00:00Z",
+        "2026-01-00T00:00:00Z",
+        "2026-04-31T00:00:00Z",
+        "2025-02-29T00:00:00Z",
+        "2026-01-01T24:00:00Z",
+        "2026-01-01T00:60:00Z",
+        "2026-01-01T00:00:60Z",
+        "2026/01/01T00:00:00Z",
+        "+026-01-01T00:00:00Z",
+        "2026-+1-01T00:00:00Z",
+    ] {
+        let json = serde_json::json!({ "t": invalid }).to_string();
+        assert!(
+            serde_json::from_str::<TimeWrapper>(&json).is_err(),
+            "expected error for malformed timestamp {invalid:?}"
+        );
+    }
+    let leap: TimeWrapper = serde_json::from_str(r#"{"t":"2024-02-29T12:34:56Z"}"#).unwrap();
+    assert!(leap.t > std::time::UNIX_EPOCH);
+}
