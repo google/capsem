@@ -434,3 +434,31 @@ async fn stripe_lease_uses_pull_timeout_while_cache_locks_keep_thirty_seconds() 
 fn integrity(bytes: &[u8]) -> String {
     format!("blake3:{}", capsem_crypto::blake3::hash(bytes).to_hex())
 }
+
+#[tokio::test]
+async fn prune_evicts_repository_namespaced_blobs_and_preserves_unmanaged_files() {
+    let root = super::super::tests::private_dir();
+    let payload = vec![0x5a; 128 * 1024];
+    let digest = identity(&payload);
+    let reference = super::super::image_reference(&format!("localhost/team/app@{digest}")).unwrap();
+    let mut cache = BlobCache::at(root.path()).unwrap().for_repository(&reference);
+    cache.prepare().await.unwrap();
+    let unmanaged = root.path().join("blobs").join("notes.txt");
+    std::fs::write(&unmanaged, b"keep-me").unwrap();
+    let baseline = cache.usage().await.unwrap().allocated_bytes;
+    cache.policy.warm_size_bytes = baseline + 1024;
+    cache.policy.max_size_bytes = baseline + 64 * 1024;
+
+    let entry_name = cache.entry_name(&digest).unwrap();
+    assert_eq!(entry_name.len(), 97);
+    let blob_path = root.path().join("blobs").join(&entry_name);
+    std::fs::write(&blob_path, &payload).unwrap();
+
+    let directory = ContainedDir::open_root(root.path())
+        .unwrap()
+        .walk(&cache.policy.entry_root)
+        .unwrap();
+    cache.prune(&directory).unwrap();
+    assert!(!blob_path.exists(), "namespaced blob {entry_name} must be pruned");
+    assert!(unmanaged.exists(), "unmanaged file must not be removed");
+}

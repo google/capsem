@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Harden `capsem-assets` local hydration, manifest timestamp parsing, and OCI cache pruning: stage local copies via `create_private_sibling`/`rename_private_sibling` instead of predictable `{name}.tmp` files, validate ASCII digits/separators and calendar bounds in `manifest_compat::time_format::deserialize` to prevent slicing/index panics, and share `is_owned_blob_identity` so repository-namespaced (`32-hex-64-hex`) OCI cache blobs are evicted during pruning.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.

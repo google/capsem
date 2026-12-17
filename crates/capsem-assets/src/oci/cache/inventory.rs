@@ -359,16 +359,18 @@ fn category(cache: &BlobCache, path: &Path, kind: EntryKind) -> Category {
         return Category::Control;
     }
     let identity = name.strip_prefix("immutable-").unwrap_or(name);
-    if name.starts_with(".partial-")
-        || crate::oci::lower_hex(identity, 64)
-        || identity
-            .split_once('-')
-            .is_some_and(|(repository, blob)| crate::oci::lower_hex(repository, 32) && crate::oci::lower_hex(blob, 64))
-    {
+    if name.starts_with(".partial-") || is_owned_blob_identity(identity) {
         Category::Unassociated
     } else {
         Category::Unmanaged
     }
+}
+
+pub(super) fn is_owned_blob_identity(identity: &str) -> bool {
+    crate::oci::lower_hex(identity, 64)
+        || identity
+            .split_once('-')
+            .is_some_and(|(repository, blob)| crate::oci::lower_hex(repository, 32) && crate::oci::lower_hex(blob, 64))
 }
 
 fn add(total: &mut u64, value: u64) -> Result<()> {
