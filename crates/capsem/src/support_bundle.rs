@@ -113,6 +113,7 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
     let gz = GzEncoder::new(sibling.file(), Compression::default());
     let mut tar = TarBuilder::new(gz);
 
+    let maybe_redact = |text: String| if no_redact { text } else { redact::redact_text(&text) };
     let mut sections: Vec<Section> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
 
@@ -130,7 +131,7 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
                 kind: "log",
                 bytes: None,
                 missing: true,
-                reason: Some(format!("file-not-found: {}", stream.display())),
+                reason: Some(maybe_redact(format!("file-not-found: {}", stream.display()))),
                 truncated_to_last_bytes: None,
             });
             continue;
@@ -165,7 +166,7 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
                         kind: "log",
                         bytes: None,
                         missing: true,
-                        reason: Some(format!("file-not-found: {}", path.display())),
+                        reason: Some(maybe_redact(format!("file-not-found: {}", path.display()))),
                         truncated_to_last_bytes: None,
                     });
                 }
@@ -469,6 +470,7 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
         let entry_path = format!("{bundle_root}/system/config-diagnostics.json");
         let diagnostics = config_diagnostics(&home);
         let bytes = serde_json::to_vec_pretty(&diagnostics)?;
+        let bytes = if no_redact { bytes } else { redact_log_bytes(&bytes) };
         let len = bytes.len() as u64;
         add_bytes(&mut tar, &entry_path, &bytes)?;
         sections.push(Section {
@@ -570,7 +572,7 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
             "HTTPS_PROXY": proxy_presence("HTTPS_PROXY"),
             "ALL_PROXY": proxy_presence("ALL_PROXY"),
             "NO_PROXY":    std::env::var("NO_PROXY").unwrap_or_default(),
-            "gateway_port_file": run_dir.join("gateway.port").display().to_string(),
+            "gateway_port_file": maybe_redact(run_dir.join("gateway.port").display().to_string()),
         });
         let entry_path = format!("{bundle_root}/system/proxy.json");
         let bytes = serde_json::to_vec_pretty(&proxy).unwrap();
@@ -598,6 +600,7 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
                 .into_iter()
                 .rev()
                 .collect();
+            let bytes = if no_redact { bytes } else { redact_log_bytes(&bytes) };
             let len = bytes.len() as u64;
             add_bytes(&mut tar, &entry_path, &bytes)?;
             sections.push(Section {
@@ -695,7 +698,7 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
             hostname: hostname(),
             os: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
         },
-        capsem_home: home.display().to_string(),
+        capsem_home: maybe_redact(home.display().to_string()),
         redacted: !no_redact,
         sessions: included_session_ids,
         sections,

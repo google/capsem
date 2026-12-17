@@ -4,12 +4,12 @@
 //! Five rules, in order:
 //!
 //! 1. **TOML/JSON keys named like a secret**: `(?i)(token|secret|api[_-]?key
-//!    |password|authorization|gateway[_-]?token|github[_-]?token)` ->
-//!    value replaced with `<redacted>`.
-//! 2. **Bearer tokens in log lines**: `Authorization:\s*Bearer\s+\S+` ->
-//!    `Authorization: Bearer <redacted>`.
-//! 3. **Provider key prefixes**: `sk-...`, `AIza...`, `xox[baprs]-...` ->
-//!    `<redacted-key>`.
+//!    |password|authorization|gateway[_-]?token|github[_-]?token|credential
+//!    |private[_-]?key)` -> value replaced with `<redacted>`.
+//! 2. **Authorization headers in log/config lines**: `Authorization:\s*(Bearer
+//!    |Basic|Token)\s+\S+` -> `Authorization: <scheme> <redacted>`.
+//! 3. **Provider key prefixes**: `sk-...`, `AIza...`, `xox[baprs]-...`,
+//!    `gh[pousr]_...`, `github_pat_...` -> `<redacted-key>`.
 //! 4. **Home-directory paths**: `/Users/<x>/`, `/home/<x>/` -> `~/`. Not
 //!    secret per se, but reduces noise + identifies the reporter less
 //!    than necessary.
@@ -39,16 +39,21 @@ pub fn redact_line_bytes(line: &[u8]) -> Vec<u8> {
     s.into_owned()
 }
 
+/// Redact recognized credentials and home-directory paths in a single UTF-8 line.
+pub fn redact_text(line: &str) -> String {
+    let bytes = redact_line_bytes(line.as_bytes());
+    String::from_utf8(bytes).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+}
+
 /// Redact a whole TOML/JSON file's text. Replaces values for any line
-/// whose key matches a secret-name regex with `"<redacted>"`. Operates
-/// at line granularity (TOML/JSON one-key-per-line conventions); pretty
-/// blobs of multi-line nested values may slip through. Adequate for
-/// the settings.toml/corp.toml shapes we ship.
+/// whose key matches a secret-name regex with `"<redacted>"`, and passes
+/// every resulting line through [`redact_text`] so inline tokens, auth
+/// headers, and home-directory paths inside values or arrays are scrubbed too.
 pub fn redact_config_text(text: &str) -> String {
     let key_re = RE_SECRET_KEY.get_or_init(secret_key_re);
     text.lines()
         .map(|line| {
-            if key_re.is_match(line) {
+            let line = if key_re.is_match(line) {
                 // Find the `=` or `:` and replace everything after with
                 // a redacted placeholder, preserving leading indent and
                 // the key.
@@ -61,7 +66,8 @@ pub fn redact_config_text(text: &str) -> String {
                 }
             } else {
                 line.to_string()
-            }
+            };
+            redact_text(&line)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -81,7 +87,7 @@ fn bearer_re() -> ByteRegex {
     // bare `Authorization:` missed exactly the shape a support bundle carries.
     // Group 1 is the prefix, kept verbatim; group 2 is the credential and
     // stops at whitespace or a quote so the surrounding JSON survives.
-    ByteRegex::new("(?i)(Authorization\"?\\s*:\\s*\"?\\s*Bearer\\s+)([^\\s\"]+)").unwrap()
+    ByteRegex::new("(?i)(Authorization\"?\\s*:\\s*\"?\\s*(?:Bearer|Basic|Token)\\s+)([^\\s\"]+)").unwrap()
 }
 
 fn api_key_re() -> ByteRegex {
@@ -95,7 +101,8 @@ fn api_key_re() -> ByteRegex {
         "(sk-[A-Za-z0-9_\\-]{20,}",
         "|AIza[A-Za-z0-9_\\-]{20,}",
         "|xox[baprs]-[A-Za-z0-9_\\-]+",
-        "|gh[pousr]_[A-Za-z0-9]{20,})"
+        "|gh[pousr]_[A-Za-z0-9]{20,}",
+        "|github_pat_[A-Za-z0-9_]{20,})"
     ))
     .unwrap()
 }
@@ -107,7 +114,7 @@ fn home_path_re() -> ByteRegex {
 fn secret_key_re() -> Regex {
     // The key keyword may be wrapped in `"..."` (JSON) or unquoted (TOML),
     // followed by optional `"` and whitespace before the `=` or `:`.
-    Regex::new("(?i)(?:\\b|\")(token|secret|api[_-]?key|password|authorization|gateway[_-]?token|github[_-]?token)(?:\\b|\")[\"'\\s]*[=:]")
+    Regex::new("(?i)(?:\\b|\")(token|secret|api[_-]?key|password|authorization|gateway[_-]?token|github[_-]?token|credential|private[_-]?key)(?:\\b|\")[\"'\\s]*[=:]")
         .unwrap()
 }
 

@@ -706,3 +706,29 @@ fn release_downloads_ride_out_half_a_minute_of_server_errors() {
     ));
     assert!(!release_http_status_is_retryable(reqwest::StatusCode::NOT_FOUND));
 }
+
+#[test]
+fn remote_release_channel_rejects_file_artifact_urls() {
+    let remote = "https://release.capsem.org/assets/stable/manifest.json";
+    for bad in [
+        "file:///etc/passwd",
+        "FILE:///etc/passwd",
+        "file:/etc/passwd",
+        "file\t:///etc/passwd",
+    ] {
+        assert!(
+            resolve_release_channel_artifact_url(remote, bad).is_err(),
+            "remote channel accepted {bad:?}"
+        );
+    }
+    assert!(resolve_release_channel_artifact_url("http://127.0.0.1:8080/m.json", "file:///etc/passwd").is_err());
+    assert_eq!(
+        resolve_release_channel_artifact_url("file:///tmp/dist/assets/stable/manifest.json", "file:///tmp/kernel")
+            .unwrap(),
+        "file:///tmp/kernel"
+    );
+    assert_eq!(
+        resolve_release_channel_artifact_url(remote, "/runtime/v1/kernel").unwrap(),
+        "https://release.capsem.org/runtime/v1/kernel"
+    );
+}

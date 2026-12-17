@@ -15,6 +15,24 @@ use super::{
 
 const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub(super) fn has_artifact_scheme(value: &str) -> bool {
+    ["http://", "https://", "file:"].iter().any(|prefix| {
+        value
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    })
+}
+
+pub(super) fn ensure_artifact_scheme_allowed(channel_source: &str, resolved: &reqwest::Url) -> Result<String> {
+    let remote_source =
+        reqwest::Url::parse(channel_source.trim()).is_ok_and(|base| matches!(base.scheme(), "http" | "https"));
+    anyhow::ensure!(
+        !(remote_source && resolved.scheme() == "file"),
+        "remote release channel cannot reference file:// artifact"
+    );
+    Ok(resolved.to_string())
+}
+
 #[derive(Debug)]
 struct ManifestSizeExceeded;
 

@@ -332,6 +332,15 @@ fn test_systemd_escape_path_with_spaces() {
 }
 
 #[test]
+fn test_systemd_escape_path_escapes_syntax_and_control_chars() {
+    let p = Path::new("/opt/a\\b\"c'd%h$VAR;e\tf\ng\rh");
+    assert_eq!(
+        systemd_escape_path(p),
+        "/opt/a\\\\b\\\"c\\'d%%h$$VAR\\x3be\\x09f\\x0ag\\x0dh"
+    );
+}
+
+#[test]
 fn test_systemd_unit_with_spaces_in_path() {
     let unit = generate_systemd_unit(
         ServiceBinaries::new(
