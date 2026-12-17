@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Harden `capsem` CLI support-bundle redaction, local gateway probes, systemd escaping, and release artifact URL resolution: run line-level scrubbing (`Bearer`/`Basic`/`Token`, `github_pat_`, provider keys, and home paths) inside `redact_config_text` and add `credential`/`private[_-]?key` secret keys; redact home paths in support-bundle manifest/proxy/diagnostics metadata and Linux `dmesg` tails; read `gateway.port`/`gateway.token` via `read_regular_file_no_follow`, parse `gateway.port` strictly as non-zero `u16`, and build the loopback probe client with `.no_proxy()` and `.redirect(Policy::none())`; escape systemd `ExecStart=` syntax and control characters; and reject `file:` artifact URLs from `http://`/`https://` release channels.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.

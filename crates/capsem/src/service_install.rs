@@ -39,10 +39,29 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// Escape a path for systemd ExecStart (spaces must be escaped).
+/// Escape a path for systemd `ExecStart=` per `systemd.syntax(7)` / `systemd.service(5)`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn systemd_escape_path(p: &Path) -> String {
-    p.display().to_string().replace(' ', "\\x20")
+    use std::fmt::Write as _;
+
+    let s = p.display().to_string();
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\'' => out.push_str("\\'"),
+            '%' => out.push_str("%%"),
+            '$' => out.push_str("$$"),
+            ';' => out.push_str("\\x3b"),
+            ' ' => out.push_str("\\x20"),
+            c if c.is_ascii_control() => {
+                let _ = write!(out, "\\x{:02x}", c as u8);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// Service installation status.

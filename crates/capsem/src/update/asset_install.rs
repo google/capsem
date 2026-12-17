@@ -445,13 +445,11 @@ pub(super) async fn provision_corp_config(source: &str) -> Result<()> {
 /// Resolve a release-graph artifact reference against the manifest it came from.
 pub(super) fn resolve_release_channel_artifact_url(channel_source: &str, artifact: &str) -> Result<String> {
     let trimmed = artifact.trim();
-    if trimmed.is_empty() {
-        anyhow::bail!("release channel artifact URL is empty");
-    }
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") || trimmed.starts_with("file://") {
+    anyhow::ensure!(!trimmed.is_empty(), "release channel artifact URL is empty");
+    if http::has_artifact_scheme(trimmed) {
         let parsed =
             reqwest::Url::parse(trimmed).with_context(|| format!("parse release channel artifact URL {trimmed}"))?;
-        return Ok(parsed.to_string());
+        return http::ensure_artifact_scheme_allowed(channel_source, &parsed);
     }
 
     let base =
@@ -481,9 +479,10 @@ pub(super) fn resolve_release_channel_artifact_url(channel_source: &str, artifac
         root.set_fragment(None);
         return Ok(root.to_string());
     }
-    base.join(trimmed)
-        .with_context(|| format!("resolve release channel artifact {trimmed} against {channel_source}"))
-        .map(|url| url.to_string())
+    let joined = base
+        .join(trimmed)
+        .with_context(|| format!("resolve release channel artifact {trimmed} against {channel_source}"))?;
+    http::ensure_artifact_scheme_allowed(channel_source, &joined)
 }
 
 /// The verified downloads that install a graph's runtime on `arch`.
