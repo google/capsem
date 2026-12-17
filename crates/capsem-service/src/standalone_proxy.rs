@@ -471,7 +471,7 @@ async fn cleanup(state: &ServiceState, session_id: &str, entry: StandaloneProxy)
 }
 
 fn verify_lease(entry: &StandaloneProxy, request: &ProxyLeaseRequest) -> Result<(), AppError> {
-    if entry.lease_token != request.lease_token {
+    if !capsem_crypto::secrets::constant_time_eq(entry.lease_token.as_bytes(), request.lease_token.as_bytes()) {
         return Err(AppError::new(
             axum::http::StatusCode::FORBIDDEN,
             "proxy lease token is invalid".to_string(),

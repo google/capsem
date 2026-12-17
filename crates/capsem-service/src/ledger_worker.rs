@@ -175,14 +175,13 @@ impl LedgerWorkers {
     }
 
     async fn spawn(&self, database: &Path, log_path: &Path) -> Result<LedgerWorker> {
-        let log = tokio::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log_path)
-            .await
-            .with_context(|| format!("open {}", log_path.display()))?
-            .into_std()
-            .await;
+        let log_path_owned = log_path.to_path_buf();
+        let log = tokio::task::spawn_blocking(move || {
+            capsem_foundation::unix::fs::open_private_append_no_follow(&log_path_owned)
+        })
+        .await
+        .context("join ledger worker log open")?
+        .with_context(|| format!("open {}", log_path.display()))?;
         LedgerWorker::spawn(&self.binary, database, Stdio::from(log.try_clone()?), Stdio::from(log)).await
     }
 
