@@ -610,7 +610,7 @@ json = { count = 2, reason = "http" }
 json = { count = 2, reason = "http" }
 
 [sources."crates/capsem-service/src/settings_routes.rs"]
-json = { count = 17, reason = "http" }
+json = { count = 16, reason = "http" }
 
 [sources."crates/capsem-service/src/startup.rs"]
 json = { count = 2, reason = "http" }

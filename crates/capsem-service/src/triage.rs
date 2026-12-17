@@ -81,9 +81,9 @@ fn civil_to_secs(y: i64, m: u32, d: u32, h: u32, mi: u32, s: u32) -> u64 {
 /// 1. JSON tracing line with a `panic` or `panicked` substring.
 /// 2. Plain-text fallback regex for `thread '<name>' panicked at <loc>`.
 pub fn scan_panics_in_file(path: &Path, binary_name: &str, since_unix_secs: u64) -> Vec<PanicEvent> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(_) => return Vec::new(),
+    let bytes = match read_tail(path, 1024 * 1024) {
+        Some(b) => b,
+        None => return Vec::new(),
     };
     let text = match std::str::from_utf8(&bytes) {
         Ok(t) => t,

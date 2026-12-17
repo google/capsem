@@ -48,7 +48,9 @@ pub(crate) fn settle_persistent_session_dir(state: &ServiceState, name: &str, ex
             None => return exited_dir.to_path_buf(),
         };
         let to = persistent_root.join(&vm_id);
-        let moved = std::fs::create_dir_all(&persistent_root).and_then(|()| std::fs::rename(&from, &to));
+        let moved = validate_settle_source_and_id(&state.run_dir, &from, &vm_id)
+            .and_then(|()| std::fs::create_dir_all(&persistent_root))
+            .and_then(|()| std::fs::rename(&from, &to));
         if let Err(error) = moved {
             error!(
                 vm_id,
@@ -70,6 +72,65 @@ pub(crate) fn settle_persistent_session_dir(state: &ServiceState, name: &str, ex
     }
     info!(vm_id, name, from = %from.display(), to = %to.display(), "settled persisted session dir");
     to
+}
+
+fn validate_settle_source_and_id(run_dir: &StdPath, from: &StdPath, vm_id: &str) -> std::io::Result<()> {
+    let mut components = StdPath::new(vm_id).components();
+    if !matches!(components.next(), Some(std::path::Component::Normal(_))) || components.next().is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("refusing to settle persistent session with invalid id {vm_id:?}"),
+        ));
+    }
+    let sessions_root = run_dir.join("sessions");
+    let sessions_meta = std::fs::symlink_metadata(&sessions_root)?;
+    if sessions_meta.file_type().is_symlink() || !sessions_meta.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "refusing to settle through non-directory sessions root {}",
+                sessions_root.display()
+            ),
+        ));
+    }
+    let persistent_root = run_dir.join("persistent");
+    match std::fs::symlink_metadata(&persistent_root) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "refusing to settle through non-directory persistent root {}",
+                    persistent_root.display()
+                ),
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let from_meta = std::fs::symlink_metadata(from)?;
+    if from_meta.file_type().is_symlink() || !from_meta.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("refusing to settle non-directory session path {}", from.display()),
+        ));
+    }
+    let canonical_sessions = sessions_root.canonicalize()?;
+    let canonical_parent = from
+        .parent()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "session path has no parent"))?
+        .canonicalize()?;
+    if canonical_parent != canonical_sessions {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "refusing to settle session path outside {}: {}",
+                sessions_root.display(),
+                from.display()
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Remove a purged session directory through the service's delete contract,

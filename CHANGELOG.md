@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Harden `capsem-service` runtime boundaries and file handling: write `persistent_registry.json` via `atomic_write_private` (`0o600`, `O_EXCL`/`O_NOFOLLOW`), open ledger worker logs via `open_private_append_no_follow`, compare standalone proxy `lease_token` with `constant_time_eq`, hold `PolicyMutationLock` across `refresh_corp_config_if_stale` in `handle_corp_reload`, validate source directory containment and `vm_id` in `settle_persistent_session_dir`, signal VM owners via generation-bound `Retirements::signal` on proxy-worker death, bound `scan_panics_in_file` to a 1 MiB tail, and omit raw `reqwest::Error` URLs from metric-collector failure warnings.
+
 - Reuse the supported public release HTTP reader for client continuation and isolate npm publisher configuration from legacy registry credentials while preserving GitHub OIDC authority.
 
 - Record the deliberate async-executor1.14.1 native lock/cache identity update while preserving the original published client and native artifacts.

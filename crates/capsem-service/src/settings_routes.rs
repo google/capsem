@@ -1,18 +1,6 @@
 //! settings.toml and the corp config: read, edit, provision and reload.
 use super::*;
 
-/// Re-materialize every running VM's active policy from the current files and
-/// have each reload it.
-pub(super) async fn handle_reload_config(
-    State(state): State<Arc<ServiceState>>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let mutation = state.policy_mutation.begin().await;
-    let reloaded = push_policy_to_running_instances(&state, &mutation).await?;
-    state.invalidate_plugin_policy_cache();
-    drop(mutation);
-    Ok(Json(serde_json::json!({ "success": true, "reloaded": reloaded })))
-}
-
 /// GET /settings/info -- unified settings tree + issues.
 pub(super) async fn handle_get_settings() -> Json<serde_json::Value> {
     let resp = capsem_core::net::policy_config::load_settings_response();
@@ -120,8 +108,12 @@ pub(super) async fn handle_corp_reload(
 ) -> Result<Json<serde_json::Value>, AppError> {
     use capsem_core::net::policy_config::corp_provision;
 
+    let mutation = state.policy_mutation.begin().await;
     let capsem_dir = capsem_foundation::paths::capsem_home_opt()
         .ok_or(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "HOME not set".into()))?;
     corp_provision::refresh_corp_config_if_stale(capsem_dir).await;
-    handle_reload_config(State(state)).await
+    let reloaded = push_policy_to_running_instances(&state, &mutation).await?;
+    state.invalidate_plugin_policy_cache();
+    drop(mutation);
+    Ok(Json(serde_json::json!({ "success": true, "reloaded": reloaded })))
 }

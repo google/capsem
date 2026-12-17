@@ -344,6 +344,51 @@ fn settle_is_a_no_op_for_a_directory_already_under_persistent() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn settle_refuses_outside_source_symlink_source_and_traversal_vm_id() {
+    let (state, dir) = make_test_state_with_tempdir();
+    let sessions = state.run_dir.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+
+    // Source outside run_dir/sessions must not be moved.
+    let outside = dir.path().join("outside-dir");
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut outside_entry = test_persistent_entry("outside", outside.clone());
+    outside_entry.id = "outside-id".to_string();
+    state
+        .persistent_registry
+        .lock()
+        .unwrap()
+        .register(outside_entry)
+        .unwrap();
+    let returned = crate::vm_lifecycle::settle_persistent_session_dir(&state, "outside", &outside);
+    assert_eq!(returned, outside);
+    assert!(outside.is_dir());
+    assert!(!state.run_dir.join("persistent").join("outside-id").exists());
+
+    // Symlink inside run_dir/sessions must not be moved.
+    let link = sessions.join("link-id");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let mut link_entry = test_persistent_entry("linked", link.clone());
+    link_entry.id = "link-id".to_string();
+    state.persistent_registry.lock().unwrap().register(link_entry).unwrap();
+    let returned = crate::vm_lifecycle::settle_persistent_session_dir(&state, "linked", &link);
+    assert_eq!(returned, link);
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+
+    // Traversal vm_id must not move outside persistent/.
+    let valid_src = sessions.join("valid-src");
+    std::fs::create_dir_all(&valid_src).unwrap();
+    let mut trav_entry = test_persistent_entry("trav", valid_src.clone());
+    trav_entry.id = "../escaped".to_string();
+    state.persistent_registry.lock().unwrap().register(trav_entry).unwrap();
+    let returned = crate::vm_lifecycle::settle_persistent_session_dir(&state, "trav", &valid_src);
+    assert_eq!(returned, valid_src);
+    assert!(valid_src.is_dir());
+    assert!(!state.run_dir.join("escaped").exists());
+}
+
 /// A resume must settle before it launches: the reaper of the previous
 /// process may not have run yet, and a process started from `sessions/<id>`
 /// would lose its directory to that reaper's move.

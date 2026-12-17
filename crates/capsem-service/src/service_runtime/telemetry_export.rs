@@ -279,7 +279,13 @@ async fn relay_metric_body_authorized(
     } {
         Ok(response) => response,
         Err(error) => {
-            warn!(vm = id, %error, "metric collector request failed");
+            warn!(
+                vm = id,
+                timeout = error.is_timeout(),
+                connect = error.is_connect(),
+                status = ?error.status(),
+                "metric collector request failed"
+            );
             let status = if error.is_timeout() {
                 StatusCode::GATEWAY_TIMEOUT
             } else {
@@ -295,7 +301,12 @@ async fn relay_metric_body_authorized(
     use futures::StreamExt as _;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|error| {
-            warn!(vm = id, %error, "metric collector response failed");
+            warn!(
+                vm = id,
+                timeout = error.is_timeout(),
+                status = ?error.status(),
+                "metric collector response failed"
+            );
             AppError::new(StatusCode::BAD_GATEWAY, "metric collector response failed".into())
         })?;
         if bytes
