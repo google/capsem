@@ -201,6 +201,19 @@ fn scan_panics_no_match_on_normal_log() {
 }
 
 #[test]
+fn scan_panics_reads_only_trailing_one_mib() {
+    let dir = TempDir::new().unwrap();
+    let mut content = String::from("thread 'old' panicked at 'before tail'\n");
+    content.push_str(&"a".repeat(1024 * 1024 + 4096));
+    content.push('\n');
+    content.push_str("thread 'recent' panicked at 'inside tail'\n");
+    let p = write_log(dir.path(), "process.log", &content);
+    let panics = scan_panics_in_file(&p, "capsem-process", 0);
+    assert_eq!(panics.len(), 1, "expected only trailing panic, got {panics:?}");
+    assert_eq!(panics[0].thread.as_deref(), Some("recent"), "{panics:?}");
+}
+
+#[test]
 fn host_log_path_only_allows_known_names() {
     let run_dir = std::path::PathBuf::from("/tmp/run");
     assert!(host_log_path(&run_dir, "service").is_some());
