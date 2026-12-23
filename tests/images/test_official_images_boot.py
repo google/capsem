@@ -85,12 +85,21 @@ def test_codex_uses_the_managed_image_update_policy(service, tmp_path):
     )], "managed updates; MCP configured")
 
 
-def test_codex_skill_discovery_path_uses_the_bundled_source(service, tmp_path):
+# Where each agent discovers user skills.
+SKILLS = {
+    "codex-cli": ".agents/skills",
+    "claude-code": ".claude/skills",
+    "agy": ".gemini/config/skills",
+}
+
+
+@pytest.mark.parametrize("name", sorted(SKILLS))
+def test_the_skill_discovery_path_uses_the_bundled_source(service, tmp_path, name):
     source = Path(__file__).resolve().parents[2] / "images/base/skills/capsem-sandbox/SKILL.md"
     expected = hashlib.sha256(source.read_bytes()).hexdigest()
-    _run_in_image(service, tmp_path, "codex-cli", ["python3", "-c", (
+    _run_in_image(service, tmp_path, name, ["python3", "-c", (
         "import hashlib; from pathlib import Path; "
-        "skill = Path.home() / '.agents/skills/capsem-sandbox/SKILL.md'; "
+        f"skill = Path.home() / '{SKILLS[name]}/capsem-sandbox/SKILL.md'; "
         "assert skill.resolve() == Path('/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md'); "
         "print(hashlib.sha256(skill.read_bytes()).hexdigest())"
     )], expected)
