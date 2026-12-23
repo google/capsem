@@ -637,9 +637,11 @@ jobs:
       - name: Prepare the exact Linux host builder
         run: uv run --project build_system --frozen capsem-gate host-image --slow
 
-      # Only repository-owned runs can publish test metadata to the release preview.
+      # Pull request code never runs beside the Pages token: this runner has
+      # executed the branch's build scripts by now. A pull request proves the
+      # same installer against the local fixture instead.
       - name: Build the exact install candidate
-        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ github.repository == 'google/capsem' && github.event_name != 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CC_x86_64_unknown_linux_musl: musl-gcc
@@ -648,7 +650,7 @@ jobs:
 
       - name: Publish the install test metadata
         id: install_preview
-        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ github.repository == 'google/capsem' && github.event_name != 'pull_request' }}
         uses: ./.github/actions/release-pairing-preview
         with:
           source-commit: ${{ github.sha }}

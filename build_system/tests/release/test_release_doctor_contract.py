@@ -881,7 +881,7 @@ def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifyi
     assert install_steps.index(build) < install_steps.index(preview) < install_steps.index(install)
     assert "test-glowup --slow --until glowup.install" in build["run"]
     assert preview["if"] == build["if"]
-    assert "github.event.pull_request.head.repo.full_name == github.repository" in preview["if"]
+    assert preview["if"] == "${{ github.repository == 'google/capsem' && github.event_name != 'pull_request' }}"
     assert preview["with"]["source-commit"] == "${{ github.sha }}"
     assert preview["with"]["install-test"] == "true"
     assert install["env"]["CAPSEM_INSTALL_PREVIEW_URL"] == "${{ steps.install_preview.outputs.install-preview-url }}"

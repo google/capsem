@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Release workflows give the Cloudflare token only to the steps that call Cloudflare, and pull request builds no longer receive it.
+
 - Security: Documentation and marketing builds run without deployment credentials. Pages publication uses a separate runner and an isolated deployment tool.
 
 - Security: Updated semver to 7.8.6 across six JavaScript lockfiles to fix excessive processing time when parsing version ranges.
