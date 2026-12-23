@@ -755,6 +755,11 @@ impl VmHandle for KvmHandle {
         if self.state() == VmState::Stopped {
             anyhow::bail!("cannot resume stopped KVM VM");
         }
+        // A failed save leaves devices stopped. Restart them before the vCPUs.
+        #[cfg(target_arch = "x86_64")]
+        for (_, transport) in &self._mmio_transports {
+            transport.unquiesce()?;
+        }
         self.state.store(VmState::Resuming as u8, Ordering::SeqCst);
         match self.control.resume() {
             Ok(()) => {
