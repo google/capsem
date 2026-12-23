@@ -128,7 +128,7 @@ impl FuseProcessor {
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
 
-        if let Err(errno) = self.inodes.ensure_room() {
+        if let Err(errno) = self.inodes.ensure_room().and_then(|()| self.admit_growth(0)) {
             return fuse::error_response(header.unique, -errno);
         }
         if let Err(e) = std::fs::DirBuilder::new()
@@ -293,7 +293,7 @@ impl FuseProcessor {
             Some(p) => p,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
-        if let Err(errno) = self.inodes.ensure_room() {
+        if let Err(errno) = self.inodes.ensure_room().and_then(|()| self.admit_growth(0)) {
             return fuse::error_response(header.unique, -errno);
         }
         let c_path = match std::ffi::CString::new(child_path.as_os_str().as_encoded_bytes()) {
@@ -339,7 +339,7 @@ impl FuseProcessor {
             Some(p) => p,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
-        if let Err(errno) = self.inodes.ensure_room() {
+        if let Err(errno) = self.inodes.ensure_room().and_then(|()| self.admit_growth(0)) {
             return fuse::error_response(header.unique, -errno);
         }
         if let Err(e) = std::os::unix::fs::symlink(target_str, &link_path) {
@@ -405,7 +405,7 @@ impl FuseProcessor {
             Some(p) => p,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
-        if let Err(errno) = self.inodes.ensure_room() {
+        if let Err(errno) = self.inodes.ensure_room().and_then(|()| self.admit_growth(0)) {
             return fuse::error_response(header.unique, -errno);
         }
         if let Err(e) = std::fs::hard_link(&old_path, &new_path) {

@@ -225,6 +225,7 @@ fn reexport_surface_compiles() {
         host_path: PathBuf::from("/tmp"),
         read_only: false,
         metadata_authority: None,
+        disk_reserve: None,
     };
 
     // VmState

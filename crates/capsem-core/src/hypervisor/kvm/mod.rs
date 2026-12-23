@@ -522,14 +522,8 @@ impl KvmHypervisor {
             let fs_gsi = irq_to_gsi(memory::virtio_mmio_irq(slot));
             vm.irqfd(fs_irq_fd.as_raw_fd(), fs_gsi)?;
 
-            let fs_device = virtio_fs::VirtioFsDevice::new(
-                &share.tag,
-                &share.host_path,
-                share.read_only,
-                share.metadata_authority.clone(),
-                fs_irq_fd.as_raw_fd(),
-                Arc::clone(&fs_interrupt_status),
-            )?;
+            let irq_status = Arc::clone(&fs_interrupt_status);
+            let fs_device = virtio_fs::VirtioFsDevice::for_share(share, fs_irq_fd.as_raw_fd(), irq_status)?;
             let fs_mmio = virtio_mmio::VirtioMmioTransport::new_with_interrupt_status(
                 Box::new(fs_device),
                 guest_mem.clone_ref(memory::RAM_BASE),

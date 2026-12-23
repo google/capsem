@@ -137,6 +137,9 @@ impl FuseProcessor {
         let write_data = &body[std::mem::size_of::<FuseWriteIn>()..];
         let to_write = (write_in.size as usize).min(write_data.len());
 
+        if let Err(errno) = self.admit_growth(to_write as u64) {
+            return fuse::error_response(header.unique, -errno);
+        }
         let file = match self.file_handles.get_file(write_in.fh) {
             Some(f) => f,
             None => return fuse::error_response(header.unique, -libc::EBADF),
@@ -184,7 +187,7 @@ impl FuseProcessor {
                     None => return fuse::error_response(header.unique, -libc::EINVAL),
                 };
 
-                if let Err(errno) = self.inodes.ensure_room() {
+                if let Err(errno) = self.inodes.ensure_room().and_then(|()| self.admit_growth(0)) {
                     return fuse::error_response(header.unique, -errno);
                 }
 

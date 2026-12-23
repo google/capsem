@@ -93,6 +93,10 @@ pub struct VirtioFsShare {
     pub read_only: bool,
     /// Coordinator broker for permission changes on a writable KVM share.
     pub metadata_authority: Option<Arc<dyn GuestMetadataAuthority>>,
+    /// Host free space a guest may not write into. Enforced by the KVM
+    /// VirtioFS server; Apple VZ serves the share itself, so there the
+    /// service's disk watch is the only guard.
+    pub disk_reserve: Option<crate::host_disk::DiskReserve>,
 }
 
 impl std::fmt::Debug for VirtioFsShare {
@@ -103,6 +107,7 @@ impl std::fmt::Debug for VirtioFsShare {
             .field("host_path", &self.host_path)
             .field("read_only", &self.read_only)
             .field("metadata_authority", &self.metadata_authority.is_some())
+            .field("disk_reserve", &self.disk_reserve)
             .finish()
     }
 }
@@ -230,6 +235,7 @@ impl VmConfigBuilder {
             host_path: path.as_ref().to_path_buf(),
             read_only,
             metadata_authority: None,
+            disk_reserve: None,
         });
         self
     }

@@ -125,13 +125,7 @@ fn host_file_type(metadata: &std::fs::Metadata) -> u32 {
 
 /// Helper: create a FuseProcessor for testing (no queues needed).
 pub(super) fn test_processor(dir: &Path) -> FuseProcessor {
-    FuseProcessor {
-        root_path: dir.to_path_buf(),
-        read_only: false,
-        inodes: InodeTable::new(dir).unwrap(),
-        file_handles: FileHandleTable::new(),
-        metadata_authority: Some(super::metadata_tests::metadata_authority(dir)),
-    }
+    test_device(dir).processor.take().unwrap()
 }
 
 pub(super) fn test_device(dir: &Path) -> VirtioFsDevice {

@@ -29,7 +29,7 @@
 "crates/capsem-core/src/hypervisor/kvm/virtio_blk.rs" = "b5afdd2273970adef7c40ad5cdbaf59e092c2eae1449e02dd84aa07dc421cbd3"
 "crates/capsem-core/src/hypervisor/kvm/virtio_blk/fd_util.rs" = "380483007d81c4751ff3e79c5867ee4688a7e3a5ecdd11ee5be91235a85cd1c2"
 "crates/capsem-core/src/hypervisor/kvm/virtio_console.rs" = "b0a92055b6ed9190b992f25a16b92b2aa0242b3c4be245d474410b0b2fa6cdeb"
-"crates/capsem-core/src/hypervisor/kvm/virtio_fs/mod.rs" = "f3ce99ec68343009ffcab5ba74802fc3527361ee646109157d9ad55f443976be"
+"crates/capsem-core/src/hypervisor/kvm/virtio_fs/mod.rs" = "1db3fba7a0e92768398b072029d4cc876321fbcf888984d43704c1133e6040f9"
 "crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_dir.rs" = "818271bed29b4269023c0bc12874274896e4e96a113d96a91c50d072870d4029"
 "crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_file.rs" = "099e48f079ddbcc5c00e0f2c00e32bdb51c80a05a18162eb2a7543686584aed3"
 "crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_meta.rs" = "0f7d15c1f44dffde8a3f6f2369877d3e5950a7cabef0ae99445bf3e1c8845969"
