@@ -1672,7 +1672,7 @@ def test_docs_and_marketing_sites_build_on_pr_and_deploy_on_main_only() -> None:
             if workflow_name == "docs.yaml" else "github.event_name == 'push'"
         )
         assert f"if: ${{{{ {allowed_event} && github.ref == 'refs/heads/main' }}}}" in workflow
-        assert f"pages deploy {directory}/dist/ --project-name={project_name}" in workflow
+        assert f'pages deploy "$GITHUB_WORKSPACE/{directory}/dist/" --project-name={project_name}' in workflow
         assert smoke_name in workflow
         assert f"SITE_URL: {site_url}" in workflow
         if workflow_name == "docs.yaml":

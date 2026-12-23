@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Documentation and marketing builds run without deployment credentials. Pages publication uses a separate runner and an isolated deployment tool.
+
 - Security: Updated semver to 7.8.6 across six JavaScript lockfiles to fix excessive processing time when parsing version ranges.
 
 - Fixed: Requesting a revoked credential by binding ID now reports that it is unavailable instead of returning its old sandbox review.

@@ -17,11 +17,8 @@ jobs:
     name: Build site
     permissions:
       contents: read
-      deployments: write
+      actions: read
 
-    env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
@@ -36,18 +33,46 @@ jobs:
         run: cd web/marketing && pnpm install --frozen-lockfile
       - name: Build
         run: bash build_system/scripts/web/check-web-surface.sh site
-      - name: Deploy
+      - name: Retain static site
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: capsem-static
+          path: web/marketing/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Build dependencies and generated content never execute on this runner.
+  deploy:
+    needs: build
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - name: Install deployment tool
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages-tool" "$RUNNER_TEMP/pages-deploy"
+          npm install --prefix "$RUNNER_TEMP/pages-tool" --ignore-scripts --no-audit --no-fund wrangler@4.164.0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: capsem-static
+          path: web/marketing/dist/
+      - name: Deploy
+        working-directory: ${{ runner.temp }}/pages-deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node "$RUNNER_TEMP/pages-tool/node_modules/wrangler/bin/wrangler.js" pages deploy "$GITHUB_WORKSPACE/web/marketing/dist/" --project-name=capsem --branch=main
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy web/marketing/dist/ --project-name=capsem
+          persist-credentials: false
       - name: Smoke public marketing site
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
           SITE_URL: https://capsem.org
         run: |
