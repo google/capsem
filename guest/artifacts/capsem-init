@@ -801,16 +801,35 @@ export RUST_BACKTRACE=1
 WATCH_EVENTS='bridge exited\|reconnect\|capsem-tun exited\|could not start\|control writer\|poll error\|link closed\|terminal bridge'
 WATCH_DMESG=/tmp/capsem-watch-dmesg
 
+# The agent log only grows (the agent appends to it for the VM's life), so
+# keep one descriptor open and count only what arrived since the last
+# heartbeat. Rescanning the whole file each minute is O(log size) per tick,
+# and dash's read builtin costs a syscall per byte: a reconnect storm that
+# grows the log to ~100 MB turns this loop into a full vCPU. A trailing line
+# the agent has not finished writing is kept and completed on the next tick.
+watch_event_count=0
+watch_partial=
+watch_log_open=
 count_watch_events() {
-    watch_event_count=0
-    [ -r "$AGENT_STDIO_LOG" ] || return
-    while IFS= read -r watch_line; do
+    if [ -z "$watch_log_open" ]; then
+        [ -r "$AGENT_STDIO_LOG" ] || return
+        exec 3< "$AGENT_STDIO_LOG" || return
+        watch_log_open=1
+    fi
+    while :; do
+        if IFS= read -r watch_line <&3; then
+            watch_line="$watch_partial$watch_line"
+            watch_partial=
+        else
+            watch_partial="$watch_partial$watch_line"
+            break
+        fi
         case "$watch_line" in
             *"bridge exited"*|*reconnect*|*"capsem-tun exited"*|*"could not start"*|*"control writer"*|*"poll error"*|*"link closed"*|*"terminal bridge"*)
                 watch_event_count=$((watch_event_count + 1))
                 ;;
         esac
-    done < "$AGENT_STDIO_LOG"
+    done
 }
 
 count_lines() {
