@@ -50,8 +50,8 @@ logs, images, networks, ports, approvals, settings and corporate policy are not
 reachable with delegated access.
 
 The MCP servers inside a VM come from its environment and corporate policy.
-See the [tool guide](https://docs.capsem.org/usage/mcp-tools/) and the
-[schema reference](https://docs.capsem.org/reference/mcp/).
+See the [MCP reference](https://docs.capsem.org/reference/mcp/) for every tool
+and its schema.
 
 Successful calls return `structuredContent` and the same complete JSON as text.
 Unknown arguments are errors. Failures set `isError` and return an error kind,

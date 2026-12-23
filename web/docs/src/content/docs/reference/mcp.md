@@ -93,7 +93,7 @@ restart end access.
 
 VM tools use `vm_id`, the immutable ID returned by `capsem_vm_create` and
 `capsem_vm_list`. The server lists only the tools its access can use; the
-catalogue shows them all. [MCP tools](/usage/mcp-tools/) explains the operations.
+catalogue shows them all.
 The catalogue below is generated from the host server's `tools/list` response.
 Expand a tool's input schema for required arguments, types, defaults, and limits.
 Output schemas and annotations appear when declared by the server. See

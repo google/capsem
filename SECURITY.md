@@ -46,7 +46,7 @@ configuration and applicable policy govern server launches and tool calls.
 
 ## Out of scope
 
-- The MITM CA private key being public. It is committed on purpose: interception is never done with a secret key, so anyone can inspect exactly what the guest trusts. Only Capsem guests trust this CA. Do not install it on a host or in an image used outside Capsem. See [why the CA key is public](https://docs.capsem.org/architecture/mitm-proxy/#why-the-ca-key-is-public).
+- The MITM CA private key being public. It is committed on purpose: interception is never done with a secret key, so anyone can inspect exactly what the guest trusts. Only Capsem guests trust this CA. Do not install it on a host or in an image used outside Capsem. See [why the CA key is public](https://docs.capsem.org/architecture/security/#why-the-ca-key-is-public).
 - Anything running inside the guest VM **by design**. The guest is an attacker-controlled environment; arbitrary code execution inside the guest is the whole point of the product.
 - Vulnerabilities in third-party MCP servers configured by the user.
 - Denial-of-service against a single VM (guests are cheap to re-create).

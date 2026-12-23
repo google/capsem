@@ -586,7 +586,7 @@
         },
         "disk_reserve_gb": {
           "name": "Disk reserve",
-          "description": "Free space to keep on the host disk, in GB. Below it, the VM filling the disk is stopped and new VMs are refused. The smaller of this and the disk reserve share applies.",
+          "description": "Free space to keep on the host disk, in GB. Below it, the VM filling the disk is stopped and no new VM can start. The smaller of this and the disk reserve share applies.",
           "type": "number",
           "default": 5,
           "meta": {

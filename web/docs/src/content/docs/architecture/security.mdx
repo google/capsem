@@ -33,6 +33,19 @@ Dashed arrows: control. Solid arrows: data.
 
 The private-network switch is shared by the VMs attached to that network.
 
+### Why the CA key is public
+
+The private key of the CA that Capsem uses to inspect guest HTTPS traffic is
+committed to the repository on purpose. Capsem never intercepts traffic with a
+secret key: anyone can inspect the CA, the code that uses it, and what the guest
+trusts.
+
+The key gives no authority outside Capsem. Hosts and browsers do not trust this
+CA, and you should never install it on a host or in an image used outside
+Capsem. Inside a guest, it does not authenticate one VM to another: anyone can
+issue a certificate from it, so services on a private network between VMs need
+their own trust root.
+
 ## Standalone proxy boundary
 
 `capsem proxy` starts one confined security engine and log writer per lease,

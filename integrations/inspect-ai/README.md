@@ -13,7 +13,7 @@ uv sync --project integrations/inspect-ai --frozen
 uv run --project integrations/inspect-ai inspect eval task.py --sandbox capsem
 ```
 
-See the [Inspect AI Sandbox documentation](https://docs.capsem.org/usage/inspect-ai/) for configuration (`CapsemSandboxConfig`), environment variables, and lifecycle behavior.
+See [Run evaluations with Inspect AI](https://docs.capsem.org/guides/users/run-evaluations/) for an introduction, and the [sandbox documentation](https://github.com/google/capsem/blob/main/web/docs/src/content/docs/usage/inspect-ai.md) for configuration (`CapsemSandboxConfig`), environment variables, and lifecycle behavior.
 
 The default VM mode runs commands and file transfers through the public SDK.
 Container mode creates an OCI workload in a Capsem VM and targets that workload

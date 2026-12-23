@@ -79,7 +79,7 @@ its workspace; exact guest path handling is specified by the file API.
 | `capsem access list` | Show live access as JSON, without secrets. |
 | `capsem access revoke ID` | End access now. VMs it launched keep running for you. |
 
-[MCP tools](/usage/mcp-tools/) lists the operations and what each permits.
+The [MCP reference](/reference/mcp/#host-tools) lists the operations and what each permits.
 
 ## Review environment requests
 
