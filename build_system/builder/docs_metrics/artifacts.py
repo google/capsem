@@ -12,6 +12,8 @@ from .. import crypto as hashlib
 from .benchmarks import normalize
 from .github import GitHub
 
+#: The qualification shard that owns the benchmark baseline this page reads.
+SHARD = "measured"
 PREFIXES = {
     "capsem-bench",
     "fork",
@@ -61,7 +63,7 @@ def refresh(snapshot: dict, client: GitHub, repo: str = "google/capsem") -> dict
         for attempt in [1, 2, 3]:
             candidates.extend(
                 client.pages(
-                    f"repos/{repo}/actions/artifacts?name=hosted-benchmarks-{lane}-{attempt}",
+                    f"repos/{repo}/actions/artifacts?name=hosted-benchmarks-{lane}-{SHARD}-{attempt}",
                     "artifacts",
                 )
             )

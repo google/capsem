@@ -29,16 +29,16 @@ def _qualification(config, **runtime: str):
     )
 
 
-def binary_release_plan():
-    """The binary lane's configuration and plan."""
+def binary_release_plan(shard: str | None = None):
+    """The binary lane's configuration and plan, whole or one shard."""
     config = gate_config.load(PROJECT_ROOT)
     command = built_command(
-        PROJECT_ROOT, "qualify-binaries", (("workspace_root", STAGED),), _qualification(config)
+        PROJECT_ROOT, "qualify-binaries", (("workspace_root", STAGED), ("shard", shard)), _qualification(config)
     )
     return config, command._describe()
 
 
-def runtime_release_plan(*, activation_ready: str):
+def runtime_release_plan(*, activation_ready: str, shard: str | None = None):
     """The runtime lane's plan, paired with a binary or deferred."""
     config = gate_config.load(PROJECT_ROOT)
     return built_command(
@@ -48,6 +48,7 @@ def runtime_release_plan(*, activation_ready: str):
             ("input_dir", STAGED / "cache/target/candidate-runtime-inputs"),
             ("workspace_root", STAGED),
             ("activation_ready", activation_ready),
+            ("shard", shard),
         ),
         _qualification(config, **{config.modules.release_runtime: "1"}),
     )._describe()

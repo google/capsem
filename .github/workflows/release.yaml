@@ -885,7 +885,13 @@ jobs:
   test-binary-pairing:
     needs: [fast-gate, resolve-channel-source, build-app-macos, build-app-linux, author-binary-candidate]
     runs-on: ubuntu-24.04
-    name: Complete binary pairing gate
+    name: Binary pairing gate (${{ matrix.shard }})
+    # [modules.qualification_shards]: the union is the complete qualification,
+    # which tests/citadel/test_qualification_shards.py proves step by step.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [broad, machine, measured, installed]
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
@@ -1020,7 +1026,9 @@ jobs:
             echo "CAPSEM_TEST_ASSETS_DIR=$PWD/cache/target/assets"
           } >> "$GITHUB_ENV"
 
+      # Only the installed proof updates itself from the preview origin.
       - name: Publish verified preview metadata for the binary pairing
+        if: ${{ matrix.shard == 'installed' }}
         uses: ./.github/actions/release-pairing-preview
         with:
           source-commit: ${{ inputs.source_commit }}
@@ -1028,7 +1036,9 @@ jobs:
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Qualify the candidate binaries
-        run: just qualify-binaries "$PWD"
+        env:
+          QUALIFICATION_SHARD: ${{ matrix.shard }}
+        run: just qualify-binaries "$PWD" "$QUALIFICATION_SHARD"
 
       # Hosted timing evidence. A hosted lane seeds its VM timing ratchet until
       # a hosted recording is checked in as reviewed evidence; this is
@@ -1037,7 +1047,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: hosted-benchmarks-binary-${{ github.run_attempt }}
+          name: hosted-benchmarks-binary-${{ matrix.shard }}-${{ github.run_attempt }}
           path: cache/target/tests/benchmarks/
           retention-days: 30
           if-no-files-found: ignore
@@ -1051,7 +1061,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: binary-pairing-evidence-${{ github.run_attempt }}
+          name: binary-pairing-evidence-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             cache/target/tests/evidence/
             cache/target/gate-runs/

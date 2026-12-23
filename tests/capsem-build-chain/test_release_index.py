@@ -695,7 +695,10 @@ def test_runtime_release_deploys_generated_preview_only_when_activation_ready() 
     steps = workflow_jobs(workflow)["test-runtime-pairing"]["steps"]
     preview, = (step for step in steps if step.get("uses") == "./.github/actions/release-pairing-preview")
     qualify, = (step for step in steps if step.get("run", "").startswith("just qualify-assets"))
-    assert preview["if"] == "${{ needs.author-runtime-release.outputs.activation_ready == 'true' }}"
+    assert preview["if"] == (
+        "${{ matrix.shard == 'installed' && "
+        "needs.author-runtime-release.outputs.activation_ready == 'true' }}"
+    )
     assert "if" not in qualify
     assert qualify["env"]["ACTIVATION_READY"] == "${{ needs.author-runtime-release.outputs.activation_ready }}"
     assert '"$ACTIVATION_READY"' in qualify["run"]

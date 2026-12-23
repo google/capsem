@@ -68,6 +68,8 @@ class ModulesConfig(Strict):
     rehearsal_glowup_work_dir: str
     rehearsal_before_inputs: str
     rehearsal_after_manifest: str
+    #: Which shard owns each proof of a release lane's qualification.
+    qualification_shards: dict[SafeToken, tuple[str, ...]]
     release_pairing: ReleasePairingEnvironment
     transition: TransitionSettings
 

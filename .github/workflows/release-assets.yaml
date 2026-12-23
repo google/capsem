@@ -305,7 +305,13 @@ jobs:
   test-runtime-pairing:
     needs: [fast-gate, author-runtime-release, resolve-current-binary]
     runs-on: ubuntu-24.04
-    name: Complete runtime pairing gate
+    name: Runtime pairing gate (${{ matrix.shard }})
+    # [modules.qualification_shards]: the union is the complete qualification,
+    # which tests/citadel/test_qualification_shards.py proves step by step.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [broad, machine, measured, installed]
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
@@ -393,7 +399,7 @@ jobs:
         run: bash build_system/scripts/release/stage-runtime-pairing.sh
 
       - name: Publish verified preview metadata for the runtime pairing
-        if: ${{ needs.author-runtime-release.outputs.activation_ready == 'true' }}
+        if: ${{ matrix.shard == 'installed' && needs.author-runtime-release.outputs.activation_ready == 'true' }}
         uses: ./.github/actions/release-pairing-preview
         with:
           source-commit: ${{ inputs.source_commit }}
@@ -406,11 +412,13 @@ jobs:
       - name: Qualify the runtime assets
         env:
           ACTIVATION_READY: ${{ needs.author-runtime-release.outputs.activation_ready }}
+          QUALIFICATION_SHARD: ${{ matrix.shard }}
         run: >
           just qualify-assets
           "$PWD/cache/target/candidate-runtime-inputs"
           "$PWD"
           "$ACTIVATION_READY"
+          "$QUALIFICATION_SHARD"
 
       # Hosted timing evidence. A hosted lane seeds its VM timing ratchet until
       # a hosted recording is checked in as reviewed evidence; this is
@@ -419,7 +427,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: hosted-benchmarks-runtime-${{ github.run_attempt }}
+          name: hosted-benchmarks-runtime-${{ matrix.shard }}-${{ github.run_attempt }}
           path: cache/target/tests/benchmarks/
           retention-days: 30
           if-no-files-found: ignore
@@ -433,7 +441,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: runtime-pairing-evidence-${{ github.run_attempt }}
+          name: runtime-pairing-evidence-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             cache/target/tests/evidence/
             cache/target/gate-runs/

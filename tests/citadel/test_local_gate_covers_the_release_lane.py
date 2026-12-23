@@ -58,7 +58,7 @@ def _plans() -> tuple[Plan, Plan]:
         },
     )
     local = _plan("candidate", (), from_environment(config, {}))
-    pulled = _plan("qualify-binaries", (("workspace_root", STAGED),), release)
+    pulled = _plan("qualify-binaries", (("workspace_root", STAGED), ("shard", None)), release)
     return local, pulled
 
 
@@ -161,7 +161,7 @@ def test_only_the_rehearsal_skips_the_installed_transition() -> None:
     release_plan = built_command(
         ROOT,
         "qualify-binaries",
-        (("workspace_root", STAGED),),
+        (("workspace_root", STAGED), ("shard", None)),
         from_environment(
             config,
             {

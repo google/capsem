@@ -15,10 +15,22 @@ CANDIDATE_JOB = "verify-release-candidate"
 DEPLOY_JOB = "deploy-release-channel / Publish generated channel"
 SKIPPED_DEPLOY_JOB = "deploy-release-channel"
 POST_DEPLOY_JOB = "verify-release-downloads"
+#: Jobs a release run may leave skipped: each belongs to another kind of run.
+OPTIONAL_JOBS = frozenset(
+    {
+        "cleanup-unpublished-version-claim",
+        "publish-client-packages",
+        "resume-client-packages",
+    }
+)
+#: Every proof a native release run makes before it publishes, by the name
+#: GitHub reports. `test_release_recovery_run.py` derives the same names from
+#: release.yaml, so a renamed or divided job cannot leave recovery demanding one
+#: that no longer runs.
 QUALIFIED_JOBS = (
     "source-identity",
-    "runtime-preflight / Materialize (macos-14, arm64)",
-    "runtime-preflight / Materialize (ubuntu-24.04, x86_64)",
+    "client-publication-prerequisites",
+    "runtime-preflight / Verify the public runtime graph",
     "fast-gate / static",
     "Resolve serialized channel source manifest",
     "preflight",
@@ -26,7 +38,10 @@ QUALIFIED_JOBS = (
     "build-app-linux (arm64, ubuntu-24.04-arm)",
     "build-app-macos",
     "Author binary candidate source manifest",
-    "Complete binary pairing gate",
+    "Binary pairing gate (broad)",
+    "Binary pairing gate (machine)",
+    "Binary pairing gate (measured)",
+    "Binary pairing gate (installed)",
     "Install exact candidate macOS package",
     "Install exact candidate Linux package (x86_64)",
     "Install exact candidate Linux package (arm64)",
@@ -105,7 +120,9 @@ def verify_recovery_run(
     unexpected = {
         name: conclusion
         for name, conclusion in conclusions.items()
-        if name not in required and conclusion != "success"
+        if name not in required
+        and conclusion != "success"
+        and not (name in OPTIONAL_JOBS and conclusion == "skipped")
     }
     if failures or unexpected:
         stage = "deployment" if failed_job == DEPLOY_JOB else failed_job
@@ -117,8 +134,7 @@ def verify_recovery_run(
 
 CLIENT_JOB = "publish-client-packages / publish"
 CLIENT_QUALIFIED_JOBS = (
-    *(name for name in QUALIFIED_JOBS if not name.startswith("runtime-preflight /")),
-    "runtime-preflight / Verify the public runtime graph", "client-publication-prerequisites",
+    *QUALIFIED_JOBS,
     ASSEMBLY_JOB, CANDIDATE_JOB, DEPLOY_JOB, POST_DEPLOY_JOB,
 )
 
@@ -141,7 +157,7 @@ def verify_client_recovery_run(run: dict[str, Any], run_id: str, source: str) ->
     if any(conclusions.get(name) != result for name, result in required.items()):
         raise ValueError("native release proof was incomplete before client publication")
     for name, result in conclusions.items():
-        if name == "cleanup-unpublished-version-claim" and result == "skipped":
+        if name in OPTIONAL_JOBS and result == "skipped":
             continue
         if name not in required and result != "success":
             raise ValueError("another failed or skipped job prevents client recovery")
