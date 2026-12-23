@@ -56,6 +56,16 @@ fn load_google_fixture(name: &str) -> Result<Value> {
     serde_json::from_str(text).with_context(|| format!("parse {name}"))
 }
 
+fn declared_arguments<'a>(payload: &'a Value, tool: &str) -> Option<&'a Value> {
+    payload["request"]["tools"]
+        .as_array()?
+        .iter()
+        .filter_map(|group| group["functionDeclarations"].as_array())
+        .flatten()
+        .find(|declared| declared["name"] == tool)?["parameters"]
+        .get("properties")
+}
+
 pub(super) fn google_code_assist_stream(payload: Value) -> Bytes {
     if payload.get("requestType").and_then(Value::as_str) == Some("checkpoint") {
         let model = payload
@@ -105,7 +115,7 @@ pub(super) fn google_code_assist_stream(payload: Value) -> Bytes {
         });
         return Bytes::from(format!("data: {}\n\n", json_compact(final_response)));
     }
-    let first = json!({
+    let mut first = json!({
         "response": {
             "candidates": [{
                 "content": {
@@ -138,6 +148,12 @@ pub(super) fn google_code_assist_stream(payload: Value) -> Bytes {
         "traceId": trace_id,
         "metadata": {}
     });
+    // The client refuses an argument its own declaration does not list, and
+    // the list differs between AGY versions.
+    let args = &mut first["response"]["candidates"][0]["content"]["parts"][0]["functionCall"]["args"];
+    if let (Some(declared), Some(args)) = (declared_arguments(&payload, "run_command"), args.as_object_mut()) {
+        args.retain(|name, _| declared.get(name).is_some());
+    }
     let final_chunk = json!({
         "response": {
             "candidates": [{

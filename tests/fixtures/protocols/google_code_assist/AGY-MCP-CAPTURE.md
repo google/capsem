@@ -48,3 +48,22 @@ swapped/unknown roles fail. Parent independently observed exactly one physical
 allowed/responded local__echo row, process agy-real, exact standard MCP request
 and successful content/isError=false result. CLI finalization still failed on
 the old mock400; the full original native assertion must run after this repair.
+
+## AGY1.6.3 request and result shapes
+
+`agy_1_6_3_mcp_result_request.json` reduces the second request AGY1.6.3 from the
+agy image sent on 2026-12-23 to a local stand-in for the vendor endpoint, with
+no network and a synthetic session. Transcript BLAKE3:
+`8d10ddc3e18aa0c17ec4119127ad0d70655b3f1b55b80981e99bc393713100fe`.
+All three contents, the `<mcp_servers>` block and the `call_mcp_tool` and
+`run_command` parameter schemas are retained; the rest is omitted as above.
+
+Three things changed since 1.1.3. `call_mcp_tool` no longer declares
+`toolSummary` or `toolAction` and refuses both; `run_command` no longer declares
+`Cwd` or `toolAction` and refuses both; a successful MCP result is the tool's
+text with no timestamp lines.
+
+The `enable-customization-kind-*` flags in `list_experiments.json` are not part
+of the captured 1.1.3 response. They are the defaults compiled into AGY1.6.3,
+which treats a flag missing from the served list as off and then offers the
+model no skills and no MCP tools. What the live service sends is not captured.

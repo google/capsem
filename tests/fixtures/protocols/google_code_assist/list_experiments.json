@@ -72,6 +72,34 @@
   "flags": [
     {
       "boolValue": true,
+      "name": "enable-customization-kind-agent"
+    },
+    {
+      "boolValue": true,
+      "name": "enable-customization-kind-hooks"
+    },
+    {
+      "boolValue": true,
+      "name": "enable-customization-kind-mcp"
+    },
+    {
+      "boolValue": true,
+      "name": "enable-customization-kind-plugin"
+    },
+    {
+      "boolValue": true,
+      "name": "enable-customization-kind-rule"
+    },
+    {
+      "boolValue": true,
+      "name": "enable-customization-kind-skill"
+    },
+    {
+      "boolValue": true,
+      "name": "enable-customization-kind-workflow"
+    },
+    {
+      "boolValue": true,
       "name": "DuetAiLocalRag__merge_fragments"
     },
     {

@@ -1,4 +1,4 @@
-//! AGY1.1.3 lazy dispatch, from the original known-synthetic native request.
+//! AGY lazy dispatch, from known-synthetic native requests of 1.1.3 and 1.6.3.
 //! A final token requires the exact original call and typed successful MCP result.
 use bytes::Bytes;
 use serde_json::{json, Value};
@@ -7,7 +7,9 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 const MARKER: &str = "CAPSEM_MCP_PROOF=";
 const DISPATCH: &str = "call_mcp_tool";
 const CALL_ID: &str = "capsem_google_mcp_echo";
-const REQUIRED: [&str; 5] = ["ServerName", "ToolName", "Arguments", "toolSummary", "toolAction"];
+const REQUIRED: [&str; 3] = ["ServerName", "ToolName", "Arguments"];
+/// Display labels: AGY1.1.3 requires both, AGY1.6.3 rejects either.
+const LABELS: [&str; 2] = ["toolSummary", "toolAction"];
 
 pub(super) fn reply(payload: &Value) -> Option<Result<Bytes, String>> {
     // Checkpoint/title calls are distinct; tool metadata is never a user prompt.
@@ -49,22 +51,26 @@ fn proof(payload: &Value, request: &Value, contents: &[Value], prompt: &str) -> 
     let required = schema["required"]
         .as_array()
         .ok_or("Google MCP dispatcher required fields missing")?;
+    let labelled = LABELS.iter().any(|field| schema["properties"].get(field).is_some());
+    let labels: &[&str] = if labelled { &LABELS } else { &[] };
+    let mut expected = REQUIRED.iter().chain(labels);
     if schema["type"] != "OBJECT"
-        || REQUIRED
-            .iter()
-            .any(|field| !required.iter().any(|value| value == field))
-        || REQUIRED.iter().any(|field| schema["properties"].get(field).is_none())
-        || ["ServerName", "ToolName", "toolSummary", "toolAction"]
-            .iter()
-            .any(|field| schema["properties"][field]["type"] != "STRING")
+        || expected.any(|field| {
+            !required.iter().any(|value| value == field)
+                || schema["properties"].get(field).is_none()
+                || (*field != "Arguments" && schema["properties"][field]["type"] != "STRING")
+        })
     {
         return Err("Google MCP dispatcher does not match the captured schema");
     }
     if !advertises_echo(request) {
         return Err("Google MCP proof needs the advertised capsem/local__echo tool");
     }
-    let args = json!({"ServerName":"capsem","ToolName":"local__echo","Arguments":{"text":token},
-        "toolSummary":"MCP echo proof","toolAction":"Calling echo"});
+    let mut args = json!({"ServerName":"capsem","ToolName":"local__echo","Arguments":{"text":token}});
+    if labelled {
+        args["toolSummary"] = "MCP echo proof".into();
+        args["toolAction"] = "Calling echo".into();
+    }
     let original = json!({"name":DISPATCH,"id":CALL_ID,"args":args});
     let parts: Vec<_> = contents
         .iter()
@@ -95,9 +101,11 @@ fn proof(payload: &Value, request: &Value, contents: &[Value], prompt: &str) -> 
     let timestamp_wrapper = result["response"]["output"]
         .as_str()
         .is_some_and(|text| text.starts_with("Created At: "));
-    // Actual AGY renders this timestamp wrapper with role=model; the typed
-    // Google controls use role=user. Bind each exact form, not role aliases.
-    let result_role = if timestamp_wrapper { "model" } else { "user" };
+    // AGY1.6.3 returns the tool's text as is.
+    let bare = !labelled && result["response"]["output"] == token;
+    // Actual AGY renders both forms with role=model; the typed Google
+    // controls use role=user. Bind each exact form, not role aliases.
+    let result_role = if timestamp_wrapper || bare { "model" } else { "user" };
     let pair = contents.get(contents.len().saturating_sub(2)..).unwrap_or(&[]);
     if pair.len() != 2
         || pair[0]["role"] != "model"
@@ -122,6 +130,7 @@ fn proof(payload: &Value, request: &Value, contents: &[Value], prompt: &str) -> 
     // wrapper. The canonical typed MCP controls remain valid too; prose,
     // errors or token substrings are never successful echo results.
     let echoed = match output.as_str() {
+        Some(_) if bare => true,
         Some(text) if text.starts_with("Created At: ") => timestamped_echo(text, token),
         Some(text) => serde_json::from_str::<Value>(text).is_ok_and(|value| typed_echo(&value, token)),
         None => typed_echo(output, token),
@@ -175,7 +184,13 @@ fn advertises_echo(request: &Value) -> bool {
                 .any(|(block, _)| {
                     let mut lines = block.lines().skip_while(|line| *line != "# capsem").skip(1);
                     let section: Vec<_> = lines.by_ref().take_while(|line| !line.starts_with("# ")).collect();
-                    section.windows(2).any(|pair| pair == ["Lazy:", "local__echo"])
+                    // One tool per line under a load mode; the order is the client's.
+                    section
+                        .iter()
+                        .skip_while(|line| **line != "Lazy:")
+                        .skip(1)
+                        .take_while(|line| !line.ends_with(':'))
+                        .any(|line| *line == "local__echo")
                 })
         })
 }

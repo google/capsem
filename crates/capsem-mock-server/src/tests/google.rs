@@ -348,3 +348,145 @@ async fn google_mcp_proof_finishes_only_for_exact_typed_mcp_result_and_original_
         assert_eq!(response["candidates"][0]["finishReason"], "STOP");
     }
 }
+
+/// The reduced request AGY 1.6.3 sent after a successful echo.
+fn captured_1_6_3_request() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/protocols/google_code_assist/agy_1_6_3_mcp_result_request.json"
+    ))
+    .unwrap()
+}
+
+async fn stream(request: Value) -> (StatusCode, Bytes) {
+    let (status, _, body) = routed(
+        Method::POST,
+        "/v1internal:streamGenerateContent",
+        None,
+        HeaderMap::new(),
+        request,
+    )
+    .await;
+    (status, body)
+}
+
+#[tokio::test]
+async fn google_mcp_calls_agy_1_6_3_with_only_the_arguments_it_declares() {
+    let mut request = captured_1_6_3_request();
+    request["request"]["contents"].as_array_mut().unwrap().truncate(1);
+    let (status, body) = stream(request).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(
+        events(&body)[0]["response"]["candidates"][0]["content"]["parts"][0]["functionCall"]["args"],
+        json!({"ServerName":"capsem","ToolName":"local__echo",
+            "Arguments":{"text":"3db44fd1fb994c56aa6819af770676b4"}})
+    );
+}
+
+#[tokio::test]
+async fn google_mcp_finishes_agy_1_6_3_only_on_the_bare_echoed_token() {
+    let token = "3db44fd1fb994c56aa6819af770676b4";
+    let (status, body) = stream(captured_1_6_3_request()).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(
+        events(&body)[0]["response"]["candidates"][0]["content"]["parts"],
+        json!([{"text":token}])
+    );
+    for output in [format!("{token}\n"), format!("denied; {token}"), String::new()] {
+        let mut request = captured_1_6_3_request();
+        request["request"]["contents"][2]["parts"][0]["functionResponse"]["response"]["output"] = json!(output);
+        assert_eq!(stream(request).await.0, StatusCode::BAD_REQUEST, "{output:?}");
+    }
+    let mut request = captured_1_6_3_request();
+    request["request"]["contents"][2]["parts"][0]["functionResponse"]["response"] = json!({"error": token});
+    assert_eq!(stream(request).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn google_mcp_refuses_a_bare_token_from_a_client_that_wraps_its_results() {
+    let mut request = captured_result_request();
+    request["request"]["contents"][2]["parts"][0]["functionResponse"]["response"]["output"] =
+        json!("049b8ed775cb49ad8627b8ed953dae39");
+    assert_eq!(stream(request).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn google_mcp_refuses_a_dispatcher_declaring_only_one_label() {
+    let mut request = payload();
+    let schema = &mut request["request"]["tools"][0]["functionDeclarations"][0]["parameters"];
+    schema["properties"].as_object_mut().unwrap().remove("toolAction");
+    schema["required"] = json!(["ServerName", "ToolName", "Arguments", "toolSummary"]);
+    assert_eq!(stream(request).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn google_command_call_sends_only_the_arguments_the_client_declares() {
+    let args_of = |body: &[u8]| {
+        let call = &events(body)[0]["response"]["candidates"][0]["content"]["parts"][0]["functionCall"];
+        assert_eq!(call["name"], "run_command");
+        let mut names: Vec<_> = call["args"].as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        names
+    };
+    let mut request = captured_1_6_3_request();
+    request["request"]["contents"] = json!([{"role":"user","parts":[{"text":
+        "<USER_REQUEST>\nWrite uuid4 hex value 3db44fd1fb994c56aa6819af770676b4 to /workspace/a.txt.\n</USER_REQUEST>"}]}]);
+    let (status, body) = stream(request.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(args_of(&body), ["CommandLine", "WaitMsBeforeAsync", "toolSummary"]);
+
+    // AGY 1.1.3 declares the working directory and the action label too.
+    let schema = &mut request["request"]["tools"][0]["functionDeclarations"][0]["parameters"];
+    schema["properties"]["Cwd"] = json!({"type":"STRING"});
+    schema["properties"]["toolAction"] = json!({"type":"STRING"});
+    let (_, body) = stream(request).await;
+    assert_eq!(
+        args_of(&body),
+        ["CommandLine", "Cwd", "WaitMsBeforeAsync", "toolAction", "toolSummary"]
+    );
+}
+
+#[tokio::test]
+async fn google_experiments_keep_the_customizations_newer_agy_puts_behind_flags() {
+    let (status, _, body) = routed(
+        Method::POST,
+        "/v1internal:listExperiments",
+        None,
+        HeaderMap::new(),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let served: Value = serde_json::from_slice(&body).unwrap();
+    for kind in ["agent", "hooks", "mcp", "plugin", "rule", "skill", "workflow"] {
+        let name = format!("enable-customization-kind-{kind}");
+        assert!(
+            served["flags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|flag| flag["name"] == name.as_str() && flag["boolValue"] == true),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn google_mcp_finds_the_echo_tool_wherever_the_client_lists_it() {
+    let listed = |tools: &str| {
+        let mut request = captured_1_6_3_request();
+        request["request"]["contents"].as_array_mut().unwrap().truncate(1);
+        request["request"]["systemInstruction"]["parts"][0]["text"] =
+            json!(format!("<mcp_servers>\n# capsem\n{tools}\n</mcp_servers>"));
+        request
+    };
+    // AGY 1.6.3 sorts the tools by name.
+    let sorted = listed("Lazy:\ncapsem__expose_port\nlocal__echo\nlocal__fetch_http");
+    assert_eq!(stream(sorted).await.0, StatusCode::OK);
+    for other in [
+        "Lazy:\ncapsem__expose_port\nEager:\nlocal__echo",
+        "Eager:\nlocal__echo\nLazy:\ncapsem__expose_port",
+        "Lazy:\ncapsem__expose_port\n# other\nLazy:\nlocal__echo",
+    ] {
+        assert_eq!(stream(listed(other)).await.0, StatusCode::BAD_REQUEST, "{other}");
+    }
+}
