@@ -91,17 +91,29 @@ channels with `capsem-admin assets channel build`, serves them over a local HTTP
 release site, then installs, switches channels, and upgrades from that hermetic
 release.
 
+### install-assets (one native runner per architecture)
+
+Builds each architecture's VM assets on its own hardware, beside the fast gate.
+`test-install` downloads both lanes and verifies the source identity and every
+output digest before it uses them. A lane that does not match fails the job.
+
 ### test-native-images (ubuntu-24.04 x86_64)
 
-A separate runner executes the live VM acceptance suite and qualifies all six
-native images. It verifies each original artifact after upload and download and
+A separate runner qualifies all six native images. It verifies each original
+artifact after upload and download and
 retains the shared base until the dependent checks finish. CI selects this job
 with the same scope as `test-install`.
+
+### test-kingslanding (ubuntu-24.04 x86_64)
+
+The live container acceptance suite through real KVM guests, on its own runner:
+sibling isolation, publication, policy, and each client's long startup wait. CI
+selects this job with the same scope as `test-install`.
 
 ### pr-gate (ubuntu-latest)
 
 This is the stable branch-protection status for code PRs. It depends on
-`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `docs-build`,
+`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `install-assets`, `docs-build`,
 `site-build`, and `release-site-build`, and runs even when one dependency
 fails. The scope classifier and fast gate must always report `success`; every
 independent owner must report `success` when selected and `skipped` when not
@@ -124,7 +136,7 @@ uv run --project build_system --frozen python build_system/scripts/release/check
 It verifies that the local checkout has no unpublished commits relative to
 `origin/main`; resolves the remote branch to one immutable commit; reads both
 `ci.yaml` and its dispatched verdict script from that commit; proves that
-`pr-gate` aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`,
+`pr-gate` aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `install-assets`,
 `docs-build`, `site-build`, and `release-site-build`, runs with
 `if: ${{ always() }}`, and rejects every failing, cancelled, or unexpectedly
 skipped dependency result; branch protection or active branch rulesets require

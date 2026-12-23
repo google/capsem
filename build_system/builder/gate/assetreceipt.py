@@ -20,6 +20,7 @@ SCHEMA = "capsem.asset-lane-receipt.v3"
 BUILD_STAGE = "build"
 PACKED_STAGE = "packed"
 REUSABLE_STAGES = frozenset({BUILD_STAGE, PACKED_STAGE})
+BUILD_STAGES = frozenset({BUILD_STAGE})
 PACKED_STAGES = frozenset({PACKED_STAGE})
 
 

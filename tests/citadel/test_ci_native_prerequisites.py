@@ -9,6 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from capsem_builder.gate.config import load
 from helpers.workflow_contract import parsed_commands, workflow_jobs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,15 +72,76 @@ def test_source_install_ci_qualifies_its_runtime_without_a_prior_release() -> No
 
 def test_install_and_native_image_proof_get_independent_runner_budgets() -> None:
     jobs = workflow_jobs(ROOT / ".github/workflows/ci.yaml")
-    install, native = jobs["test-install"], jobs["test-native-images"]
-    assert install["needs"] == native["needs"] == ["scope", "fast-gate"]
-    assert install["if"] == native["if"]
+    install, native, live = (jobs[name] for name in ("test-install", "test-native-images", "test-kingslanding"))
+    assert native["needs"] == live["needs"] == ["scope", "fast-gate"]
+    assert install["needs"] == ["scope", "fast-gate", "install-assets"]
+    assert install["if"] == native["if"] == live["if"]
     assert "Prepare the exact Linux host builder" in {step.get("name") for step in install["steps"]}
-    assert "Prove live sibling VM isolation" in {step.get("name") for step in native["steps"]}
+    assert "Prove live sibling VM isolation" in {step.get("name") for step in live["steps"]}
     cache = "./.github/actions/private-image-cache"
-    for job in (install, native):
+    for job in (install, native, live):
         assert any(step.get("uses") == cache for step in job["steps"])
-    assert {"test-install", "test-native-images"} <= set(jobs["pr-gate"]["needs"])
+    assert {"test-install", "test-native-images", "test-kingslanding"} <= set(jobs["pr-gate"]["needs"])
+
+
+NATIVE_LANE_RATIONALE = (
+    "The arm64 rootfs built under emulation inside test-install and took 89 of its 216 minutes. "
+    "Each architecture builds on its own hardware, and the consumer verifies every lane before "
+    "the proof: a missing or foreign lane must fail, not be rebuilt slowly."
+)
+
+
+def _native_lane_problems(jobs) -> list[str]:
+    config = load(ROOT)
+    native = {"arm64": "ubuntu-24.04-arm", "x86_64": "ubuntu-24.04"}
+    assert set(native) == set(config.architectures)
+    build, install = jobs["install-assets"], jobs["test-install"]
+    problems = []
+    if {row["arch"]: row["runner"] for row in build["strategy"]["matrix"]["include"]} != native:
+        problems.append("an architecture is not built on its own hardware")
+    upload = next(step for step in build["steps"] if "upload-artifact" in step.get("uses", ""))
+    if upload["with"]["if-no-files-found"] != "error":
+        problems.append("a missing lane uploads nothing and passes")
+    for job in (build, install):
+        if any(step.get("continue-on-error") for step in job["steps"]):
+            problems.append("a lane step may fail unnoticed")
+    names = [step.get("name") for step in install["steps"]]
+    required = "Require both native asset lanes for this exact source"
+    if required not in names or names.index(required) > names.index("Build the exact install candidate"):
+        return [*problems, "the proof starts before the lanes are verified"]
+    step = install["steps"][names.index(required)]
+    if "if" in step or "asset-lane \"$arch\" --require" not in step["run"]:
+        problems.append("the lanes are not verified")
+    if f"for arch in {' '.join(native)}; do" not in step["run"]:
+        problems.append("an architecture is not verified")
+    return problems
+
+
+def test_each_architecture_builds_natively_and_is_verified_before_the_install_proof() -> None:
+    assert not _native_lane_problems(workflow_jobs(ROOT / ".github/workflows/ci.yaml")), NATIVE_LANE_RATIONALE
+
+
+@pytest.mark.parametrize("mutation", ["emulated", "one-arch", "unverified", "late", "conditional", "optional", "empty"])
+def test_native_lane_guard_refuses_emulation_and_unverified_lanes(mutation: str) -> None:
+    jobs = deepcopy(workflow_jobs(ROOT / ".github/workflows/ci.yaml"))
+    build, steps = jobs["install-assets"], jobs["test-install"]["steps"]
+    step = next(step for step in steps if "native asset lanes" in step.get("name", ""))
+    if mutation == "emulated":
+        build["strategy"]["matrix"]["include"][0]["runner"] = "ubuntu-24.04"
+    elif mutation == "one-arch":
+        step["run"] = step["run"].replace("arm64 x86_64", "x86_64")
+    elif mutation == "unverified":
+        step["run"] = step["run"].replace(" --require", " --slow")
+    elif mutation == "late":
+        steps.remove(step)
+        steps.append(step)
+    elif mutation == "conditional":
+        step["if"] = "false"
+    elif mutation == "optional":
+        step["continue-on-error"] = True
+    else:
+        next(s for s in build["steps"] if "upload-artifact" in s.get("uses", ""))["with"]["if-no-files-found"] = "warn"
+    assert _native_lane_problems(jobs), NATIVE_LANE_RATIONALE
 
 
 def _assert_install_bootstrap(steps) -> None:

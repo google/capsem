@@ -294,6 +294,7 @@ def test_no_command_touches_the_machine_while_building_its_plan() -> None:
             "channel": "nightly",
         },
         "build-assets": {"arch": "arm64", "template": "all"},
+        "asset-lane": {"arch": "arm64", "require": False},
         "dev": {"surface": "ui", "args": []},
         "logs": {"target": ""},
         "runs": {"action": "list", "run": None, "failed": False, "other": None},
