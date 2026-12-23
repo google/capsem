@@ -1,32 +1,32 @@
 #!/bin/sh
 # The Capsem base image's toolchain: Node, uv, and Ollama without any GPU
-# runtime. Every download is pinned by version and SHA-256; the pins match
-# config/docker/image/build.toml, which the VM rootfs uses until profiles are
-# removed. A mismatch fails the build.
+# runtime. Every download is pinned by version and SHA-256, and
+# images/capsem-debug/install-tools.sh repeats these pins
+# (tests/images/test_agent_pins.py). A mismatch fails the build.
 set -eu
 
 arch="${1:?usage: install-tools.sh <arm64|amd64>}"
 
-NODE_VERSION=24.19.0
+NODE_VERSION=24.24.0
 UV_VERSION=0.12.3
-OLLAMA_VERSION=0.32.9
+OLLAMA_VERSION=0.40.25
 
 case "$arch" in
     arm64)
         node_asset="node-v$NODE_VERSION-linux-arm64.tar.xz"
-        node_sha256=01443c1e1a29e531ccad5a46fefa6df490d2189c49f7955904aecdbb0fe86fdc
+        node_sha256=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
         uv_asset="uv-aarch64-unknown-linux-gnu.tar.gz"
         uv_sha256=bb66cb52e7b1823aed1183630d8d8e5c958840d584a4c55ec10a4cfc168dcca2
         ollama_asset="ollama-linux-arm64.tar.zst"
-        ollama_sha256=79617139521db251c716d6229505d7530171ff4d68e476d0c22dabc15726a237
+        ollama_sha256=cdc2e8b70f6550fc42979eafc2dc1b8d1d2ed9343f430660696bb0a81027c373
         ;;
     amd64)
         node_asset="node-v$NODE_VERSION-linux-x64.tar.xz"
-        node_sha256=14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647
+        node_sha256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
         uv_asset="uv-x86_64-unknown-linux-gnu.tar.gz"
         uv_sha256=600cf9a742aca00d292673b16b5acffaa7b8c269a364ad0c2e79498dcb1fe101
         ollama_asset="ollama-linux-amd64.tar.zst"
-        ollama_sha256=5d747a43369f61e38f20b5a39fcc5c90647e562cdc61e2e56034f1c5b113d540
+        ollama_sha256=48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99
         ;;
     *)
         echo "unsupported architecture: $arch" >&2

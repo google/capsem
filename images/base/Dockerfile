@@ -2,13 +2,15 @@
 # FROM this one by digest, so its layers are stored and pulled once. Common
 # tools, Xpra/Xdummy, keyring and graphical launch policy live here; descendants
 # install and select their application, without another graphical base.
-FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 ARG TARGETARCH
 # Debian packages come from one dated snapshot, so a rebuild resolves the same
 # package versions. Plain http: the slim image has no CA bundle yet, and apt
-# verifies every package against Debian's signing keys regardless.
-ARG DEBIAN_SNAPSHOT=20260810T000000Z
+# verifies every package against Debian's signing keys regardless. The upgrade
+# brings the parent image's own packages to the same date, so moving this one
+# value picks up every Debian security fix published before it.
+ARG DEBIAN_SNAPSHOT=20261223T000000Z
 
 RUN set -eux; \
     rm -f /etc/apt/sources.list.d/debian.sources; \
@@ -18,6 +20,7 @@ RUN set -eux; \
     echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/$DEBIAN_SNAPSHOT bookworm-security main" \
         >> /etc/apt/sources.list; \
     apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends \
         bash ca-certificates curl git jq less openssh-client procps \
         python3 python3-venv ripgrep tar xz-utils zstd; \

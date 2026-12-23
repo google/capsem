@@ -30,6 +30,10 @@ def test_requested_tools_are_unique_and_release_artifacts_are_pinned_for_both_ar
             assert re.fullmatch(r"[a-f0-9]{64}", artifact["sha256"])
             assert artifact["url"].startswith("https://github.com/")
             assert tool["version"] in artifact["url"]
+    # Debian 12 builds these two with Go 1.19, whose standard library carries
+    # criticals no Debian update fixes; they come from upstream releases.
+    assert {"gh", "git-lfs"} <= {tool["name"] for tool in manifest["downloads"]}
+    assert not {"gh", "git-lfs"} & set(manifest["packages"])
     yq = next(tool for tool in manifest["downloads"] if tool["name"] == "yq")
     assert all("mikefarah/yq/" in artifact["url"] for artifact in yq["artifacts"].values())
 

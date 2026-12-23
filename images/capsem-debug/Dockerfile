@@ -10,13 +10,13 @@
 # default admission policy admits it, and the harness serves it by the digest
 # config/gate.toml [functional.debug_image] pins. tests/fixtures/oci/README.md
 # says how a maintainer builds, pins and publishes it.
-FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 ARG TARGETARCH
 # The base image's snapshot, so the two resolve the same package versions.
 # Plain http: the slim image has no CA bundle yet, and apt verifies every
 # package against Debian's signing keys regardless.
-ARG DEBIAN_SNAPSHOT=20260810T000000Z
+ARG DEBIAN_SNAPSHOT=20261223T000000Z
 
 RUN set -eux; \
     rm -f /etc/apt/sources.list.d/debian.sources; \
