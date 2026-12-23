@@ -785,7 +785,7 @@ fn non_streaming_empty_body() {
 }
 
 #[test]
-fn non_streaming_gzip_compressed() {
+fn non_streaming_gzip_artifact_is_not_inflated() {
     use flate2::write::GzEncoder;
     use flate2::Compression;
     use std::io::Write;
@@ -801,10 +801,11 @@ fn non_streaming_gzip_compressed() {
     encoder.write_all(json).unwrap();
     let compressed = encoder.finish().unwrap();
 
-    let (model, input, output, _) = parse_non_streaming_usage(ModelProtocol::Google, &compressed);
-    assert_eq!(model.as_deref(), Some("gemini-2.5-flash-lite"));
-    assert_eq!(input, Some(42));
-    assert_eq!(output, Some(7));
+    let (model, input, output, details) = parse_non_streaming_usage(ModelProtocol::Google, &compressed);
+    assert!(model.is_none());
+    assert!(input.is_none());
+    assert!(output.is_none());
+    assert!(details.is_empty());
 }
 
 #[test]

@@ -99,6 +99,12 @@ fn http_body(message: &[u8]) -> Vec<u8> {
     message[head + 4..].to_vec()
 }
 
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(&mut encoder, bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
 /// Audio uploads and generated audio travel over collected model endpoints.
 /// Policy sees them as lossy text, which must never replace the real bytes.
 #[tokio::test]
@@ -116,4 +122,22 @@ async fn binary_model_bodies_cross_the_proxy_unchanged_in_both_directions() {
 
     assert_eq!(sent, upload, "the upstream must receive the guest's exact bytes");
     assert_eq!(received, audio, "the guest must receive the upstream's exact bytes");
+}
+
+/// Content-Encoding describes one gzip layer. The collected path removes it
+/// before policy runs, so the forwarding hook must not remove a second one.
+#[tokio::test]
+async fn collected_model_response_is_decoded_exactly_once() {
+    let artifact = gzip(b"a gzip artifact returned by a model endpoint");
+    let wire = gzip(&artifact);
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        wire.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(&wire);
+
+    let (_, received) = model_exchange("/api/generate", b"{}", response).await;
+
+    assert_eq!(received, artifact);
 }

@@ -1976,11 +1976,9 @@ async fn handle_request(
         credential_injections: credential_injections.clone(),
     };
 
-    // Drive the sync ChunkHook chain on every response chunk:
-    //   DecompressionHook (gzip) → SseParserHook (AI) →
-    //   InterpreterHook* → TelemetryHook. The TelemetryHook reads the
-    //   seeded TelemetryRequestContext at on_response_end, builds the
-    //   NetEvent (+ ModelCall for AI), then hands off async DB writes.
+    // Drive the sync ChunkHook chain on every response chunk. TelemetryHook reads the seeded
+    // context at response end, builds the NetEvent (+ ModelCall for AI) and hands off DB writes.
+    // The collected path has already removed the gzip layer that Content-Encoding named.
     let chunk_dispatched = body::ChunkDispatchBody::new(
         resp_body,
         Arc::clone(&config.pipeline),
@@ -1994,7 +1992,9 @@ async fn handle_request(
         },
         capsem_foundation::telemetry::ambient_capsem_trace_id(),
     )
-    .seed::<decompression_hook::DecompressionConfig>(decompression_hook::DecompressionConfig { gzip: is_gzip })
+    .seed(decompression_hook::DecompressionConfig {
+        gzip: is_gzip && !should_collect_semantic_response,
+    })
     .seed::<credential_rewriter_hook::CredentialResponseRewrites>(credential_rewriter_hook::CredentialResponseRewrites(
         credential_response_rewrites.clone(),
     ))
