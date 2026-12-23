@@ -693,3 +693,53 @@ async fn changes_distinguish_malformed_missing_and_untrusted_callers() {
         StatusCode::FORBIDDEN
     );
 }
+
+#[tokio::test]
+async fn saving_refuses_mcp_credential_bindings_and_names_the_server_and_field() {
+    let state = make_test_state();
+    seed(&state).await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let remote = json!({"kind": "remote", "url": "https://mcp.example/rpc", "binding_id": id(40)});
+    let worker = json!({"kind": "sandbox", "executable": "worker",
+                        "secrets": {"api": {"binding_id": id(40), "env_name": "API_KEY"}}});
+    for (request, server, definition, field) in [
+        (730, "tracker", remote, "binding_id"),
+        (732, "worker", worker, "secrets.api"),
+    ] {
+        let mut change = intent(request);
+        change["specification"]["mcps"] = json!({"servers": {server: definition}});
+        let mut create = change.clone();
+        create["request_id"] = id(request + 1).into();
+        create.as_object_mut().unwrap().remove("base_revision_id");
+        for (path, body) in [
+            (format!("/environments/{}/changes", id(1)), change),
+            ("/environments/create".to_string(), create),
+        ] {
+            let request_id = body["request_id"].as_str().unwrap().to_owned();
+            let (status, body) = route_request(app.clone(), Method::POST, &path, Some(body)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+            let message = body.to_string();
+            assert!(message.contains(server) && message.contains(field), "{path}: {message}");
+            assert!(state
+                .host_ledger
+                .environment_request_snapshot(&request_id)
+                .await
+                .unwrap()
+                .is_none());
+        }
+    }
+
+    use crate::tests::OperatorRequestExt;
+    let bearer = super::request_lifetime::sandbox(&state);
+    let mut proposal = intent(734);
+    proposal["specification"]["mcps"] = json!({"servers": {"tracker": {
+        "kind": "remote", "url": "https://mcp.example/rpc", "binding_id": id(40),
+    }}});
+    let request = axum::http::Request::post(format!("/environments/{}/changes", id(1)))
+        .header("authorization", bearer)
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(proposal.to_string()))
+        .unwrap();
+    let response = app.operator_request(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}

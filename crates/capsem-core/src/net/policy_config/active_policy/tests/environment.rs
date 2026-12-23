@@ -180,5 +180,5 @@ fn environment_mcp_runtime_respects_corporate_ownership_and_disablement() {
     *binding_id = Some("00000000-0000-4000-8000-000000000010".into());
     assert!(compile(&binding, &binding, &corporate)
         .unwrap_err()
-        .contains("binding requires scoped admission"));
+        .contains("\"remote\": binding_id is not supported"));
 }

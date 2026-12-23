@@ -20,7 +20,7 @@ pub use catalog_contents::{
 pub use catalog_rules::RuleCatalogInputs;
 mod mcp_launch;
 mod mcp_permissions;
-pub use mcp_launch::{validate_environment_mcp_launch, SandboxMcp};
+pub use mcp_launch::{refuse_mcp_credential_bindings, validate_environment_mcp_launch, SandboxMcp};
 mod package_registries;
 mod repositories;
 mod resolution;

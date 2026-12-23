@@ -172,12 +172,19 @@ pub(crate) async fn readiness(
     }))
 }
 
+/// Tell the author at save, instead of failing every later launch.
+fn savable(draft: &capsem_config::environment::EnvironmentDraft) -> Result<(), AppError> {
+    capsem_core::environment::refuse_mcp_credential_bindings(draft)
+        .map_err(|error| AppError::new(StatusCode::BAD_REQUEST, error))
+}
+
 /// Operator creation commits a blueprint; delegated creation queues a reviewed fork.
 pub(crate) async fn create(
     actor: AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Json(request): Json<EnvironmentCreateRequest>,
 ) -> Result<Json<EnvironmentMutationResponse>, AppError> {
+    savable(&request.specification)?;
     if actor.agent_grant().is_some() {
         return proposals::submit_create(actor, state, request).await.map(Json);
     }
@@ -195,6 +202,9 @@ pub(crate) async fn change(
     Path(id): Path<String>,
     Json(request): Json<EnvironmentChangeIntent>,
 ) -> Result<Json<EnvironmentMutationResponse>, AppError> {
+    if let EnvironmentChangeIntent::Edit(edit) = &request {
+        savable(&edit.specification)?;
+    }
     let request = match request {
         EnvironmentChangeIntent::Edit(edit) if actor.agent_grant().is_some() => {
             return proposals::submit(actor, state, id, *edit).await.map(Json);

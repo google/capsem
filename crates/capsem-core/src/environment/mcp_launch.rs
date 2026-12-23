@@ -1,6 +1,6 @@
 //! MCP launch configuration selected from the acknowledged boot revision.
 use capsem_config::{
-    environment::{EnvironmentMcpDefinition, EnvironmentMcpPermissions, EnvironmentMcps},
+    environment::{EnvironmentDraft, EnvironmentMcpDefinition, EnvironmentMcpPermissions, EnvironmentMcps},
     mcp::{McpConfig, McpManualServer},
 };
 use capsem_proto::{
@@ -80,6 +80,33 @@ impl std::fmt::Debug for SandboxMcp {
     }
 }
 
+fn unsupported_binding(server: &str, field: &str) -> String {
+    format!("MCP server \"{server}\": {field} is not supported; MCP servers cannot use stored credentials yet")
+}
+
+/// Refuse a draft whose MCP servers use credential bindings no launch supports.
+pub fn refuse_mcp_credential_bindings(draft: &EnvironmentDraft) -> Result<(), String> {
+    let mcps = &draft.mcps;
+    let inline = mcps.servers.iter().map(|(name, server)| match server {
+        EnvironmentMcpDefinition::Remote { binding_id, .. } => (name, binding_id.is_some(), None),
+        EnvironmentMcpDefinition::Sandbox { secrets, .. } => (name, false, secrets.keys().next()),
+    });
+    let catalog = mcps
+        .catalog_configuration
+        .iter()
+        .flatten()
+        .map(|(name, input)| (name, input.binding_id.is_some(), input.secrets.keys().next()));
+    for (name, binding, secret) in inline.chain(catalog) {
+        if binding {
+            return Err(unsupported_binding(name, "binding_id"));
+        }
+        if let Some(secret) = secret {
+            return Err(unsupported_binding(name, &format!("secrets.{secret}")));
+        }
+    }
+    Ok(())
+}
+
 /// Validate that every configured server has a supported, scoped launch path.
 pub fn validate_environment_mcp_launch(mcps: &EnvironmentMcps, has_workload: bool) -> Result<(), String> {
     definitions(mcps)?.try_for_each(|(name, definition)| validate(name, definition, has_workload))
@@ -114,11 +141,13 @@ pub(super) fn validate(name: &str, definition: &EnvironmentMcpDefinition, has_wo
             ..
         } => headers,
         EnvironmentMcpDefinition::Remote { .. } => {
-            return Err("environment MCP credential binding requires scoped admission".into());
+            return Err(unsupported_binding(name, "binding_id"));
         }
-        EnvironmentMcpDefinition::Sandbox { secrets, .. } if secrets.is_empty() => return Ok(()),
-        EnvironmentMcpDefinition::Sandbox { .. } => {
-            return Err("sandbox MCP secret bindings require scoped admission".into())
+        EnvironmentMcpDefinition::Sandbox { secrets, .. } => {
+            return match secrets.keys().next() {
+                Some(secret) => Err(unsupported_binding(name, &format!("secrets.{secret}"))),
+                None => Ok(()),
+            }
         }
     };
     let mut names = BTreeSet::new();

@@ -69,7 +69,7 @@ async fn saved_mcp_catalog_configuration_records_the_verified_launch_definition(
     catalog["entries"][0]["definition"]["headers"] =
         json!({"X-Workspace":{"description":"Workspace identity","required":true}});
     catalog["entries"][0]["definition"]["secret_binding"] =
-        json!({"description":"Workspace credential","required":true});
+        json!({"description":"Workspace credential","required":false});
     let digest = fx.registry.publish(CatalogKind::Mcp, catalog);
     let reference = fx.select_mcp_digest(&digest);
     let app = crate::router_runtime::build_service_router(fx.state.clone());
@@ -77,7 +77,7 @@ async fn saved_mcp_catalog_configuration_records_the_verified_launch_definition(
         "name":"catalog-mcp","mcps":{
             "catalog":{"selected":[{"id":"review","version":"1.0.0",
                 "expected_catalog":{"reference":reference,"digest":digest}}]},
-            "catalog_configuration":{"review":{"values":{"X-Workspace":"example"},"binding_id":id(611)}}
+            "catalog_configuration":{"review":{"values":{"X-Workspace":"example"}}}
         }
     }});
     let create = |body: serde_json::Value| {
@@ -90,7 +90,7 @@ async fn saved_mcp_catalog_configuration_records_the_verified_launch_definition(
             json!("https://unreviewed.invalid"),
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
-        ("binding_id", serde_json::Value::Null, StatusCode::BAD_REQUEST),
+        ("binding_id", json!(id(611)), StatusCode::BAD_REQUEST),
         ("values", json!({"X-Undeclared":"example"}), StatusCode::BAD_REQUEST),
     ] {
         let mut invalid = request.clone();
@@ -118,21 +118,15 @@ async fn saved_mcp_catalog_configuration_records_the_verified_launch_definition(
     assert_eq!(config["kind"], "remote");
     assert_eq!(config["url"], "https://mcp.example.invalid/service");
     assert_eq!(config["headers"]["X-Workspace"], "example");
-    assert_eq!(config["binding_id"], id(611));
     let (status, review) = route_request(app.clone(), Method::GET, &review_path, None).await;
     assert_eq!(status, StatusCode::OK, "{review}");
     assert_eq!(
         review["proposed"]["specification"]["mcps"]["catalog_configuration"]["review"],
         *config
     );
-    let refusal = crate::environment_launch::validate_selection(&fx.state, &revision, false)
+    crate::environment_launch::validate_selection(&fx.state, &revision, false)
         .await
-        .unwrap_err();
-    assert_eq!(refusal.status, StatusCode::NOT_IMPLEMENTED);
-    assert!(refusal
-        .body
-        .error
-        .contains("credential binding requires scoped admission"));
+        .unwrap();
 
     let requests = fx.registry.requests.lock().unwrap().len();
     assert_eq!(create(request.clone()).await, (StatusCode::OK, response));

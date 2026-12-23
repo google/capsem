@@ -38,10 +38,10 @@ In an environment draft, select an entry by its ID and version under
 `mcps.catalog.selected`. Use the listed source and digest as
 `expected_catalog` to preserve the reviewed snapshot. Put the entry's declared
 inputs in `mcps.catalog_configuration` under its ID. Use `values` for ordinary
-headers or variables, `binding_id` for a remote credential reference, and
-`secrets` for sandbox credential references with their target `env_name`.
+headers or variables. MCP servers cannot use stored credentials yet: saving an
+environment refuses `binding_id` and `secrets` on an MCP server and names the field.
 Saved revisions and request reviews show the exact resolved definition.
-Remote servers without a credential binding run through the session MCP broker.
+Remote servers run through the session MCP broker.
 The boot revision fixes the endpoint. The broker checks the method and resolved
 addresses against the active HTTP policy before connecting.
 The server's default permission also governs resource reads and prompt retrieval.
