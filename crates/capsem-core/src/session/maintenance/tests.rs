@@ -74,3 +74,16 @@ fn disk_usage_of_a_hostile_deep_tree_terminates() {
     std::fs::write(tmp.path().join("top"), vec![1u8; 8192]).unwrap();
     assert!(disk_usage_bytes(tmp.path()) >= 8192);
 }
+
+#[test]
+fn files_buried_past_the_reported_depth_are_still_watched() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut dir = tmp.path().to_path_buf();
+    for _ in 0..200 {
+        dir.push("d");
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("hidden"), vec![1u8; 1 << 20]).unwrap();
+    assert!(disk_usage_bytes(tmp.path()) < 1 << 20);
+    assert!(watched_disk_usage_bytes(tmp.path()) >= 1 << 20);
+}

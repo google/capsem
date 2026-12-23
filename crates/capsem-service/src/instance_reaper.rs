@@ -167,7 +167,7 @@ pub(super) fn spawn_exit_reaper(
         let unexpected_exit = removed.is_some() && !clean_exit;
         if removed.is_some() {
             let status = if clean_exit { "stopped" } else { "crashed" };
-            if let Err(error) = state.record_host_session_stopped(&id, status, true).await {
+            if let Err(error) = state.record_host_session_stopped(&id, status, None, true).await {
                 error!(
                     id,
                     status,

@@ -1,41 +1,5 @@
 use super::*;
 
-pub(super) fn resolve_release_channel_artifact_url(channel_source: &str, artifact: &str) -> Result<String> {
-    let trimmed = artifact.trim();
-    if trimmed.is_empty() {
-        anyhow::bail!("release channel artifact URL is empty");
-    }
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") || trimmed.starts_with("file://") {
-        let parsed =
-            reqwest::Url::parse(trimmed).with_context(|| format!("parse release channel artifact URL {trimmed}"))?;
-        return Ok(parsed.to_string());
-    }
-
-    let base =
-        reqwest::Url::parse(channel_source).with_context(|| format!("parse release channel URL {channel_source}"))?;
-    if trimmed.starts_with('/') {
-        // Site-root relative. A `file://` channel is a release-site tree on
-        // disk whose root is the directory holding `assets/`, not `/`.
-        let mut root = base;
-        if root.scheme() == "file" {
-            if let Some(dist) = root.path().rfind("/assets/") {
-                let path = format!("{}{trimmed}", &root.path()[..dist]);
-                root.set_path(&path);
-                root.set_query(None);
-                root.set_fragment(None);
-                return Ok(root.to_string());
-            }
-        }
-        root.set_path(trimmed);
-        root.set_query(None);
-        root.set_fragment(None);
-        return Ok(root.to_string());
-    }
-    base.join(trimmed)
-        .with_context(|| format!("resolve release channel artifact {trimmed} against {channel_source}"))
-        .map(|url| url.to_string())
-}
-
 pub(super) fn validate_settings(path: &Path) -> Result<SettingsValidationReport> {
     let content = fs::read_to_string(path).with_context(|| format!("read settings {}", path.display()))?;
     let settings: SettingsConfigFile =

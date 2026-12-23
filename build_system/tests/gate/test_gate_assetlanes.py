@@ -344,3 +344,78 @@ def test_two_lanes_never_name_the_same_output_root(tmp_path: Path) -> None:
     }
 
     assert len(outputs) == len(ARCHES), f"lanes shared an output root: {outputs}"
+
+
+# ---------------------------------------------------------------------------
+# One lane, handed from a native machine to the complete gate
+# ---------------------------------------------------------------------------
+
+
+def _lane_plan(runner: RecordingRunner, arch: str, *, require: bool = False):
+    import argparse
+
+    from capsem_builder.gate.assetplan import AssetLaneCommand
+
+    args = argparse.Namespace(arch=arch, require=require, dry_run=False, graph=False, timing=False)
+    return AssetLaneCommand(runner, args).plan()
+
+
+def test_one_native_lane_touches_no_other_architecture() -> None:
+    """A foreign layer on the native machine would bring the emulation back."""
+    plan = _lane_plan(RecordingRunner(PROJECT_ROOT), "arm64")
+
+    assert [step.label for step in plan.steps] == [
+        "assets.preflight", "assets.asset-dependencies", "assets.build.arm64",
+    ]
+    rendered = "\n".join(line for step in plan.steps for line in step.render())
+    assert "prove Docker can execute arm64 containers" in rendered
+    assert "x86_64" not in rendered
+
+
+@pytest.mark.parametrize("damage", ["nothing", "output", "receipt", "source", "absent"])
+def test_a_handed_over_lane_is_accepted_only_as_it_was_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    """The consumer recomputes identity and digests; it believes no file name."""
+    import shutil
+
+    from capsem_builder.gate import assetidentity, assetstore
+    from capsem_builder.gate.cachelayout import load_policy
+    from capsem_builder.gate.context import Context
+
+    monkeypatch.delenv(load_policy(PROJECT_ROOT).authority_environment, raising=False)
+    built, consumer = tmp_path / "native", tmp_path / "gate"
+    built.mkdir()
+    # The same commit on two machines.
+    shutil.copytree(_checkout(built), consumer)
+    arch = CONFIG.arch("arm64")
+    source, target = gate_config.for_root(built), gate_config.for_root(consumer)
+    assetstore.materialize(source, assetidentity.lane_identity(source))
+    _lanes(Building(built), built).build(arch)
+
+    if damage != "absent":
+        shutil.copytree(assetstore.root(source), assetstore.root(target), symlinks=True)
+    lane = assetstore.lane(target, assetidentity.lane_identity(target), arch=arch)
+    if damage == "output":
+        (lane / arch.name / CONFIG.artifacts.rootfs).write_text("other")
+    elif damage == "receipt":
+        (lane / CONFIG.assets.lane_receipt).unlink()
+    elif damage == "source":
+        (consumer / "Cargo.toml").write_text("changed after the lane was built\n")
+
+    runner = RecordingRunner(consumer)
+    (required,) = _lane_plan(runner, arch.name, require=True).steps
+    context = Context(runner, target)
+
+    def perform() -> None:
+        for action in required.actions:
+            action.perform(context)
+
+    if damage == "nothing":
+        perform()
+        gate = Building(consumer)
+        _lanes(gate, consumer).build(arch)
+        assert gate.commands == [], "the complete gate must reuse the accepted lane"
+    else:
+        with pytest.raises(GateError, match="invalid asset lane receipts: arm64"):
+            perform()

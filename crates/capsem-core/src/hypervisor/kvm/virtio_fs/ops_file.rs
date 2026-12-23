@@ -137,6 +137,9 @@ impl FuseProcessor {
         let write_data = &body[std::mem::size_of::<FuseWriteIn>()..];
         let to_write = (write_in.size as usize).min(write_data.len());
 
+        if let Err(errno) = self.admit_growth(to_write as u64) {
+            return fuse::error_response(header.unique, -errno);
+        }
         let file = match self.file_handles.get_file(write_in.fh) {
             Some(f) => f,
             None => return fuse::error_response(header.unique, -libc::EBADF),
@@ -175,13 +178,18 @@ impl FuseProcessor {
         };
 
         let ino = match self.inodes.lookup(header.nodeid, name) {
-            Some(i) => i,
-            None => {
+            Ok(i) => i,
+            Err(errno) if errno != libc::ENOENT => return fuse::error_response(header.unique, -errno),
+            Err(_) => {
                 // File doesn't exist yet -- create it
                 let child_path = match self.inodes.child_path(header.nodeid, name) {
                     Some(p) => p,
                     None => return fuse::error_response(header.unique, -libc::EINVAL),
                 };
+
+                if let Err(errno) = self.inodes.ensure_room().and_then(|()| self.admit_growth(0)) {
+                    return fuse::error_response(header.unique, -errno);
+                }
 
                 let flags = create_in.flags as i32;
                 let accmode = flags & libc::O_ACCMODE;
@@ -205,8 +213,8 @@ impl FuseProcessor {
                     return fuse::error_response(header.unique, -fuse::io_error_to_errno(&error));
                 }
                 let ino = match self.inodes.lookup(header.nodeid, name) {
-                    Some(i) => i,
-                    None => return fuse::error_response(header.unique, -libc::EIO),
+                    Ok(i) => i,
+                    Err(errno) => return fuse::error_response(header.unique, -errno),
                 };
                 let fh = match self
                     .file_handles
@@ -326,7 +334,7 @@ impl FuseProcessor {
     }
 
     pub(super) fn do_fsyncdir(&mut self, header: &FuseInHeader, body: &[u8]) -> Vec<u8> {
-        // Directory handles are in-memory Vec<DirEntryData>, no fd to sync.
+        // Directory handles are in-memory listings, no fd to sync.
         // Validate the request body and handle for correctness, but sync is a no-op.
         let f: FuseFsyncIn = match fuse::read_struct(body) {
             Some(s) => s,

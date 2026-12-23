@@ -485,7 +485,7 @@ class TestVmResourcesConfig:
         assert r.max_body_capture == 4096
         assert r.retention_days == 30
         assert r.max_sessions == 100
-        assert r.max_disk_gb == 100
+        assert (r.disk_reserve_gb, r.disk_reserve_percent, r.disk_check_secs) == (5, 5, 10)
 
     def test_min_bounds(self):
         r = VmResourcesConfig(
@@ -495,7 +495,9 @@ class TestVmResourcesConfig:
             max_body_capture=0,
             retention_days=1,
             max_sessions=1,
-            max_disk_gb=1,
+            disk_reserve_gb=1,
+            disk_reserve_percent=1,
+            disk_check_secs=1,
         )
         assert r.cpu_count == 1
 
@@ -507,7 +509,9 @@ class TestVmResourcesConfig:
             max_body_capture=1048576,
             retention_days=365,
             max_sessions=10000,
-            max_disk_gb=1000,
+            disk_reserve_gb=1000,
+            disk_reserve_percent=50,
+            disk_check_secs=300,
         )
         assert r.cpu_count == 8
 

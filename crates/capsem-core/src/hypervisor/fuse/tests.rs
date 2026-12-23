@@ -98,23 +98,24 @@ fn dirent_align_zero() {
     assert_eq!(dirent_align(0), 0);
 }
 
-// Mode to dtype
+// Directory entry types
 
 #[test]
-fn dtype_regular() {
-    assert_eq!(mode_to_dtype(S_IFREG | 0o644), DT_REG);
-}
-#[test]
-fn dtype_directory() {
-    assert_eq!(mode_to_dtype(S_IFDIR | 0o755), DT_DIR);
-}
-#[test]
-fn dtype_symlink() {
-    assert_eq!(mode_to_dtype(S_IFLNK | 0o777), DT_LNK);
-}
-#[test]
-fn dtype_unknown() {
-    assert_eq!(mode_to_dtype(0), DT_UNKNOWN);
+fn dtype_follows_the_entry_not_a_link_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("file"), b"").unwrap();
+    std::fs::create_dir(root.join("dir")).unwrap();
+    std::os::unix::fs::symlink("dir", root.join("link")).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
+    let mut types: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .flatten()
+        .map(|entry| (entry.file_name(), file_type_to_dtype(entry.file_type().unwrap())))
+        .collect();
+    types.sort();
+    let types: Vec<_> = types.into_iter().map(|(_, type_)| type_).collect();
+    assert_eq!(types, [DT_DIR, DT_REG, DT_LNK, DT_UNKNOWN]);
 }
 
 // metadata_to_fuse_attr

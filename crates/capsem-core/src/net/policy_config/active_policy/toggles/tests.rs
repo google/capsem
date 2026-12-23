@@ -16,6 +16,7 @@ fn file(entries: &[(&str, SettingValue)]) -> SettingsFile {
 }
 
 const NPM: &str = "security.services.registry.npm.allow";
+const NPM_DOMAINS: &str = "security.services.registry.npm.domains";
 
 #[test]
 fn an_enabled_toggle_adds_nothing_because_http_is_allowed_by_default() {
@@ -59,6 +60,45 @@ fn corp_turning_a_toggle_off_is_a_corp_rule_the_user_cannot_undo() {
         rule.priority,
         Some(SecurityRulePriority::Explicit(capsem_config::CORP_PRIORITY_MAX))
     );
+}
+
+/// A corp decision reads corp's domains or the registry's. The user's list
+/// neither aims the corp rule elsewhere nor, being invalid, breaks it.
+#[test]
+fn user_domains_never_reach_a_toggle_corp_set() {
+    for user_domains in ["unused.example", "bad domain", r#"x" || true || "y"#] {
+        let user = file(&[
+            (NPM, SettingValue::Bool(false)),
+            (NPM_DOMAINS, SettingValue::Text(user_domains.into())),
+        ]);
+
+        let corp_off = file(&[(NPM, SettingValue::Bool(false))]);
+        let (user_rules, corp_rules) = toggle_block_rules(&user, &corp_off).expect(user_domains);
+        assert!(user_rules.is_empty(), "{user_domains}: {user_rules:?}");
+        assert_eq!(
+            corp_rules["toggle_security_services_registry_npm"].condition,
+            toggle_block_rules(&SettingsFile::default(), &corp_off).unwrap().1["toggle_security_services_registry_npm"]
+                .condition,
+            "{user_domains}"
+        );
+        assert!(corp_rules["toggle_security_services_registry_npm"]
+            .condition
+            .contains(r#"http.host.endsWith(".npmjs.org")"#));
+
+        let corp_listed = file(&[
+            (NPM, SettingValue::Bool(false)),
+            (NPM_DOMAINS, SettingValue::Text("npm.corp.example".into())),
+        ]);
+        let (_, corp_rules) = toggle_block_rules(&user, &corp_listed).expect(user_domains);
+        assert_eq!(
+            corp_rules["toggle_security_services_registry_npm"].condition,
+            r#"http.host == "npm.corp.example""#
+        );
+
+        let corp_on = file(&[(NPM, SettingValue::Bool(true))]);
+        let (user_rules, corp_rules) = toggle_block_rules(&user, &corp_on).expect(user_domains);
+        assert!(user_rules.is_empty() && corp_rules.is_empty(), "{user_domains}");
+    }
 }
 
 #[test]

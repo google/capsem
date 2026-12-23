@@ -14,7 +14,7 @@ static triage: it does not execute the sample or contact its URLs.
 With Node.js 20 or later installed, run:
 
 ```sh
-npm install --global @capsem/mcp@0.7.0
+npm install --global @capsem/mcp@0.8.0
 ```
 
 This installs `capsem-mcp`, which gives your agent tools to create VMs, run

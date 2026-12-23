@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -64,6 +65,21 @@ def test_installs_dependencies_declared_by_exact_package(tmp_path: Path) -> None
 
     dependencies = INSTALL.install_runtime_dependencies(package, runner=runner)
 
+    # The archive drops connections, so apt asks it again, within the bounds
+    # every installer of the snapshot shares.
+    policy = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
+    snapshot = policy["apt_snapshot"]
+    assert snapshot["retries"] > 0
+
+    def bounded(seconds: int) -> tuple[str, ...]:
+        request = snapshot["request_timeout_seconds"]
+        return (
+            "sudo", "timeout", "--signal=TERM",
+            f"--kill-after={policy['execution']['cancellation_grace_seconds']}s", f"{seconds}s",
+            "apt-get", "-o", f"Acquire::Retries={snapshot['retries']}",
+            "-o", f"Acquire::http::Timeout={request}", "-o", f"Acquire::https::Timeout={request}",
+        )
+
     assert dependencies == (
         "libwebkit2gtk-4.1-0, libgtk-3-0, libxdo3 (>= 1:3.20160805.1), "
         "acl, kmod, udev, libayatana-appindicator3-1, libc6 (>= 2.39)"
@@ -77,10 +93,9 @@ def test_installs_dependencies_declared_by_exact_package(tmp_path: Path) -> None
             "https://snapshot.ubuntu.com/ubuntu",
             "20260810T000000Z",
         ),
-        ("sudo", "apt-get", "update"),
+        (*bounded(snapshot["update_timeout_seconds"]), "update"),
         (
-            "sudo",
-            "apt-get",
+            *bounded(snapshot["install_timeout_seconds"]),
             "satisfy",
             "--yes",
             "--no-install-recommends",

@@ -84,11 +84,10 @@ def record_path(config: GateConfig):
 
 def record_identity(config: GateConfig) -> str:
     """Write the checkout identity the host assets were just built from."""
-    roots = assetidentity.roots(config)
     identity = assetidentity.lane_identity(config)
     document = {
         "identity": identity,
-        "inputs": assetidentity.inputs(config.root, roots),
+        "inputs": assetidentity.lane_inputs(config),
         "recorded_at": time.time(),
     }
     write_text(record_path(config), json.dumps(document, sort_keys=True) + "\n")
@@ -121,7 +120,7 @@ def stale(config: GateConfig) -> Staleness | None:
     identity = assetidentity.lane_identity(config)
     if identity == recorded_identity:
         return None
-    current = assetidentity.inputs(config.root, assetidentity.roots(config))
+    current = assetidentity.lane_inputs(config)
     changed = sorted(
         path
         for path in set(recorded_inputs) | set(current)

@@ -19,6 +19,7 @@ use crate::events::{
 };
 use crate::schema;
 
+pub(crate) mod audit_fields;
 mod bodies;
 mod flush;
 mod flush_faults;

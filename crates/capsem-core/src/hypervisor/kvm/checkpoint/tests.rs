@@ -213,6 +213,20 @@ fn current_checkpoint_roundtrips_every_msr_including_disabled_fast_strings() {
 }
 
 #[cfg(target_arch = "x86_64")]
+#[test]
+fn an_unpublishable_checkpoint_leaves_no_guest_memory_behind() {
+    let dir = temp_dir("unpublishable");
+    let path = dir.join("state.kvm");
+    std::fs::create_dir(&path).unwrap();
+    let mem = GuestMemory::new(4096).unwrap();
+    for _ in 0..2 {
+        let error = write_checkpoint(&path, &mem, &[snapshot(0)], &vm_snapshot(), &[]).unwrap_err();
+        assert!(error.to_string().contains("rename checkpoint"), "{error:#}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
 fn mmio(slot: u32) -> MmioDeviceSnapshot {
     MmioDeviceSnapshot {
         slot,

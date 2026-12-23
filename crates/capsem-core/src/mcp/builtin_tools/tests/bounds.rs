@@ -50,17 +50,6 @@ fn paginate_saturates_instead_of_overflowing() {
 }
 
 #[test]
-fn grep_context_saturates_instead_of_overflowing() {
-    let re = regex::Regex::new("b").unwrap();
-    let lines = ["a", "b", "c"];
-    let (blocks, total) = collect_grep_matches(&lines, &re, usize::MAX, usize::MAX);
-    assert_eq!(total, 1);
-    assert_eq!(blocks.len(), 1);
-    assert!(blocks[0].contains(">>> 2: b"));
-    assert!(blocks[0].contains("    1: a") && blocks[0].contains("    3: c"));
-}
-
-#[test]
 fn tool_params_are_clamped_at_parse_time() {
     let args = serde_json::json!({"max_length": u64::MAX, "start_index": u64::MAX, "context_lines": u64::MAX, "max_matches": u64::MAX});
     assert_eq!(

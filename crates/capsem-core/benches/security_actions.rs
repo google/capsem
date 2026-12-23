@@ -5,16 +5,18 @@
 //! `cargo bench -p capsem-core --bench security_actions`.
 
 use capsem_core::credential_broker::{
-    broker_observed_credential, resolve_broker_reference_for_provider, CredentialObservation, CredentialProvider,
+    broker_observed_credential, resolve_broker_reference_for_provider, substitute_scoped_upstream_credentials,
+    CredentialObservation, CredentialProvider, HttpCredentialAuthority,
 };
 use capsem_core::net::ai_traffic::provider::ProviderKind;
 use capsem_core::net::policy_config::{
     DetectionLevel, SecurityPluginConfig, SecurityPluginMode, SecurityRuleProfile, SecurityRuleSet, SecurityRuleSource,
 };
 use capsem_core::security_engine::{
-    materialize_http_request_for_upstream, HttpRequestSecurityEvent, HttpSecurityEvent, RuntimeSecurityEvent,
-    RuntimeSecurityEventType, SecurityActionRegistry, SecurityEvent, SecurityPluginStage,
+    HttpRequestSecurityEvent, HttpSecurityEvent, RuntimeSecurityEvent, RuntimeSecurityEventType,
+    SecurityActionRegistry, SecurityEvent, SecurityPluginStage,
 };
+use capsem_credentials::{CredentialPersistence, CredentialStore, HttpCredentialBinding, HttpCredentialPlacement};
 use capsem_logger::{AuditEvent, Decision, DnsEvent, FileAction, FileEvent, McpCall, ModelCall, NetEvent, WriteOp};
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use std::collections::BTreeMap;
@@ -60,39 +62,24 @@ match = 'http.host == "api.anthropic.com"'
     )
 }
 
-fn brokered_header_event() -> (SecurityEvent, tempfile::TempDir, Vec<EnvVarGuard>) {
-    let tmp = tempfile::tempdir().unwrap();
-    let store_path = tmp.path().join("broker-store.json");
-    let capsem_home = tmp.path().join("capsem-home");
-    let corp_config = tmp.path().join("corp.toml");
-    std::fs::create_dir_all(&capsem_home).unwrap();
-    std::fs::write(capsem_home.join("settings.toml"), "").unwrap();
-    std::fs::write(&corp_config, "").unwrap();
-    let guards = vec![
-        EnvVarGuard::set(STORE_PATH_ENV, store_path.as_os_str()),
-        EnvVarGuard::set("CAPSEM_HOME", capsem_home.as_os_str()),
-        EnvVarGuard::set("CAPSEM_CORP_CONFIG", corp_config.as_os_str()),
-    ];
-    let brokered = broker_observed_credential(&CredentialObservation {
-        provider: CredentialProvider::Anthropic,
-        raw_value: "sk-ant-security-action-bench".to_string(),
-        source: "http.request.headers.authorization".to_string(),
-        event_type: Some("http.request".to_string()),
-        trace_id: None,
-        context_json: None,
-    })
-    .unwrap();
+const BENCH_ORIGIN: &str = "https://api.anthropic.com";
 
+/// A request carrying a reference to a credential approved for its origin.
+fn approved_header_event() -> (SecurityEvent, CredentialStore, uuid::Uuid) {
+    let store = CredentialStore::default();
+    let binding =
+        HttpCredentialBinding::new(BENCH_ORIGIN, HttpCredentialPlacement::Header("authorization".into())).unwrap();
+    let id = store
+        .register_http(binding, "security-action-bench", CredentialPersistence::Memory)
+        .unwrap()
+        .id;
+    let reference = store.http_reference(id, &[id]).unwrap().unwrap();
     let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_str(&brokered.credential_ref).unwrap(),
-    );
-
+    headers.insert(http::header::AUTHORIZATION, reference.parse().unwrap());
     let event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http_request(
         HttpRequestSecurityEvent::new("api.anthropic.com", Some(ProviderKind::Anthropic), headers, None),
     );
-    (event, tmp, guards)
+    (event, store, id)
 }
 
 fn brokered_mcp_auth_ref() -> (String, tempfile::TempDir, Vec<EnvVarGuard>) {
@@ -331,15 +318,22 @@ fn bench_action_chain(c: &mut Criterion) {
 
 fn bench_broker_substitute(c: &mut Criterion) {
     let registry = registry_for_plugin("credential_broker");
-    let (event, _tmp, _guards) = brokered_header_event();
+    let (event, store, id) = approved_header_event();
+    let origin = BENCH_ORIGIN.parse().unwrap();
 
     c.bench_function("security_action_broker_substitute_header_ref", |b| {
         b.iter(|| {
             let event = registry
                 .apply_security_plugins(black_box(SecurityPluginStage::Preprocess), black_box(event.clone()))
                 .unwrap();
-            let materialized = materialize_http_request_for_upstream(&event).unwrap();
-            black_box(materialized);
+            let mut headers = event.http_request.as_ref().unwrap().headers.clone();
+            let authority = HttpCredentialAuthority {
+                store: &store,
+                origin: &origin,
+                approved: &[id],
+            };
+            black_box(substitute_scoped_upstream_credentials(&mut headers, None, Some(&authority)).unwrap());
+            black_box(headers);
         });
     });
 }

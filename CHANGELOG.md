@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Capsem keeps host disk space free: the smaller of 5 GB and 5% of the disk. Below that it stops the VM that is growing, records why, and refuses to start VMs until space is back. A persistent VM keeps its files; a temporary VM is deleted, as with any stop.
+
+- Changed: The `disk_reserve_gb`, `disk_reserve_percent` and `disk_check_secs` settings replace `max_disk_gb`, which was never enforced.
+
+- Security: On Linux, workspace writes fail with "no space left" below half the disk reserve, and `df` in the VM agrees.
+
+- Security: On Linux, a VM can no longer grow host memory without limit through open directories and file names. Workspace lookups no longer slow down as files are added.
+
+- Security: Process audit text is capped when stored, with a visible marker. Rules still see it in full, and audit floods are slowed, never dropped.
+
+- Fixed: Host disk capacity and free space are no longer overstated on macOS.
+
+- Changed: The installer downloads only over HTTPS, including redirects. Plain HTTP works only from `127.0.0.1`.
+
+- Changed: Containers may use only the route, sock_diag, audit and uevent netlink protocols. Others, such as netfilter, are refused.
+
+- Security: A sandbox desktop can open links on the host only through the Capsem browser helper, which names the VM asking.
+
+- Security: A remote release channel cannot name local files.
+
+- Security: Status checks ignore proxies and redirects, and refuse symlinked gateway credential files.
+
+- Security: Support bundles redact more tokens, secret keys and home paths.
+
+- Security: Asset copies and the VM registry are written through private temporary files, and proxy lease tokens are compared in constant time.
+
+- Fixed: A long reconnect storm no longer pins a guest CPU (#411, #413).
+
+- Fixed: Unused image blobs are evicted from the cache. Saved images stay available offline until the cache needs their space (#422).
+
+- Fixed: The Linux service starts from paths containing `%` or `$` (#424).
+
+- Fixed: A proxy failure can no longer signal an unrelated process, and panic triage reads only the last 1 MiB of a log (#423).
+
+- Fixed: Long model turns no longer fail with HTTP 502 after 60 seconds. A model response fails only after five minutes without data, and slow turns no longer block other model requests (#417, #418).
+
+- Fixed: Audio uploads, generated audio and other binary bodies on model endpoints pass through the proxy unchanged.
+
+- Fixed: Compressed responses with several gzip members, or larger than 256 MiB once decoded, are no longer cut short without an error.
+
+- Security: The proxy bounds the host memory it uses to decode gzip responses and to read token usage from streamed model responses.
+
+- Changed: Default rules ask before reaching any address that is not public, including shared, reserved and IPv6-embedded ones. Rules can match `ip.public`.
+
+- Security: Built-in tools, MCP servers from environments and repository discovery connect only to the host and addresses policy checked, and ignore the host's proxy environment variables.
+
+- Security: Credentials are no longer substituted by destination domain. Only an approved reference is resolved, at its exact origin and field.
+
+- Changed: When corporate policy sets a service toggle, the service's domain list comes from corporate policy or the built-in list and is locked.
+
+- Security: The built-in MCP web tools extract and search large or deeply nested pages in bounded memory.
+
+- Fixed: The workspace is no longer unmounted and remounted under running programs when a session's control connection is re-established.
+
+- Fixed: Command help and guides say that warm suspend is disabled (#378). Stopping a persistent VM keeps its files and ends its programs.
+
+- Changed: `just test` and release qualification report every independent failure in one run.
+
+- Fixed: Release recovery works again. It required two jobs that no longer exist, so it refused every run.
+
+- Fixed: Audit and test-budget edits no longer rebuild VM assets (#385).
+
+- Fixed: SDK and agent guides install the matching 0.8.0 packages. They named 0.7.0 packages that do not accept the documented options.
+
+- Changed: The Inspect extension requires the Capsem 0.8.0 Python SDK or newer.
+
+- Fixed: The Python, TypeScript, MCP, Rust and Inspect packages include the license text.
+
+- Fixed: A stable release checks that npm accepts the release workflow before it builds anything. The 0.7.2 npm packages were refused only after the native release was public.
+
 - Security: Updated Vite, Hono, parse5, postcss-selector-parser and LiteLLM to releases that fix their published advisories.
 
 - Security: Extended the exception for the unmaintained chrono crate to January 20, 2027. Capsem does not build it; two vendored lockfiles record it for optional features that are turned off.

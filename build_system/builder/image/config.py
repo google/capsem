@@ -403,7 +403,9 @@ def generate_defaults_json(config: GuestImageConfig) -> dict:
             "retention_days": {"name": "Session retention", "description": "Days of body evidence a persistent VM keeps; failed-session directories older than this are removed at service start.", "type": "number", "default": res.retention_days, "meta": {"min": 1, "max": 365}},
             "max_sessions": {"name": "Maximum sessions", "description": "Keep at most this many sessions (oldest culled first).", "type": "number", "default": res.max_sessions, "meta": {"min": 1, "max": 10000}},
             "min_content_sessions": {"name": "Minimum content sessions", "description": "Always keep at least this many sessions that contain AI activity, regardless of age. Empty test sessions are terminated first.", "type": "number", "default": res.min_content_sessions, "meta": {"min": 0, "max": 1000, "step": 1}},
-            "max_disk_gb": {"name": "Maximum disk usage", "description": "Maximum total disk usage for all sessions in GB.", "type": "number", "default": res.max_disk_gb, "meta": {"min": 1, "max": 1000}},
+            "disk_reserve_gb": {"name": "Disk reserve", "description": "Free space to keep on the host disk, in GB. Below it, the VM filling the disk is stopped and new VMs are refused. The smaller of this and the disk reserve share applies.", "type": "number", "default": res.disk_reserve_gb, "meta": {"min": 1, "max": 1000}},
+            "disk_reserve_percent": {"name": "Disk reserve share", "description": "Free space to keep on the host disk, as a percentage of its size. The smaller of this and the disk reserve applies.", "type": "number", "default": res.disk_reserve_percent, "meta": {"min": 1, "max": 50}},
+            "disk_check_secs": {"name": "Disk check interval", "description": "Longest time between free-space checks, in seconds. Checks are more frequent near the reserve.", "type": "number", "default": res.disk_check_secs, "meta": {"min": 1, "max": 300}},
         },
     }
 

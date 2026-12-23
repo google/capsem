@@ -24,13 +24,32 @@ from pathlib import Path
 from .command import GateCommand
 from .config import GateConfig
 from .content import RuntimeContent
+from .errors import GateError
 from .module_artifacts import artifacts, pulled_artifacts
 from .module_functional import functional
 from .module_glowup import glowup
 from .plan import Plan
 from .qualification import Qualification
+from .qualificationshards import select
 from .sourcestate import record_step, verify_step
 from .testmodules import InWorkspace
+
+
+def _shard_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--shard",
+        help="run one owner of [modules.qualification_shards]; without it, every proof",
+    )
+
+
+def _divided(plan: Plan, config: GateConfig, shard: str | None) -> Plan:
+    """The whole qualification, or the part one runner of a matrix owns."""
+    shards = config.modules.qualification_shards
+    if shard is None:
+        return plan
+    if shard not in shards:
+        raise GateError(f"unknown shard {shard!r}; expected one of {', '.join(shards)}")
+    return select(plan, shards, shard)
 
 
 def _pairing(
@@ -42,8 +61,9 @@ def _pairing(
 ) -> Plan:
     """Artifacts, then every VM suite, then the installed-package proof.
 
-    The order is the dependency: the functional suites boot what the artifact
-    module produced, and the glow-up installs the package those suites proved.
+    The suites and the glow-up both need what the artifact module verified, and
+    only wait for each other: a hosted run that found a red suite still says
+    whether the package installs.
     """
     recorded = plan.shared(record_step(config))
     built = artifacts(plan, config, qualification=qualification, after=(recorded,))
@@ -58,7 +78,8 @@ def _pairing(
         plan,
         config,
         qualification=qualification,
-        after=(proved,),
+        after=(built,),
+        waits_for=(proved,),
         staged=staged,
     )
     plan.add(verify_step(), after=(completed,))
@@ -95,14 +116,16 @@ class QualifyBinariesModule(
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
         parser.add_argument("workspace_root", type=Path)
+        _shard_argument(parser)
 
     def plan(self) -> Plan:
-        return _pairing(
+        paired = _pairing(
             Plan(self.name),
             self._config,
             self.qualification,
             staged=RuntimeContent.staged(self._config, self._args.workspace_root),
         )
+        return _divided(paired, self._config, self._args.shard)
 
 
 class QualifyAssetsModule(
@@ -137,9 +160,12 @@ class QualifyAssetsModule(
             choices=("true", "false"),
             help="whether a compatible package cohort exists to pair against",
         )
+        _shard_argument(parser)
 
     def plan(self) -> Plan:
         plan = Plan(self.name)
+        # Two short steps and no suites: nothing to divide, so every shard
+        # proves the whole of it.
         if self._args.activation_ready != "true":
             recorded = plan.shared(record_step(self._config))
             proved = pulled_artifacts(
@@ -156,9 +182,10 @@ class QualifyAssetsModule(
         # so it needs the same absolute anchor. Taken unconditionally: a root
         # supplied only on the branch that happens to be exercised is a root
         # nobody notices is missing.
-        return _pairing(
+        paired = _pairing(
             plan,
             self._config,
             self.qualification,
             staged=RuntimeContent.staged(self._config, self._args.workspace_root),
         )
+        return _divided(paired, self._config, self._args.shard)

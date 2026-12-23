@@ -47,6 +47,7 @@ impl ServiceState {
             }
         }
 
+        self.ensure_disk_for_launch()?;
         let vm_settings = capsem_core::net::policy_config::load_merged_vm_settings();
         let max_concurrent_vms = vm_settings.max_concurrent_vms.unwrap_or(10) as usize;
 

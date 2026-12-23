@@ -102,7 +102,7 @@ def prepare(
     built_harness = phase.add(harness, after=(checked,))
     fit = phase.add(fitness, after=(built_harness,))
     platforms = plan.shared(platforminputs.prepare_step(config))
-    plan.edge(before=fit, after=platforms, requires=Requires.ORDER)
+    plan.edge(before=fit, after=platforms, requires=Requires.EVIDENCE)
     dependencies = packagepreflight.fragment(plan, config, after=(platforms,))
     return runtimeprepare.prepare(plan, config, after=(dependencies,), permission=permission)
 

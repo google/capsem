@@ -53,6 +53,7 @@ fn runtime_share(guest_dir: PathBuf) -> std::io::Result<VirtioFsShare> {
         host_path: guest_dir,
         read_only: false,
         metadata_authority: Some(Arc::new(authority)),
+        disk_reserve: None,
     })
 }
 

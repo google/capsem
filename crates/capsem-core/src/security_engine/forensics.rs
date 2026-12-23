@@ -80,7 +80,7 @@ pub(super) fn security_event_forensic_json(event: &SecurityEvent) -> serde_json:
         "mcp": event.mcp,
         "model": event.model.as_ref().map(model_forensic_json),
         "file": event.file,
-        "process": event.process,
+        "process": event.process.as_ref().map(capped_process),
         "ip": event.ip,
         "tcp": event.tcp,
         "udp": event.udp,
@@ -102,6 +102,26 @@ fn referenced_request_body(body: Option<&str>) -> (Option<&str>, Option<usize>, 
         end -= 1;
     }
     (Some(&body[..end]), Some(body.len()), end < body.len())
+}
+
+/// The primary event owns the process record. A rule row repeats it once per
+/// matching rule, and the guest writes audited process text, so the copy keeps
+/// the same limits as the stored record.
+fn capped_process(process: &ProcessSecurityEvent) -> ProcessSecurityEvent {
+    let cap = |value: &Option<String>, max| {
+        value
+            .as_deref()
+            .map(|value| capsem_logger::cap_audit_text(value, max).into_owned())
+    };
+    ProcessSecurityEvent {
+        exec_id: cap(&process.exec_id, capsem_logger::AUDIT_NAME_BYTES),
+        exec_path: cap(&process.exec_path, capsem_logger::AUDIT_PATH_BYTES),
+        name: cap(&process.name, capsem_logger::AUDIT_NAME_BYTES),
+        command: cap(&process.command, capsem_logger::AUDIT_ARGV_BYTES),
+        exit_code: process.exit_code.clone(),
+        stdout: process.stdout.clone(),
+        stderr: process.stderr.clone(),
+    }
 }
 
 fn http_forensic_json(http: &HttpSecurityEvent) -> serde_json::Value {

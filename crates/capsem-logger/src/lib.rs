@@ -31,6 +31,7 @@ pub use reader::{
     SecurityRuleDetectionLevelCount, SecurityRuleEventTypeCount, SecurityRuleStats, SecurityRuleStatsByRule,
 };
 pub use session_types::{epoch_to_iso, generate_session_id, is_valid_session_id, now_iso};
+pub use writer::audit_fields::{cap_audit_text, AUDIT_ARGV_BYTES, AUDIT_NAME_BYTES, AUDIT_PATH_BYTES};
 pub use writer::{format_ledger_timestamp, output_preview, DbWriter, RetainOutcome, WriteOp, MAX_BODY_BLOB_BYTES};
 
 /// Non-security stored-content fingerprint. The current schema accepts only

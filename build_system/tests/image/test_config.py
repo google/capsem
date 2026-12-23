@@ -40,7 +40,9 @@ max_body_capture = 4096
 retention_days = 30
 max_sessions = 100
 min_content_sessions = 25
-max_disk_gb = 100
+disk_reserve_gb = 5
+disk_reserve_percent = 5
+disk_check_secs = 10
 """)
     return guest
 
@@ -154,7 +156,9 @@ log_bodies = false
 max_body_capture = 4096
 retention_days = 30
 max_sessions = 100
-max_disk_gb = 100
+disk_reserve_gb = 5
+disk_reserve_percent = 5
+disk_check_secs = 10
 """
 
 VM_ENVIRONMENT_TOML = """\

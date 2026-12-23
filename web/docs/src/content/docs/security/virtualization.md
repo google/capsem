@@ -48,9 +48,35 @@ A malicious guest can attempt to exhaust host resources via the FUSE protocol. T
 | Giant read request (`FUSE_READ` with `size = 4GB`) | Clamp to `max_read` from FUSE_INIT | 1 MB |
 | Oversized descriptor chain | Reject in `gather_readable` | 2 MB total |
 | File descriptor exhaustion (open millions of files) | `FileHandleTable` capacity limit | 4096 handles |
+| Directory snapshots held open (`FUSE_OPENDIR` on huge directories) | Budget shared by every open directory; `ENOMEM` beyond it | 64 MiB, about 1.8 million entries |
+| Inode table growth (looking up millions of names) | Host memory budget for names the guest still references; `ENOMEM` beyond it | 2 GiB, about 7 million names |
 | Unbounded descriptor accumulation | Per-descriptor and total size checks | Enforced per request |
 
 All limits are enforced host-side. Guest-negotiated values (e.g., `max_read` in FUSE_INIT) are treated as upper bounds, not trusted inputs.
+
+### Host disk space
+
+A guest writes to three host files that can grow: its workspace, its sparse
+system overlay and its session ledger. The service keeps a reserve free on the
+volume that holds them: the smaller of `vm.resources.disk_reserve_gb` (5 GB)
+and `vm.resources.disk_reserve_percent` (5%).
+
+- Free space is read at least every `vm.resources.disk_check_secs` (10 s) and
+  up to four times a second near the reserve. Sessions are measured only near
+  or below it.
+- Below the reserve, Capsem stops the VM whose session has grown most since the
+  last measurement, the same way `capsem stop` does, so a persistent VM keeps
+  its files. A VM that is not growing is never stopped, however large it is.
+- The reason appears in the VM's status, in `capsem list` and `capsem info`, in
+  the host ledger and in the service log.
+- New and resumed VMs are refused with HTTP 507 until a tenth more than the
+  reserve is free.
+- On Linux, workspace writes also fail with `ENOSPC` below half the reserve,
+  and `df` in the guest reaches zero at that point. Apple's Virtualization
+  framework serves the share itself, so macOS relies on the stop alone.
+
+Blocks that a fork shares with its source (reflinks on APFS, Btrfs or XFS) are
+already counted, so overwriting them is not measured as growth.
 
 ## Data Integrity
 

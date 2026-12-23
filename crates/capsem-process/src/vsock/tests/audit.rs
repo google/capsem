@@ -83,13 +83,17 @@ fn exec_boundary_refuses_when_it_cannot_decide() {
 // -----------------------------------------------------------------------
 
 fn audit_rules(rule_key: &str, exe: &str) -> capsem_core::net::policy_config::SecurityRuleSet {
+    audit_rules_matching(rule_key, &format!(r#"process.exec.path == "{exe}""#))
+}
+
+fn audit_rules_matching(rule_key: &str, condition: &str) -> capsem_core::net::policy_config::SecurityRuleSet {
     let profile = capsem_core::net::policy_config::SecurityRuleProfile::parse_toml(&format!(
         r#"
 [profiles.rules.{rule_key}]
 name = "{rule_key}"
 action = "allow"
 detection_level = "informational"
-match = 'process.exec.path == "{exe}"'
+match = '{condition}'
 "#
     ))
     .expect("rules parse");
@@ -181,5 +185,66 @@ fn serve_audit_records_handles_every_frame_on_the_stream() {
     assert_eq!(
         matched_rule_ids(&db_path),
         vec!["profiles.rules.seen".to_string(), "profiles.rules.seen".to_string()]
+    );
+}
+
+#[test]
+fn oversized_audit_text_matches_rules_in_full_and_is_stored_capped() {
+    use std::sync::{Arc, RwLock};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("session.db");
+    let db = capsem_logger::DbWriter::open(&db_path, 16).unwrap();
+    // The rule needs the last byte of a path far beyond what is stored.
+    let exe = format!("/{}/end", "x".repeat(300 * 1024));
+    let handle = RwLock::new(Arc::new(audit_rules_matching(
+        "long",
+        r#"process.exec.path.endsWith("/end")"#,
+    )));
+    let huge = "y".repeat(300 * 1024);
+    let frame = capsem_proto::encode_audit_record(&capsem_proto::AuditRecord {
+        timestamp_us: 1_700_000_000_000_000,
+        pid: 1,
+        ppid: 1,
+        uid: 0,
+        exe,
+        comm: Some(huge.clone()),
+        argv: huge.clone(),
+        cwd: Some(huge.clone()),
+        tty: Some(huge.clone()),
+        session_id: None,
+        parent_exe: Some(huge.clone()),
+        audit_id: huge,
+    })
+    .unwrap();
+    assert!(handle_audit_frame(&frame[4..], &db, &handle));
+    db.shutdown_blocking();
+
+    assert_eq!(matched_rule_ids(&db_path), ["profiles.rules.long"]);
+    let rows: serde_json::Value = serde_json::from_str(
+        &capsem_logger::DbReader::open(&db_path)
+            .unwrap()
+            .query_raw("SELECT exe, argv, cwd, comm, tty, parent_exe, audit_id FROM audit_events")
+            .unwrap(),
+    )
+    .unwrap();
+    let limits = [4096, 16384, 4096, 256, 256, 4096, 256];
+    for (cell, limit) in rows["rows"][0].as_array().unwrap().iter().zip(limits) {
+        let text = cell.as_str().unwrap();
+        assert!(text.len() <= limit, "{} bytes stored, limit {limit}", text.len());
+        assert!(text.contains(" [truncated from 3072"), "the cut is visible: {text:.40}");
+    }
+    let size = |dir: &std::path::Path| -> u64 {
+        let files = std::fs::read_dir(dir).unwrap().flatten();
+        files.map(|entry| entry.metadata().unwrap().len()).sum()
+    };
+    let empty = tempfile::tempdir().unwrap();
+    capsem_logger::DbWriter::open(&empty.path().join("session.db"), 16)
+        .unwrap()
+        .shutdown_blocking();
+    let added = size(dir.path()).saturating_sub(size(empty.path()));
+    assert!(
+        added < 256 * 1024,
+        "the rule row must repeat capped text only: {added} bytes added"
     );
 }

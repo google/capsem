@@ -64,6 +64,9 @@ const BLOCKING_HELPERS: &[&str] = &[
     "preserve_failed_session_dir(",
     "persist_spawn_identity(",
     "persist_native_exit(",
+    "ensure_disk_for_launch(",
+    "read_host_disk(",
+    "record_stop_reason(",
 ];
 
 /// Startup runs before the service accepts a request; a stall there delays

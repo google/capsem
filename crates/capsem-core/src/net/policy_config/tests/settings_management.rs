@@ -360,6 +360,23 @@ fn batch_update_refuses_corp_locked_settings() {
     );
 }
 
+#[test]
+fn batch_update_refuses_the_domains_of_a_corp_toggle() {
+    for allow in [true, false] {
+        with_temp_configs(
+            vec![],
+            vec![("security.services.registry.npm.allow", SettingValue::Bool(allow))],
+            |user_path, _| {
+                let id = "security.services.registry.npm.domains";
+                let changes = HashMap::from([(id.to_string(), SettingValue::Text("unused.example".into()))]);
+                let error = loader::batch_update_settings(&changes).expect_err("corp owns the toggle's domains");
+                assert_eq!(error, format!("corp-locked: {id}"));
+                assert!(loader::load_settings_file(user_path).unwrap().settings.is_empty());
+            },
+        );
+    }
+}
+
 /// Every corp file locks what it sets: an id only the second corp file sets
 /// is refused too, since that corp value would win at merge anyway.
 #[test]

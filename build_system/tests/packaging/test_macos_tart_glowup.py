@@ -915,7 +915,7 @@ def test_local_package_proof_uses_ad_hoc_payload_signing_without_release_keys() 
     assert "APPLE_SIGNING_IDENTITY" in release
     assert "APPLE_INSTALLER_SIGNING_IDENTITY" in release
     assert "notarytool submit" in release
-    assert "stapler staple" in release
+    assert "validate_apple_ticket --staple" in release
     assert 'pkgutil --check-signature "cache/target/packages/Capsem-$VERSION.pkg"' in release
 
 

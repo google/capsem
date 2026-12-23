@@ -50,6 +50,18 @@ fn bytes() -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn a_trailing_dot_is_admitted_and_dialed_as_one_host() {
+    let server = Server::start(Reply::Bytes(bytes())).await;
+    let (client, observed) = resolver(&server, false);
+    let dotted = server.repository().replace(".invalid", ".invalid.");
+    assert_eq!(client.resolve(&dotted, "release").await.unwrap(), "c".repeat(40));
+    assert_eq!(
+        observed.lock().unwrap().as_slice(),
+        [format!("{}/info/refs?service=git-upload-pack", server.repository())]
+    );
+}
+
+#[tokio::test]
 async fn native_https_uses_only_admitted_addresses_and_sends_anonymous_git_discovery() {
     let server = Server::start(Reply::Bytes(bytes())).await;
     let (client, observed) = resolver(&server, false);

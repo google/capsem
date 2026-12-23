@@ -128,6 +128,75 @@ fn copy_missing_local_assets_rejects_hash_mismatch() {
         .expect_err("wrong bytes must not be installed");
     assert!(err.to_string().contains("hash mismatch"), "{err:#}");
     assert!(!install.join("arm64").join("vmlinuz-aaaaaaaaaaaaaaaa").exists());
+    let leftovers: Vec<_> = std::fs::read_dir(install.join("arm64"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "temp sibling must be removed on mismatch: {leftovers:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_missing_local_assets_ignores_predictable_tmp_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source");
+    let install = dir.path().join("install");
+    std::fs::create_dir_all(source.join("arm64")).unwrap();
+    std::fs::create_dir_all(install.join("arm64")).unwrap();
+    std::fs::write(source.join("arm64").join("vmlinuz"), b"kernel").unwrap();
+    std::fs::write(source.join("arm64").join("initrd.img"), b"initrd").unwrap();
+    std::fs::write(source.join("arm64").join("rootfs.erofs"), b"rootfs").unwrap();
+    let kernel_hash = capsem_crypto::blake3::hash(b"kernel").to_hex().to_string();
+    let initrd_hash = capsem_crypto::blake3::hash(b"initrd").to_hex().to_string();
+    let rootfs_hash = capsem_crypto::blake3::hash(b"rootfs").to_hex().to_string();
+
+    let victim = dir.path().join("victim");
+    std::fs::write(&victim, b"untouched").unwrap();
+    let hname = super::super::hash_filename("vmlinuz", &kernel_hash);
+    let predictable = install.join("arm64").join(format!("{hname}.tmp"));
+    std::os::unix::fs::symlink(&victim, &predictable).unwrap();
+
+    let manifest = ManifestV2::from_json(&format!(
+        r#"{{
+            "format": 2,
+            "refresh_policy": "24h",
+            "assets": {{
+                "current": "2030.0101.1",
+                "releases": {{
+                    "2030.0101.1": {{
+                        "date": "2030-01-01",
+                        "deprecated": false,
+                        "min_binary": "1.0.0",
+                        "arches": {{
+                            "arm64": {{
+                                "vmlinuz": {{ "hash": "{kernel_hash}", "size": 6 }},
+                                "initrd.img": {{ "hash": "{initrd_hash}", "size": 6 }},
+                                "rootfs.erofs": {{ "hash": "{rootfs_hash}", "size": 6 }}
+                            }}
+                        }}
+                    }}
+                }}
+            }},
+            "binaries": {{
+                "current": "9.9.9",
+                "releases": {{ "9.9.9": {{ "date": "2030-01-01", "deprecated": false, "min_assets": "2030.0101.1" }} }}
+            }}
+        }}"#
+    ))
+    .unwrap();
+
+    copy_missing_local_assets(&manifest, "9.9.9", "arm64", &source, &install, |_| {}).unwrap();
+    assert_eq!(std::fs::read(&victim).unwrap(), b"untouched");
+    assert!(std::fs::symlink_metadata(&predictable)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(std::fs::read(install.join("arm64").join(&hname)).unwrap(), b"kernel");
 }
 
 #[tokio::test]

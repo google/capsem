@@ -466,11 +466,9 @@ impl ManifestV2 {
 // Utility functions
 // ---------------------------------------------------------------------------
 
-/// Compute the blake3 hash of a file.
-/// Copy `source` to `dest` and return the blake3 hex of the bytes written.
-fn copy_hashed(source: &Path, dest: &Path) -> Result<String> {
+/// Copy `source` into an already-opened destination file and return the blake3 hex of the bytes written.
+fn copy_hashed(source: &Path, to: &mut std::fs::File) -> Result<String> {
     let mut from = std::fs::File::open(source).with_context(|| format!("cannot open {}", source.display()))?;
-    let mut to = std::fs::File::create(dest).with_context(|| format!("cannot create {}", dest.display()))?;
     let mut hasher = Hasher::new();
     let mut buf = vec![0u8; 256 * 1024];
     loop {

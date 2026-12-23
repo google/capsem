@@ -861,6 +861,9 @@ pub struct VmSettings {
     pub scratch_disk_size_gb: Option<u32>,
     pub ram_gb: Option<u32>,
     pub max_concurrent_vms: Option<u32>,
+    pub disk_reserve_gb: Option<u32>,
+    pub disk_reserve_percent: Option<u32>,
+    pub disk_check_secs: Option<u32>,
 }
 
 #[cfg(test)]

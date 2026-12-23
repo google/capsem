@@ -1,3 +1,5 @@
+use capsem_assets::artifact_url::resolve_release_channel_artifact_url;
+
 use super::*;
 
 mod http;
@@ -440,50 +442,6 @@ pub(super) async fn provision_corp_config(source: &str) -> Result<()> {
         .with_context(|| format!("provision corp config from {source}"))?;
     println!("Corp config updated from {source}.");
     Ok(())
-}
-
-/// Resolve a release-graph artifact reference against the manifest it came from.
-pub(super) fn resolve_release_channel_artifact_url(channel_source: &str, artifact: &str) -> Result<String> {
-    let trimmed = artifact.trim();
-    if trimmed.is_empty() {
-        anyhow::bail!("release channel artifact URL is empty");
-    }
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") || trimmed.starts_with("file://") {
-        let parsed =
-            reqwest::Url::parse(trimmed).with_context(|| format!("parse release channel artifact URL {trimmed}"))?;
-        return Ok(parsed.to_string());
-    }
-
-    let base =
-        reqwest::Url::parse(channel_source).with_context(|| format!("parse release channel URL {channel_source}"))?;
-    if trimmed.starts_with('/') {
-        // A site-root-relative reference, because a generated channel is a
-        // website: the manifest sits at `<root>/assets/<channel>/manifest.json`
-        // and its artifacts are recorded as `/runtime/...`.
-        //
-        // Over http(s) the site root is the origin, so replacing the path is
-        // exactly right. A `file://` channel is that same tree on disk, and its
-        // root is the dist directory rather than the filesystem root -- so
-        // `set_path` alone sent every local hydration to `/runtime/...` and
-        // failed with ENOENT.
-        if base.scheme() == "file" {
-            if let Some(dist) = base.path().rfind("/assets/") {
-                let mut root = base.clone();
-                root.set_path(&format!("{}{trimmed}", &base.path()[..dist]));
-                root.set_query(None);
-                root.set_fragment(None);
-                return Ok(root.to_string());
-            }
-        }
-        let mut root = base;
-        root.set_path(trimmed);
-        root.set_query(None);
-        root.set_fragment(None);
-        return Ok(root.to_string());
-    }
-    base.join(trimmed)
-        .with_context(|| format!("resolve release channel artifact {trimmed} against {channel_source}"))
-        .map(|url| url.to_string())
 }
 
 /// The verified downloads that install a graph's runtime on `arch`.

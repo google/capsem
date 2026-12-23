@@ -522,14 +522,8 @@ impl KvmHypervisor {
             let fs_gsi = irq_to_gsi(memory::virtio_mmio_irq(slot));
             vm.irqfd(fs_irq_fd.as_raw_fd(), fs_gsi)?;
 
-            let fs_device = virtio_fs::VirtioFsDevice::new(
-                &share.tag,
-                &share.host_path,
-                share.read_only,
-                share.metadata_authority.clone(),
-                fs_irq_fd.as_raw_fd(),
-                Arc::clone(&fs_interrupt_status),
-            )?;
+            let irq_status = Arc::clone(&fs_interrupt_status);
+            let fs_device = virtio_fs::VirtioFsDevice::for_share(share, fs_irq_fd.as_raw_fd(), irq_status)?;
             let fs_mmio = virtio_mmio::VirtioMmioTransport::new_with_interrupt_status(
                 Box::new(fs_device),
                 guest_mem.clone_ref(memory::RAM_BASE),
@@ -755,6 +749,11 @@ impl VmHandle for KvmHandle {
         if self.state() == VmState::Stopped {
             anyhow::bail!("cannot resume stopped KVM VM");
         }
+        // A failed save leaves devices stopped. Restart them before the vCPUs.
+        #[cfg(target_arch = "x86_64")]
+        for (_, transport) in &self._mmio_transports {
+            transport.unquiesce()?;
+        }
         self.state.store(VmState::Resuming as u8, Ordering::SeqCst);
         match self.control.resume() {
             Ok(()) => {
@@ -778,28 +777,20 @@ impl VmHandle for KvmHandle {
         }
         self.state.store(VmState::Saving as u8, Ordering::SeqCst);
         #[cfg(target_arch = "x86_64")]
-        let result = self.control.snapshots().and_then(|snapshots| {
+        let result = (|| {
+            for (slot, transport) in &self._mmio_transports {
+                tracing::info!(target: "suspend", op = "kvm_mmio_quiesce", slot, "stage start");
+                transport.quiesce()?;
+                tracing::info!(target: "suspend", op = "kvm_mmio_quiesce", slot, "stage complete");
+            }
+            // Only now is no device left to raise an interrupt.
+            let snapshots = self.control.capture(KVM_PAUSE_TIMEOUT)?;
             tracing::info!(
                 target: "suspend",
                 op = "kvm_vcpu_snapshots",
                 count = snapshots.len(),
                 "stage complete"
             );
-            for (slot, transport) in &self._mmio_transports {
-                tracing::info!(
-                    target: "suspend",
-                    op = "kvm_mmio_quiesce",
-                    slot,
-                    "stage start"
-                );
-                transport.quiesce()?;
-                tracing::info!(
-                    target: "suspend",
-                    op = "kvm_mmio_quiesce",
-                    slot,
-                    "stage complete"
-                );
-            }
             #[cfg(test)]
             let vm_snapshot = if let Some(vm) = self._vm.as_ref() {
                 tracing::info!(target: "suspend", op = "kvm_vm_snapshot", "stage start");
@@ -848,7 +839,7 @@ impl VmHandle for KvmHandle {
                 "stage complete"
             );
             Ok(())
-        });
+        })();
         #[cfg(not(target_arch = "x86_64"))]
         let result = Err(anyhow::anyhow!("KVM save_state is only implemented for x86_64"));
         self.state.store(VmState::Paused as u8, Ordering::SeqCst);

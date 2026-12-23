@@ -42,9 +42,13 @@ class Phase:
         *,
         after: tuple[Step, ...] = (),
         requires: Requires = Requires.UNDECLARED,
+        waits_for: tuple[Step, ...] = (),
     ) -> Step:
         added = self._plan.add(
-            replace(step, label=self.label(step.label)), after=after, requires=requires
+            replace(step, label=self.label(step.label)),
+            after=after,
+            requires=requires,
+            waits_for=waits_for,
         )
         self._plan.record_stage(added.label, self._prefix)
         return added

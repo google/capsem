@@ -2,6 +2,19 @@
 //! record written to the ledger and judged against the rules current now.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Sustained intake per audit connection, and how far a burst may run ahead of
+/// it. A parallel build records a few thousand short command lines a second,
+/// well inside the burst. Each connection has its own budget, so a process
+/// flooding one slows only itself and never the guest agent's stream.
+const AUDIT_BYTES_PER_SECOND: u64 = 4 * 1024 * 1024;
+const AUDIT_BURST_BYTES: u64 = 64 * 1024 * 1024;
+/// Row and index cost that a record has whatever its length.
+const AUDIT_RECORD_OVERHEAD_BYTES: u64 = 512;
+/// A record the ledger refuses is offered again before the stream is given up.
+const LEDGER_RETRY_DELAY: Duration = Duration::from_millis(250);
+const LEDGER_ATTEMPTS: u32 = 20;
 
 /// Read one audit record with a bound checked before allocation.
 pub(super) fn read_bounded_frame(reader: &mut impl std::io::Read) -> std::io::Result<Option<Vec<u8>>> {
@@ -23,14 +36,56 @@ pub(super) fn read_bounded_frame(reader: &mut impl std::io::Read) -> std::io::Re
     Ok(Some(payload))
 }
 
+/// Paces one connection. A record over budget is delayed, never dropped: the
+/// stream stops being read, vsock flow control holds the sender, and the guest
+/// agent keeps its place in the kernel's audit log.
+struct AuditPace {
+    /// Bytes that may still arrive without a delay; negative while in debt.
+    allowance: i64,
+    updated: Instant,
+}
+
+impl AuditPace {
+    fn new(now: Instant) -> Self {
+        Self {
+            allowance: AUDIT_BURST_BYTES as i64,
+            updated: now,
+        }
+    }
+
+    /// Charge one record and return how long to wait before taking it.
+    fn charge(&mut self, frame_bytes: usize, now: Instant) -> Duration {
+        let elapsed = now.saturating_duration_since(self.updated).as_secs_f64();
+        let refill = (elapsed * AUDIT_BYTES_PER_SECOND as f64) as i64;
+        self.updated = now;
+        self.allowance = self.allowance.saturating_add(refill).min(AUDIT_BURST_BYTES as i64)
+            - (frame_bytes as u64 + AUDIT_RECORD_OVERHEAD_BYTES) as i64;
+        Duration::from_secs_f64((-self.allowance).max(0) as f64 / AUDIT_BYTES_PER_SECOND as f64)
+    }
+}
+
 /// Serve one guest audit connection: decode records until the stream ends.
+///
+/// Every record is on the ledger before the next is read. When the ledger
+/// keeps refusing, the stream is closed rather than drained: records the host
+/// cannot keep stay in the guest's audit log for the next connection.
 pub(super) fn serve_audit_records(
     file: &mut impl std::io::Read,
     db: &capsem_logger::DbWriter,
     security_rules: &std::sync::RwLock<Arc<capsem_core::net::policy_config::SecurityRuleSet>>,
 ) {
+    let mut pace = AuditPace::new(Instant::now());
     while let Ok(Some(payload)) = read_bounded_frame(file) {
-        handle_audit_frame(&payload, db, security_rules);
+        std::thread::sleep(pace.charge(payload.len(), Instant::now()));
+        let mut attempts = 1;
+        while !handle_audit_frame(&payload, db, security_rules) {
+            if attempts == LEDGER_ATTEMPTS {
+                tracing::error!("audit port: ledger refused a process record; closing the stream");
+                return;
+            }
+            attempts += 1;
+            std::thread::sleep(LEDGER_RETRY_DELAY);
+        }
     }
 }
 
@@ -41,13 +96,20 @@ pub(super) fn serve_audit_records(
 /// a snapshot taken at connect time froze process-audit policy: a policy
 /// edit reloaded every other rail while audit rows kept matching the rules
 /// from boot until the VM restarted.
+///
+/// Returns whether the record is dealt with; `false` means the ledger refused
+/// it and it must be offered again.
 pub(super) fn handle_audit_frame(
     payload: &[u8],
     db: &capsem_logger::DbWriter,
     security_rules: &std::sync::RwLock<Arc<capsem_core::net::policy_config::SecurityRuleSet>>,
-) {
-    let Ok(record) = capsem_proto::decode_audit_record(payload) else {
-        return;
+) -> bool {
+    let record = match capsem_proto::decode_audit_record(payload) {
+        Ok(record) => record,
+        Err(error) => {
+            tracing::warn!(%error, bytes = payload.len(), "audit port: malformed process record");
+            return true;
+        }
     };
     let rules = Arc::clone(&security_rules.read().unwrap_or_else(|e| e.into_inner()));
     let timestamp = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_micros(record.timestamp_us);
@@ -72,5 +134,9 @@ pub(super) fn handle_audit_frame(
             trace_id: capsem_foundation::telemetry::ambient_capsem_trace_id(),
             credential_ref: None,
         },
-    );
+    )
+    .is_some()
 }
+
+#[cfg(test)]
+mod tests;

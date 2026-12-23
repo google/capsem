@@ -25,7 +25,10 @@ async fn host_events_are_on_disk_when_recorded() {
         .record_host_session_created("s1", Default::default())
         .await
         .unwrap();
-    state.record_host_session_stopped("s1", "stopped", false).await.unwrap();
+    state
+        .record_host_session_stopped("s1", "stopped", None, false)
+        .await
+        .unwrap();
     let reader = capsem_logger::DbReader::open(state.host_ledger.path()).unwrap();
     let kinds: Vec<_> = reader
         .host_events()

@@ -204,3 +204,27 @@ fn explicit_ai_provider_enables_local_openai_compatible_streams() {
         .expect("stream slot must exist for explicit provider");
     assert_eq!(stream.events.len(), 1);
 }
+
+/// A line without an end is held in memory. The hook gives up on parsing it at
+/// a fixed size, drops what it held, and keeps forwarding the response.
+#[test]
+fn endless_line_stops_parsing_but_not_forwarding() {
+    let hook = SseParserHook::new();
+    let mut state = HookState::default();
+    let conn = anthropic_conn();
+    let mut feed = |bytes: Bytes| {
+        let mut chunk = bytes.clone();
+        hook.on_response_chunk(&mut chunk, &mut ctx_for(&mut state, &conn));
+        assert_eq!(chunk, bytes, "forwarded bytes are never changed");
+    };
+    feed(Bytes::from_static(b"data: "));
+    let filler = Bytes::from(vec![b'x'; MAX_PARSED / 4]);
+    for _ in 0..4 {
+        feed(filler.clone());
+    }
+    feed(Bytes::from_static(b"\n\ndata: later\n\n"));
+
+    hook.on_response_end(&mut ctx_for(&mut state, &conn));
+    let events = state.peek::<SseEventStream>().map_or(0, |stream| stream.events.len());
+    assert_eq!(events, 0, "the unfinished event was released, not kept to the end");
+}

@@ -34,6 +34,7 @@ mod asset_routes;
 mod blocking;
 mod caller_auth;
 mod container_setup;
+mod disk_guard;
 mod gateway_channel;
 mod gateway_grant;
 mod guest_lifecycle;
@@ -296,6 +297,8 @@ pub struct ServiceState {
     /// excluding restart without serializing independent cold boots.
     /// See web/docs/src/content/docs/gotchas/concurrent-suspend-resume.mdx.
     lifecycle: capsem_service::lifecycle::VmLifecycle,
+    /// Free-space readings, launch refusal and VM growth on the host disk.
+    disk_watch: disk_guard::DiskWatch,
     /// Serializes VM teardown (delete / stop / purge per-VM / handle_run)
     /// across all VMs managed by this service. N concurrent shutdowns starve
     /// each other of the resources each capsem-process needs to (a) let VZ

@@ -85,3 +85,26 @@ fn part_widths_follow_inet_aton() {
     assert_eq!(legacy_ipv4("1.16777216"), None, "three-byte tail overflows");
     assert_eq!(legacy_ipv4("255.255.255.255"), Some(Ipv4Addr::BROADCAST));
 }
+
+/// What is sent must name what was judged: a URL that keeps its root dot is
+/// a different name to a DNS pin, to TLS and to the upstream's virtual host.
+#[test]
+fn a_url_is_sent_with_the_host_policy_judged() {
+    for (requested, sent, ip) in [
+        ("http://Example.COM./a?b=1", "http://example.com/a?b=1", None),
+        ("http://example.com..:8080/", "http://example.com:8080/", None),
+        ("http://127.0.0.1../", "http://127.0.0.1/", None),
+        ("http://example.com/", "http://example.com/", None),
+        ("http://0x7f.1/", "http://127.0.0.1/", Some("127.0.0.1")),
+        ("http://[::1]:81/", "http://[::1]:81/", Some("::1")),
+    ] {
+        let mut url = reqwest::Url::parse(requested).unwrap();
+        let (host, judged_ip) = url_host(&url).unwrap();
+        assert_eq!(judged_ip, ip.map(|ip| ip.parse().unwrap()), "{requested}");
+        normalize_url_host(&mut url).unwrap();
+        assert_eq!(url.as_str(), sent, "{requested}");
+        assert_eq!(url_host(&url).unwrap().0, host, "{requested}");
+    }
+    let mut rootless = reqwest::Url::parse("http://.../").unwrap();
+    assert!(normalize_url_host(&mut rootless).is_err());
+}

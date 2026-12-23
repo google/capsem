@@ -69,17 +69,22 @@ def glowup(
     staged: RuntimeContent | None = None,
     local_content: RuntimeContent | None = None,
     runtime: Step | None = None,
+    waits_for: tuple[Step, ...] = (),
 ) -> Step:
-    """Build the release packages and prove an install upgrades cleanly."""
+    """Build the release packages and prove an install upgrades cleanly.
+
+    `waits_for` is what must be off the machine first and hands nothing over:
+    the installed package is worth proving whether or not a VM suite passed.
+    """
     phase = plan.phase("glowup")
     platforms = plan.shared(platforminputs.prepare_step(config))
     after = (*after, platforms)
     if qualification.pulled:
         content = staged or RuntimeContent.standalone(config)
-        native = managedrestart.fragment(plan, config, after=after, content=content)
+        native = managedrestart.fragment(plan, config, after=after, content=content, waits_for=waits_for)
         preview_image = installplan.fragment(plan, config)
         return pulled_package(
-            phase, config, qualification, (*after, native), content, preview_image=preview_image
+            phase, config, qualification, after, content, preview_image=preview_image, waits_for=(native,)
         )
     content = local_content or RuntimeContent.standalone(config)
     return _build_and_prove(
@@ -89,6 +94,7 @@ def glowup(
         after,
         content=content,
         runtime=runtime,
+        waits_for=waits_for,
     )
 
 
@@ -126,12 +132,14 @@ def pulled_package(
     skip_install: bool = False,
     pairing: dict[str, str] | None = None,
     preview_image: Step | None = None,
+    waits_for: tuple[Step, ...] = (),
 ) -> Step:
     """Share input verification and platform checks between installed proofs and rehearsals."""
     glowup_dir = work_dir or config.modules.glowup_work_dir
     verified = phase.add(
         _content_step(config, content, arches=(config.host_arch(),)),
         after=after,
+        waits_for=waits_for,
     )
     # Before the install proof, not after it. That proof runs on ubuntu:24.04,
     # which is exactly the glibc the binaries are built against, so it cannot
@@ -139,16 +147,14 @@ def pulled_package(
     # all and passed it. This is the only step that looks below the floor.
     supported = phase.add(
         platformproof.platform_step(config, qualification.package),
-        after=(verified,),
+        after=after,
+        waits_for=(verified,),
     )
     if preview_image is not None:
         assert qualification.package is not None
-        return phase.add(
-            install_preview_step(config, qualification.package),
-            after=(supported, preview_image),
-        )
-    return phase.add(
-        _glowup_step(
+        installed = install_preview_step(config, qualification.package)
+    else:
+        installed = _glowup_step(
             config,
             "package",
             qualification,
@@ -156,9 +162,11 @@ def pulled_package(
             content,
             skip_install=skip_install,
             pairing=pairing,
-        ),
-        after=(supported,),
-    )
+        )
+    # The floor is a separate verdict on the same package, so a wrong one does
+    # not hide whether the package installs.
+    needed = (verified, *filter(None, (preview_image,)))
+    return phase.add(installed, after=needed, waits_for=(supported,))
 
 
 def _glowup_step(
@@ -231,8 +239,9 @@ def _build_and_prove(
     *,
     content: RuntimeContent,
     runtime: Step | None = None,
+    waits_for: tuple[Step, ...] = (),
 ) -> Step:
-    verified = phase.add(_content_step(config, content), after=after)
+    verified = phase.add(_content_step(config, content), after=after, waits_for=waits_for)
     # This proof consumes the prepared host binaries and manifest, not either
     # cross-compiled package. Reject broken startup before those expensive builds.
     native = managedrestart.fragment(

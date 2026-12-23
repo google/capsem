@@ -50,6 +50,8 @@ REQUIRED_PR_GATE_JOBS = frozenset(
         "test",
         "test-install",
         "test-native-images",
+        "test-kingslanding",
+        "install-assets",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -633,6 +635,8 @@ def test_ci_has_stable_pr_gate_over_all_required_jobs() -> None:
     assert "TEST_MACOS_RESULT: ${{ needs.test.result }}" in gate
     assert "TEST_INSTALL_RESULT: ${{ needs.test-install.result }}" in gate
     assert "TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}" in gate
+    assert "TEST_KINGSLANDING_RESULT: ${{ needs.test-kingslanding.result }}" in gate
+    assert "INSTALL_ASSETS_RESULT: ${{ needs.install-assets.result }}" in gate
     assert "DOCS_BUILD_RESULT: ${{ needs.docs-build.result }}" in gate
     assert "SITE_BUILD_RESULT: ${{ needs.site-build.result }}" in gate
     assert "RELEASE_SITE_BUILD_RESULT: ${{ needs.release-site-build.result }}" in gate
@@ -641,6 +645,8 @@ def test_ci_has_stable_pr_gate_over_all_required_jobs() -> None:
     assert 'test "$TEST_MACOS_RESULT" = success' in gate
     assert 'test "$TEST_INSTALL_RESULT" = success' in gate
     assert 'test "$TEST_NATIVE_IMAGES_RESULT" = success' in gate
+    assert 'test "$TEST_KINGSLANDING_RESULT" = success' in gate
+    assert 'test "$INSTALL_ASSETS_RESULT" = success' in gate
     assert 'test "$DOCS_BUILD_RESULT" = success' in gate
     assert 'test "$SITE_BUILD_RESULT" = success' in gate
     assert 'test "$RELEASE_SITE_BUILD_RESULT" = success' in gate
@@ -2064,8 +2070,7 @@ def test_binary_release_installs_exact_artifacts_before_publication() -> None:
     assert "Build .pkg installer" in macos_build
     assert "Verify macOS package installation path policy" in macos_build
     assert "Notarize and staple .pkg" in macos_build
-    assert "-m capsem_builder.release.tools.validate_apple_ticket" in macos_build
-    assert "xcrun stapler staple" in macos_build
+    assert "-m capsem_builder.release.tools.validate_apple_ticket --staple" in macos_build
     assert "spctl -a -vv -t install" in macos_build
     assert "Verify exact notarized package identity and Gatekeeper acceptance" in macos_build
     assert "Build Linux package through the shared hermetic rail" in linux_build
@@ -2131,7 +2136,7 @@ def test_binary_release_installs_exact_artifacts_before_publication() -> None:
     assert "/usr/bin/capsem run" not in linux
     assert "run: just test" not in workflow
     assert (
-        "needs: [test-native-macos-package, test-native-linux-package, test-binary-pairing]"
+        "needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing]"
         in create_release
     )
     assert "_gate-install" not in create_release
@@ -3108,7 +3113,7 @@ def test_ci_docs_describes_three_independent_publication_rails() -> None:
     assert "release.yaml` | Tag push (`v*`) | Build assets" not in docs
     assert "generated asset manifest artifact" not in docs
     assert "### pr-gate (ubuntu-latest)" in docs
-    assert "`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `docs-build`," in normalized_docs
+    assert "`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `install-assets`, `docs-build`," in normalized_docs
     assert "`site-build`, and `release-site-build`, and runs even" in docs
     assert "must report `success` when selected and `skipped` when not" in normalized_docs
     assert "After Cloudflare activates production, `release-channel.yaml` checks" in normalized_docs
@@ -3487,7 +3492,7 @@ def test_remote_release_readiness_checker_is_read_only_and_covers_live_gates() -
     assert "read-only" in docs
     assert "reads both `ci.yaml` and its dispatched verdict script from that commit" in docs_text
     assert (
-        "aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `docs-build`, `site-build`, and `release-site-build`"
+        "aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `install-assets`, `docs-build`, `site-build`, and `release-site-build`"
         in (docs_text)
     )
     assert "runs with `if: ${{ always() }}`" in docs_text
@@ -3609,6 +3614,10 @@ jobs:
     runs-on: ubuntu-latest
   test-native-images:
     runs-on: ubuntu-latest
+  test-kingslanding:
+    runs-on: ubuntu-latest
+  install-assets:
+    runs-on: ubuntu-latest
   docs-build:
     runs-on: ubuntu-latest
   site-build:
@@ -3618,7 +3627,7 @@ jobs:
   fast-gate:
     uses: ./.github/workflows/fast-gate.yaml
   pr-gate:
-    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, test-kingslanding, install-assets, docs-build, site-build, release-site-build]
 """.strip()
     multiline = """
 jobs:
@@ -3630,6 +3639,8 @@ jobs:
       - test
       - test-install
       - test-native-images
+      - test-kingslanding
+      - install-assets
       - docs-build
       - site-build
       - release-site-build
@@ -3643,6 +3654,8 @@ jobs:
         "test",
         "test-install",
         "test-native-images",
+        "test-kingslanding",
+        "install-assets",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -3654,6 +3667,8 @@ jobs:
         "test",
         "test-install",
         "test-native-images",
+        "test-kingslanding",
+        "install-assets",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -6675,14 +6690,17 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         "test",
         "test-install",
         "test-native-images",
+        "test-kingslanding",
+        "install-assets",
         "docs-build",
         "site-build",
         "release-site-build",
     ):
         job = _workflow_job(job_name)
-        needs_fast_gate = job_name in {"test-install", "test-native-images"}
-        assert job["needs"] == (["scope", "fast-gate"] if needs_fast_gate else "scope")
-        owner = "test-install" if job_name == "test-native-images" else job_name
+        install_owned = job_name in {"test-install", "test-native-images", "test-kingslanding", "install-assets"}
+        needs = {"test-install": ["scope", "fast-gate", "install-assets"], "install-assets": "scope"}
+        assert job["needs"] == needs.get(job_name, ["scope", "fast-gate"] if install_owned else "scope")
+        owner = "test-install" if install_owned else job_name
         assert f"contains(fromJSON(needs.scope.outputs.owners), '{owner}')" in job["if"]
 
     assert "CI_OWNERS: ${{ needs.scope.outputs.owners }}" in gate
@@ -6694,6 +6712,8 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         "TEST_MACOS_RESULT",
         "TEST_INSTALL_RESULT",
         "TEST_NATIVE_IMAGES_RESULT",
+        "TEST_KINGSLANDING_RESULT",
+        "INSTALL_ASSETS_RESULT",
         "DOCS_BUILD_RESULT",
         "SITE_BUILD_RESULT",
         "RELEASE_SITE_BUILD_RESULT",

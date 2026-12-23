@@ -57,6 +57,8 @@ def _require_prerequisites(native: dict) -> None:
     check = next(step for step in prerequisites["steps"] if "client_publishers check-credentials" in step.get("run", ""))
     assert check["if"] == "${{ inputs.channel == 'stable' && inputs.publish == true }}", RATIONALE
     assert set(check["env"]) == {"PYPI_TOKEN"}, RATIONALE
+    # Without its own identity the job cannot ask npm before the builds start.
+    assert prerequisites.get("permissions") == {"contents": "read", "id-token": "write"}, RATIONALE
     for name in ("fast-gate", "runtime-preflight"):
         assert "client-publication-prerequisites" in jobs[name]["needs"], RATIONALE
 
@@ -75,7 +77,7 @@ def test_client_publication_is_an_exact_source_native_release_continuation() -> 
 @pytest.mark.parametrize("mutation", [
     "dispatch", "early", "channel", "source", "archive", "credentials",
     "caller-oidc", "callee-oidc", "npm-token", "cargo-token",
-    "recovery-source", "recovery-channel", "recovery-oidc", "recovery-resolver",
+    "recovery-source", "recovery-channel", "recovery-oidc", "recovery-resolver", "prerequisite-oidc",
 ])
 def test_publication_guard_rejects_independent_or_unqualified_routes(mutation: str) -> None:
     native, client = deepcopy(_workflows())
@@ -102,6 +104,8 @@ def test_publication_guard_rejects_independent_or_unqualified_routes(mutation: s
         step["with"]["ref" if mutation == "source" else "name"] = "unqualified"
     elif mutation == "credentials":
         native["jobs"]["fast-gate"]["needs"] = ["source-identity"]
+    elif mutation == "prerequisite-oidc":
+        del native["jobs"]["client-publication-prerequisites"]["permissions"]
     elif mutation == "caller-oidc":
         native["jobs"]["publish-client-packages"]["permissions"]["id-token"] = "none"
     elif mutation == "callee-oidc":

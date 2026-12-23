@@ -13,6 +13,7 @@ mod checkpoint_state;
 mod ops_dir;
 mod ops_file;
 mod ops_meta;
+mod space_gate;
 
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::io::RawFd;
@@ -29,9 +30,11 @@ use super::memory::GuestMemoryRef;
 use super::virtio_mmio::{QueueConfig, VirtioDevice};
 use super::virtio_queue::{DescriptorChain, VirtQueue, VIRTIO_RING_F_EVENT_IDX};
 
+use crate::host_disk::DiskReserve;
 use crate::hypervisor::fuse::{self, *};
-use crate::GuestMetadataAuthority;
+use crate::{GuestMetadataAuthority, VirtioFsShare};
 use checkpoint_state::VirtioFsBackendSnapshot;
+use space_gate::SpaceGate;
 
 const VIRTIO_ID_FS: u32 = 26;
 const VIRTIO_F_VERSION_1: u64 = 1 << 32;
@@ -61,9 +64,14 @@ pub(super) struct FuseProcessor {
     pub(super) inodes: InodeTable,
     pub(super) file_handles: FileHandleTable,
     pub(super) metadata_authority: Option<Arc<dyn GuestMetadataAuthority>>,
+    space: SpaceGate,
 }
 
 impl FuseProcessor {
+    fn admit_growth(&mut self, bytes: u64) -> std::result::Result<(), i32> {
+        self.space.has_room(bytes).then_some(()).ok_or(libc::ENOSPC)
+    }
+
     fn set_guest_mode(&self, path: &Path, mode: u32) -> std::io::Result<()> {
         let authority = self
             .metadata_authority
@@ -179,13 +187,16 @@ impl FuseProcessor {
         root_path: &Path,
         read_only: bool,
         metadata_authority: Option<Arc<dyn GuestMetadataAuthority>>,
+        reserve: Option<DiskReserve>,
         snapshot: &VirtioFsBackendSnapshot,
     ) -> Result<Self> {
         ensure!(
             snapshot.read_only == read_only,
             "VirtioFS checkpoint read-only identity mismatch"
         );
-        let inodes = InodeTable::restore(root_path, &snapshot.inodes)?;
+        let handles = &snapshot.file_handles.handles;
+        let handle_inodes = handles.iter().map(|handle| handle.inode).collect();
+        let inodes = InodeTable::restore(root_path, &snapshot.inodes, &handle_inodes)?;
         let file_handles = FileHandleTable::restore(&snapshot.file_handles, &inodes, read_only)?;
         Ok(Self {
             root_path: root_path.to_path_buf(),
@@ -193,13 +204,14 @@ impl FuseProcessor {
             inodes,
             file_handles,
             metadata_authority,
+            space: SpaceGate::new(root_path.to_path_buf(), reserve),
         })
     }
 
     #[cfg(test)]
     fn restore_checkpoint(root_path: &Path, read_only: bool, encoded: &[u8]) -> Result<Self> {
         let snapshot = VirtioFsBackendSnapshot::decode(encoded)?;
-        Self::restore_snapshot(root_path, read_only, None, &snapshot)
+        Self::restore_snapshot(root_path, read_only, None, None, &snapshot)
     }
 }
 
@@ -475,6 +487,7 @@ impl VirtioFsDevice {
                 inodes: InodeTable::new(&root_path)?,
                 file_handles: FileHandleTable::new(),
                 metadata_authority,
+                space: SpaceGate::new(root_path, None),
             }),
             notify_tx: None,
             worker_handle: None,
@@ -482,6 +495,22 @@ impl VirtioFsDevice {
             interrupt_status,
             checkpoint_state: None,
         })
+    }
+
+    /// The device for a configured share, with its host free-space reserve.
+    pub fn for_share(share: &VirtioFsShare, irq_fd: RawFd, interrupt_status: Arc<AtomicU32>) -> Result<Self> {
+        let mut device = Self::new(
+            &share.tag,
+            &share.host_path,
+            share.read_only,
+            share.metadata_authority.clone(),
+            irq_fd,
+            interrupt_status,
+        )?;
+        if let Some(processor) = &mut device.processor {
+            processor.space = SpaceGate::new(processor.root_path.clone(), share.disk_reserve);
+        }
+        Ok(device)
     }
 }
 
@@ -712,6 +741,7 @@ impl VirtioDevice for VirtioFsDevice {
             &current.root_path,
             current.read_only,
             current.metadata_authority.clone(),
+            current.space.reserve(),
             &snapshot,
         )?;
         self.processor = Some(restored);
@@ -724,6 +754,9 @@ impl VirtioDevice for VirtioFsDevice {
 // Tests
 // ---------------------------------------------------------------------------
 
+#[cfg(test)]
+#[path = "tests/budgets.rs"]
+mod budget_tests;
 #[cfg(test)]
 #[path = "tests/containment.rs"]
 mod containment_tests;
@@ -739,5 +772,8 @@ mod read_only_tests;
 #[cfg(test)]
 #[path = "tests/reset.rs"]
 mod reset_tests;
+#[cfg(test)]
+#[path = "tests/space.rs"]
+mod space_tests;
 #[cfg(test)]
 mod tests;

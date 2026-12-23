@@ -94,6 +94,14 @@ jobs:
           key: runtime-release-selection
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
       - run: uv sync --project build_system --frozen
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: build_system/release_site/pnpm-lock.yaml
 
       - name: Select exact public-before manifest
         id: public-before
@@ -140,6 +148,20 @@ jobs:
             --channel "$RELEASE_CHANNEL" \
             --runtime-revision "$RUNTIME_REVISION" \
             --json-output cache/target/runtime-release-delta/delta.json
+
+      # The images take half an hour. What the author job refuses about this
+      # revision, this source and the public mirrors is known now.
+      - name: Rehearse authoring this release before building it
+        if: ${{ steps.runtime-delta.outputs.release_needed == 'true' }}
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          FUNCTIONAL_READY: "false"
+          PUBLICATION_IDENTITY: ${{ steps.selection.outputs.publication_identity }}
+          RUNTIME_REVISION: ${{ steps.selection.outputs.runtime_revision }}
+        run: |
+          (cd build_system/release_site && pnpm install --frozen-lockfile)
+          uv run --project build_system --frozen python \
+            -m capsem_builder.release.tools.rehearse_runtime_authoring
 
       - name: Project inactive first-channel public-before state
         if: ${{ steps.public-before.outputs.bootstrap == 'true' }}
@@ -250,7 +272,8 @@ jobs:
             --project "$RELEASE_CHANNEL_PROJECT"
 
   build-assets:
-    needs: [cloudflare-release-site-preflight, resolve-current-binary, fast-gate]
+    # The fast gate runs beside this build; the pairing and the publication name it.
+    needs: [cloudflare-release-site-preflight, resolve-current-binary]
     if: ${{ needs.resolve-current-binary.outputs.release_needed == 'true' }}
     strategy:
       matrix:
@@ -302,9 +325,15 @@ jobs:
           path: cache/target/assets/${{ matrix.arch }}/
 
   test-runtime-pairing:
-    needs: [author-runtime-release, resolve-current-binary]
+    needs: [fast-gate, author-runtime-release, resolve-current-binary]
     runs-on: ubuntu-24.04
-    name: Complete runtime pairing gate
+    name: Runtime pairing gate (${{ matrix.shard }})
+    # [modules.qualification_shards]: the union is the complete qualification,
+    # which tests/citadel/test_qualification_shards.py proves step by step.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [broad, machine, measured, installed]
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
@@ -392,7 +421,7 @@ jobs:
         run: bash build_system/scripts/release/stage-runtime-pairing.sh
 
       - name: Publish verified preview metadata for the runtime pairing
-        if: ${{ needs.author-runtime-release.outputs.activation_ready == 'true' }}
+        if: ${{ matrix.shard == 'installed' && needs.author-runtime-release.outputs.activation_ready == 'true' }}
         uses: ./.github/actions/release-pairing-preview
         with:
           source-commit: ${{ inputs.source_commit }}
@@ -405,11 +434,13 @@ jobs:
       - name: Qualify the runtime assets
         env:
           ACTIVATION_READY: ${{ needs.author-runtime-release.outputs.activation_ready }}
+          QUALIFICATION_SHARD: ${{ matrix.shard }}
         run: >
           just qualify-assets
           "$PWD/cache/target/candidate-runtime-inputs"
           "$PWD"
           "$ACTIVATION_READY"
+          "$QUALIFICATION_SHARD"
 
       # Hosted timing evidence. A hosted lane seeds its VM timing ratchet until
       # a hosted recording is checked in as reviewed evidence; this is
@@ -418,7 +449,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: hosted-benchmarks-runtime-${{ github.run_attempt }}
+          name: hosted-benchmarks-runtime-${{ matrix.shard }}-${{ github.run_attempt }}
           path: cache/target/tests/benchmarks/
           retention-days: 30
           if-no-files-found: ignore
@@ -432,7 +463,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: runtime-pairing-evidence-${{ github.run_attempt }}
+          name: runtime-pairing-evidence-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             cache/target/tests/evidence/
             cache/target/gate-runs/
@@ -598,7 +629,7 @@ jobs:
           path: cache/target/runtime-release.json
 
   publish-runtime-release:
-    needs: [author-runtime-release, test-runtime-pairing, resolve-current-binary]
+    needs: [fast-gate, author-runtime-release, test-runtime-pairing, resolve-current-binary]
     runs-on: ubuntu-latest
     name: Publish verified runtime assets
     permissions:

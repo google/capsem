@@ -4,6 +4,7 @@ pub mod container;
 pub mod credential_broker;
 pub mod environment;
 pub mod fs_monitor;
+pub mod host_disk;
 pub mod host_state;
 pub mod hypervisor;
 pub mod managed_sessions;

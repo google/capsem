@@ -36,11 +36,28 @@ def install_runtime_dependencies(
         ("sudo", "bash", str(configure), snapshot["base"], snapshot["id"]),
         check=True,
     )
-    runner(("sudo", "apt-get", "update"), check=True)
+    # The archive drops connections. Every other installer asks it again within
+    # the bounds [apt_snapshot] owns; this one asked once, and lost a release.
+    grace = document["execution"]["cancellation_grace_seconds"]
+    limits = (
+        "-o",
+        f"Acquire::Retries={snapshot['retries']}",
+        "-o",
+        f"Acquire::http::Timeout={snapshot['request_timeout_seconds']}",
+        "-o",
+        f"Acquire::https::Timeout={snapshot['request_timeout_seconds']}",
+    )
+    # Inside sudo: an unprivileged parent cannot stop a root apt.
+    stop = ("sudo", "timeout", "--signal=TERM", f"--kill-after={grace}s")
+    update = f"{snapshot['update_timeout_seconds']}s"
+    install = f"{snapshot['install_timeout_seconds']}s"
+    runner((*stop, update, "apt-get", *limits, "update"), check=True)
     runner(
         (
-            "sudo",
+            *stop,
+            install,
             "apt-get",
+            *limits,
             "satisfy",
             "--yes",
             "--no-install-recommends",

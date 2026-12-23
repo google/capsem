@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from capsem_builder.gate.releaseschema import AppleTicketValidationConfig
-from capsem_builder.release.tools.validate_apple_ticket import validate
+from capsem_builder.release.tools.validate_apple_ticket import stapler
 
 LOST_CONNECTION = (
     'Error Domain=NSURLErrorDomain Code=-1005 "The network connection was lost." '
@@ -29,7 +29,8 @@ def _xcrun(
         f"#!{sys.executable}\n"
         "import sys,time\nfrom pathlib import Path\n"
         f"state=Path({str(state)!r})\noutcomes={outcomes!r}\n"
-        "assert sys.argv[1:3] == ['stapler','validate']\n"
+        "assert sys.argv[1] == 'stapler'\n"
+        f"with Path({str(tmp_path / 'actions')!r}).open('a') as log: log.write(sys.argv[2]+' ')\n"
         "assert sys.argv[3].endswith('candidate package.pkg')\n"
         "attempt=int(state.read_text()) if state.exists() else 0\n"
         "state.write_text(str(attempt+1))\n"
@@ -56,7 +57,9 @@ def _xcrun(
         ([("timeout", "")], 124, 1),
     ],
 )
-def test_validation_is_mandatory_and_only_lost_cloudkit_connections_retry(
+@pytest.mark.parametrize("action", ["staple", "validate"])
+def test_the_ticket_is_mandatory_and_only_lost_cloudkit_connections_retry(
+    action: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     outcomes: list[tuple[int | str, str]],
@@ -69,20 +72,36 @@ def test_validation_is_mandatory_and_only_lost_cloudkit_connections_retry(
         retry_delay_seconds=0,
         timeout_seconds=1 if outcomes[0][0] == "timeout" else 10,
     )
-    assert validate(tmp_path / "candidate package.pkg", settings) == expected
+    assert stapler(action, tmp_path / "candidate package.pkg", settings) == expected
     assert int(state.read_text()) == attempts
+    assert set((tmp_path / "actions").read_text().split()) == {action}
 
 
-def test_workflow_module_entrypoint_requires_eventual_success(
+@pytest.mark.parametrize(
+    ("outcomes", "expected", "actions"),
+    [
+        # Stapling loses the connection once, then validation runs after it.
+        ([(68, LOST_CONNECTION), (0, "Stapled"), (0, "Validated")], 0, "staple staple validate"),
+        # A package Apple has no ticket for is never validated instead.
+        ([(65, "Record not found"), (0, "Validated")], 65, "staple"),
+        # A stapled package that does not validate is still refused.
+        ([(0, "Stapled"), (65, "Invalid signature")], 65, "staple validate"),
+    ],
+)
+def test_workflow_module_entrypoint_staples_then_requires_validation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    outcomes: list[tuple[int | str, str]],
+    expected: int,
+    actions: str,
 ) -> None:
-    state = _xcrun(tmp_path, monkeypatch, [(68, LOST_CONNECTION), (0, "Validated")])
+    _xcrun(tmp_path, monkeypatch, outcomes)
     result = subprocess.run(
         [
             sys.executable,
             "-m",
             "capsem_builder.release.tools.validate_apple_ticket",
+            "--staple",
             str(tmp_path / "candidate package.pkg"),
         ],
         cwd=Path(__file__).resolve().parents[3],
@@ -92,6 +111,6 @@ def test_workflow_module_entrypoint_requires_eventual_success(
         timeout=30,
         check=False,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert int(state.read_text()) == 2
-    assert "retrying required ticket validation" in result.stderr
+    assert result.returncode == expected, result.stdout + result.stderr
+    assert (tmp_path / "actions").read_text().split() == actions.split()
+    assert ("retrying required ticket staple" in result.stderr) == (actions.count("staple") > 1)

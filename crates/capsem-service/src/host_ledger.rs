@@ -89,6 +89,7 @@ impl HostStats {
                 });
                 summary.stopped_at_ms = Some(event.timestamp_unix_ms);
                 summary.detail.status = detail.status;
+                summary.detail.reason = detail.reason;
                 summary.detail.counters = detail.counters;
                 if let Some(counters) = &summary.detail.counters {
                     self.finished.absorb(counters);
@@ -176,13 +177,17 @@ impl ServiceState {
         &self,
         id: &str,
         status: &str,
+        reason: Option<&str>,
         read_counters: bool,
     ) -> anyhow::Result<()> {
         let counters = match self.session_db_handle(id).filter(|_| read_counters) {
             Some(db) => db.ledger_counters().await.ok().map(|counters| (*counters).clone()),
             None => None,
         };
-        let detail = stopped_detail(status, counters);
+        let detail = HostSessionDetail {
+            reason: reason.map(str::to_string),
+            ..stopped_detail(status, counters)
+        };
         self.record_host_event(host_session_event(
             HostEventKind::SessionStopped,
             id,
@@ -269,6 +274,7 @@ fn session_json(summary: &SessionSummary) -> serde_json::Value {
         "mode": if summary.detail.persistent { "persistent" } else { "ephemeral" },
         "command": null,
         "status": status,
+        "stop_reason": summary.detail.reason,
         "created_at": iso(summary.created_at_ms),
         "stopped_at": summary.stopped_at_ms.map(iso),
         "scratch_disk_size_gb": summary.detail.scratch_disk_size_gb,

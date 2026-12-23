@@ -3,17 +3,20 @@
 //! Compiled on all Unix platforms (macOS + Linux) so tests run everywhere.
 //! The KVM-specific VirtioFS device (`kvm/virtio_fs/`) imports from here.
 
+pub mod dir_listing;
 pub mod file_handles;
 pub mod inode_table;
 pub mod protocol;
 
 #[allow(unused_imports)] // Used by KVM backend (not compiled on macOS)
-pub use file_handles::{DirEntryData, FileHandleTable, OpenHandle};
+pub use dir_listing::{DirBudgetExceeded, DirEntryRef, DirListing};
+#[allow(unused_imports)] // Used by KVM backend (not compiled on macOS)
+pub use file_handles::{FileHandleTable, OpenHandle};
 #[allow(unused_imports)] // Used by KVM backend (not compiled on macOS)
 pub use inode_table::{InodeEntry, InodeTable};
 pub use protocol::*;
 
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
 /// Host-side edits must remain visible without a separate invalidation channel.
 pub const ATTR_CACHE_SECONDS: u64 = 0;
@@ -91,14 +94,21 @@ pub fn metadata_to_fuse_attr(ino: u64, meta: &std::fs::Metadata, _caller: &FuseI
     }
 }
 
-pub fn mode_to_dtype(mode: u32) -> u32 {
-    match mode & S_IFMT {
-        S_IFREG => DT_REG,
-        S_IFDIR => DT_DIR,
-        S_IFLNK => DT_LNK,
-        S_IFBLK => DT_BLK,
-        S_IFCHR => DT_CHR,
-        _ => DT_UNKNOWN,
+/// The type READDIR reports, from the directory entry itself: no `stat` per
+/// entry unless the filesystem does not record types.
+pub fn file_type_to_dtype(file_type: std::fs::FileType) -> u32 {
+    if file_type.is_file() {
+        DT_REG
+    } else if file_type.is_dir() {
+        DT_DIR
+    } else if file_type.is_symlink() {
+        DT_LNK
+    } else if file_type.is_block_device() {
+        DT_BLK
+    } else if file_type.is_char_device() {
+        DT_CHR
+    } else {
+        DT_UNKNOWN
     }
 }
 

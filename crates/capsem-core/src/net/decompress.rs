@@ -1,18 +1,12 @@
-//! Bounded gzip decompression shared by the response-materialization paths.
+//! Bounded gzip decompression of complete bodies.
 //!
-//! Upstream response bodies are only bounded while *compressed* (the collectors
-//! cap them at 100 MB). gzip can expand ~1000x, so a hostile or compromised
-//! upstream can send a small compressed body that decompresses to tens of GB
-//! and OOM the host. Every full-body decompression must go through
+//! A collected body is only bounded while *compressed*. gzip can expand ~1000x,
+//! so a hostile or compromised upstream can send a small body that decompresses
+//! to tens of GB and OOM the host. Every full-body decompression must go through
 //! [`decompress_gzip_capped`], which refuses a body larger than the cap instead
 //! of reading it into memory.
 
 use std::io::Read;
-
-/// Ceiling on a decompressed response body. Chosen well above any legitimate
-/// non-streaming model/MCP response (the compressed source is already capped at
-/// 100 MB) while keeping a single hostile body from exhausting host RAM.
-pub(crate) const MAX_DECOMPRESSED_BODY: usize = 256 * 1024 * 1024;
 
 /// Decompress a complete gzip `body`, allocating at most `cap` (+1) bytes.
 ///

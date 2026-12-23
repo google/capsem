@@ -59,8 +59,8 @@ impl FuseProcessor {
             None => return fuse::error_response(header.unique, -libc::ENOENT),
         };
         let ino = match self.inodes.lookup(header.nodeid, name) {
-            Some(i) => i,
-            None => return fuse::error_response(header.unique, -libc::ENOENT),
+            Ok(i) => i,
+            Err(errno) => return fuse::error_response(header.unique, -errno),
         };
         let path = match self.inodes.get(ino) {
             Some(p) => p.clone(),
@@ -194,10 +194,14 @@ impl FuseProcessor {
         if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
             return fuse::error_response(header.unique, -fuse::errno());
         }
+        // The guest sees zero space left exactly where its writes start to
+        // fail, not the host's last free gigabytes.
+        let fragment = (stat.f_frsize as u64).max(1);
+        let withheld = self.space.withheld((stat.f_blocks as u64).saturating_mul(fragment)) / fragment;
         let kstatfs = FuseKStatfs {
             blocks: stat.f_blocks as u64,
-            bfree: stat.f_bfree as u64,
-            bavail: stat.f_bavail as u64,
+            bfree: (stat.f_bfree as u64).saturating_sub(withheld),
+            bavail: (stat.f_bavail as u64).saturating_sub(withheld),
             files: stat.f_files as u64,
             ffree: stat.f_ffree as u64,
             bsize: stat.f_bsize as u32,

@@ -128,35 +128,21 @@ fn resolved_text_for_guest(s: &ResolvedSetting) -> Option<String> {
 
 /// Extract VM settings from resolved settings.
 pub fn settings_to_vm_settings(resolved: &[ResolvedSetting]) -> VmSettings {
-    let cpu_count = resolved
-        .iter()
-        .find(|s| s.id == "vm.resources.cpu_count")
-        .and_then(|s| s.effective_value.as_number())
-        .map(|n| n as u32);
-
-    let scratch_disk_size_gb = resolved
-        .iter()
-        .find(|s| s.id == "vm.resources.scratch_disk_size_gb")
-        .and_then(|s| s.effective_value.as_number())
-        .map(|n| n as u32);
-
-    let ram_gb = resolved
-        .iter()
-        .find(|s| s.id == "vm.resources.ram_gb")
-        .and_then(|s| s.effective_value.as_number())
-        .map(|n| n as u32);
-
-    let max_concurrent_vms = resolved
-        .iter()
-        .find(|s| s.id == "vm.resources.max_concurrent_vms")
-        .and_then(|s| s.effective_value.as_number())
-        .map(|n| n as u32);
-
+    let number = |id: &str| {
+        resolved
+            .iter()
+            .find(|setting| setting.id == id)
+            .and_then(|setting| setting.effective_value.as_number())
+            .map(|value| value as u32)
+    };
     VmSettings {
-        cpu_count: Some(cpu_count.unwrap_or(4)),
-        scratch_disk_size_gb: Some(scratch_disk_size_gb.unwrap_or(16)),
-        ram_gb: Some(ram_gb.unwrap_or(4)),
-        max_concurrent_vms: Some(max_concurrent_vms.unwrap_or(10)),
+        cpu_count: Some(number("vm.resources.cpu_count").unwrap_or(4)),
+        scratch_disk_size_gb: Some(number("vm.resources.scratch_disk_size_gb").unwrap_or(16)),
+        ram_gb: Some(number("vm.resources.ram_gb").unwrap_or(4)),
+        max_concurrent_vms: Some(number("vm.resources.max_concurrent_vms").unwrap_or(10)),
+        disk_reserve_gb: number("vm.resources.disk_reserve_gb"),
+        disk_reserve_percent: number("vm.resources.disk_reserve_percent"),
+        disk_check_secs: number("vm.resources.disk_check_secs"),
     }
 }
 

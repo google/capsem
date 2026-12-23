@@ -8,7 +8,7 @@ your application.
 Requires Node.js 20 or later for this example.
 
 ```sh
-npm install @capsem/sdk@0.7.0
+npm install @capsem/sdk@0.8.0
 ```
 
 [Install Capsem](https://docs.capsem.org/getting-started/installation/) and

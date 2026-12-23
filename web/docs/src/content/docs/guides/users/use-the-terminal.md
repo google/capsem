@@ -60,7 +60,7 @@ separate terminal window for each VM.
 | **Alt + I** | Inspect details for the selected VM. |
 | **Alt + N** | Open the form to create another VM. |
 | **Alt + F** | Open the form to fork the selected VM. |
-| **Alt + S** | Suspend the selected persistent VM. |
+| **Alt + T** | Stop the selected VM. |
 | **Alt + R** | Resume the selected inactive VM. |
 | **Alt + ?** | Show the full shortcut list. |
 | **Esc** | Close a list, help panel, or form and return to the terminal. |
@@ -68,7 +68,7 @@ separate terminal window for each VM.
 
 For example, press **Alt + N** to create another VM, then use
 **Alt + Left / Right** to move between its terminal and your original VM.
-Press **Alt + L** when you need to check which VMs are running or suspended.
+Press **Alt + L** when you need to check which VMs are running or stopped.
 To return after closing the TUI, run `capsem shell` again.
 
 ## Run one command
@@ -103,13 +103,14 @@ Exactly one side of `capsem cp` must name a VM.
 
 ## Pause or reuse work
 
-When you want to free CPU and memory without losing running programs:
+To free CPU and memory, press **Alt + T** in the TUI or use **Stop** in Capsem.
+A persistent VM keeps its files, but its running programs end. Start it again with:
 
 ```sh
-capsem suspend my-work
 capsem resume my-work
 ```
 
-Suspension requires a persistent VM. For duplication, image selection, and
+Saving running programs too (warm suspend) is disabled pending
+[#378](https://github.com/google/capsem/issues/378). For duplication, image selection, and
 temporary tasks, see [Configure and reuse your environment](/guides/users/reuse-your-environment/).
 The [CLI reference](/reference/cli/) lists exact options.

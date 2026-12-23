@@ -19,14 +19,14 @@ gateway (`capsem-service`).
 
 ## Install and configure
 
-Use a Capsem 0.7.1 or newer service. `inspect-capsem-sandbox` depends on `inspect-ai`,
-the Python `capsem` SDK (`>=0.7.1`), `pydantic`, and `pyyaml`:
+Use a Capsem 0.8.0 or newer service. `inspect-capsem-sandbox` depends on `inspect-ai`,
+the Python `capsem` SDK (`>=0.8.0`), `pydantic`, and `pyyaml`:
 
 ```sh
 pip install inspect-capsem-sandbox
 ```
 
-When installing from a repository checkout before `0.7.1` is published, install `./sdk/python` and
+When installing from a repository checkout, install `./sdk/python` and
 `./integrations/inspect-ai` from the same revision.
 
 Run any Inspect evaluation in a Capsem VM sandbox from the CLI:

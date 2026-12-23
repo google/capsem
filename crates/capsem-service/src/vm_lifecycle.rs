@@ -271,6 +271,18 @@ pub(super) async fn shutdown_vm_process(
     mode: ShutdownMode,
     expected_generation: Option<uuid::Uuid>,
 ) -> Result<Option<(PathBuf, bool, u32)>, AppError> {
+    stop_vm_process(state, id, mode, expected_generation, None).await
+}
+
+/// `shutdown_vm_process`, recording `reason` in the host ledger when the stop
+/// is Capsem's own decision.
+pub(super) async fn stop_vm_process(
+    state: &ServiceState,
+    id: &str,
+    mode: ShutdownMode,
+    expected_generation: Option<uuid::Uuid>,
+    reason: Option<&str>,
+) -> Result<Option<(PathBuf, bool, u32)>, AppError> {
     // Teardown must not overlap save/restore, but independent cold starts may.
     let _vz_guard = state.lifecycle.vz.read().await;
     let _vz_host_guard = acquire_vz_host_lock(startup::VzHostLockMode::Shared).await?;
@@ -395,7 +407,7 @@ pub(super) async fn shutdown_vm_process(
     let _ = std::fs::remove_file(&uds_path);
     let _ = std::fs::remove_file(uds_path.with_extension("ready"));
     state
-        .record_host_session_stopped(id, "stopped", mode.retains_state())
+        .record_host_session_stopped(id, "stopped", reason, mode.retains_state())
         .await
         .map_err(|error| {
             AppError::new(

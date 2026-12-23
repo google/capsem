@@ -754,3 +754,27 @@ fn bundle_collects_raw_stderr_where_panics_land() {
         .expect("raw stderr missing from the bundle");
     assert!(String::from_utf8_lossy(&panic_entry.1).contains("panicked"));
 }
+
+#[test]
+fn bundle_redacts_home_paths_in_manifest_and_proxy_json() {
+    let _g = crate::lock_test_env();
+    let root = tempfile::tempdir().unwrap();
+    let fake_home = root.path().join("Users").join("secretuser").join(".capsem");
+    fs::create_dir_all(&fake_home).unwrap();
+    let _guard = capsem_foundation::paths::CapsemPathsGuard::redirect(&fake_home);
+    let out = crate::support_bundle::run(None, 0, false, false).unwrap();
+    drop(_guard);
+    let entries = read_tar_entries(&out);
+    for suffix in ["manifest.json", "system/proxy.json", "system/config-diagnostics.json"] {
+        let (_, bytes) = entries.iter().find(|(p, _)| p.ends_with(suffix)).unwrap();
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains("secretuser"), "{suffix} leaked username: {text}");
+        if suffix != "system/config-diagnostics.json" {
+            assert!(
+                text.contains("~/"),
+                "{suffix} should retain redacted home prefix: {text}"
+            );
+        }
+        serde_json::from_slice::<serde_json::Value>(bytes).unwrap_or_else(|e| panic!("{suffix} invalid JSON: {e}"));
+    }
+}

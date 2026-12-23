@@ -315,7 +315,9 @@ class VmResourcesConfig(BaseModel):
     retention_days: int = Field(default=30, ge=1, le=365)
     max_sessions: int = Field(default=100, ge=1, le=10000)
     min_content_sessions: int = Field(default=25, ge=0, le=1000)
-    max_disk_gb: int = Field(default=100, ge=1, le=1000)
+    disk_reserve_gb: int = Field(default=5, ge=1, le=1000)
+    disk_reserve_percent: int = Field(default=5, ge=1, le=50)
+    disk_check_secs: int = Field(default=10, ge=1, le=300)
 
 
 class ShellFileConfig(BaseModel):

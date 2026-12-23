@@ -1851,7 +1851,8 @@ publisher credentials and public crates are not prerequisites for this release.
 The existing binary release authority and its complete qualification remain
 required. Registry publication starts only after native publication and public
 native download/install verification succeed. Its prerequisites MUST fail early
-when required PyPI publisher credentials are missing. npm MUST use GitHub Actions
+when required PyPI publisher credentials are missing or npm refuses to exchange
+the workflow's OIDC identity for either npm package. npm MUST use GitHub Actions
 OIDC trusted publishing without an npm registry token; both the calling binary
 workflow and the reusable publisher MUST grant `id-token: write`. The trusted
 publisher configuration authorizes the calling workflow `release.yaml` for

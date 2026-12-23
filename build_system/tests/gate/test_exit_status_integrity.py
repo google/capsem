@@ -141,14 +141,14 @@ REQUIRED_JUST_STEPS = (
         (
             'just qualify-assets "$PWD/cache/target/candidate-runtime-inputs" '
             '"$PWD" '
-            '"$ACTIVATION_READY"',
+            '"$ACTIVATION_READY" "$QUALIFICATION_SHARD"',
         ),
     ),
     RequiredJustStep(
         "release.yaml",
         "test-binary-pairing",
         "Qualify the candidate binaries",
-        ('just qualify-binaries "$PWD"',),
+        ('just qualify-binaries "$PWD" "$QUALIFICATION_SHARD"',),
     ),
 )
 

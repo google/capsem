@@ -618,6 +618,10 @@ impl VirtioDevice for VhostVsockDevice {
         self.quiesce_with(&mut ioctl)
     }
 
+    fn unquiesce(&mut self) -> Result<()> {
+        self.unquiesce_with(&mut KernelVhostIoctl)
+    }
+
     fn checkpoint_state(&mut self) -> Result<Vec<u8>> {
         if let Some(state) = self.checkpoint_state.as_ref() {
             return Ok(state.clone());

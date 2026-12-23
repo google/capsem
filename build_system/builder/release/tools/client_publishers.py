@@ -15,6 +15,7 @@ from pathlib import Path
 from ...gate.config import GateConfig, load
 from .client_package_archives import Package, collect
 from .client_registry import inspect
+from .npm_authority import package_names, require_npm_authority
 
 CREDENTIALS = ("PYPI_TOKEN",)
 
@@ -126,7 +127,9 @@ def main() -> None:
     arguments = parser.parse_args()
     if arguments.action == "check-credentials":
         require_credentials(os.environ)
-        print("Required registry secrets are present; publication verifies registry permissions.")
+        names = package_names(Path.cwd())
+        require_npm_authority(names, os.environ)
+        print("PyPI secret is present; npm accepts this workflow for: " + ", ".join(names))
         return
     config = load(Path.cwd())
     def capture(*argv: str) -> str:

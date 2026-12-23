@@ -182,6 +182,14 @@ pub(crate) fn test_state(
         asset_manifest_cache: IdentityCache::new("service.asset_manifest"),
         list_response_cache: IdentityCache::new("service.vm_list"),
         lifecycle: capsem_service::lifecycle::VmLifecycle::default(),
+        // Never the machine's own free space: a full disk would refuse launches.
+        disk_watch: disk_guard::DiskWatch::with_probe(|_| {
+            Ok(capsem_foundation::unix::fs::FilesystemSpace {
+                total_bytes: 1 << 40,
+                free_bytes: 1 << 39,
+                available_bytes: 1 << 39,
+            })
+        }),
         shutdown_lock: tokio::sync::Mutex::new(()),
         update_lock: Arc::new(tokio::sync::Mutex::new(())),
         policy_mutation: policy_mutation::PolicyMutationLock::default(),

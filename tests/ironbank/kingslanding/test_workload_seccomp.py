@@ -5,12 +5,12 @@ under the filter capsem-core resolves (deny by default, moby's allowlist,
 no namespace creation, no mount). The probe is the image's own shell: a
 process entered from outside with nsenter would not carry the filter. An
 image declaring the Xpra surface gets exactly the namespaces Chromium's
-sandbox creates, and nothing else.
+sandbox creates, and nothing else. Socket families and netlink protocols are
+probed with raw calls, because libc narrows the protocol to an int before the
+filter could see the bits above it.
 
-vsock, keyctl and netfilter netlink need a probe program the fixture image
-does not have; the filter's content is proven by capsem-core's
-`container::seccomp` tests and the full in-workload probe arrives with the
-capsem-debug image.
+The rest of the filter's content is proven by capsem-core's
+`container::seccomp` tests.
 """
 
 import subprocess
@@ -144,5 +144,56 @@ def test_only_the_xpra_surface_allows_chromiums_namespace_sandbox(
     expected = {
         case: "0" if outcomes[column] == "allowed" else str(EPERM)
         for case, outcomes in zip(cases, NAMESPACE_CASES.values(), strict=True)
+    }
+    assert observed == expected, observed
+
+
+# (family, protocol) -> opens. The kernel reads the protocol as an int and the
+# filter sees the whole register, so each refused protocol is also asked for
+# with a bit set above the int.
+AF_NETLINK = 16
+AF_VSOCK = 40
+NETLINK_NETFILTER = 12
+SOCKET_CASES = {
+    (AF_NETLINK, 0): True,  # route
+    (AF_NETLINK, 4): True,  # sock_diag
+    (AF_NETLINK, 9): True,  # audit
+    (AF_NETLINK, 15): True,  # kobject_uevent
+    (AF_NETLINK, 6): False,  # xfrm
+    (AF_NETLINK, NETLINK_NETFILTER): False,
+    (AF_NETLINK, 1 << 32 | NETLINK_NETFILTER): False,
+    (AF_NETLINK, 1 << 63 | NETLINK_NETFILTER): False,
+    (AF_NETLINK, 16): False,  # generic
+    (AF_VSOCK, 0): False,
+}
+
+SOCKET_PROBE = r"""
+use POSIX ();
+my $socket = {aarch64 => 198, x86_64 => 41}->{(POSIX::uname())[4]};
+for my $case (@ARGV) {
+  my ($family, $protocol) = split /=/, $case;
+  my $fd = syscall($socket, $family + 0, 3, $protocol + 0);
+  print "$case ", ($fd < 0 ? $! + 0 : 0), "\n";
+}
+"""
+
+
+def test_the_workload_opens_only_the_listed_netlink_protocols(service, tmp_path):
+    cases = [f"{family}={protocol}" for family, protocol in SOCKET_CASES]
+    with registry(tmp_path, image="iperf3") as (reference, certificate, _):
+        result = subprocess.run(
+            [*command(service, reference, certificate), "perl", "-e", SOCKET_PROBE, *cases],
+            env=environment(service),
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+    (tmp_path / "probe.stdout").write_bytes(result.stdout)
+    (tmp_path / "probe.stderr").write_bytes(result.stderr)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    observed = dict(line.rsplit(" ", 1) for line in result.stdout.decode().splitlines())
+    expected = {
+        case: "0" if opens else str(EPERM)
+        for case, opens in zip(cases, SOCKET_CASES.values(), strict=True)
     }
     assert observed == expected, observed

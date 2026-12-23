@@ -18,17 +18,21 @@ use capsem_proto::mcp_contracts::builtin_ledger::{BuiltinLedgerRecord, HttpDecis
 use capsem_proto::mcp_contracts::{JsonRpcResponse, McpToolDef, ToolAnnotations};
 
 use crate::net::policy_config::SecurityRuleSet;
+use crate::net::upstream_address::PinnedResolver;
 use crate::security_engine::SecurityPluginPolicy;
 
 mod html_extract;
+mod page;
 mod upstream;
 
+use crate::net::hostname::{normalize_url_host, url_host};
 pub use crate::net::upstream_address::{is_public_address, resolve_upstream};
 use crate::security_engine::{
     evaluate_security_boundary, HttpRequestSecurityEvent, HttpSecurityEvent, IpSecurityEvent, RuntimeSecurityEventType,
     SecurityEnforcementAction, SecurityEnforcementDecision, SecurityEvent, TcpSecurityEvent,
 };
 pub use html_extract::{collapse_whitespace, extract_markdown_from_html, extract_text_from_html};
+use page::{matching_lines, write_match, PageWriter};
 pub use upstream::{non_public_refusal, BuiltinHttpClient};
 
 /// The three built-in tool names (without any namespace prefix).
@@ -421,41 +425,6 @@ async fn handle_fetch_http(
 // grep_http
 // ---------------------------------------------------------------------------
 
-/// Collect grep match blocks and the true total match count.
-///
-/// Counts *every* matching line so the caller can report an accurate total,
-/// but builds a context block only for the first `max_matches` -- the earlier
-/// `break`-after-increment left `match_count` at `max_matches + 1`, which
-/// misreported the total whenever more than one match was truncated.
-fn collect_grep_matches(
-    lines: &[&str],
-    re: &regex::Regex,
-    context_lines: usize,
-    max_matches: usize,
-) -> (Vec<String>, usize) {
-    let mut blocks = Vec::new();
-    let mut total = 0usize;
-    for (i, line) in lines.iter().enumerate() {
-        if !re.is_match(line) {
-            continue;
-        }
-        total += 1;
-        if total > max_matches {
-            continue;
-        }
-        let start = i.saturating_sub(context_lines);
-        let end = i.saturating_add(context_lines).saturating_add(1).min(lines.len());
-        let mut block = String::new();
-        for (offset, line) in lines[start..end].iter().enumerate() {
-            let j = start + offset;
-            let marker = if j == i { ">>>" } else { "   " };
-            block.push_str(&format!("{marker} {}: {}\n", j + 1, line));
-        }
-        blocks.push(block);
-    }
-    (blocks, total)
-}
-
 async fn handle_grep_http(
     args: &Value,
     http: &BuiltinHttpClient,
@@ -551,18 +520,21 @@ async fn handle_grep_http(
     let text = if raw { body } else { extract_text_from_html(&body) };
 
     let lines: Vec<&str> = text.lines().collect();
-    let (matches, match_count) = collect_grep_matches(&lines, &re, context_lines, max_matches);
+    let (matches, match_count) = matching_lines(&lines, &re, max_matches);
 
-    let mut output = format!("URL: {url}\nPattern: {pattern_str}\nMatches found: {match_count}\n");
+    let mut output = PageWriter::new(start_index, max_length);
+    output.put(format_args!(
+        "URL: {url}\nPattern: {pattern_str}\nMatches found: {match_count}\n"
+    ));
     if match_count > max_matches {
-        output.push_str(&format!("(showing first {max_matches} of {match_count} matches)\n"));
+        output.put(format_args!("(showing first {max_matches} of {match_count} matches)\n"));
     }
-    output.push('\n');
-    for (i, block) in matches.iter().enumerate() {
-        output.push_str(&format!("--- Match {} ---\n{}\n", i + 1, block));
+    output.put(format_args!("\n"));
+    for (index, &at) in matches.iter().enumerate() {
+        write_match(&mut output, index + 1, &lines, at, context_lines);
     }
 
-    let (chunk, total, has_more) = paginate(&output, start_index, max_length);
+    let (chunk, total, has_more) = output.finish();
     if has_more {
         let next_index = start_index.saturating_add(chunk.len());
         let header =
@@ -698,30 +670,21 @@ fn extract_domain(url: &str) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// The host of a tool URL as policy and telemetry see it: lowercase without
-/// a DNS-root dot, and an IP literal without its URL brackets. `http://[::1]/`
-/// used to reach the rules as `http.host == "[::1]"` with no `ip` event, so
-/// every `ip.version` / `ip.value` rule written against `127.0.0.1` was blind
-/// to the same loopback spelled in IPv6.
-fn url_host(parsed: &reqwest::Url) -> Option<(String, Option<IpAddr>)> {
-    let raw = parsed.host_str()?;
-    let unbracketed = raw
-        .strip_prefix('[')
-        .and_then(|inner| inner.strip_suffix(']'))
-        .unwrap_or(raw);
-    if let Ok(ip) = unbracketed.parse::<IpAddr>() {
-        return Some((ip.to_string(), Some(ip)));
-    }
-    let host = crate::net::hostname::normalize_host(raw);
-    (!host.is_empty()).then_some((host, None))
-}
-
 #[derive(Debug, Clone)]
 pub struct BuiltinHttpDecision {
     pub domain: String,
+    /// The URL to send: the requested one, with its host as it was judged.
+    pub url: reqwest::Url,
     /// The addresses the boundary judged; the connection is pinned to them.
     pub addresses: Vec<SocketAddr>,
     pub decision: SecurityEnforcementDecision,
+}
+
+impl BuiltinHttpDecision {
+    /// Confine a client to the judged host at the judged addresses.
+    pub fn pin(&self, client: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        client.dns_resolver(PinnedResolver::new(&self.domain, &self.addresses))
+    }
 }
 
 fn blocked_decision(reason: String) -> SecurityEnforcementDecision {
@@ -755,6 +718,7 @@ fn evaluate_builtin_http_request(
         .unwrap_or_default();
     Ok(BuiltinHttpDecision {
         domain,
+        url: parsed,
         addresses,
         decision,
     })
@@ -764,8 +728,8 @@ fn evaluate_builtin_http_request(
 /// hand back the addresses so the connection can be pinned to them.
 ///
 /// A non-public address (loopback, private, link-local, ...) is reached only
-/// through an explicit allow rule: host rules are written against names, and
-/// the name is the guest's to choose. Anything the rules block by address
+/// through a rule someone wrote for this target, never through a built-in
+/// default that would have allowed the request wherever it went. Anything the rules block by address
 /// blocks the request whatever the name said.
 pub async fn authorize_upstream(
     url: &str,
@@ -776,15 +740,16 @@ pub async fn authorize_upstream(
     let plugin_policy = plugin_policy.into();
     let plugin_policy = &plugin_policy;
     let by_name = evaluate_builtin_http_request(url, method, security_rules, plugin_policy)?;
-    let parsed = parse_tool_url(url)?;
+    let parsed = by_name.url;
     let port = parsed.port_or_known_default().unwrap_or(80);
     let addresses = resolve_upstream(&by_name.domain, port).await?;
+    let by_host = tool_event(&parsed, method, &by_name.domain, None);
     let mut decision = by_name.decision;
     for address in &addresses {
         let event = tool_event(&parsed, method, &by_name.domain, Some(address.ip()));
         let judged = enforce_builtin_http_event(security_rules, plugin_policy, &by_name.domain, event)
             .map_err(|reason| format!("{reason} (resolved address {})", address.ip()))?;
-        if !is_public_address(address.ip()) && judged.rule_id.is_none() {
+        if !is_public_address(address.ip()) && !names_the_target(security_rules, &judged, &by_host)? {
             return Err(non_public_refusal(&by_name.domain, address.ip()));
         }
         if judged.rule_id.is_some() {
@@ -793,15 +758,37 @@ pub async fn authorize_upstream(
     }
     Ok(BuiltinHttpDecision {
         domain: by_name.domain,
+        url: parsed,
         addresses,
         decision,
     })
 }
 
+/// Whether the rule that allowed a request to a non-public address speaks for
+/// that target. No rule does not, and neither does a default rule that allows
+/// the same request without knowing its address.
+fn names_the_target(
+    security_rules: &SecurityRuleSet,
+    judged: &SecurityEnforcementDecision,
+    by_host: &SecurityEvent,
+) -> Result<bool, String> {
+    let rule = judged
+        .rule_id
+        .as_ref()
+        .and_then(|id| security_rules.rules().iter().find(|rule| rule.rule_id == *id));
+    match rule {
+        Some(rule) if rule.default_rule => Ok(!rule.matches_security_event(by_host)?),
+        rule => Ok(rule.is_some()),
+    }
+}
+
 fn parse_tool_url(url: &str) -> Result<reqwest::Url, String> {
-    let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
+    let mut parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
     match parsed.scheme() {
-        "http" | "https" => Ok(parsed),
+        "http" | "https" => {
+            normalize_url_host(&mut parsed)?;
+            Ok(parsed)
+        }
         other => Err(format!("only http:// and https:// URLs are supported (got {other}://)")),
     }
 }
@@ -833,13 +820,7 @@ fn tool_event(parsed: &reqwest::Url, method: &str, domain: &str, ip: Option<IpAd
         });
     }
     if let Some(ip) = ip {
-        event = event.with_ip(IpSecurityEvent {
-            value: Some(ip.to_string()),
-            version: Some(match ip {
-                IpAddr::V4(_) => "4".to_string(),
-                IpAddr::V6(_) => "6".to_string(),
-            }),
-        });
+        event = event.with_ip(IpSecurityEvent::new(ip));
     }
     event
 }

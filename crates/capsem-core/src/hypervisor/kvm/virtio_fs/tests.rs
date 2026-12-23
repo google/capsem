@@ -125,13 +125,7 @@ fn host_file_type(metadata: &std::fs::Metadata) -> u32 {
 
 /// Helper: create a FuseProcessor for testing (no queues needed).
 pub(super) fn test_processor(dir: &Path) -> FuseProcessor {
-    FuseProcessor {
-        root_path: dir.to_path_buf(),
-        read_only: false,
-        inodes: InodeTable::new(dir).unwrap(),
-        file_handles: FileHandleTable::new(),
-        metadata_authority: Some(super::metadata_tests::metadata_authority(dir)),
-    }
+    test_device(dir).processor.take().unwrap()
 }
 
 pub(super) fn test_device(dir: &Path) -> VirtioFsDevice {
@@ -618,7 +612,7 @@ fn checkpoint_roundtrip_preserves_inode_and_open_handle_state() {
     let mut restored = FuseProcessor::restore_checkpoint(&dir, false, &encoded).unwrap();
     assert_eq!(
         restored.file_handles.get_dir(dir_fh).unwrap(),
-        &expected_dir_entries,
+        &*expected_dir_entries,
         "directory entry snapshot order must be preserved verbatim"
     );
     let seek = FuseLseekIn {

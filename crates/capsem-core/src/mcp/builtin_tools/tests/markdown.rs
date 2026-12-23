@@ -111,3 +111,22 @@ fn markdown_wiki_turing_has_structure() {
     // Wikipedia articles have links
     assert!(md.contains("]("), "must have markdown links");
 }
+
+/// The page decides how deep its tags nest. A page of nothing but open tags
+/// once overflowed the stack and took the worker down with it.
+#[test]
+fn deeply_nested_html_is_extracted_without_recursion() {
+    let html = format!("{}deep text", "<span>".repeat(200_000));
+    assert_eq!(extract_text_from_html(&html), "deep text");
+    assert_eq!(extract_markdown_from_html(&html), "deep text");
+}
+
+#[test]
+fn ordered_items_are_numbered_by_position_at_every_depth() {
+    let html =
+        "<ol><li>one<ul><li>dot</li></ul></li>text<li>two<ol><li>inner</li><li>next</li></ol></li><li>three</li></ol>";
+    assert_eq!(
+        extract_markdown_from_html(html),
+        "1. one\n- dot\ntext\n2. two\n1. inner\n2. next\n3. three"
+    );
+}

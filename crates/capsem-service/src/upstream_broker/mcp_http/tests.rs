@@ -287,6 +287,40 @@ async fn builtin_admission_uses_current_policy_and_replaces_upstream_metadata() 
     task.await.unwrap();
 }
 
+/// Both roles that judge an address send the judged host: a root dot in the
+/// URL once missed the DNS pin and had the name looked up again.
+#[tokio::test]
+async fn a_trailing_dot_is_sent_as_the_host_that_was_judged() {
+    use capsem_config::environment::EnvironmentSpecification;
+    use capsem_core::environment::EnvironmentPolicyInputs;
+    let upstream = upstream().await;
+    let port = upstream.url.parse::<reqwest::Url>().unwrap().port().unwrap();
+    let dotted = format!("http://localhost.:{port}/mcp");
+    let environment: EnvironmentSpecification = toml::from_str(&format!(
+        "name='dotted'\n[mcps.servers.assigned]\nkind='remote'\nurl='{dotted}'\n[access.custom.local]\nname='Allow local fixture'\naction='allow'\nmatch='http.host == \"localhost\"'",
+    ))
+    .unwrap();
+    let corporate = SettingsFile::default();
+    let active = ActivePolicyFile::from_environment(
+        &EnvironmentPolicyInputs::new(&environment, &environment, &corporate),
+        None,
+    )
+    .unwrap();
+    let policy = BrokerPolicy::new("dotted".into(), Arc::new(active.compile_runtime().unwrap()));
+    for (role, method) in [
+        (McpHttpRole::Aggregator, Method::POST),
+        (McpHttpRole::Builtin, Method::GET),
+    ] {
+        let (client, _publisher, authority, task) = capability(policy.clone(), role).await;
+        let response = client.execute(remote_request(method, &dotted)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{role:?}");
+        let sent = upstream.requests.lock().unwrap().pop().unwrap();
+        assert_eq!(sent.1[http::header::HOST], format!("localhost:{port}"), "{role:?}");
+        authority.revoke();
+        task.await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn event_streams_remain_concurrent_and_cancel_on_drop_policy_change_and_retirement() {
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))

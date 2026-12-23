@@ -174,6 +174,10 @@ class AssetGate:
     def preflight(self) -> None:
         """Refuse an impossible build and clear derived output, retaining lane caches."""
         crossexec.require(self._runner, self._config, self.host_arch)
+        self.prepare()
+
+    def prepare(self) -> None:
+        """Clear derived output inside the cache contracts, retaining lane caches."""
         # Enforce the checked-in Docker contract while retaining the warm,
         # protected dual-architecture BuildKit cohort.
         self._cache.enforce("docker", "assets")
