@@ -206,7 +206,7 @@ class InstallProof:
             self._container,
             f"{self._settings.venv_python} -m {release_installed_probe.__name__} "
             f'--package "{package}" --manifest-url "{manifest}" '
-            f"--evidence-dir {self._layout.glowup_evidence}/installed-package",
+            f"--evidence-dir {self._layout.glowup_evidence}",
             user=self._guest.name,
             cwd=self._mount,
             env={

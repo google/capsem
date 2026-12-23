@@ -486,7 +486,7 @@ def prove_installed_package(package: Path, *, manifest_url: str, evidence_dir: P
         field("Version"), str(package), "linux", field("Architecture"), identity["manifest_url"],
     ])
     script = f"""set -euo pipefail
-{exact_installed_probe_shell(evidence_dir)}
+{exact_installed_probe_shell(evidence_dir / "installed-package")}
 wait_for_assets "$EVIDENCE_DIR/assets-after-install.json"
 {probe}
 """
