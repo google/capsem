@@ -1,4 +1,9 @@
-"""Validate the stapled Apple ticket; never turn a failed check into success."""
+"""Staple and validate the Apple ticket; never turn a failed check into success.
+
+Both ask the same CloudKit service for the same ticket, so both can lose the
+connection on the way. That one transport failure is asked again; anything Apple
+answered -- no ticket, a bad signature -- is final.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +17,12 @@ from ...gate.config import load
 from ...gate.releaseschema import AppleTicketValidationConfig
 
 
-def validate(package: Path, settings: AppleTicketValidationConfig) -> int:
+def stapler(action: str, package: Path, settings: AppleTicketValidationConfig) -> int:
+    """`xcrun stapler <action>`, repeated only while Apple cannot be reached."""
     for attempt in range(1, settings.attempts + 1):
         try:
             result = subprocess.run(
-                ["xcrun", "stapler", "validate", str(package)],
+                ["xcrun", "stapler", action, str(package)],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -24,7 +30,7 @@ def validate(package: Path, settings: AppleTicketValidationConfig) -> int:
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            print("Apple ticket validation timed out", file=sys.stderr, flush=True)
+            print(f"Apple ticket {action} timed out", file=sys.stderr, flush=True)
             return 124
         print(result.stdout, end="", flush=True)
         print(result.stderr, end="", file=sys.stderr, flush=True)
@@ -38,20 +44,24 @@ def validate(package: Path, settings: AppleTicketValidationConfig) -> int:
             return result.returncode
         delay = settings.retry_delay_seconds * attempt
         print(
-            f"Apple CloudKit connection lost; retrying required ticket validation "
+            f"Apple CloudKit connection lost; retrying required ticket {action} "
             f"({attempt + 1}/{settings.attempts}) after {delay:g}s",
             file=sys.stderr,
             flush=True,
         )
         time.sleep(delay)
-    raise AssertionError("configuration requires at least one validation attempt")
+    raise AssertionError("configuration requires at least one attempt")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
+    parser.add_argument("--staple", action="store_true", help="attach the ticket first")
     args = parser.parse_args()
-    return validate(args.package, load(Path.cwd()).release.apple_ticket_validation)
+    settings = load(Path.cwd()).release.apple_ticket_validation
+    if args.staple and (status := stapler("staple", args.package, settings)):
+        return status
+    return stapler("validate", args.package, settings)
 
 
 if __name__ == "__main__":
