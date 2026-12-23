@@ -1,19 +1,16 @@
 import {createServer as createHttpServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
-import {HttpError, NetworkError} from '@capsem/sdk';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
-import {failure} from '../src/results.js';
 import {createServer} from '../src/server.js';
-import {authorization, delegated} from './delegated-fixture.js';
+import {authorization, delegated, environmentId, fullScope} from './delegated-fixture.js';
 
 describe('contracts', () => {
   let client: Client;
   let closeAll: () => Promise<void>;
   const requests: {method: string; url: string; body: Buffer; bearer: string | undefined}[] = [];
   const vmId = '00000000-0000-4000-8000-000000000001';
-  const environmentId = '00000000-0000-4000-8000-000000000002';
   const revisionId = '00000000-0000-4000-8000-000000000003';
   const requestId = '00000000-0000-4000-8000-000000000004';
   const bindingId = '00000000-0000-4000-8000-000000000005';
@@ -61,6 +58,12 @@ describe('contracts', () => {
         },
         '/environments/create': receipt,
         [`/environments/${environmentId}/changes`]: receipt,
+        [`/requests/${requestId}/status`]: receipt,
+        [`/requests/${requestId}/resolve`]: receipt,
+        [`/vms/${vmId}/info`]: {
+          id: vmId, pid: 1, status: 'Running', available_actions: [],
+          environment: {desired: {environment_id: environmentId, revision_id: revisionId}, owner_generation: vmId},
+        },
         [credentialRequest]: {kind: 'review', request: receipt},
         [credentialInventory]: {bindings},
         '/skills/list': {catalog, skills: [metadata], next_cursor: 'fixture-cursor'},
@@ -84,7 +87,7 @@ describe('contracts', () => {
     });
     await new Promise<void>(resolve => gateway.listen(0, '127.0.0.1', resolve));
     const port = (gateway.address() as AddressInfo).port;
-    const server = createServer({gatewayUrl: `http://127.0.0.1:${port}`, ...delegated, timeoutMs: 5_000});
+    const server = createServer({gatewayUrl: `http://127.0.0.1:${port}`, ...delegated, timeoutMs: 5_000}, fullScope);
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     client = new Client({name: 'contracts-test', version: '1'});
     await server.connect(serverTransport);
@@ -106,7 +109,7 @@ describe('contracts', () => {
     const inspected = await client.callTool({name: 'capsem_environment_get', arguments: {environment_id: environmentId}});
     expect(inspected.structuredContent).toMatchObject({document: {identity: {id: environmentId}}});
     const created = await client.callTool({
-      name: 'capsem_environment_create', arguments: {...proposal, requesting_sandbox: target},
+      name: 'capsem_environment_create', arguments: {...proposal, vm_id: vmId},
     });
     const updated = await client.callTool({
       name: 'capsem_environment_update',
@@ -117,12 +120,13 @@ describe('contracts', () => {
     expect(requests.map(({method, url, bearer}) => [method, new URL(url, 'http://gateway.test').pathname, bearer])).toEqual([
       ['GET', '/environments/list', authorization()],
       ['GET', `/environments/${environmentId}/info`, authorization()],
+      ['GET', `/vms/${vmId}/info`, authorization()],
       ['POST', '/environments/create', authorization()],
       ['POST', `/environments/${environmentId}/changes`, authorization()],
     ]);
     expect(Object.fromEntries(new URL(requests[0]!.url, 'http://gateway.test').searchParams)).toEqual({search: 'review', limit: '4'});
-    expect(JSON.parse(requests[2]!.body.toString())).toEqual({...proposal, requesting_sandbox: target});
-    expect(JSON.parse(requests[3]!.body.toString())).toEqual({...proposal, base_revision_id: revisionId});
+    expect(JSON.parse(requests[3]!.body.toString())).toEqual({...proposal, requesting_sandbox: target});
+    expect(JSON.parse(requests[4]!.body.toString())).toEqual({...proposal, base_revision_id: revisionId});
   });
 
   it('requires an exact create target and accepts only edit intent for update', async () => {
@@ -138,7 +142,7 @@ describe('contracts', () => {
 
   it('requests credential access for the exact sandbox and returns the review receipt', async () => {
     const result = await client.callTool({
-      name: 'capsem_request_credential', arguments: {session_id: vmId, binding_id: bindingId},
+      name: 'capsem_credential_request', arguments: {vm_id: vmId, binding_id: bindingId},
     });
     expect(result.structuredContent).toEqual({kind: 'review', request: receipt});
     expect(requests).toHaveLength(1);
@@ -147,7 +151,7 @@ describe('contracts', () => {
   });
 
   it('lists only the requested sandbox inventory through delegated access', async () => {
-    const result = await client.callTool({name: 'capsem_list_credentials', arguments: {session_id: vmId}});
+    const result = await client.callTool({name: 'capsem_credential_list', arguments: {vm_id: vmId}});
     expect(result.structuredContent).toEqual({bindings});
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({method: 'GET', url: credentialInventory, bearer: authorization()});
@@ -156,7 +160,7 @@ describe('contracts', () => {
   it('requests a credential by HTTPS origin and placement without requiring a binding ID', async () => {
     const binding = bindings[0]!.binding;
     const result = await client.callTool({
-      name: 'capsem_request_credential', arguments: {session_id: vmId, binding},
+      name: 'capsem_credential_request', arguments: {vm_id: vmId, binding},
     });
     expect(result.structuredContent).toEqual({kind: 'review', request: receipt});
     expect(requests).toHaveLength(1);
@@ -174,31 +178,45 @@ describe('contracts', () => {
     expect(requests).toEqual([]);
   });
 
-  it('uses canonical names and SDK-aligned parameter names', async () => {
-    const tools = (await client.listTools()).tools;
-    const names = new Set(tools.map(tool => tool.name));
-    for (const name of ['capsem_status', 'capsem_pause', 'capsem_host_logs']) {
-      expect(names.has(name), name).toBe(true);
+  it('reads and withdraws only through the caller\'s own request routes', async () => {
+    const read = await client.callTool({name: 'capsem_request_get', arguments: {request_id: requestId}});
+    expect(read.structuredContent).toEqual(receipt);
+    const cancelled = await client.callTool({name: 'capsem_request_cancel', arguments: {
+      request_id: requestId, observed_revision: receipt.observed_revision, reason: 'superseded',
+    }});
+    expect(cancelled.structuredContent).toEqual(receipt);
+    expect(requests.map(({method, url}) => [method, url])).toEqual([
+      ['GET', `/requests/${requestId}/status`], ['POST', `/requests/${requestId}/resolve`],
+    ]);
+    expect(JSON.parse(requests[1]!.body.toString())).toEqual({
+      observed_revision: receipt.observed_revision, reason: 'superseded', decision: 'cancel',
+    });
+  });
+
+  it('describes every tool and argument and refuses unknown arguments', async () => {
+    const {tools} = await client.listTools();
+    for (const tool of tools) {
+      expect(tool.name).toMatch(/^capsem_[a-z]+(_[a-z]+)+$/);
+      expect(tool.description, tool.name).toBeTruthy();
+      expect(tool.inputSchema.additionalProperties, tool.name).toBe(false);
+      for (const [name, schema] of Object.entries(tool.inputSchema.properties ?? {})) {
+        expect((schema as {description?: string}).description, `${tool.name}.${name}`).toBeTruthy();
+        expect(name).not.toMatch(/^(id|session_id)$/);
+      }
+      expect(Object.keys(tool.annotations ?? {}).sort(), tool.name)
+        .toEqual(['destructiveHint', 'idempotentHint', 'openWorldHint', 'readOnlyHint']);
     }
-    for (const name of ['capsem_version', 'capsem_suspend', 'capsem_service_logs', 'capsem_container_wait']) {
-      expect(names.has(name), name).toBe(false);
+    const hints = (name: string) => tools.find(tool => tool.name === name)?.annotations;
+    expect(hints('capsem_vm_list')).toMatchObject({readOnlyHint: true, destructiveHint: false});
+    expect(hints('capsem_vm_delete')).toMatchObject({readOnlyHint: false, destructiveHint: true});
+    expect(hints('capsem_vm_exec')).toMatchObject({destructiveHint: true, openWorldHint: true});
+  });
+
+  it('offers no tool a delegate could never use', async () => {
+    const names = (await client.listTools()).tools.map(tool => tool.name);
+    for (const topic of ['status', 'host', 'panic', 'triage', 'purge', 'fork', 'image', 'network', 'port', 'approve', 'inject', 'promote']) {
+      expect(names.filter(name => name.includes(topic) && name !== 'capsem_container_status'), topic).toEqual([]);
     }
-    const create = tools.find(tool => tool.name === 'capsem_create');
-    expect(Object.keys(create?.inputSchema.properties ?? {}).sort()).toEqual([
-      'command', 'cpus', 'env', 'image', 'memory', 'name', 'network_ids', 'registry',
-    ]);
-    const run = tools.find(tool => tool.name === 'capsem_run');
-    expect(Object.keys(run?.inputSchema.properties ?? {}).sort()).toEqual([
-      'command', 'cpus', 'env', 'memory', 'timeout_secs',
-    ]);
-    const mcpTools = tools.filter(tool => tool.name.startsWith('capsem_mcp_'));
-    expect(mcpTools.map(tool => tool.name).sort()).toEqual([
-      'capsem_mcp_get', 'capsem_mcp_list', 'capsem_mcp_refresh', 'capsem_mcp_search',
-      'capsem_mcp_servers', 'capsem_mcp_tool_call', 'capsem_mcp_tool_list', 'capsem_mcp_tool_search',
-    ]);
-    const exec = tools.find(tool => tool.name === 'capsem_exec');
-    expect(Object.keys(exec?.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(['vm_id', 'command', 'timeout_secs']));
-    expect(tools.every(tool => Boolean(tool.description))).toBe(true);
   });
 
   it('exposes MCP discovery through typed SDK calls', async () => {
@@ -206,10 +224,10 @@ describe('contracts', () => {
       {name: 'capsem_mcp_list', arguments: {limit: 4}},
       {name: 'capsem_mcp_search', arguments: {search: 'code review', after: 'fixture-cursor'}},
       {name: 'capsem_mcp_get', arguments: {mcp_id: 'review', version: '1.0.0', catalog}},
-      {name: 'capsem_mcp_servers', arguments: {vm_id: vmId}},
+      {name: 'capsem_mcp_server_list', arguments: {vm_id: vmId}},
       {name: 'capsem_mcp_tool_list', arguments: {vm_id: vmId, server_id: 'local'}},
       {name: 'capsem_mcp_tool_search', arguments: {vm_id: vmId, server_id: 'local', search: 'word + space'}},
-      {name: 'capsem_mcp_refresh', arguments: {vm_id: vmId, server_id: 'local'}},
+      {name: 'capsem_mcp_server_refresh', arguments: {vm_id: vmId, server_id: 'local'}},
     ];
     for (const call of calls) expect((await client.callTool(call)).isError, call.name).not.toBe(true);
     expect(requests.map(request => {
@@ -262,24 +280,5 @@ describe('contracts', () => {
     expect(requests[0]?.method).toBe('POST');
     expect(requests[0]?.url).toBe(toolCallPath);
     expect(JSON.parse(requests[0]!.body.toString())).toEqual({text: 'hello'});
-  });
-});
-
-describe('structured errors', () => {
-  it.each([
-    [new HttpError(403, 'secret response body'), 'http', 403],
-    [new NetworkError(new Error('token-bearing low-level error')), 'network', undefined],
-    [new TypeError('Invalid memory'), 'invalid_input', undefined],
-    [new DOMException('caller secret', 'AbortError'), 'cancelled', undefined],
-    [new DOMException('deadline detail', 'TimeoutError'), 'timeout', undefined],
-    [new Error('internal secret'), 'internal', undefined],
-  ])('returns machine-readable %s failures without raw causes', (error, kind, status) => {
-    const result = failure(error);
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toEqual({error: {kind, ...(status === undefined ? {} : {status})}});
-    const encoded = JSON.stringify(result);
-    expect(encoded).not.toContain('secret');
-    expect(encoded).not.toContain('response body');
-    expect(encoded).not.toContain('deadline detail');
   });
 });

@@ -8,7 +8,7 @@ pub(crate) async fn handle_run(
     State(state): State<Arc<ServiceState>>,
     Json(payload): Json<RunRequest>,
 ) -> Result<Json<ExecResponse>, AppError> {
-    actor.require_operator()?;
+    let delegate = crate::agent_access::launch::authorize_run(&actor, &state, &payload).await?;
     payload
         .validate_environment()
         .map_err(|error| AppError::new(StatusCode::BAD_REQUEST, error.into()))?;
@@ -19,7 +19,7 @@ pub(crate) async fn handle_run(
     }
     // Once accepted, the same task owns launch, execution and retirement even
     // if the HTTP waiter disappears while a guest is already running.
-    tokio::spawn(run_owned(state, payload, timeout_secs))
+    tokio::spawn(run_owned(state, payload, timeout_secs, delegate))
         .await
         .map_err(|error| {
             AppError::new(
@@ -33,6 +33,7 @@ async fn run_owned(
     state: Arc<ServiceState>,
     payload: RunRequest,
     timeout_secs: u64,
+    delegate: Option<Arc<capsem_core::agent_access::Grant>>,
 ) -> Result<Json<ExecResponse>, AppError> {
     let _launch = state
         .lifecycle
@@ -55,6 +56,7 @@ async fn run_owned(
     let saved = environment.is_some();
     let id = if saved { new_persistent_vm_id() } else { name.clone() };
     let generation = capsem_crypto::uuid_v4();
+    let _ownership = crate::agent_access::launch::reserve(&state, delegate.clone(), &id)?;
     let uds_path = state
         .instance_socket_path(&id)
         .map_err(|error| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
@@ -123,7 +125,12 @@ async fn run_owned(
         }
     }
 
-    let result = execute(&state, &id, &uds_path, payload.command, timeout_secs, saved).await;
+    // Losing delegated authority ends the command; the teardown below still runs.
+    let result = tokio::select! {
+        biased;
+        () = crate::agent_access::launch::ended(delegate.as_deref()) => Err(crate::caller_auth::session::denied()),
+        result = execute(&state, &id, &uds_path, payload.command, timeout_secs, saved) => result,
+    };
 
     // 3. Tear down VM process and build response. shutdown_vm_process
     // blocks until the process is actually gone -- the leak detector needs

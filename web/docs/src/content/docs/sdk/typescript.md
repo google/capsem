@@ -591,6 +591,12 @@ export declare class Transport {
 }
 ```
 
+## validation/AgentAccessListResponse
+
+```ts
+export declare const AgentAccessListResponseSchema: z.ZodType<AgentAccessListResponse>;
+```
+
 ## validation/AgentAccessScope
 
 ```ts
@@ -3217,6 +3223,14 @@ export declare const VmSummarySchema: z.ZodType<VmSummary>;
 
 ```ts
 export declare const WidgetSchema: z.ZodType<Widget>;
+```
+
+## models/AgentAccessListResponse
+
+```ts
+export interface AgentAccessListResponse {
+    "access": Array<AgentAccessSummary>;
+}
 ```
 
 ## models/AgentAccessScope
@@ -8464,6 +8478,14 @@ export declare function getRequestInfo(transport: Transport, parameters: {
 }, options?: CallOptions): Promise<RequestDetailResponse>;
 ```
 
+## operations/getRequestStatus
+
+```ts
+export declare function getRequestStatus(transport: Transport, parameters: {
+    "id": string;
+}, options?: CallOptions): Promise<EnvironmentMutationResponse>;
+```
+
 ## operations/getTriage
 
 ```ts
@@ -8599,6 +8621,12 @@ export declare function heartbeatProxy(transport: Transport, parameters: {
 export declare function injectCredential(transport: Transport, parameters: {
     "body": CredentialInjectRequest;
 }, options?: CallOptions): Promise<CredentialInjectResponse>;
+```
+
+## operations/listAgentAccess
+
+```ts
+export declare function listAgentAccess(transport: Transport, options?: CallOptions): Promise<AgentAccessListResponse>;
 ```
 
 ## operations/listCatalogMcps

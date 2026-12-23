@@ -48,7 +48,7 @@ def wait_exec_ready(session, vm_name, timeout=EXEC_READY_TIMEOUT):
     adequate timeout is sufficient.
     """
     try:
-        res = session.call_tool("capsem_exec", {
+        res = session.call_tool("capsem_vm_exec", {
             "id": vm_name,
             "command": "echo ready",
             "timeout_secs": timeout,
@@ -66,10 +66,10 @@ def wait_file_ready(session, vm_name, timeout=EXEC_READY_TIMEOUT):
     """
     probe_path = "/root/.capsem-ready-probe"
     try:
-        session.call_tool("capsem_write_file", {
+        session.call_tool("capsem_file_write", {
             "id": vm_name, "path": probe_path, "content": "ready",
         })
-        res = session.call_tool("capsem_read_file", {
+        res = session.call_tool("capsem_file_read", {
             "id": vm_name, "path": probe_path,
         })
         data = parse_content(res)

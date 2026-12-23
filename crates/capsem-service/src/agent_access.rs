@@ -9,7 +9,9 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use capsem_api::{AgentAccessScope, AgentAccessSummary, CreateAgentAccessRequest, CreateAgentAccessResponse};
+use capsem_api::{
+    AgentAccessListResponse, AgentAccessScope, AgentAccessSummary, CreateAgentAccessRequest, CreateAgentAccessResponse,
+};
 use capsem_core::{
     agent_access::{Failure, Grant, Reservation},
     managed_sessions::{Capability, LeaseClock},
@@ -61,16 +63,14 @@ fn identity(value: &str) -> Result<uuid::Uuid, AppError> {
     capsem_api::validate_managed_request_id(value).map_err(|_| failure(Failure::Invalid))?;
     uuid::Uuid::parse_str(value).map_err(|_| failure(Failure::Invalid))
 }
-fn summary(grant: &Grant) -> Result<CreateAgentAccessResponse, AppError> {
+fn summary(grant: &Grant) -> Result<AgentAccessSummary, AppError> {
     let expiry = UNIX_EPOCH
         .checked_add(Duration::from_millis(grant.expires_wall_ms()))
         .ok_or_else(|| failure(Failure::Unavailable))?;
-    Ok(CreateAgentAccessResponse {
-        access: AgentAccessSummary {
-            id: grant.id().to_string(),
-            scope: grant.scope().clone(),
-            expires_at: capsem_foundation::time::format_rfc3339_millis(expiry),
-        },
+    Ok(AgentAccessSummary {
+        id: grant.id().to_string(),
+        scope: grant.scope().clone(),
+        expires_at: capsem_foundation::time::format_rfc3339_millis(expiry),
     })
 }
 
@@ -139,7 +139,9 @@ pub(crate) async fn issue(
         )
         .map_err(failure)?;
     match reservation {
-        Reservation::Existing(grant) => Ok(Json(summary(&grant)?)),
+        Reservation::Existing(grant) => Ok(Json(CreateAgentAccessResponse {
+            access: summary(&grant)?,
+        })),
         Reservation::New(admission) => {
             if historically_issued(&state, &request.request_id).await? {
                 return Err(failure(Failure::Closed));
@@ -156,7 +158,9 @@ pub(crate) async fn issue(
             .map_err(unavailable)?;
             audit(&state, actor.evidence().ledger_id(), HostEventKind::GrantMinted, detail).await?;
             let grant = admission.commit(|| LeaseClock::now().ok()).map_err(failure)?;
-            Ok(Json(summary(&grant)?))
+            Ok(Json(CreateAgentAccessResponse {
+                access: summary(&grant)?,
+            }))
         }
     }
 }
@@ -194,6 +198,26 @@ pub(crate) async fn revoke(
     Ok(Json(capsem_api::VmActionResponse { success: true }))
 }
 
+/// A delegate reads its own scope, so it can tell which operations will work.
+pub(crate) async fn list(
+    actor: AuthenticatedActor,
+    State(state): State<Arc<ServiceState>>,
+) -> Result<Json<AgentAccessListResponse>, AppError> {
+    let grants = if let Some(own) = actor.agent_grant() {
+        vec![Arc::clone(own)]
+    } else {
+        actor.require_operator()?;
+        state
+            .caller_authority
+            .agents
+            .live(|| LeaseClock::now().ok())
+            .map_err(failure)?
+    };
+    let access = grants.iter().map(|grant| summary(grant)).collect::<Result<_, _>>()?;
+    Ok(Json(AgentAccessListResponse { access }))
+}
+
+pub(crate) mod launch;
 pub(crate) mod refusals;
 
 #[cfg(test)]

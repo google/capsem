@@ -71,6 +71,16 @@ Use the UI or SDK's VM stop operation when you want a retained VM shut down.
 File transfer requires a running VM's security ledger. Relative paths select
 its workspace; exact guest path handling is specified by the file API.
 
+## Give an agent access
+
+| Command | Effect |
+| --- | --- |
+| `capsem access grant ENVIRONMENT... [--expires-in 8h] [--allow OPERATIONS] [--session VM]` | Let an agent launch the named environments and print its MCP configuration for Claude Code and Codex. The secret is shown only once. Access lasts at most 24 hours. |
+| `capsem access list` | Show live access as JSON, without secrets. |
+| `capsem access revoke ID` | End access now. VMs it launched keep running for you. |
+
+[MCP tools](/usage/mcp-tools/) lists the operations and what each permits.
+
 ## Review environment requests
 
 These commands are available in Capsem 0.8.0 and return JSON.

@@ -62,8 +62,14 @@ json = { count = 4, reason = "mock-readiness" }
 [sources."crates/capsem/src/image_commands.rs"]
 json = { count = 1, reason = "http" }
 
+[sources."crates/capsem/src/access_commands.rs"]
+json = { count = 8, reason = "http" }
+
+[sources."crates/capsem/src/restart_command.rs"]
+json = { count = 5, reason = "http" }
+
 [sources."crates/capsem/src/main.rs"]
-json = { count = 28, reason = "http" }
+json = { count = 23, reason = "http" }
 
 [sources."crates/capsem/src/network_commands.rs"]
 json = { count = 1, reason = "http" }
@@ -642,9 +648,6 @@ json = { count = 10, reason = "http" }
 [sources."crates/capsem-service/src/sandbox_info.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."crates/capsem-service/src/service_peer.rs"]
-json = { count = 2, reason = "http" }
-
 [sources."crates/capsem-service/src/session_cleanup.rs"]
 json = { count = 2, reason = "http" }
 
@@ -923,6 +926,12 @@ json = { count = 1, reason = "config" }
 
 [sources."sdk/rust/src/operations/generated/create_agent_access.rs"]
 json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_agent_access.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_request_status.rs"]
+json = { count = 1, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/revoke_agent_access.rs"]
 json = { count = 1, reason = "http" }

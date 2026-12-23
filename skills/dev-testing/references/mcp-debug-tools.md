@@ -10,40 +10,37 @@ When the capsem MCP server is configured, Claude Code has direct VM control via 
 
 | Tool | What it does |
 |------|-------------|
-| `capsem_create` | Spin up a fresh VM (returns VM id). Named VMs are persistent. |
-| `capsem_run` | One-shot: boot temp VM, exec command, destroy, return output |
-| `capsem_exec` | Run a command inside a running guest |
-| `capsem_stop` | Stop VM (persistent: preserve state; ephemeral: destroy) |
-| `capsem_resume` | Resume a stopped persistent VM |
-| `capsem_read_file` | Read a file from the guest filesystem |
-| `capsem_write_file` | Write a file into the guest |
-| `capsem_list` | Show all VMs (running + stopped persistent) |
-| `capsem_info` | VM details (config, status, persistent, PID) |
-| `capsem_delete` | Destroy VM and wipe all state |
-| `capsem_persist` | Convert running ephemeral VM to persistent |
-| `capsem_purge` | Kill all temp VMs (all=true includes persistent) |
-| `capsem_fork` | Fork a running/stopped VM into a reusable image |
-| `capsem_image_list` | List all user images |
-| `capsem_image_inspect` | Inspect a specific image's metadata |
-| `capsem_image_delete` | Delete a user image |
+| `capsem_access_get` | Read which environments this connection may launch |
+| `capsem_vm_create` | Launch a VM from an allowed environment (returns `vm_id`). Named VMs are kept. |
+| `capsem_vm_run` | One-shot: boot a VM, run a command, delete it, return output |
+| `capsem_vm_exec` | Run a command inside a running guest |
+| `capsem_vm_stop` / `capsem_vm_start` | Stop (a temporary VM is deleted) or start a VM |
+| `capsem_file_read` / `capsem_file_write` | Transfer files |
+| `capsem_vm_list` / `capsem_vm_info` | VMs launched with this access, and their details |
+| `capsem_vm_logs` / `capsem_vm_timeline` | Serial and process logs, correlated events |
+| `capsem_vm_delete` | Destroy a VM and all its state |
+
+The server lists only what its access allows; issue that with
+`capsem access grant ENVIRONMENT`. Purge, fork, images, host logs, panics and
+triage are operator work: use the `capsem` CLI.
 
 ### Debug workflow
 
-**Quick one-shot** (no VM management): `capsem_run` with the command you want to test.
+**Quick one-shot** (no VM management): `capsem_vm_run` with the command you want to test.
 
 **Iterative debugging** (long-lived VM):
-1. **Create**: `capsem_create` -- boots a fresh VM in ~10s
-2. **Test**: `capsem_exec` with the command you want to verify (e.g., `capsem-doctor -k net`, `cat /etc/resolv.conf`, `curl https://example.com`)
-3. **Inspect**: `capsem_read_file` to check config files/logs; typed stats, timeline, security, detection, and enforcement routes for telemetry
+1. **Create**: `capsem_vm_create` -- boots a fresh VM in ~10s
+2. **Test**: `capsem_vm_exec` with the command you want to verify (e.g., `capsem-doctor -k net`, `cat /etc/resolv.conf`, `curl https://example.com`)
+3. **Inspect**: `capsem_file_read` to check config files/logs; typed stats, timeline, security, detection, and enforcement routes for telemetry
 4. **Iterate**: fix code on host, rebuild (`just build`), create a new VM to test again
-5. **Cleanup**: `capsem_delete` when done
+5. **Cleanup**: `capsem_vm_delete` when done
 
 ### When to use MCP tools vs just recipes
 
 | Scenario | Use |
 |----------|-----|
-| Quick check: "does this command work in the guest?" | `capsem_run` |
-| Read a guest file to understand state | `capsem_read_file` |
+| Quick check: "does this command work in the guest?" | `capsem_vm_run` |
+| Read a guest file to understand state | `capsem_file_read` |
 | Verify telemetry was recorded correctly | typed stats/timeline/security routes or Ironbank direct ledger reads |
 | Full regression suite | `just test` |
 | Build + boot + focused developer validation | `just focus-test functional` |

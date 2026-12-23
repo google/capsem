@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
+mod access;
 mod requests;
 
 pub struct GatewayClient {
@@ -16,6 +17,7 @@ pub struct GatewayClient {
 }
 
 struct Connection {
+    url: String,
     transport: Transport,
     local_authorization: Option<reqwest::header::HeaderValue>,
 }
@@ -98,6 +100,7 @@ impl GatewayClient {
                     };
                     let transport = Transport::new(&url, token.trim(), CallOptions::command_timeout(None))?;
                     Ok::<_, anyhow::Error>(Connection {
+                        url,
                         transport,
                         local_authorization,
                     })
@@ -105,6 +108,13 @@ impl GatewayClient {
                 .await
                 .map(|connection| &connection.transport)
         })
+    }
+
+    /// The address this client reached, for configuration handed to others.
+    pub(crate) async fn gateway_url(&self) -> Result<String> {
+        self.transport().await?;
+        let connection = self.connection.get().context("gateway connection is not open")?;
+        Ok(connection.url.clone())
     }
 
     pub async fn request<T: Serialize, R: DeserializeOwned>(

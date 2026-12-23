@@ -12,7 +12,7 @@ and permissions.
 
 | Interface | Transport | Authority |
 | --- | --- | --- |
-| `@capsem/mcp` / `capsem-mcp` | Host stdio MCP → TypeScript SDK → authenticated gateway HTTP. | API operations allowed to its host caller. No direct VM-owner, database, or virtualization access. |
+| `@capsem/mcp` / `capsem-mcp` | Host stdio MCP → TypeScript SDK → authenticated gateway HTTP. | Only the operations and environments of its delegated access. No operator, VM-owner, database, or virtualization access. |
 | Guest `capsem-mcp-server` | Stdio → framed vsock → VM-assigned MCP capability. | VM-scoped tool policy. Receives no gateway bearer credential. |
 | Native aggregator | Granted RPC and brokered HTTP. | Dispatch to configured external HTTP MCP servers and first-party builtins. Confined before readiness. |
 
@@ -79,17 +79,21 @@ npm install --global @capsem/mcp
 | `--timeout-ms N` | SDK HTTP request deadline; default 30000. |
 | stdout / stderr | MCP protocol only / startup diagnostics. |
 
-An operator issues scoped access through `POST /agent-access` and can revoke
-it with `DELETE /agent-access/{id}`. The server constructs the delegated bearer
-from the explicit access ID and managed capability. It does not start Capsem,
-discover a local gateway, read operator token files, or use
-`CAPSEM_GATEWAY_TOKEN`. Credentials are not accepted as command-line values.
-Keep the capability in the host client's secret configuration, never in a VM
-environment or tool argument. Expiry and service restart revoke live access.
+Issue access with `capsem access grant ENVIRONMENT`, which prints this
+configuration for Claude Code and Codex, and end it with
+`capsem access revoke ID`. The API behind it is `POST /agent-access` and
+`DELETE /agent-access/{id}`. The server builds its credential from the access ID
+and capability. It does not start Capsem, discover a gateway, read operator
+token files, or use `CAPSEM_GATEWAY_TOKEN`, and it accepts no credential as a
+command-line value. Keep the capability in the client's private configuration,
+never in a VM environment or tool argument. Expiry, revocation and service
+restart end access.
 
 ## Host tools
 
-VM tools use `vm_id`, the immutable ID returned by create/list.
+VM tools use `vm_id`, the immutable ID returned by `capsem_vm_create` and
+`capsem_vm_list`. The server lists only the tools its access can use; the
+catalogue shows them all. [MCP tools](/usage/mcp-tools/) explains the operations.
 The catalogue below is generated from the host server's `tools/list` response.
 Expand a tool's input schema for required arguments, types, defaults, and limits.
 Output schemas and annotations appear when declared by the server. See
@@ -100,9 +104,41 @@ returned results.
 
 <!-- Generated from @capsem/mcp tools/list. Do not edit this block. -->
 
+### `capsem_access_get`
+
+Read what this connection may do: its operations, the environment IDs it can launch and its expiry.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
 ### `capsem_container_status`
 
-Read the current pull, staging, startup, running, exit, or failure state of a VM container.
+Read whether the VM's container is pulling, starting, running, exited or failed.
 
 <details>
 <summary>Input schema</summary>
@@ -112,1293 +148,14 @@ Read the current pull, staging, startup, running, exit, or failure state of a VM
   "type": "object",
   "properties": {
     "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_create`
-
-Create a detached VM and return its immutable ID.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "name": {
-      "type": "string",
-      "minLength": 1
-    },
-    "cpus": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "memory": {
-      "description": "Guest memory in GiB",
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "env": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "string"
-      }
-    },
-    "network_ids": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      }
-    },
-    "image": {
-      "type": "string",
-      "minLength": 1
-    },
-    "command": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "registry": {
-      "type": "object",
-      "properties": {
-        "username": {
-          "type": "string"
-        },
-        "password": {
-          "type": "string"
-        },
-        "ca_pem": {
-          "type": "string"
-        }
-      }
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_delete`
-
-Delete a VM and destroy its owned state.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_environment_create`
-
-Propose a new environment for the selected running sandbox. Operator approval creates its isolated fork.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "request_id": {
       "type": "string",
       "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-      "description": "Keep this ID when retrying the same request"
-    },
-    "specification": {
-      "type": "object",
-      "properties": {
-        "access": {
-          "type": "object",
-          "properties": {
-            "catalog": {
-              "type": "object",
-              "properties": {
-                "selected": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "expected_catalog": {
-                        "anyOf": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "digest": {
-                                "type": "string"
-                              },
-                              "reference": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "reference"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "version"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "custom": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string",
-                    "enum": [
-                      "allow",
-                      "ask",
-                      "block"
-                    ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "match": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "priority": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "action",
-                  "match",
-                  "name"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "parameters": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "description": {
-          "type": "string"
-        },
-        "detection": {
-          "type": "object",
-          "properties": {
-            "catalog": {
-              "type": "object",
-              "properties": {
-                "selected": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "expected_catalog": {
-                        "anyOf": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "digest": {
-                                "type": "string"
-                              },
-                              "reference": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "reference"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "version"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "custom": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "level": {
-                    "type": "string",
-                    "enum": [
-                      "informational",
-                      "low",
-                      "medium",
-                      "high",
-                      "critical"
-                    ]
-                  },
-                  "match": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "level",
-                  "match",
-                  "name"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "parameters": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "image": {
-          "type": "object",
-          "properties": {
-            "auto_update": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "max_version": {
-                      "type": "string"
-                    },
-                    "repository": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "max_version",
-                    "repository"
-                  ],
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "reference": {
-              "type": "string"
-            },
-            "update_policy": {
-              "type": "string",
-              "enum": [
-                "pinned",
-                "manual",
-                "ask",
-                "auto"
-              ]
-            }
-          },
-          "required": [
-            "reference"
-          ],
-          "additionalProperties": false
-        },
-        "mcps": {
-          "type": "object",
-          "properties": {
-            "catalog": {
-              "type": "object",
-              "properties": {
-                "selected": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "expected_catalog": {
-                        "anyOf": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "digest": {
-                                "type": "string"
-                              },
-                              "reference": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "reference"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "version"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "catalog_configuration": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": {
-                    "type": "object",
-                    "properties": {
-                      "binding_id": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "secrets": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "object",
-                          "properties": {
-                            "binding_id": {
-                              "type": "string"
-                            },
-                            "env_name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "sandbox": {
-                              "anyOf": [
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "generation": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    },
-                                    "session_id": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    }
-                                  },
-                                  "required": [
-                                    "generation",
-                                    "session_id"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "binding_id"
-                          ],
-                          "additionalProperties": false
-                        }
-                      },
-                      "values": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "permissions": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "default": {
-                    "type": "string",
-                    "enum": [
-                      "allow",
-                      "ask",
-                      "block"
-                    ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "tool_pins": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
-                      "type": "string"
-                    }
-                  },
-                  "tools": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "enum": [
-                        "allow",
-                        "ask",
-                        "block"
-                      ]
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "servers": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "binding_id": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "headers": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "remote"
-                      },
-                      "url": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "url"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "args": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "executable": {
-                        "type": "string"
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "sandbox"
-                      },
-                      "secrets": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "object",
-                          "properties": {
-                            "binding_id": {
-                              "type": "string"
-                            },
-                            "env_name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "sandbox": {
-                              "anyOf": [
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "generation": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    },
-                                    "session_id": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    }
-                                  },
-                                  "required": [
-                                    "generation",
-                                    "session_id"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "binding_id"
-                          ],
-                          "additionalProperties": false
-                        }
-                      },
-                      "variables": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      },
-                      "workdir": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "executable",
-                      "kind"
-                    ]
-                  }
-                ]
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "name": {
-          "type": "string"
-        },
-        "packages": {
-          "type": "object",
-          "properties": {
-            "allows_package_manager": {
-              "type": "boolean"
-            },
-            "registries": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "plugins": {
-          "type": "object",
-          "properties": {
-            "credential_broker": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "const": "rewrite"
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {
-                        "capture_enabled": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "dummy_post_allow": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "allow"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "dummy_pre_eicar": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "block"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "log_sanitizer": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "const": "rewrite"
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "pii_filter": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "inbound": {
-                      "type": "object",
-                      "properties": {
-                        "detection_level": {
-                          "type": "string",
-                          "enum": [
-                            "informational",
-                            "low",
-                            "medium",
-                            "high",
-                            "critical"
-                          ]
-                        },
-                        "mode": {
-                          "type": "string",
-                          "enum": [
-                            "disable",
-                            "allow",
-                            "ask",
-                            "block",
-                            "rewrite"
-                          ]
-                        },
-                        "options": {
-                          "type": "object",
-                          "properties": {
-                            "card": {
-                              "type": "boolean"
-                            },
-                            "email": {
-                              "type": "boolean"
-                            },
-                            "phone": {
-                              "type": "boolean"
-                            },
-                            "ssn": {
-                              "type": "boolean"
-                            }
-                          },
-                          "additionalProperties": false
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "outbound": {
-                      "type": "object",
-                      "properties": {
-                        "detection_level": {
-                          "type": "string",
-                          "enum": [
-                            "informational",
-                            "low",
-                            "medium",
-                            "high",
-                            "critical"
-                          ]
-                        },
-                        "mode": {
-                          "type": "string",
-                          "enum": [
-                            "disable",
-                            "allow",
-                            "ask",
-                            "block",
-                            "rewrite"
-                          ]
-                        },
-                        "options": {
-                          "type": "object",
-                          "properties": {
-                            "card": {
-                              "type": "boolean"
-                            },
-                            "email": {
-                              "type": "boolean"
-                            },
-                            "phone": {
-                              "type": "boolean"
-                            },
-                            "ssn": {
-                              "type": "boolean"
-                            }
-                          },
-                          "additionalProperties": false
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "secret_exfiltration": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "allow",
-                        "ask",
-                        "block",
-                        "rewrite"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "utf8_guard": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "allow",
-                        "ask",
-                        "block"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {
-                        "inbound": {
-                          "type": "boolean"
-                        },
-                        "outbound": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            }
-          },
-          "additionalProperties": false
-        },
-        "repositories": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "destination": {
-                "type": "string"
-              },
-              "ref": {
-                "type": "string"
-              },
-              "url": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "destination",
-              "ref",
-              "url"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "secrets": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "binding_id": {
-                "type": "string"
-              },
-              "env_name": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox": {
-                "anyOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "generation": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "session_id": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
-                    },
-                    "required": [
-                      "generation",
-                      "session_id"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              }
-            },
-            "required": [
-              "binding_id"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "skills": {
-          "type": "object",
-          "properties": {
-            "selected": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "expected_catalog": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "digest": {
-                            "type": "string"
-                          },
-                          "reference": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "digest",
-                          "reference"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "version": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "version"
-                ],
-                "additionalProperties": false
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "startup": {
-          "anyOf": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "script": {
-                  "type": "string"
-                },
-                "timeout_seconds": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "script",
-                "timeout_seconds"
-              ],
-              "additionalProperties": false
-            }
-          ]
-        },
-        "variables": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "reason": {
-      "type": "string",
-      "minLength": 1
-    },
-    "requesting_sandbox": {
-      "type": "object",
-      "properties": {
-        "session_id": {
-          "type": "string",
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-        },
-        "generation": {
-          "type": "string",
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-        }
-      },
-      "required": [
-        "session_id",
-        "generation"
-      ],
-      "additionalProperties": false
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     }
   },
   "required": [
-    "request_id",
-    "specification",
-    "reason",
-    "requesting_sandbox"
+    "vm_id"
   ],
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false
@@ -1407,9 +164,23 @@ Propose a new environment for the selected running sandbox. Operator approval cr
 
 </details>
 
-### `capsem_environment_get`
+<details>
+<summary>Tool annotations</summary>
 
-Read a saved environment and its current revision.
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_credential_list`
+
+List the credential bindings already approved for a running VM. Secret values are never returned.
 
 <details>
 <summary>Input schema</summary>
@@ -1418,14 +189,15 @@ Read a saved environment and its current revision.
 {
   "type": "object",
   "properties": {
-    "environment_id": {
+    "vm_id": {
       "type": "string",
       "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     }
   },
   "required": [
-    "environment_id"
+    "vm_id"
   ],
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false
@@ -1434,1594 +206,23 @@ Read a saved environment and its current revision.
 
 </details>
 
-### `capsem_environment_list`
-
-List saved environments visible to this caller. Follow next_cursor to continue a search.
-
 <details>
-<summary>Input schema</summary>
+<summary>Tool annotations</summary>
 
 ```json
 {
-  "type": "object",
-  "properties": {
-    "search": {
-      "type": "string",
-      "minLength": 1
-    },
-    "after": {
-      "type": "string",
-      "minLength": 1
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 64
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "additionalProperties": false
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
 </details>
 
-### `capsem_environment_update`
+### `capsem_credential_request`
 
-Propose changes to the exact saved revision of the requesting sandbox for operator review.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "request_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-      "description": "Keep this ID when retrying the same request"
-    },
-    "specification": {
-      "type": "object",
-      "properties": {
-        "access": {
-          "type": "object",
-          "properties": {
-            "catalog": {
-              "type": "object",
-              "properties": {
-                "selected": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "expected_catalog": {
-                        "anyOf": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "digest": {
-                                "type": "string"
-                              },
-                              "reference": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "reference"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "version"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "custom": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string",
-                    "enum": [
-                      "allow",
-                      "ask",
-                      "block"
-                    ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "match": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "priority": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "action",
-                  "match",
-                  "name"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "parameters": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "description": {
-          "type": "string"
-        },
-        "detection": {
-          "type": "object",
-          "properties": {
-            "catalog": {
-              "type": "object",
-              "properties": {
-                "selected": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "expected_catalog": {
-                        "anyOf": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "digest": {
-                                "type": "string"
-                              },
-                              "reference": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "reference"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "version"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "custom": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "level": {
-                    "type": "string",
-                    "enum": [
-                      "informational",
-                      "low",
-                      "medium",
-                      "high",
-                      "critical"
-                    ]
-                  },
-                  "match": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "level",
-                  "match",
-                  "name"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "parameters": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "image": {
-          "type": "object",
-          "properties": {
-            "auto_update": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "max_version": {
-                      "type": "string"
-                    },
-                    "repository": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "max_version",
-                    "repository"
-                  ],
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "reference": {
-              "type": "string"
-            },
-            "update_policy": {
-              "type": "string",
-              "enum": [
-                "pinned",
-                "manual",
-                "ask",
-                "auto"
-              ]
-            }
-          },
-          "required": [
-            "reference"
-          ],
-          "additionalProperties": false
-        },
-        "mcps": {
-          "type": "object",
-          "properties": {
-            "catalog": {
-              "type": "object",
-              "properties": {
-                "selected": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "expected_catalog": {
-                        "anyOf": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "digest": {
-                                "type": "string"
-                              },
-                              "reference": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "reference"
-                            ],
-                            "additionalProperties": false
-                          }
-                        ]
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "version"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "catalog_configuration": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": {
-                    "type": "object",
-                    "properties": {
-                      "binding_id": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "secrets": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "object",
-                          "properties": {
-                            "binding_id": {
-                              "type": "string"
-                            },
-                            "env_name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "sandbox": {
-                              "anyOf": [
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "generation": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    },
-                                    "session_id": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    }
-                                  },
-                                  "required": [
-                                    "generation",
-                                    "session_id"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "binding_id"
-                          ],
-                          "additionalProperties": false
-                        }
-                      },
-                      "values": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "permissions": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "default": {
-                    "type": "string",
-                    "enum": [
-                      "allow",
-                      "ask",
-                      "block"
-                    ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "tool_pins": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
-                      "type": "string"
-                    }
-                  },
-                  "tools": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "enum": [
-                        "allow",
-                        "ask",
-                        "block"
-                      ]
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "servers": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "binding_id": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "headers": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "remote"
-                      },
-                      "url": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "url"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "args": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "executable": {
-                        "type": "string"
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "sandbox"
-                      },
-                      "secrets": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "object",
-                          "properties": {
-                            "binding_id": {
-                              "type": "string"
-                            },
-                            "env_name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "sandbox": {
-                              "anyOf": [
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "generation": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    },
-                                    "session_id": {
-                                      "type": "string",
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                                    }
-                                  },
-                                  "required": [
-                                    "generation",
-                                    "session_id"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "binding_id"
-                          ],
-                          "additionalProperties": false
-                        }
-                      },
-                      "variables": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      },
-                      "workdir": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "executable",
-                      "kind"
-                    ]
-                  }
-                ]
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "name": {
-          "type": "string"
-        },
-        "packages": {
-          "type": "object",
-          "properties": {
-            "allows_package_manager": {
-              "type": "boolean"
-            },
-            "registries": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "plugins": {
-          "type": "object",
-          "properties": {
-            "credential_broker": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "const": "rewrite"
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {
-                        "capture_enabled": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "dummy_post_allow": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "allow"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "dummy_pre_eicar": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "block"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "log_sanitizer": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "const": "rewrite"
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "pii_filter": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "inbound": {
-                      "type": "object",
-                      "properties": {
-                        "detection_level": {
-                          "type": "string",
-                          "enum": [
-                            "informational",
-                            "low",
-                            "medium",
-                            "high",
-                            "critical"
-                          ]
-                        },
-                        "mode": {
-                          "type": "string",
-                          "enum": [
-                            "disable",
-                            "allow",
-                            "ask",
-                            "block",
-                            "rewrite"
-                          ]
-                        },
-                        "options": {
-                          "type": "object",
-                          "properties": {
-                            "card": {
-                              "type": "boolean"
-                            },
-                            "email": {
-                              "type": "boolean"
-                            },
-                            "phone": {
-                              "type": "boolean"
-                            },
-                            "ssn": {
-                              "type": "boolean"
-                            }
-                          },
-                          "additionalProperties": false
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "outbound": {
-                      "type": "object",
-                      "properties": {
-                        "detection_level": {
-                          "type": "string",
-                          "enum": [
-                            "informational",
-                            "low",
-                            "medium",
-                            "high",
-                            "critical"
-                          ]
-                        },
-                        "mode": {
-                          "type": "string",
-                          "enum": [
-                            "disable",
-                            "allow",
-                            "ask",
-                            "block",
-                            "rewrite"
-                          ]
-                        },
-                        "options": {
-                          "type": "object",
-                          "properties": {
-                            "card": {
-                              "type": "boolean"
-                            },
-                            "email": {
-                              "type": "boolean"
-                            },
-                            "phone": {
-                              "type": "boolean"
-                            },
-                            "ssn": {
-                              "type": "boolean"
-                            }
-                          },
-                          "additionalProperties": false
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "secret_exfiltration": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "allow",
-                        "ask",
-                        "block",
-                        "rewrite"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "utf8_guard": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "detection_level": {
-                      "type": "string",
-                      "enum": [
-                        "informational",
-                        "low",
-                        "medium",
-                        "high",
-                        "critical"
-                      ]
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "disable",
-                        "allow",
-                        "ask",
-                        "block"
-                      ]
-                    },
-                    "options": {
-                      "type": "object",
-                      "properties": {
-                        "inbound": {
-                          "type": "boolean"
-                        },
-                        "outbound": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            }
-          },
-          "additionalProperties": false
-        },
-        "repositories": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "destination": {
-                "type": "string"
-              },
-              "ref": {
-                "type": "string"
-              },
-              "url": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "destination",
-              "ref",
-              "url"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "secrets": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "binding_id": {
-                "type": "string"
-              },
-              "env_name": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox": {
-                "anyOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "generation": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "session_id": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
-                    },
-                    "required": [
-                      "generation",
-                      "session_id"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              }
-            },
-            "required": [
-              "binding_id"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "skills": {
-          "type": "object",
-          "properties": {
-            "selected": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "expected_catalog": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "digest": {
-                            "type": "string"
-                          },
-                          "reference": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "digest",
-                          "reference"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "version": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "version"
-                ],
-                "additionalProperties": false
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "startup": {
-          "anyOf": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "script": {
-                  "type": "string"
-                },
-                "timeout_seconds": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "script",
-                "timeout_seconds"
-              ],
-              "additionalProperties": false
-            }
-          ]
-        },
-        "variables": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "reason": {
-      "type": "string",
-      "minLength": 1
-    },
-    "environment_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    },
-    "base_revision_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    }
-  },
-  "required": [
-    "request_id",
-    "specification",
-    "reason",
-    "environment_id",
-    "base_revision_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "additionalProperties": false
-}
-```
-
-</details>
-
-### `capsem_exec`
-
-Run a shell command in an existing VM and return stdout, stderr, and exit code.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "command": {
-      "type": "string",
-      "minLength": 1
-    },
-    "timeout_secs": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    }
-  },
-  "required": [
-    "vm_id",
-    "command"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_fork`
-
-Fork a VM into a new stopped VM.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "name": {
-      "type": "string",
-      "minLength": 1
-    },
-    "description": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "vm_id",
-    "name"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_history`
-
-Read paginated command and audit history for a VM.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "limit": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "offset": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
-    },
-    "search": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_host_logs`
-
-Read an allowlisted host log through the authenticated gateway.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "source": {
-      "default": "service",
-      "type": "string",
-      "enum": [
-        "service",
-        "mcp",
-        "gateway",
-        "tray",
-        "app"
-      ]
-    },
-    "grep": {
-      "type": "string"
-    },
-    "tail": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "max_bytes": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_image_list`
-
-Read the service-admitted image catalog, compatible immutable pins and reported cache state. Unknown cache state does not prove readiness.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "refresh": {
-      "type": "boolean"
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "additionalProperties": false
-}
-```
-
-</details>
-
-### `capsem_image_pull`
-
-Prefetch an image through service admission and return its resolved pin. Does not create a VM; private access remains service-owned.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "image": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "image"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "additionalProperties": false
-}
-```
-
-</details>
-
-### `capsem_info`
-
-Read lifecycle, resource, storage, network, and telemetry details for a VM.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_list`
-
-List VMs with identity, lifecycle, resources, and telemetry.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-</details>
-
-### `capsem_list_credentials`
-
-List credential binding IDs, HTTPS origins, and placements already authorized for this running sandbox.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "session_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    }
-  },
-  "required": [
-    "session_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "additionalProperties": false
-}
-```
-
-</details>
-
-### `capsem_list_files`
-
-List files in a VM using the gateway file API. Paths are the guest's: /root/x in a VM, /workspace/x in its container, or x relative to the workspace; other absolute paths are refused. An empty path lists the workspace root.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "path": {
-      "default": "",
-      "type": "string"
-    },
-    "depth": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_mcp_get`
-
-Read one version of a published MCP template using the catalog snapshot from list or search.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "mcp_id": {
-      "type": "string",
-      "minLength": 1
-    },
-    "version": {
-      "type": "string",
-      "minLength": 1
-    },
-    "catalog": {
-      "type": "object",
-      "properties": {
-        "reference": {
-          "type": "string"
-        },
-        "digest": {
-          "type": "string"
-        },
-        "snapshot": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "reference",
-        "digest",
-        "snapshot"
-      ],
-      "additionalProperties": false
-    }
-  },
-  "required": [
-    "mcp_id",
-    "version",
-    "catalog"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_mcp_list`
-
-List published MCP templates and the current catalog snapshot.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "after": {
-      "type": "string"
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 64
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_mcp_refresh`
-
-Refresh discovery for one MCP server in the selected running sandbox.
+Ask the operator to let a running VM use a credential. Repeat the same call to check the review; approval returns an opaque reference, never the secret.
 
 <details>
 <summary>Input schema</summary>
@@ -3033,726 +234,17 @@ Refresh discovery for one MCP server in the selected running sandbox.
     "vm_id": {
       "type": "string",
       "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    },
-    "server_id": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "vm_id",
-    "server_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_mcp_search`
-
-Search published MCP templates by entry metadata.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "after": {
-      "type": "string"
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 64
-    },
-    "search": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "search"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_mcp_servers`
-
-List MCP servers and discovery status in the selected running sandbox.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_mcp_tool_call`
-
-Call a configured MCP tool through the selected running sandbox and its MCP policy.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    },
-    "server_id": {
-      "type": "string",
-      "minLength": 1
-    },
-    "tool_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Original tool name from the sandbox MCP inventory"
-    },
-    "arguments": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/__schema0"
-      }
-    }
-  },
-  "required": [
-    "vm_id",
-    "server_id",
-    "tool_id",
-    "arguments"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "definitions": {
-    "__schema0": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "number"
-        },
-        {
-          "type": "boolean"
-        },
-        {
-          "type": "null"
-        },
-        {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/__schema0"
-          }
-        },
-        {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "$ref": "#/definitions/__schema0"
-          }
-        }
-      ]
-    }
-  }
-}
-```
-
-</details>
-
-### `capsem_mcp_tool_list`
-
-List live tool definitions from one MCP server in the selected running sandbox.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    },
-    "server_id": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "vm_id",
-    "server_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_mcp_tool_search`
-
-Search live tool names and descriptions on one MCP server in the selected running sandbox.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-    },
-    "server_id": {
-      "type": "string",
-      "minLength": 1
-    },
-    "search": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "vm_id",
-    "server_id",
-    "search"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_network_attach`
-
-Attach a VM to a private network and return actual membership state.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "network_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable network ID"
-    },
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID"
-    }
-  },
-  "required": [
-    "network_id",
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_network_create`
-
-Create a private VM network and return its immutable ID and assigned subnet.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "name": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "name"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_network_delete`
-
-Retire a private network by immutable ID.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "network_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable network ID"
-    }
-  },
-  "required": [
-    "network_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_network_detach`
-
-Detach a VM from a private network and return actual membership state.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "network_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable network ID"
-    },
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID"
-    }
-  },
-  "required": [
-    "network_id",
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_network_inspect`
-
-Inspect a private network by immutable ID.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "network_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable network ID"
-    }
-  },
-  "required": [
-    "network_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_network_list`
-
-List private VM networks and their current members.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {}
-}
-```
-
-</details>
-
-### `capsem_network_logs`
-
-Read a cursor-based private-network audit stream with optional correlation filters.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "network_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable network ID"
-    },
-    "cursor": {
-      "type": "string"
-    },
-    "limit": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID"
-    },
-    "connection_id": {
-      "type": "string",
-      "minLength": 1
-    },
-    "event_type": {
-      "type": "string",
-      "minLength": 1
-    },
-    "decision": {
-      "type": "string",
-      "enum": [
-        "allowed",
-        "denied",
-        "error",
-        "redirected"
-      ]
-    },
-    "since_unix_ms": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
-    },
-    "until_unix_ms": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
-    }
-  },
-  "required": [
-    "network_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_panics`
-
-Read structured host panics, newest first.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "since": {
-      "type": "string"
-    },
-    "limit": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_pause`
-
-Pause a running VM.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_persist`
-
-Persist an ephemeral VM under a stable name.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "name": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "vm_id",
-    "name"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_port_close`
-
-Close a live workload port.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "port_id": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "required": [
-    "vm_id",
-    "port_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_port_list`
-
-List the live ports owned by a workload.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_port_open`
-
-Open a workload port; the SDK selects its VM or container namespace.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "guest_port": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 65535
-    },
-    "host_port": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 65535
-    },
-    "authenticate": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "vm_id",
-    "guest_port"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_purge`
-
-Purge VMs that the service reports as purgeable.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "all": {
-      "type": "boolean"
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_read_file`
-
-Read a bounded window of a VM file as UTF-8 text or base64 through the gateway file API. Paths are the guest's: /root/x in a VM, /workspace/x in its container, or x relative to the workspace; other absolute paths are refused.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "path": {
-      "type": "string",
-      "minLength": 1
-    },
-    "encoding": {
-      "default": "utf8",
-      "type": "string",
-      "enum": [
-        "utf8",
-        "base64"
-      ]
-    },
-    "offset": {
-      "default": 0,
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
-    },
-    "max_bytes": {
-      "default": 262144,
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 262144
-    }
-  },
-  "required": [
-    "vm_id",
-    "path"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_request_credential`
-
-Request a credential using a registered binding ID or an exact HTTPS origin and request placement. Repeat the request to check the same sandbox review or retrieve the approved reference.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "session_id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     },
     "binding_id": {
+      "description": "Registered binding ID; give this or binding",
       "type": "string",
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     },
     "binding": {
+      "description": "Exact HTTPS origin and request placement; give this or binding_id",
       "type": "object",
       "properties": {
         "origin": {
@@ -3803,7 +295,7 @@ Request a credential using a registered binding ID or an exact HTTPS origin and 
     }
   },
   "required": [
-    "session_id"
+    "vm_id"
   ],
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false
@@ -3812,9 +304,2489 @@ Request a credential using a registered binding ID or an exact HTTPS origin and 
 
 </details>
 
-### `capsem_resume`
+<details>
+<summary>Tool annotations</summary>
 
-Resume a stopped or paused VM.
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_environment_create`
+
+Propose a new environment based on the one your running VM uses. Operator approval creates it.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+      "description": "New UUIDv4 for this proposal; repeat it only when retrying the same one"
+    },
+    "specification": {
+      "type": "object",
+      "properties": {
+        "access": {
+          "type": "object",
+          "properties": {
+            "catalog": {
+              "type": "object",
+              "properties": {
+                "selected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "expected_catalog": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "digest": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "reference"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "custom": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "block"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "match": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "priority": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "match",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "parameters": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": {
+          "type": "string"
+        },
+        "detection": {
+          "type": "object",
+          "properties": {
+            "catalog": {
+              "type": "object",
+              "properties": {
+                "selected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "expected_catalog": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "digest": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "reference"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "custom": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "informational",
+                      "low",
+                      "medium",
+                      "high",
+                      "critical"
+                    ]
+                  },
+                  "match": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "level",
+                  "match",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "parameters": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "auto_update": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max_version": {
+                      "type": "string"
+                    },
+                    "repository": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "max_version",
+                    "repository"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "reference": {
+              "type": "string"
+            },
+            "update_policy": {
+              "type": "string",
+              "enum": [
+                "pinned",
+                "manual",
+                "ask",
+                "auto"
+              ]
+            }
+          },
+          "required": [
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "mcps": {
+          "type": "object",
+          "properties": {
+            "catalog": {
+              "type": "object",
+              "properties": {
+                "selected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "expected_catalog": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "digest": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "reference"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "catalog_configuration": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "binding_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "secrets": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "binding_id": {
+                              "type": "string"
+                            },
+                            "env_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sandbox": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "generation": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "session_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "generation",
+                                    "session_id"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "binding_id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "values": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "permissions": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "default": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "block"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "tool_pins": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "tools": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "ask",
+                        "block"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "servers": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "binding_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "headers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "remote"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "url"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "args": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "executable": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "sandbox"
+                      },
+                      "secrets": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "binding_id": {
+                              "type": "string"
+                            },
+                            "env_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sandbox": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "generation": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "session_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "generation",
+                                    "session_id"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "binding_id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "variables": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "workdir": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "executable",
+                      "kind"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "name": {
+          "type": "string"
+        },
+        "packages": {
+          "type": "object",
+          "properties": {
+            "allows_package_manager": {
+              "type": "boolean"
+            },
+            "registries": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "plugins": {
+          "type": "object",
+          "properties": {
+            "credential_broker": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "rewrite"
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "capture_enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "dummy_post_allow": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "allow"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "dummy_pre_eicar": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "block"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "log_sanitizer": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "rewrite"
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "pii_filter": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inbound": {
+                      "type": "object",
+                      "properties": {
+                        "detection_level": {
+                          "type": "string",
+                          "enum": [
+                            "informational",
+                            "low",
+                            "medium",
+                            "high",
+                            "critical"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "disable",
+                            "allow",
+                            "ask",
+                            "block",
+                            "rewrite"
+                          ]
+                        },
+                        "options": {
+                          "type": "object",
+                          "properties": {
+                            "card": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "ssn": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "outbound": {
+                      "type": "object",
+                      "properties": {
+                        "detection_level": {
+                          "type": "string",
+                          "enum": [
+                            "informational",
+                            "low",
+                            "medium",
+                            "high",
+                            "critical"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "disable",
+                            "allow",
+                            "ask",
+                            "block",
+                            "rewrite"
+                          ]
+                        },
+                        "options": {
+                          "type": "object",
+                          "properties": {
+                            "card": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "ssn": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "secret_exfiltration": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "allow",
+                        "ask",
+                        "block",
+                        "rewrite"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "utf8_guard": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "allow",
+                        "ask",
+                        "block"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "inbound": {
+                          "type": "boolean"
+                        },
+                        "outbound": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "destination": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "ref",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "secrets": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "binding_id": {
+                "type": "string"
+              },
+              "env_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sandbox": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "generation": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "session_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "generation",
+                      "session_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "binding_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skills": {
+          "type": "object",
+          "properties": {
+            "selected": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "expected_catalog": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "digest": {
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "digest",
+                          "reference"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "startup": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "script": {
+                  "type": "string"
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "script",
+                "timeout_seconds"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "variables": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Complete proposed environment, not a patch"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the change is needed; the operator reads this"
+    },
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    }
+  },
+  "required": [
+    "request_id",
+    "specification",
+    "reason",
+    "vm_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_environment_get`
+
+Read a saved environment and its current revision.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "environment_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "Environment ID; capsem_access_get lists the allowed ones"
+    }
+  },
+  "required": [
+    "environment_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_environment_list`
+
+List the saved environments this access can read. Follow next_cursor for more.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "search": {
+      "description": "Text to find in environment names",
+      "type": "string",
+      "minLength": 1
+    },
+    "after": {
+      "description": "next_cursor from the previous page",
+      "type": "string",
+      "minLength": 1
+    },
+    "limit": {
+      "description": "Most environments to return",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_environment_update`
+
+Propose a change to the environment of your running VM, for operator review. Exactly one VM you reach must be running that environment.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+      "description": "New UUIDv4 for this proposal; repeat it only when retrying the same one"
+    },
+    "specification": {
+      "type": "object",
+      "properties": {
+        "access": {
+          "type": "object",
+          "properties": {
+            "catalog": {
+              "type": "object",
+              "properties": {
+                "selected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "expected_catalog": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "digest": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "reference"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "custom": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "block"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "match": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "priority": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "match",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "parameters": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": {
+          "type": "string"
+        },
+        "detection": {
+          "type": "object",
+          "properties": {
+            "catalog": {
+              "type": "object",
+              "properties": {
+                "selected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "expected_catalog": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "digest": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "reference"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "custom": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "informational",
+                      "low",
+                      "medium",
+                      "high",
+                      "critical"
+                    ]
+                  },
+                  "match": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "level",
+                  "match",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "parameters": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "auto_update": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max_version": {
+                      "type": "string"
+                    },
+                    "repository": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "max_version",
+                    "repository"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "reference": {
+              "type": "string"
+            },
+            "update_policy": {
+              "type": "string",
+              "enum": [
+                "pinned",
+                "manual",
+                "ask",
+                "auto"
+              ]
+            }
+          },
+          "required": [
+            "reference"
+          ],
+          "additionalProperties": false
+        },
+        "mcps": {
+          "type": "object",
+          "properties": {
+            "catalog": {
+              "type": "object",
+              "properties": {
+                "selected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "expected_catalog": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "digest": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "reference"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "catalog_configuration": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "binding_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "secrets": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "binding_id": {
+                              "type": "string"
+                            },
+                            "env_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sandbox": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "generation": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "session_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "generation",
+                                    "session_id"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "binding_id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "values": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "permissions": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "default": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "block"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "tool_pins": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "tools": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "ask",
+                        "block"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "servers": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "binding_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "headers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "remote"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "url"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "args": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "executable": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "sandbox"
+                      },
+                      "secrets": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "binding_id": {
+                              "type": "string"
+                            },
+                            "env_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sandbox": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "generation": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "session_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "generation",
+                                    "session_id"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "binding_id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "variables": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "workdir": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "executable",
+                      "kind"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "name": {
+          "type": "string"
+        },
+        "packages": {
+          "type": "object",
+          "properties": {
+            "allows_package_manager": {
+              "type": "boolean"
+            },
+            "registries": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "plugins": {
+          "type": "object",
+          "properties": {
+            "credential_broker": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "rewrite"
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "capture_enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "dummy_post_allow": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "allow"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "dummy_pre_eicar": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "block"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "log_sanitizer": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "rewrite"
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "pii_filter": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inbound": {
+                      "type": "object",
+                      "properties": {
+                        "detection_level": {
+                          "type": "string",
+                          "enum": [
+                            "informational",
+                            "low",
+                            "medium",
+                            "high",
+                            "critical"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "disable",
+                            "allow",
+                            "ask",
+                            "block",
+                            "rewrite"
+                          ]
+                        },
+                        "options": {
+                          "type": "object",
+                          "properties": {
+                            "card": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "ssn": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "outbound": {
+                      "type": "object",
+                      "properties": {
+                        "detection_level": {
+                          "type": "string",
+                          "enum": [
+                            "informational",
+                            "low",
+                            "medium",
+                            "high",
+                            "critical"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "disable",
+                            "allow",
+                            "ask",
+                            "block",
+                            "rewrite"
+                          ]
+                        },
+                        "options": {
+                          "type": "object",
+                          "properties": {
+                            "card": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "ssn": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "secret_exfiltration": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "allow",
+                        "ask",
+                        "block",
+                        "rewrite"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "utf8_guard": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "detection_level": {
+                      "type": "string",
+                      "enum": [
+                        "informational",
+                        "low",
+                        "medium",
+                        "high",
+                        "critical"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "disable",
+                        "allow",
+                        "ask",
+                        "block"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "inbound": {
+                          "type": "boolean"
+                        },
+                        "outbound": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "destination": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "ref",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "secrets": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "binding_id": {
+                "type": "string"
+              },
+              "env_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sandbox": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "generation": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "session_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "generation",
+                      "session_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "binding_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skills": {
+          "type": "object",
+          "properties": {
+            "selected": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "expected_catalog": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "digest": {
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "digest",
+                          "reference"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "startup": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "script": {
+                  "type": "string"
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "script",
+                "timeout_seconds"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "variables": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Complete proposed environment, not a patch"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the change is needed; the operator reads this"
+    },
+    "environment_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "Environment ID; capsem_access_get lists the allowed ones"
+    },
+    "base_revision_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "Revision the change was written against, from capsem_environment_get"
+    }
+  },
+  "required": [
+    "request_id",
+    "specification",
+    "reason",
+    "environment_id",
+    "base_revision_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_file_list`
+
+List files in a VM. Paths are the guest's: /root/x in a VM, /workspace/x in its container, or x relative to the workspace; other absolute paths are refused.
 
 <details>
 <summary>Input schema</summary>
@@ -3825,14 +2797,723 @@ Resume a stopped or paused VM.
   "properties": {
     "vm_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "path": {
+      "default": "",
+      "description": "Directory to list; empty means the workspace root",
+      "type": "string"
+    },
+    "depth": {
+      "description": "Directory levels to descend",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
     }
   },
   "required": [
     "vm_id"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_file_read`
+
+Read part of a VM file as UTF-8 text or base64. Paths are the guest's: /root/x in a VM, /workspace/x in its container, or x relative to the workspace; other absolute paths are refused.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "File path as the guest sees it, or relative to the workspace"
+    },
+    "encoding": {
+      "default": "utf8",
+      "description": "How `content` is encoded",
+      "type": "string",
+      "enum": [
+        "utf8",
+        "base64"
+      ]
+    },
+    "offset": {
+      "default": 0,
+      "description": "First byte to return",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "max_bytes": {
+      "default": 262144,
+      "description": "Most bytes to return",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 262144
+    }
+  },
+  "required": [
+    "vm_id",
+    "path"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_file_write`
+
+Write a VM file from UTF-8 text or base64, replacing any existing one. Paths are the guest's: /root/x in a VM, /workspace/x in its container, or x relative to the workspace; other absolute paths are refused. Returns the path the guest sees it at.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "File path as the guest sees it, or relative to the workspace"
+    },
+    "encoding": {
+      "default": "utf8",
+      "description": "How `content` is encoded",
+      "type": "string",
+      "enum": [
+        "utf8",
+        "base64"
+      ]
+    },
+    "content": {
+      "type": "string",
+      "description": "Complete new file content"
+    }
+  },
+  "required": [
+    "vm_id",
+    "path",
+    "content"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": true,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_mcp_get`
+
+Read one version of a published MCP server template.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mcp_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Template ID from the list or search result"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Version from the list or search result"
+    },
+    "catalog": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "digest",
+        "snapshot"
+      ],
+      "additionalProperties": false,
+      "description": "The catalog object from the same list or search result"
+    }
+  },
+  "required": [
+    "mcp_id",
+    "version",
+    "catalog"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_mcp_list`
+
+List published MCP server templates.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "after": {
+      "description": "next_cursor from the previous page",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Most entries to return",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_mcp_search`
+
+Search published MCP server templates.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "after": {
+      "description": "next_cursor from the previous page",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Most entries to return",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    },
+    "search": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Text to find in names and metadata"
+    }
+  },
+  "required": [
+    "search"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_mcp_server_list`
+
+List the MCP servers of a running VM and whether each is connected.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    }
+  },
+  "required": [
+    "vm_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_mcp_server_refresh`
+
+Rediscover the tools of one MCP server in a running VM.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "server_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Server name from capsem_mcp_server_list"
+    }
+  },
+  "required": [
+    "vm_id",
+    "server_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_mcp_tool_call`
+
+Call an MCP tool through a running VM, under that VM's MCP policy.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "server_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Server name from capsem_mcp_server_list"
+    },
+    "tool_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Original tool name from capsem_mcp_tool_list"
+    },
+    "arguments": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/__schema0"
+      },
+      "description": "Arguments the tool expects"
+    }
+  },
+  "required": [
+    "vm_id",
+    "server_id",
+    "tool_id",
+    "arguments"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/__schema0"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/__schema0"
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": true,
+  "idempotentHint": false,
+  "openWorldHint": true
+}
+```
+
+</details>
+
+### `capsem_mcp_tool_list`
+
+List the tools of one MCP server in a running VM.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "server_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Server name from capsem_mcp_server_list"
+    }
+  },
+  "required": [
+    "vm_id",
+    "server_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_mcp_tool_search`
+
+Search tool names and descriptions on one MCP server in a running VM.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "server_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Server name from capsem_mcp_server_list"
+    },
+    "search": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Text to find in tool names and descriptions"
+    }
+  },
+  "required": [
+    "vm_id",
+    "server_id",
+    "search"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_request_cancel`
+
+Withdraw your own pending proposal.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+      "description": "request_id of a proposal made with this access"
+    },
+    "observed_revision": {
+      "type": "string",
+      "minLength": 1,
+      "description": "observed_revision from the proposal or capsem_request_get"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why it is withdrawn"
+    }
+  },
+  "required": [
+    "request_id",
+    "observed_revision",
+    "reason"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_request_get`
+
+Read whether your proposal is pending, approved, denied or applied.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+      "description": "request_id of a proposal made with this access"
+    }
+  },
+  "required": [
+    "request_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
@@ -3840,7 +3521,7 @@ Resume a stopped or paused VM.
 
 ### `capsem_rule_get`
 
-Read the definition and parameters for one published rule version using the catalog snapshot from list or search.
+Read the definition and parameters of one published rule version.
 
 <details>
 <summary>Input schema</summary>
@@ -3851,11 +3532,13 @@ Read the definition and parameters for one published rule version using the cata
   "properties": {
     "rule_id": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Rule ID from the list or search result"
     },
     "version": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Version from the list or search result"
     },
     "catalog": {
       "type": "object",
@@ -3875,7 +3558,8 @@ Read the definition and parameters for one published rule version using the cata
         "digest",
         "snapshot"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "The catalog object from the same list or search result"
     }
   },
   "required": [
@@ -3883,7 +3567,22 @@ Read the definition and parameters for one published rule version using the cata
     "version",
     "catalog"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
@@ -3891,7 +3590,7 @@ Read the definition and parameters for one published rule version using the cata
 
 ### `capsem_rule_list`
 
-List published rules and the current catalog snapshot.
+List published security rules.
 
 <details>
 <summary>Input schema</summary>
@@ -3901,15 +3600,32 @@ List published rules and the current catalog snapshot.
   "type": "object",
   "properties": {
     "after": {
+      "description": "next_cursor from the previous page",
       "type": "string"
     },
     "limit": {
+      "description": "Most entries to return",
       "type": "integer",
       "minimum": 1,
       "maximum": 64
     }
   },
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
@@ -3917,7 +3633,7 @@ List published rules and the current catalog snapshot.
 
 ### `capsem_rule_search`
 
-Search published rules by entry metadata.
+Search published security rules.
 
 <details>
 <summary>Input schema</summary>
@@ -3927,72 +3643,40 @@ Search published rules by entry metadata.
   "type": "object",
   "properties": {
     "after": {
+      "description": "next_cursor from the previous page",
       "type": "string"
     },
     "limit": {
+      "description": "Most entries to return",
       "type": "integer",
       "minimum": 1,
       "maximum": 64
     },
     "search": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Text to find in names and metadata"
     }
   },
   "required": [
     "search"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
 }
 ```
 
 </details>
 
-### `capsem_run`
-
-Run a command in a fresh service-managed VM and return stdout, stderr, and exit code.
-
 <details>
-<summary>Input schema</summary>
+<summary>Tool annotations</summary>
 
 ```json
 {
-  "type": "object",
-  "properties": {
-    "command": {
-      "type": "string",
-      "minLength": 1
-    },
-    "timeout_secs": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "cpus": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "memory": {
-      "description": "Guest memory in GiB",
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "env": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "string"
-      }
-    }
-  },
-  "required": [
-    "command"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
@@ -4000,7 +3684,7 @@ Run a command in a fresh service-managed VM and return stdout, stderr, and exit 
 
 ### `capsem_skill_get`
 
-Read the files for one published skill version using the catalog snapshot from list or search.
+Read the files of one published skill version.
 
 <details>
 <summary>Input schema</summary>
@@ -4011,11 +3695,13 @@ Read the files for one published skill version using the catalog snapshot from l
   "properties": {
     "skill_id": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Skill ID from the list or search result"
     },
     "version": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Version from the list or search result"
     },
     "catalog": {
       "type": "object",
@@ -4035,7 +3721,8 @@ Read the files for one published skill version using the catalog snapshot from l
         "digest",
         "snapshot"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "The catalog object from the same list or search result"
     }
   },
   "required": [
@@ -4043,7 +3730,22 @@ Read the files for one published skill version using the catalog snapshot from l
     "version",
     "catalog"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
@@ -4051,7 +3753,7 @@ Read the files for one published skill version using the catalog snapshot from l
 
 ### `capsem_skill_list`
 
-List published skills and the current catalog snapshot.
+List published skills.
 
 <details>
 <summary>Input schema</summary>
@@ -4061,15 +3763,32 @@ List published skills and the current catalog snapshot.
   "type": "object",
   "properties": {
     "after": {
+      "description": "next_cursor from the previous page",
       "type": "string"
     },
     "limit": {
+      "description": "Most entries to return",
       "type": "integer",
       "minimum": 1,
       "maximum": 64
     }
   },
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
@@ -4077,7 +3796,7 @@ List published skills and the current catalog snapshot.
 
 ### `capsem_skill_search`
 
-Search published skills by entry metadata.
+Search published skills.
 
 <details>
 <summary>Input schema</summary>
@@ -4087,28 +3806,481 @@ Search published skills by entry metadata.
   "type": "object",
   "properties": {
     "after": {
+      "description": "next_cursor from the previous page",
       "type": "string"
     },
     "limit": {
+      "description": "Most entries to return",
       "type": "integer",
       "minimum": 1,
       "maximum": 64
     },
     "search": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Text to find in names and metadata"
     }
   },
   "required": [
     "search"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
 }
 ```
 
 </details>
 
-### `capsem_start`
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_create`
+
+Launch a VM from the current revision of an allowed environment and return its ID. The environment decides its image, variables, tools and network policy.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "environment_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "Environment ID; capsem_access_get lists the allowed ones"
+    },
+    "name": {
+      "description": "Name for a VM that is kept when it stops; omit for a temporary one",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "environment_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": false,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_delete`
+
+Delete a VM and everything stored in it.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    }
+  },
+  "required": [
+    "vm_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": true,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_exec`
+
+Run a shell command in a running VM and return stdout, stderr and exit code.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "command": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Shell command to run"
+    },
+    "timeout_secs": {
+      "description": "Seconds the command may run; omitted means the service default of one hour",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "vm_id",
+    "command"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": true,
+  "idempotentHint": false,
+  "openWorldHint": true
+}
+```
+
+</details>
+
+### `capsem_vm_history`
+
+Read the commands run in a VM, a page at a time.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "limit": {
+      "description": "Most entries to return",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "offset": {
+      "description": "Entries to skip",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "search": {
+      "description": "Only commands containing this text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_info`
+
+Read lifecycle, environment, resource, network and telemetry details for a VM.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    }
+  },
+  "required": [
+    "vm_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_list`
+
+List the VMs launched with this access, with lifecycle, resources and telemetry.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_logs`
+
+Read the serial and process logs of a VM.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "grep": {
+      "description": "Only lines containing this text",
+      "type": "string"
+    },
+    "tail": {
+      "description": "Only the last lines",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "max_bytes": {
+      "description": "Most log bytes to return",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "vm_id"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_persist`
+
+Keep a temporary VM under a name.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "vm_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Name to keep the VM under"
+    }
+  },
+  "required": [
+    "vm_id",
+    "name"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_run`
+
+Run one command in a fresh VM from an allowed environment, delete the VM, and return stdout, stderr and exit code.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "environment_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "Environment ID; capsem_access_get lists the allowed ones"
+    },
+    "command": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Shell command to run"
+    },
+    "timeout_secs": {
+      "description": "Seconds the command may run; omitted means the service default of one hour",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "environment_id",
+    "command"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<details>
+<summary>Tool annotations</summary>
+
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": true,
+  "idempotentHint": false,
+  "openWorldHint": true
+}
+```
+
+</details>
+
+### `capsem_vm_start`
 
 Start a stopped VM.
 
@@ -4121,22 +4293,38 @@ Start a stopped VM.
   "properties": {
     "vm_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     }
   },
   "required": [
     "vm_id"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
 }
 ```
 
 </details>
 
-### `capsem_stats`
+<details>
+<summary>Tool annotations</summary>
 
-Read aggregate telemetry statistics for a VM.
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_stats`
+
+Read request, token, cost and tool-call totals for a VM.
 
 <details>
 <summary>Input schema</summary>
@@ -4147,22 +4335,38 @@ Read aggregate telemetry statistics for a VM.
   "properties": {
     "vm_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     }
   },
   "required": [
     "vm_id"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
 }
 ```
 
 </details>
 
-### `capsem_stats_detail`
+<details>
+<summary>Tool annotations</summary>
 
-Read typed security, network, file, process, tool, and model events for a VM.
+```json
+{
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_stats_detail`
+
+Read the security, network, file, process, tool and model events of a VM.
 
 <details>
 <summary>Input schema</summary>
@@ -4173,38 +4377,38 @@ Read typed security, network, file, process, tool, and model events for a VM.
   "properties": {
     "vm_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     }
   },
   "required": [
     "vm_id"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
 }
 ```
 
 </details>
 
-### `capsem_status`
-
-Read gateway, VM asset, update, and service status.
-
 <details>
-<summary>Input schema</summary>
+<summary>Tool annotations</summary>
 
 ```json
 {
-  "type": "object",
-  "properties": {}
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
 </details>
 
-### `capsem_stop`
+### `capsem_vm_stop`
 
-Stop a VM.
+Stop a VM. A temporary VM is deleted when it stops.
 
 <details>
 <summary>Input schema</summary>
@@ -4215,22 +4419,38 @@ Stop a VM.
   "properties": {
     "vm_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     }
   },
   "required": [
     "vm_id"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
 }
 ```
 
 </details>
 
-### `capsem_timeline`
+<details>
+<summary>Tool annotations</summary>
 
-Read the correlated exec, tool, network, file, and model timeline for a VM.
+```json
+{
+  "readOnlyHint": false,
+  "destructiveHint": true,
+  "idempotentHint": true,
+  "openWorldHint": false
+}
+```
+
+</details>
+
+### `capsem_vm_timeline`
+
+Read the correlated command, tool, network, file and model timeline of a VM.
 
 <details>
 <summary>Input schema</summary>
@@ -4241,21 +4461,26 @@ Read the correlated exec, tool, network, file, and model timeline for a VM.
   "properties": {
     "vm_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "trace_id": {
-      "type": "string"
-    },
-    "since": {
-      "type": "string"
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "VM ID returned by capsem_vm_create or capsem_vm_list"
     },
     "limit": {
+      "description": "Most entries to return",
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991
     },
+    "trace_id": {
+      "description": "Only events of this trace",
+      "type": "string"
+    },
+    "since": {
+      "description": "Only events newer than this age, such as 5m or 1h",
+      "type": "string"
+    },
     "layers": {
+      "description": "Only these kinds of event",
       "type": "array",
       "items": {
         "type": "string",
@@ -4272,120 +4497,22 @@ Read the correlated exec, tool, network, file, and model timeline for a VM.
   "required": [
     "vm_id"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false
 }
 ```
 
 </details>
 
-### `capsem_triage`
-
-Correlate recent host failures, optionally with one VM's session.
-
 <details>
-<summary>Input schema</summary>
+<summary>Tool annotations</summary>
 
 ```json
 {
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "since": {
-      "type": "string"
-    },
-    "limit": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    }
-  },
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_vm_logs`
-
-Read serial and process logs for a VM.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "grep": {
-      "type": "string"
-    },
-    "tail": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    },
-    "max_bytes": {
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-    }
-  },
-  "required": [
-    "vm_id"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
-}
-```
-
-</details>
-
-### `capsem_write_file`
-
-Write UTF-8 text or base64 bytes to a VM through the gateway file API. Paths are the guest's: /root/x in a VM, /workspace/x in its container, or x relative to the workspace; other absolute paths are refused. Returns the path the guest sees it at.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "vm_id": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Immutable VM ID returned by capsem_list or capsem_create"
-    },
-    "path": {
-      "type": "string",
-      "minLength": 1
-    },
-    "content": {
-      "type": "string"
-    },
-    "encoding": {
-      "default": "utf8",
-      "type": "string",
-      "enum": [
-        "utf8",
-        "base64"
-      ]
-    }
-  },
-  "required": [
-    "vm_id",
-    "path",
-    "content"
-  ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "readOnlyHint": true,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
 }
 ```
 
@@ -4393,19 +4520,12 @@ Write UTF-8 text or base64 bytes to a VM through the gateway file API. Paths are
 
 <!-- MCP-TOOLS:END -->
 
-`capsem_create` accepts name, CPU count, memory in GiB, environment, network
-IDs, image, command, and optional registry access. Names retain VMs; omitted
-names create temporary VMs. `capsem_run` executes a finite command in a
-service-managed VM.
+`capsem_vm_create` launches the current revision of an allowed environment. A
+name keeps the VM when it stops; without one the VM is temporary.
+`capsem_vm_run` executes one finite command in a fresh VM and deletes it.
 
 File tools preserve UTF-8/base64 bytes. Guest paths are workspace-relative or
 within the VM/container workspace; a single read returns a bounded window.
-Host log sources are allowlisted: service, mcp, gateway, tray, app.
-
-Port creation accepts `guest_port`, optional `host_port` (0 selects one),
-and optional `authenticate`. The SDK selects the VM or container namespace.
-Authenticated publication returns browser bootstrap material to the caller;
-do not put it into ordinary logs.
 
 ## Guest tools
 
@@ -4423,11 +4543,13 @@ for the native worker sandboxes.
 
 ## Results, errors, and cancellation
 
-Successful host calls include `structuredContent`. Failures set MCP
-`isError` and return a machine-readable error kind without HTTP response
-bodies or low-level causes.
+Successful host calls return `structuredContent` and the same complete JSON as
+text content. Unknown arguments are errors. Failures set MCP `isError` and
+return a machine-readable error kind, with an HTTP status and known `code` when
+available, without HTTP response bodies or low-level causes. A `scope_denied`
+code means the access does not cover that request; status 401 means the access
+has ended.
 
 `timeout_secs` bounds guest execution; `--timeout-ms` bounds HTTP.
 Cancellation closes the request, but does not reverse an accepted mutation.
-Mutations are not automatically retried. Canonical host tool names are
-`capsem_pause` and `capsem_status`; legacy suspend/version duplicates are absent.
+Mutations are not automatically retried.

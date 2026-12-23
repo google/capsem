@@ -9,6 +9,10 @@ pub(crate) async fn handle_provision(
         Ok(payload) => payload,
         Err(_) => return crate::managed_routes::ManagedError::invalid().into_response(),
     };
+    let delegate = match crate::agent_access::launch::authorize_create(&actor, &state, &payload).await {
+        Ok(delegate) => delegate,
+        Err(error) => return error.into_response(),
+    };
     if let Err(error) = payload.validate_environment() {
         return AppError::new(StatusCode::BAD_REQUEST, error.into()).into_response();
     }
@@ -16,9 +20,6 @@ pub(crate) async fn handle_provision(
         return AppError::new(StatusCode::CONFLICT, error.to_string()).into_response();
     }
     if let Some(reference) = &payload.environment {
-        if let Err(error) = actor.require_operator() {
-            return error.into_response();
-        }
         if let Err(error) = crate::environment_launch::validate_selection(&state, reference, payload.attach).await {
             return error.into_response();
         }
@@ -41,7 +42,7 @@ pub(crate) async fn handle_provision(
     if payload.managed.is_some() {
         return crate::managed_routes::create(state, payload).await.into_response();
     }
-    match tokio::spawn(provision(state, payload)).await {
+    match tokio::spawn(provision(state, payload, delegate)).await {
         Ok(result) => result.into_response(),
         Err(error) => {
             AppError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("provision task: {error}")).into_response()
@@ -52,6 +53,7 @@ pub(crate) async fn handle_provision(
 async fn provision(
     state: Arc<ServiceState>,
     mut payload: ProvisionRequest,
+    delegate: Option<Arc<capsem_core::agent_access::Grant>>,
 ) -> Result<Json<ProvisionResponse>, AppError> {
     validate_vm_labels(payload.labels.as_ref()).map_err(|e| AppError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
     let labels = non_empty_labels(payload.labels.clone());
@@ -72,6 +74,7 @@ async fn provision(
         ));
     }
     let id = new_persistent_vm_id();
+    let ownership = crate::agent_access::launch::reserve(&state, delegate, &id)?;
     let networks = network_routes::resolve_network_names(&*state.networks.lock().await, &payload.networks)?;
     if let Some(base) = payload.environment.take_if(|_| payload.follow_image_updates) {
         payload.environment = Some(automatic_image_selection(&state, base).await?);
@@ -198,9 +201,10 @@ async fn provision(
     drop(_launch);
 
     match result {
-        Ok(Ok(_)) => finish_create(&state, &id, &networks, payload.container, payload.attach)
-            .await
-            .map(Json),
+        Ok(Ok(_)) => {
+            let created = finish_create(&state, &id, &networks, payload.container, payload.attach).await;
+            settle_ownership(&state, &id, ownership, created).await.map(Json)
+        }
         Ok(Err(app_err)) => Err(app_err),
         Err(timed_out) => {
             // Exhausted retries on launchd transient. Surface the most
@@ -223,6 +227,28 @@ async fn provision(
             ))
         }
     }
+}
+
+/// A VM that outlived its delegated authority during launch is removed: its
+/// requester can no longer learn its ID, use it or delete it.
+async fn settle_ownership(
+    state: &Arc<ServiceState>,
+    id: &str,
+    ownership: Option<capsem_core::agent_access::LaunchReservation>,
+    created: Result<ProvisionResponse, AppError>,
+) -> Result<ProvisionResponse, AppError> {
+    let survives = !matches!(&created, Err(error) if error.status != StatusCode::GATEWAY_TIMEOUT);
+    let Some(ownership) = ownership.filter(|_| survives) else {
+        return created;
+    };
+    if ownership
+        .settle(|| capsem_core::managed_sessions::LeaseClock::now().ok())
+        .is_err()
+    {
+        discard_failed_create(state, id).await;
+        return Err(crate::caller_auth::session::denied());
+    }
+    created
 }
 
 async fn automatic_image_selection(

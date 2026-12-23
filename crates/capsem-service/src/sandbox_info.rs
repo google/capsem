@@ -146,11 +146,17 @@ pub(super) async fn list_response(state: &Arc<ServiceState>) -> Result<ListRespo
     Ok(response)
 }
 
-pub(super) async fn handle_list(State(state): State<Arc<ServiceState>>) -> axum::response::Response {
-    let response = match list_response(&state).await {
+pub(super) async fn handle_list(
+    actor: crate::caller_auth::AuthenticatedActor,
+    State(state): State<Arc<ServiceState>>,
+) -> axum::response::Response {
+    let mut response = match list_response(&state).await {
         Ok(response) => response,
         Err(error) => return error.into_response(),
     };
+    response
+        .sandboxes
+        .retain(|info| actor.require_vm_manager(&info.id).is_ok());
     json_bytes_response(Bytes::from(serde_json::to_vec(&response).unwrap_or_default()))
 }
 

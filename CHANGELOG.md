@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Give a coding agent limited access from the command line: issue, list and revoke it. An agent can launch and manage its own VMs from the environments you allow, propose changes, and read the outcome of its requests. Approval stays with you.
+
+- Changed: Breaking: `@capsem/mcp` needs delegated access and offers only the tools that access can use. Most tools are renamed, such as `capsem_exec` to `capsem_vm_exec`.
+
+- Removed: The `@capsem/mcp` tools for status, pause, resume, fork, purge, ports, networks, images, host logs and diagnostics. Use the CLI or an SDK.
+
 - Added: Allowed MCP tools can be pinned to their approved definition. If the definition changes, the tool is blocked until you approve it again.
 
 - Changed: Environment and credential requests wait seven days instead of two minutes, send one desktop notice, and can be asked again after denial or expiry.

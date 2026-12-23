@@ -18,7 +18,7 @@ async fn handle_persist_preserves_asset_pins() {
     );
 
     let _ = handle_persist(
-        crate::tests::operator_actor(),
+        operator_actor(),
         State(state.clone()),
         Path("persist-src".into()),
         Json(PersistRequest {
@@ -204,7 +204,7 @@ async fn handle_list_shows_suspended_status() {
         );
     }
 
-    let list: ListResponse = decode_response_json(handle_list(State(state)).await).await;
+    let list: ListResponse = decode_response_json(handle_list(operator_actor(), State(state)).await).await;
 
     let susp = list
         .sandboxes
@@ -317,7 +317,7 @@ async fn handle_list_marks_a_profile_era_vm_incompatible() {
     install_test_runtime_assets(&state);
     register_entry(&state, profile_era_entry(&state, "profile-era-list"));
 
-    let list: ListResponse = decode_response_json(handle_list(State(state)).await).await;
+    let list: ListResponse = decode_response_json(handle_list(operator_actor(), State(state)).await).await;
     let vm = list
         .sandboxes
         .iter()
@@ -402,7 +402,7 @@ async fn handle_suspend_rejects_ephemeral_vm() {
         );
     }
 
-    let result = handle_suspend(crate::tests::operator_actor(), State(state), Path("eph-vm".into())).await;
+    let result = handle_suspend(operator_actor(), State(state), Path("eph-vm".into())).await;
     let err = result.unwrap_err();
     assert_eq!(err.status, StatusCode::BAD_REQUEST);
     assert!(err.body.error.contains("ephemeral"));
@@ -411,7 +411,7 @@ async fn handle_suspend_rejects_ephemeral_vm() {
 #[tokio::test]
 async fn handle_suspend_returns_not_found_for_missing_vm() {
     let (state, _dir) = make_test_state_with_tempdir();
-    let result = handle_suspend(crate::tests::operator_actor(), State(state), Path("nonexistent".into())).await;
+    let result = handle_suspend(operator_actor(), State(state), Path("nonexistent".into())).await;
     let err = result.unwrap_err();
     assert_eq!(err.status, StatusCode::NOT_FOUND);
 }
@@ -554,7 +554,7 @@ fn create_flags_override_the_service_default_resources() {
 async fn handle_list_includes_uptime_for_running_vms() {
     let state = make_test_state();
     insert_fake_instance(&state, "vm-1", 100);
-    let list: ListResponse = decode_response_json(handle_list(State(state)).await).await;
+    let list: ListResponse = decode_response_json(handle_list(operator_actor(), State(state)).await).await;
     assert_eq!(list.sandboxes.len(), 1);
     assert!(list.sandboxes[0].uptime_secs.is_some());
 }
@@ -844,7 +844,7 @@ async fn persistent_session_routes_keep_uuid_id_separate_from_display_name() {
         .vms
         .insert("co-work1".to_string(), entry);
 
-    let listing: ListResponse = decode_response_json(handle_list(State(Arc::clone(&state))).await).await;
+    let listing: ListResponse = decode_response_json(handle_list(operator_actor(), State(state.clone())).await).await;
     let row = listing
         .sandboxes
         .iter()

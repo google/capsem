@@ -224,5 +224,13 @@ pub struct CreateAgentAccessResponse {
     pub access: AgentAccessSummary,
 }
 
+/// Live grants visible to the caller: all of them for an operator, only its
+/// own for a delegate. Capabilities are never returned.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAccessListResponse {
+    pub access: Vec<AgentAccessSummary>,
+}
+
 #[cfg(test)]
 mod tests;

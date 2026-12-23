@@ -99,6 +99,8 @@ operation!(get_request_info, "getRequestInfo", GetRequestInfoParams);
 operation!(resolve_request, "resolveRequest", ResolveRequestParams);
 operation!(create_agent_access, "createAgentAccess", CreateAgentAccessParams);
 operation!(revoke_agent_access, "revokeAgentAccess", RevokeAgentAccessParams);
+operation!(list_agent_access, "listAgentAccess");
+operation!(get_request_status, "getRequestStatus", GetRequestStatusParams);
 operation!(get_hypervisor_logs, "getHypervisorLogs", GetHypervisorLogsParams);
 operation!(get_asset_status, "getAssetStatus");
 operation!(

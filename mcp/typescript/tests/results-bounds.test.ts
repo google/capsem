@@ -1,28 +1,20 @@
-import {HttpError} from '@capsem/sdk';
+import {HttpError, NetworkError} from '@capsem/sdk';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {DIAGNOSTICS_ENV, failure, success} from '../src/results.js';
 
 afterEach(() => {vi.restoreAllMocks(); vi.unstubAllEnvs();});
 
-it.each([1, 65_536])('preserves complete structured content without a mirror (%i Unicode units)', length => {
+it.each([1, 65_536])('repeats the complete structured content as text (%i Unicode units)', length => {
   const value = {path: '/workspace/result', content: '🧪'.repeat(length), nested: {complete: true}};
   const result = success(value);
-  expect(result.content).toEqual([]);
+  expect(result.content).toEqual([{type: 'text', text: JSON.stringify(value)}]);
   expect(result.structuredContent).toBe(value);
 });
 
-it('leaves the single payload serialization to the MCP transport', () => {
-  const stringify = vi.spyOn(JSON, 'stringify');
-  const value = {content: 'complete result'};
-  const result = success(value);
-  expect(stringify).not.toHaveBeenCalled();
-  expect(result.structuredContent).toBe(value);
-});
-
-it('returns complete unmirrored structured content through the standard MCP SDK', async () => {
+it('returns the complete result both ways through the standard MCP SDK', async () => {
   const value = {content: '🧪 complete result\n'.repeat(8192), nested: {complete: true}};
   const server = new McpServer({name: 'result-test', version: '1'});
   server.registerTool('result_probe', {description: 'Return the complete structured result'}, () => success(value));
@@ -33,7 +25,7 @@ it('returns complete unmirrored structured content through the standard MCP SDK'
     await client.connect(clientTransport);
     const result = await client.callTool({name: 'result_probe'});
     expect(result.isError).not.toBe(true);
-    expect(result.content).toEqual([]);
+    expect(JSON.parse((result.content as {text: string}[])[0]!.text)).toEqual(value);
     expect(result.structuredContent).toEqual(value);
   } finally {
     await client.close();
@@ -56,4 +48,23 @@ it('logs the gateway status and body to stderr only when asked, never into the t
   const logged = stderr.mock.calls.map(call => String(call[0])).join('');
   expect(logged).toContain('403');
   expect(logged).toContain('denied for token abc123');
+});
+
+describe('structured errors', () => {
+  it.each([
+    [new HttpError(403, 'secret response body'), 'http', 403],
+    [new NetworkError(new Error('token-bearing low-level error')), 'network', undefined],
+    [new TypeError('Invalid memory'), 'invalid_input', undefined],
+    [new DOMException('caller secret', 'AbortError'), 'cancelled', undefined],
+    [new DOMException('deadline detail', 'TimeoutError'), 'timeout', undefined],
+    [new Error('internal secret'), 'internal', undefined],
+  ])('returns machine-readable %s failures without raw causes', (error, kind, status) => {
+    const result = failure(error);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toEqual({error: {kind, ...(status === undefined ? {} : {status})}});
+    const encoded = JSON.stringify(result);
+    expect(encoded).not.toContain('secret');
+    expect(encoded).not.toContain('response body');
+    expect(encoded).not.toContain('deadline detail');
+  });
 });

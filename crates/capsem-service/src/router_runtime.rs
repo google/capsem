@@ -14,6 +14,7 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
                 capsem_proto::AGENT_ACCESS_MAX_REQUEST_BYTES,
             )),
         )
+        .route("/agent-access/list", get(agent_access::list))
         .route("/agent-access/{id}", delete(agent_access::revoke))
         .route("/environments/list", get(environment_routes::library::list))
         .route("/environments/{id}/info", get(environment_routes::info))
@@ -50,6 +51,7 @@ pub(super) fn build_service_router(state: Arc<ServiceState>) -> Router {
         .route("/environments/{id}/promote", post(environment_routes::promote))
         .route("/requests/list", get(environment_routes::reviews::list))
         .route("/requests/{id}/info", get(environment_routes::reviews::info))
+        .route("/requests/{id}/status", get(environment_routes::request_status::status))
         .route("/requests/{id}/resolve", post(environment_routes::decisions::resolve))
         .route("/rules/list", get(environment_routes::rules::catalog::list))
         .route("/mcps/list", get(environment_routes::mcps::list))

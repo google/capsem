@@ -1,5 +1,6 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
+export {AgentAccessListResponseSchema} from "./AgentAccessListResponse.js";
 export {AgentAccessScopeSchema} from "./AgentAccessScope.js";
 export {AgentAccessSummarySchema} from "./AgentAccessSummary.js";
 export {AgentOperationSchema} from "./AgentOperation.js";
@@ -199,4 +200,3 @@ export {ForkResponseSchema} from "./ForkResponse.js";
 export {GrantStateSchema} from "./GrantState.js";
 export {HistoryDetailsSchema} from "./HistoryDetails.js";
 export {HistoryEntrySchema} from "./HistoryEntry.js";
-export {HistoryLayerSchema} from "./HistoryLayer.js";

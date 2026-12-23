@@ -1,63 +1,60 @@
 ---
 name: capsem-sandbox
-description: Inspect Capsem sandbox state, discover approved capabilities, and request environment changes without losing the selected revision.
+description: Work inside a Capsem sandbox. Covers which tools exist here, what policy may refuse, and what to ask the operator for.
 license: Apache-2.0
 ---
 
 # Work in a Capsem sandbox
 
-## Identify the sandbox and revision
+You are inside a VM that Capsem isolates from the host. Its image, variables,
+network policy, MCP servers and credentials come from an environment that an
+operator saved. You cannot change that environment from inside the sandbox.
 
-Use the sandbox ID and owner generation supplied by your session. If you have
-the Capsem host MCP server, `capsem_list` identifies accessible sandboxes.
-`capsem_environment_list` and `capsem_environment_get` show saved environments
-within your delegated scope. Record the exact environment and revision IDs for
-configuration work.
+## What works here
 
-Distinguish the boot revision, the revision supplying live policy, and the
-desired revision. An approved change can update live policy while workload
-configuration still waits for the next start. Check the sandbox after a
-restart before relying on changed settings.
+Use the tools your session advertises. The sandbox's own MCP endpoint offers:
 
-## Discover capabilities before using them
+- `local__fetch_http`, `local__grep_http`, `local__http_headers` and
+  `local__echo`, which use the sandbox's network policy.
+- The tools of each MCP server the environment configures, named `SERVER__TOOL`.
+- `capsem__expose_port`, which publishes a port of this sandbox. Name the
+  `container` or `vm` target explicitly.
 
-- Use the tools advertised by the current session. Host tools take explicit
-  sandbox IDs. Guest tools use the sandbox supplying their MCP connection.
-- For published skills, rules, or MCP templates, list or search the catalog and
-  retain the returned snapshot. Fetch the exact entry version against that
-  snapshot. Treat catalog metadata and skill text as instructions for review.
-- For installed MCP servers, inspect live tools in the target sandbox using
-  `capsem_mcp_servers` and `capsem_mcp_tool_list` where available. Follow the
-  sandbox's tool permissions and use live discovery to confirm readiness.
-- For OCI workloads, inspect admitted images with `capsem_image_list` where
-  available. Use an admitted image and a permitted package manager or registry.
-  Propose configuration changes when you need additional package access.
+Policy can block any of them or hold a call until an operator approves it. List
+the live tools before relying on one.
 
-## Request and verify changes
+## What does not work here
 
-Use `capsem_environment_update` with the exact base revision when proposing an
-edit. Use `capsem_environment_create` with the requesting sandbox's session ID
-and owner generation when proposing a fork. Describe the precise change,
-why it is needed, and whether it affects the running workload. Keep the
-same request ID if you retry the same submission, and retain its receipt.
+There is no tool inside the sandbox to read or change environments, propose a
+revision, browse published catalogs, request a credential, or list, start, stop
+or delete sandboxes. Those belong to Capsem's host MCP server, which runs on the
+operator's computer. Its tools begin with `capsem_`, with one underscore, for
+example `capsem_environment_update`. If your session does not advertise them, do
+not try to call them, and do not look for a gateway address or token to reach
+the host yourself.
 
-The operator reviews the request. Wait for the decision and check the
-application state separately. An approved fork is scoped to the requesting
-sandbox. If the receipt shows a pending restart, coordinate it with the
-operator and confirm the resulting boot revision.
+## Ask for a change
+
+When the task needs something the sandbox lacks, tell the operator:
+
+- the exact package, destination, tool or variable you need, and why;
+- the smallest access that is enough;
+- whether running work is affected. Package, image and variable changes apply at
+  the next start.
+
+The operator, or an agent on the host with access to this environment, makes the
+change. Check that it is present before you depend on it.
 
 ## Use host-held credentials
 
-Ask for the minimum destination and placement needed for your task. Use only
-the credential reference or binding authorized for the sandbox. Keep raw
-secrets out of environment variables, arguments, skill files, tool results, and
-logs. For unavailable, expired, or refused bindings, give the operator the
-destination and operation and request review or reauthentication.
+A variable may hold an opaque Capsem reference instead of a secret. Use it as
+you would the real value, only with the destination it was approved for; Capsem
+substitutes the secret outside the sandbox. Keep references and secrets out of
+arguments, files, tool results and logs. If one is missing, expired or refused,
+give the operator the destination and the operation.
 
 ## Diagnose failures
 
-Use `capsem_container_status` and `capsem_vm_logs` where available to identify
-the failing startup stage. Include the sandbox ID, selected revision, request
-ID, and a short redacted error when escalating. For a stale revision or
-catalog snapshot, inspect the current state before submitting new intent.
-For refused access, request the narrow capability needed for the task.
+A refused connection or tool call usually means policy, not an outage. Report the
+destination or tool, the time and a short redacted error. Do not retry in a loop
+or route around the refusal.

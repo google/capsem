@@ -1,11 +1,10 @@
 import type {Hypervisor} from '@capsem/sdk';
-import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {CallToolResultSchema, type CallToolResult} from '@modelcontextprotocol/sdk/types.js';
 import {z} from 'zod';
-import {failure, toolCall} from './results.js';
+import type {Offers} from './access.js';
+import {ToolResult, vmId, type RegisterTool} from './tools.js';
 
-const serverId = z.string().min(1);
-const vmId = z.string().uuid();
+const server = {vm_id: vmId, server_id: z.string().min(1).describe('Server name from capsem_mcp_server_list')};
 
 function toolResult(response: unknown): CallToolResult {
   if (typeof response !== 'object' || response === null) throw new Error('Invalid tool response');
@@ -13,46 +12,37 @@ function toolResult(response: unknown): CallToolResult {
     return response.result as CallToolResult;
   }
   if ('error' in response && response.error !== null) {
-    return {content: [], isError: true, structuredContent: {error: response.error}};
+    return {content: [{type: 'text', text: JSON.stringify(response.error)}], isError: true, structuredContent: {error: response.error}};
   }
   throw new Error('Invalid tool response');
 }
 
-/** Live tools in an explicitly selected sandbox. */
-export function registerMcpTools(server: McpServer, hypervisor: Hypervisor): void {
-  server.registerTool('capsem_mcp_servers', {
-    description: 'List MCP servers and discovery status in the selected running sandbox.',
-    inputSchema: {vm_id: vmId},
-  }, ({vm_id}, extra) => toolCall(() => hypervisor.vm({id: vm_id}).mcps({signal: extra.signal})));
-  server.registerTool('capsem_mcp_tool_list', {
-    description: 'List live tool definitions from one MCP server in the selected running sandbox.',
-    inputSchema: {vm_id: vmId, server_id: serverId},
-  }, ({vm_id, server_id}, extra) => toolCall(() =>
-    hypervisor.vm({id: vm_id}).mcpTools(server_id, {signal: extra.signal})));
-  server.registerTool('capsem_mcp_tool_search', {
-    description: 'Search live tool names and descriptions on one MCP server in the selected running sandbox.',
-    inputSchema: {vm_id: vmId, server_id: serverId, search: z.string().min(1)},
-  }, ({vm_id, server_id, search}, extra) => toolCall(() =>
-    hypervisor.vm({id: vm_id}).mcpTools(server_id, {search, signal: extra.signal})));
-  server.registerTool('capsem_mcp_tool_call', {
-    description: 'Call a configured MCP tool through the selected running sandbox and its MCP policy.',
-    inputSchema: {
-      vm_id: vmId,
-      server_id: serverId,
-      tool_id: z.string().min(1).describe('Original tool name from the sandbox MCP inventory'),
-      arguments: z.record(z.string(), z.json()),
-    },
-  }, async ({vm_id, server_id, tool_id, arguments: args}, extra) => {
-    try {
-      const response = await hypervisor.vm({id: vm_id}).callMcpTool(server_id, tool_id, args, {signal: extra.signal});
-      return toolResult(response);
-    } catch (error) {
-      return failure(error);
-    }
-  });
-  server.registerTool('capsem_mcp_refresh', {
-    description: 'Refresh discovery for one MCP server in the selected running sandbox.',
-    inputSchema: {vm_id: vmId, server_id: serverId},
-  }, ({vm_id, server_id}, extra) => toolCall(() =>
-    hypervisor.vm({id: vm_id}).refreshMcpServer(server_id, {signal: extra.signal})));
+/** MCP servers and tools inside one running VM. */
+export function registerMcpTools(registerTool: RegisterTool, hypervisor: Hypervisor, offered: Offers): void {
+  if (offered.inspectVms) {
+    registerTool('capsem_mcp_server_list', {
+      description: 'List the MCP servers of a running VM and whether each is connected.', effect: 'read', input: {vm_id: vmId},
+    }, ({vm_id}, options) => hypervisor.vm({id: vm_id}).mcps(options));
+    registerTool('capsem_mcp_tool_list', {
+      description: 'List the tools of one MCP server in a running VM.', effect: 'read', input: server,
+    }, ({vm_id, server_id}, options) => hypervisor.vm({id: vm_id}).mcpTools(server_id, options));
+    registerTool('capsem_mcp_tool_search', {
+      description: 'Search tool names and descriptions on one MCP server in a running VM.', effect: 'read',
+      input: {...server, search: z.string().min(1).describe('Text to find in tool names and descriptions')},
+    }, ({vm_id, server_id, search}, {signal}) => hypervisor.vm({id: vm_id}).mcpTools(server_id, {search, signal}));
+  }
+  if (offered.execute) {
+    registerTool('capsem_mcp_tool_call', {
+      description: 'Call an MCP tool through a running VM, under that VM\'s MCP policy.', effect: 'execute',
+      input: {
+        ...server,
+        tool_id: z.string().min(1).describe('Original tool name from capsem_mcp_tool_list'),
+        arguments: z.record(z.string(), z.json()).describe('Arguments the tool expects'),
+      },
+    }, async ({vm_id, server_id, tool_id, arguments: args}, options) =>
+      new ToolResult(toolResult(await hypervisor.vm({id: vm_id}).callMcpTool(server_id, tool_id, args, options))));
+    registerTool('capsem_mcp_server_refresh', {
+      description: 'Rediscover the tools of one MCP server in a running VM.', effect: 'set', input: server,
+    }, ({vm_id, server_id}, options) => hypervisor.vm({id: vm_id}).refreshMcpServer(server_id, options));
+  }
 }

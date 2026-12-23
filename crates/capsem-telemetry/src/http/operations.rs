@@ -3,6 +3,7 @@
 pub const ROUTES: &[&str] = &[
     "/",
     "/agent-access",
+    "/agent-access/list",
     "/agent-access/{id}",
     "/assets/ensure",
     "/assets/status",
@@ -69,6 +70,7 @@ pub const ROUTES: &[&str] = &[
     "/requests/list",
     "/requests/{id}/info",
     "/requests/{id}/resolve",
+    "/requests/{id}/status",
     "/restart",
     "/rules/list",
     "/rules/{rule_id}/info",

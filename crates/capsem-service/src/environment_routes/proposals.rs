@@ -59,19 +59,23 @@ pub(super) async fn submit(
     let access_id = grant.id();
     let session = {
         let instances = state.instances.lock().unwrap();
-        let mut eligible = grant.scope().sessions().iter().filter(|scope| {
-            instances.get(scope.session_id()).is_some_and(|instance| {
-                instance.generation.to_string() == scope.owner_generation()
-                    && instance.environment.as_ref().is_some_and(|binding| {
-                        binding.acknowledged && binding.desired.environment_id == base.environment_id
-                    })
-            })
-        });
-        let first = eligible.next().ok_or_else(denied)?;
-        if eligible.next().is_some() {
-            return Err(denied());
-        }
-        first.session_id().to_owned()
+        let mut eligible =
+            instances.values().filter(|instance| {
+                instance.environment.as_ref().is_some_and(|binding| {
+                    binding.acknowledged && binding.desired.environment_id == base.environment_id
+                }) && grant.authorizes_session(
+                    AgentOperation::Propose,
+                    &instance.id,
+                    &instance.generation.to_string(),
+                    || LeaseClock::now().ok(),
+                )
+            });
+        let only = match (eligible.next(), eligible.next()) {
+            (Some(only), None) => Some(only.id.clone()),
+            _ => None,
+        };
+        drop(instances);
+        only.ok_or_else(denied)?
     };
     if !actor.bind_session(&state, &session, AgentOperation::Propose) {
         return Err(denied());

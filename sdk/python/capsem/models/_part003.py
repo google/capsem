@@ -1,9 +1,9 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
+from .authorization_transaction import AuthorizationTransaction
 from .authorize_google_request import AuthorizeGoogleRequest
 from .authorize_google_response import AuthorizeGoogleResponse
-from .body_encoding import BodyEncoding
 
 __all__ = [
-    'AuthorizeGoogleRequest', 'AuthorizeGoogleResponse', 'BodyEncoding',
+    'AuthorizationTransaction', 'AuthorizeGoogleRequest', 'AuthorizeGoogleResponse',
 ]

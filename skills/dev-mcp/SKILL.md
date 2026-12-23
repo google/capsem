@@ -16,47 +16,37 @@ components.
 
 ## Using the npm MCP tools for fast debugging
 
-Install and register the package with an explicit gateway URL, operator-issued
-delegated access ID, managed capability, and transport timeout:
+Install the package, then issue access to a saved environment. The command
+prints the client configuration for Claude Code and Codex:
 
 ```sh
 npm install --global @capsem/mcp
-CAPSEM_AGENT_CAPABILITY="$capability" \
-  capsem-mcp --gateway-url http://127.0.0.1:19222 --access-id "$access_id" --timeout-ms 30000
+capsem access grant ENVIRONMENT --expires-in 8h
 ```
 
-The operator issues scoped access through `POST /agent-access`; the response
-contains the access ID, while the operator retains the managed capability it
-provided. The MCP process accepts that capability only through
+The MCP process accepts the capability only through
 `CAPSEM_AGENT_CAPABILITY`, never token files, operator runtime discovery,
 `CAPSEM_GATEWAY_TOKEN`, or argv secrets. It constructs the delegated bearer
 at the SDK boundary. Never copy the capability into a VM, container, guest tool
 argument, or workload. stdout is protocol-only and sanitized diagnostics use stderr.
 
-The current registry is defined in `mcp/typescript/src/host-tools.ts`,
-`network-tools.ts`, and `mcp-tools.ts`. Parameters follow the TypeScript
-SDK names, including `vm_id`, `vcpu`, `memory`, `env`, and
-`timeout_secs`. Canonical tools include `capsem_pause` and
-`capsem_status`; the retired `capsem_suspend`, `capsem_version`, and
-duplicate `capsem_service_logs` names are not exposed.
-
-The host tools cover:
-
-- VM lifecycle, one-shot execution, persistence, files, statistics,
-  logs, timelines, panic extraction, and triage.
-- Private network lifecycle, membership, and cursor-based audit logs.
-- Typed MCP server discovery, refresh, permission inspection, and invocation
-  through the running VM's existing relay and security engine.
+Tools are named `capsem_<noun>_<verb>` and always call a VM `vm_id`. Register
+them through `registrar` in `mcp/typescript/src/tools.ts`, which makes schemas
+strict and sets annotations. At startup the server reads its own access and
+registers only the groups `offers` (`src/access.ts`) says it can use. A tool
+that delegated access can never use must not exist. The service decides which
+route each operation reaches in `crates/capsem-service/src/service_peer/access.rs`;
+a route missing from that table is refused.
 
 ### Debug workflow
 
 ```text
-1. capsem_create
-2. capsem_exec { vm_id: "...", command: "capsem-doctor -k net" }
-3. capsem_read_file { vm_id: "...", path: "/tmp/capsem-init.log" }
-4. capsem_timeline { vm_id: "...", layers: "net,tool,fs", limit: 50 }
+1. capsem_vm_create
+2. capsem_vm_exec { vm_id: "...", command: "capsem-doctor -k net" }
+3. capsem_file_read { vm_id: "...", path: "/tmp/capsem-init.log" }
+4. capsem_vm_timeline { vm_id: "...", layers: "net,tool,fs", limit: 50 }
 5. Fix and rebuild the owning native component when required.
-6. capsem_delete { vm_id: "..." }
+6. capsem_vm_delete { vm_id: "..." }
 ```
 
 The `--timeout-ms` option bounds the SDK HTTP request.
@@ -68,10 +58,10 @@ mutation. The SDK does not retry mutations.
 
 | Scenario | Use |
 | --- | --- |
-| Targeted guest behavior | `capsem_exec` |
-| Read a guest file | `capsem_read_file` |
-| Inspect typed audit evidence | `capsem_timeline`, statistics, and network logs |
-| Run capsem-doctor | `capsem_exec` |
+| Targeted guest behavior | `capsem_vm_exec` |
+| Read a guest file | `capsem_file_read` |
+| Inspect typed audit evidence | `capsem_vm_timeline`, statistics, and network logs |
+| Run capsem-doctor | `capsem_vm_exec` |
 | Full regression suite | `just test` |
 | Focused native validation | `just focus-test functional` |
 
@@ -94,8 +84,9 @@ credential, CA private key, direct database access, or service socket access.
 | --- | --- |
 | `mcp/typescript/src/cli.ts` | Protocol-only stdio executable |
 | `mcp/typescript/src/server.ts` | SDK client and tool registration |
-| `mcp/typescript/src/host-tools.ts` | VM, file, and diagnostic tools |
-| `mcp/typescript/src/network-tools.ts` | Private network tools |
+| `mcp/typescript/src/access.ts` | Which tool groups the access can use |
+| `mcp/typescript/src/tools.ts` | Strict schemas and annotations for every tool |
+| `mcp/typescript/src/{vm,file,environment,request,catalog}-tools.ts` | Tools by noun |
 | `mcp/typescript/src/mcp-tools.ts` | MCP server discovery and calls |
 | `mcp/typescript/src/results.ts` | Structured results and sanitized errors |
 | `sdk/typescript/src/` | Typed gateway client and validators |
@@ -297,6 +288,8 @@ pnpm --dir mcp/typescript pack
 ```
 
 `tests/capsem-sdk/test_mcp_cli_parity.py` guards canonical CLI/MCP behavior.
+`tests/ironbank/test_delegated_agent_journey.py` issues access with the CLI and
+calls every registered tool through a real gateway, service and VM.
 `tests/ironbank/test_mcp_settings_ledger.py` packs the npm artifact, launches it
 over stdio with fixture-issued gateway credentials, drives a real VM and guest
 MCP path, and verifies correlated tool, network, and security ledger evidence.

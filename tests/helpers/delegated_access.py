@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import secrets
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from .service import vm_session_dir
 from .service_gateway import ServiceGateway
 
 
@@ -27,16 +25,14 @@ class DelegatedAccess:
 def delegated_vm_access(
     service, operator, session_id: str, *, lease_seconds: int = 300, operations: tuple[str, ...] = ("execute",),
 ):
-    """Read host identity as operator, then pass only scoped access onward."""
+    """Read the running generation as operator, then pass only scoped access onward."""
     gateway = ServiceGateway(service)
     gateway.start()
     issued_access = None
     try:
-        path = vm_session_dir(service.tmp_dir, operator, session_id) / "spawn-identity.json"
-        identity = json.loads(path.read_text())
-        assert identity["schema_version"] == 1
-        assert identity["binding"]["id"] == session_id
-        generation = identity["binding"]["generation"]
+        selection = operator.get(f"/vms/{session_id}/readiness?intent=start")["selection"]
+        assert selection["id"] == session_id and selection["running"] is True
+        generation = selection["generation"]
         assert str(uuid.UUID(generation)) == generation
         access = DelegatedAccess(gateway.base_url, str(uuid.uuid4()), secrets.token_hex(32))
         scope = {"operations": list(operations), "environment_ids": [], "sessions": [

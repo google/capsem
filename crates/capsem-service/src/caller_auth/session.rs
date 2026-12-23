@@ -37,6 +37,15 @@ impl AuthenticatedActor {
         valid
     }
 
+    /// The operator, or the delegate whose grant launched this VM.
+    pub(crate) fn require_vm_manager(&self, id: &str) -> Result<(), AppError> {
+        match self.agent_grant() {
+            Some(grant) if grant.manages(id, || LeaseClock::now().ok()) => Ok(()),
+            Some(_) => Err(denied()),
+            None => self.require_operator(),
+        }
+    }
+
     pub(crate) fn session_owner(
         &self,
         state: &ServiceState,
@@ -94,6 +103,7 @@ pub(crate) fn denied() -> AppError {
         StatusCode::FORBIDDEN,
         "delegated session scope ended or does not cover this operation and owner".into(),
     )
+    .with_code(capsem_service::errors::ErrorCode::ScopeDenied)
 }
 
 #[cfg(test)]

@@ -47,6 +47,39 @@
         }
       }
     },
+    "/agent-access/list": {
+      "get": {
+        "description": "List live delegated access. A delegated caller sees only its own operations, environments and expiry. Capabilities are never returned.",
+        "operationId": "listAgentAccess",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAccessListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent-access/{id}": {
       "delete": {
         "operationId": "revokeAgentAccess",
@@ -2506,6 +2539,49 @@
           },
           "required": true
         },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentMutationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP error; inspect status and error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/status": {
+      "get": {
+        "description": "Read the outcome of one environment request without its review content. A delegated caller can read only requests it made.",
+        "operationId": "getRequestStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -5535,6 +5611,22 @@
   },
   "components": {
     "schemas": {
+      "AgentAccessListResponse": {
+        "type": "object",
+        "description": "Live grants visible to the caller: all of them for an operator, only its\nown for a delegate. Capabilities are never returned.",
+        "required": [
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentAccessSummary"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AgentAccessScope": {
         "type": "object",
         "description": "Empty target lists convey no target access; there is no wildcard or default\nenvironment. New sessions launched within this scope are bound by the\nservice to this access id and their actual generation before use.",

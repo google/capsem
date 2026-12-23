@@ -139,6 +139,7 @@ async fn remote_gateway_connection_cannot_preserve_a_local_doctor_session() {
         .client
         .connection
         .set(Connection {
+            url: "https://remote.example.invalid".into(),
             transport: Transport::new(
                 "https://remote.example.invalid",
                 "remote-token",

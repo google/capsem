@@ -149,7 +149,12 @@ pub(crate) async fn handle(
     Path(id): Path<String>,
     Query(query): Query<ReadinessQuery>,
 ) -> Result<Json<VmReadinessResponse>, AppError> {
-    actor.require_operator()?;
+    // Clone selection also matches names, so a delegate only plans a start.
+    if query.intent == VmLifecycleIntent::Start {
+        actor.require_vm_manager(&id)?;
+    } else {
+        actor.require_operator()?;
+    }
     let capture_id = id.clone();
     let selection = state
         .off_worker(move |state| state.lifecycle_selection(&capture_id, query.intent))

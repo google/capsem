@@ -39,8 +39,12 @@ approved = [
 ]
 
 [capsem_cli]
-count = 41
+count = 44
 approved = [
+  # Operator issue, inventory and revocation of delegated agent access (#407).
+  "access grant",
+  "access list",
+  "access revoke",
   "assets ensure",
   "assets status",
   "completions",
@@ -86,7 +90,7 @@ approved = [
 ]
 
 [http]
-count = 147
+count = 149
 approved = [
   # Exact revision and generation-qualified wait planning for approved 0.7.3 scope.
   "GET /environments/{id}/revisions/{revision_id}/readiness",
@@ -120,8 +124,12 @@ approved = [
   "GET /requests/list",
   "GET /requests/{id}/info",
   "POST /requests/{id}/resolve",
+  # A delegate reads the outcome of requests its own grant made.
+  "GET /requests/{id}/status",
   # Operator-issued delegated access, explicitly approved by milestone #407.
   "POST /agent-access",
+  # Operators list live grants; a delegate reads only its own scope.
+  "GET /agent-access/list",
   "DELETE /agent-access/{id}",
   # All nine connection/grant routes approved by the user on 2026-10-14.
   "GET /connections",

@@ -1,5 +1,6 @@
 // Generated from Capsem OpenAPI. Do not edit.
 
+export type { AgentAccessListResponse } from "./AgentAccessListResponse.js";
 export type { AgentAccessScope } from "./AgentAccessScope.js";
 export type { AgentAccessSummary } from "./AgentAccessSummary.js";
 export { AgentOperation } from "./AgentOperation.js";
@@ -199,4 +200,3 @@ export type { ForkResponse } from "./ForkResponse.js";
 export { GrantState } from "./GrantState.js";
 export type { HistoryDetails } from "./HistoryDetails.js";
 export type { HistoryEntry } from "./HistoryEntry.js";
-export { HistoryLayer } from "./HistoryLayer.js";

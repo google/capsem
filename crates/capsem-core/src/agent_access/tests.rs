@@ -223,3 +223,159 @@ fn delegated_registry_expires_capacity_and_fails_closed_on_clock_unavailability(
     assert!(!fresh.is_live(|| None));
     assert!(!fresh.is_live(|| Some(fresh_clock)));
 }
+
+const LAUNCHED: &str = "44444444-4444-4444-8444-444444444444";
+const GENERATION: &str = "55555555-5555-4555-8555-555555555555";
+
+fn launching_grant(registry: &Registry, operations: Vec<AgentOperation>, at: LeaseClock) -> Arc<Grant> {
+    let id = capsem_crypto::uuid_v4();
+    let scope = AgentAccessScope::new(operations, vec!["66666666-6666-4666-8666-666666666666".into()], vec![]).unwrap();
+    let Reservation::New(admission) = registry
+        .reserve(
+            id,
+            &Capability::from_bytes([9; 32]),
+            scope,
+            Duration::from_secs(10),
+            || Some(at),
+        )
+        .unwrap()
+    else {
+        panic!("new admission");
+    };
+    admission.commit(|| Some(at)).unwrap()
+}
+
+#[test]
+fn launched_vms_belong_to_one_grant_across_generations() {
+    let registry = Registry::new(4, 4).unwrap();
+    let at = clock();
+    let all = vec![
+        AgentOperation::Launch,
+        AgentOperation::ManageOwnedSessions,
+        AgentOperation::Execute,
+    ];
+    let owner = launching_grant(&registry, all.clone(), at);
+    let sibling = launching_grant(&registry, all, at);
+    assert!(!owner.manages(LAUNCHED, || Some(at)));
+    owner
+        .reserve_launch(LAUNCHED.into(), |_| true)
+        .unwrap()
+        .settle(|| Some(at))
+        .unwrap();
+    assert!(owner.manages(LAUNCHED, || Some(at)));
+    for generation in [GENERATION, "77777777-7777-4777-8777-777777777777"] {
+        assert!(owner.authorizes_session(AgentOperation::Execute, LAUNCHED, generation, || Some(at)));
+    }
+    assert!(!sibling.manages(LAUNCHED, || Some(at)));
+    assert!(!sibling.authorizes_session(AgentOperation::Execute, LAUNCHED, GENERATION, || Some(at)));
+    registry.revoke(owner.id()).unwrap();
+    assert!(!owner.manages(LAUNCHED, || Some(at)));
+}
+
+#[test]
+fn launching_a_vm_never_implies_an_operation_the_grant_lacks() {
+    let registry = Registry::new(4, 4).unwrap();
+    let at = clock();
+    let grant = launching_grant(&registry, vec![AgentOperation::Launch], at);
+    grant
+        .reserve_launch(LAUNCHED.into(), |_| true)
+        .unwrap()
+        .settle(|| Some(at))
+        .unwrap();
+    assert!(!grant.manages(LAUNCHED, || Some(at)));
+    for operation in [
+        AgentOperation::Discover,
+        AgentOperation::Inspect,
+        AgentOperation::Propose,
+        AgentOperation::CancelOwn,
+        AgentOperation::Execute,
+        AgentOperation::Launch,
+        AgentOperation::ManageOwnedSessions,
+    ] {
+        assert!(!grant.authorizes_session(operation, LAUNCHED, GENERATION, || Some(at)));
+    }
+}
+
+#[test]
+fn explicit_bindings_do_not_become_managed_sessions() {
+    let registry = Registry::new(1, 1).unwrap();
+    let at = clock();
+    let session = "11111111-1111-4111-8111-111111111111";
+    let generation = "22222222-2222-4222-8222-222222222222";
+    let scope = AgentAccessScope::new(
+        vec![AgentOperation::ManageOwnedSessions],
+        vec![],
+        vec![AgentSessionScope::new(session.into(), generation.into()).unwrap()],
+    )
+    .unwrap();
+    let Reservation::New(admission) = registry
+        .reserve(
+            capsem_crypto::uuid_v4(),
+            &Capability::from_bytes([9; 32]),
+            scope,
+            Duration::from_secs(10),
+            || Some(at),
+        )
+        .unwrap()
+    else {
+        panic!("new admission");
+    };
+    let grant = admission.commit(|| Some(at)).unwrap();
+    assert!(!grant.manages(session, || Some(at)));
+}
+
+#[test]
+fn abandoned_or_outlived_launches_leave_no_ownership() {
+    let registry = Registry::new(1, 1).unwrap();
+    let at = clock();
+    let grant = launching_grant(
+        &registry,
+        vec![AgentOperation::Launch, AgentOperation::ManageOwnedSessions],
+        at,
+    );
+    drop(grant.reserve_launch(LAUNCHED.into(), |_| true).unwrap());
+    assert!(!grant.manages(LAUNCHED, || Some(at)));
+    let reservation = grant.reserve_launch(LAUNCHED.into(), |_| true).unwrap();
+    assert!(matches!(
+        grant.reserve_launch(LAUNCHED.into(), |_| true),
+        Err(Failure::Conflict)
+    ));
+    registry.revoke(grant.id()).unwrap();
+    assert!(matches!(reservation.settle(|| Some(at)), Err(Failure::Closed)));
+    assert!(grant.launched.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_full_grant_forgets_only_ended_vms() {
+    let registry = Registry::new(1, 1).unwrap();
+    let at = clock();
+    let grant = launching_grant(&registry, vec![AgentOperation::Launch], at);
+    let starting = grant.reserve_launch("starting".into(), |_| true).unwrap();
+    for index in 1..capsem_proto::AGENT_ACCESS_MAX_SESSION_BINDINGS {
+        grant
+            .reserve_launch(format!("vm-{index}"), |_| true)
+            .unwrap()
+            .settle(|| Some(at))
+            .unwrap();
+    }
+    assert!(matches!(
+        grant.reserve_launch("next".into(), |_| true),
+        Err(Failure::Capacity)
+    ));
+    grant.reserve_launch("next".into(), |id| id != "vm-1").unwrap();
+    assert!(grant.launched("starting") && grant.launched("vm-2") && !grant.launched("vm-1"));
+    drop(starting);
+}
+
+#[test]
+fn live_grants_exclude_revoked_and_expired_authority() {
+    let registry = Registry::new(4, 4).unwrap();
+    let at = clock();
+    let kept = launching_grant(&registry, vec![AgentOperation::Launch], at);
+    let revoked = launching_grant(&registry, vec![AgentOperation::Launch], at);
+    registry.revoke(revoked.id()).unwrap();
+    let live = registry.live(|| Some(at)).unwrap();
+    assert_eq!(live.iter().map(|grant| grant.id()).collect::<Vec<_>>(), [kept.id()]);
+    let later = LeaseClock::new(12_000, Instant::now() + Duration::from_secs(11));
+    assert!(registry.live(|| Some(later)).unwrap().is_empty());
+}

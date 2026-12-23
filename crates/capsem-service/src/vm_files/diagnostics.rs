@@ -60,8 +60,7 @@ pub(crate) async fn handle_logs(
 }
 
 /// `GET /panics?since=30m&limit=20` -- structured panic + backtrace
-/// extractor across all host log files. Returns JSON array. Used by the
-/// `capsem_panics` MCP tool.
+/// extractor across all host log files. Returns JSON array.
 pub(crate) async fn handle_panics(
     State(state): State<Arc<ServiceState>>,
     axum::extract::Query(params): axum::extract::Query<TriageQuery>,
@@ -102,8 +101,7 @@ pub(crate) async fn handle_panics(
 
 /// `GET /triage?id=<vm>&since=30m&limit=20` -- ranked summary of recent
 /// panics, errors, and slow ops across host logs (and, when `id` is
-/// provided, session.db error rows). Used by the `capsem_triage` MCP
-/// tool.
+/// provided, session.db error rows).
 pub(crate) async fn handle_triage(
     State(state): State<Arc<ServiceState>>,
     axum::extract::Query(params): axum::extract::Query<TriageQuery>,

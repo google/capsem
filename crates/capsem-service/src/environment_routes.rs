@@ -26,6 +26,7 @@ pub(crate) mod mcps;
 pub(crate) mod plugins;
 mod promotion;
 pub(crate) mod proposals;
+pub(crate) mod request_status;
 pub(crate) mod reviews;
 pub(crate) mod rules;
 pub(crate) mod skills;

@@ -7,7 +7,14 @@ import {createServer} from '../../../mcp/typescript/dist/server.js';
 
 const require = createRequire(new URL('../../../mcp/typescript/package.json', import.meta.url));
 const {Client} = await import(require.resolve('@modelcontextprotocol/sdk/client/index.js'));
+const {AgentOperation} = await import(new URL('../../../sdk/typescript/dist/index.js', import.meta.url));
 const {InMemoryTransport} = await import(require.resolve('@modelcontextprotocol/sdk/inMemory.js'));
+/** Every operation, and an environment: the scope that offers every tool. */
+const FULL_SCOPE = {
+  operations: Object.values(AgentOperation),
+  environment_ids: ['00000000-0000-4000-8000-000000000001'],
+  sessions: [],
+};
 const START = '<!-- MCP-TOOLS:START -->';
 const END = '<!-- MCP-TOOLS:END -->';
 
@@ -17,7 +24,7 @@ export async function listHostTools() {
     accessId: '00000000-0000-4000-8000-000000000000',
     capability: '0'.repeat(64),
     timeoutMs: 1000,
-  });
+  }, FULL_SCOPE);
   const client = new Client({name: 'capsem-reference', version: '1'});
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {

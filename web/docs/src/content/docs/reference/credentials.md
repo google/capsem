@@ -31,7 +31,7 @@ sign-in does not by itself authorize every VM to use it.
 | Response | `binding_id`, `credential_ref`, and `storage`. |
 
 Add the binding ID to a saved environment or request it for one running sandbox
-with `capsem_request_credential`. The tool also accepts an HTTPS origin and
+with `capsem_credential_request`. The tool also accepts an HTTPS origin and
 placement when the agent has no binding ID. The operator can enter the credential
 in the same review or supply it through a VM login using the reserved `binding_id`.
 Repeated calls return the same review or the approved reference. A review waits

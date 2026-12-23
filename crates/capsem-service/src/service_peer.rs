@@ -1,10 +1,12 @@
 //! Kernel identity attached to every request accepted on the service UDS.
 
+mod access;
 mod local_admin;
 
 use crate::agent_access::refusals::Reason;
 use axum::extract::connect_info::Connected;
 use axum::serve::IncomingStream;
+use capsem_service::errors::{AppError, ErrorCode};
 use std::os::fd::AsFd;
 use tokio::net::UnixListener;
 
@@ -83,121 +85,31 @@ pub(crate) async fn restrict_owner_routes(
             }
             Err(status) => return status.into_response(),
         };
-        // Delegated routes must opt into an explicit operation/target scope.
-        if actor.agent_grant().is_some() {
-            let execute = request.method() == axum::http::Method::POST
-                && request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| {
-                        matches!(
-                            path.as_str(),
-                            "/vms/{id}/exec"
-                                | "/vms/{id}/mcps/{server_id}/tools/{tool_id}/call"
-                                | "/vms/{id}/mcps/{server_id}/refresh"
-                        )
-                    });
-            let admitted = execute
-                && request
-                    .uri()
-                    .path()
-                    .split('/')
-                    .nth(2)
-                    .is_some_and(|id| actor.bind_session(&state, id, capsem_api::AgentOperation::Execute));
-            let vm_inspect = request.method() == axum::http::Method::GET
-                && request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| {
-                        matches!(
-                            path.as_str(),
-                            "/vms/{id}/skills/list"
-                                | "/vms/{id}/skills/{skill_id}/info"
-                                | "/vms/{id}/credentials"
-                                | "/vms/{id}/mcps"
-                                | "/vms/{id}/mcps/{server_id}/tools"
-                        )
-                    })
-                && request
-                    .uri()
-                    .path()
-                    .split('/')
-                    .nth(2)
-                    .is_some_and(|id| actor.bind_session(&state, id, capsem_api::AgentOperation::Inspect));
-            let environment_inspect = request.method() == axum::http::Method::GET
-                && request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| {
-                        matches!(
-                            path.as_str(),
-                            "/environments/{id}/info"
-                                | "/environments/{id}/plugins/list"
-                                | "/environments/{id}/rules/list"
-                                | "/environments/{id}/skills/list"
-                                | "/environments/{id}/skills/{skill_id}/info"
-                                | "/environments/{id}/revisions/{revision_id}/readiness"
-                        )
-                    })
-                && request
-                    .uri()
-                    .path()
-                    .split('/')
-                    .nth(2)
-                    .is_some_and(|id| crate::environment_routes::permits_inspect(&actor, id));
-            let environment_proposal = request.method() == axum::http::Method::POST
-                && request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| {
-                        matches!(
-                            path.as_str(),
-                            "/environments/create" | "/environments/{id}/changes" | "/vms/{id}/credentials/request"
-                        )
-                    })
-                && crate::environment_routes::proposals::permits_submit(&actor);
-            let environment_listing = request.method() == axum::http::Method::GET
-                && request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| path.as_str() == "/environments/list")
-                && crate::environment_routes::library::permits_list(&actor);
-            let catalog_discovery = request.method() == axum::http::Method::GET
-                && request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| {
-                        matches!(
-                            path.as_str(),
-                            "/skills/list"
-                                | "/skills/{skill_id}/info"
-                                | "/rules/list"
-                                | "/rules/{rule_id}/info"
-                                | "/mcps/list"
-                                | "/mcps/{mcp_id}/info"
-                        )
-                    })
-                && crate::environment_routes::catalog_discovery::permits_discover(&actor);
-            let own_cancellation = request.method() == axum::http::Method::POST
-                && request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .is_some_and(|path| path.as_str() == "/requests/{id}/resolve")
-                && crate::environment_routes::decisions::permits_cancel(&actor);
-            if !admitted
-                && !vm_inspect
-                && !environment_inspect
-                && !environment_listing
-                && !environment_proposal
-                && !own_cancellation
-                && !catalog_discovery
-            {
+        let mut late_result = None;
+        if let Some(grant) = actor.agent_grant().cloned() {
+            let matched = request.extensions().get::<axum::extract::MatchedPath>();
+            let route = access::classify(request.method(), matched.map(axum::extract::MatchedPath::as_str))
+                .filter(|route| route.admits(&state, &mut actor, &grant, request.uri().path()));
+            let Some(route) = route else {
                 return refuse(&state, request, Reason::ScopeRequired, Some(actor.evidence().clone())).await;
-            }
+            };
+            late_result = route
+                .withholds_late_result()
+                .then(|| (route, grant, actor.evidence().clone()));
         }
         tracing::debug!(actor = %actor.evidence().ledger_id(), "authenticated service request");
         request.extensions_mut().insert(actor);
-        return next.run(request).await;
+        let response = next.run(request).await;
+        if let Some((route, grant, evidence)) = late_result {
+            if !grant.is_live(|| capsem_core::managed_sessions::LeaseClock::now().ok()) {
+                use crate::agent_access::refusals::record_ended;
+                return match record_ended(&state, evidence, route.method, route.path).await {
+                    Ok(()) => crate::caller_auth::session::denied().into_response(),
+                    Err(error) => error.into_response(),
+                };
+            }
+        }
+        return response;
     }
     let doctor_cleanup = request.method() == axum::http::Method::POST
         && request
@@ -236,11 +148,11 @@ async fn refuse(
     if let Err(error) = crate::agent_access::refusals::record(state, evidence, request, reason).await {
         return error.into_response();
     }
-    (
-        reason.status(),
-        axum::Json(serde_json::json!({"error": reason.message()})),
-    )
-        .into_response()
+    let refusal = AppError::new(reason.status(), reason.message().into());
+    if reason == Reason::ScopeRequired {
+        return refusal.with_code(ErrorCode::ScopeDenied).into_response();
+    }
+    refusal.into_response()
 }
 
 fn direct_status_route(method: &axum::http::Method, path: &str) -> bool {
