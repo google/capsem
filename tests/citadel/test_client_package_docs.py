@@ -1,10 +1,10 @@
 """Published client packages install their own version and carry the license."""
 
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ("sdk/python", "sdk/typescript", "sdk/rust", "mcp/typescript", "integrations/inspect-ai")

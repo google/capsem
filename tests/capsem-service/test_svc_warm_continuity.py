@@ -132,7 +132,8 @@ def test_checkpoint_failure_after_devices_stop_leaves_the_guest_running(client, 
         def occupy(stop=stop):
             while not stop.is_set():
                 try:
-                    return checkpoint.mkdir()
+                    checkpoint.mkdir()
+                    break
                 except FileExistsError:
                     continue
 
