@@ -106,3 +106,14 @@ fn cap_preview_caps_to_exactly_preview_bytes() {
     assert_eq!(result.len(), PREVIEW_BYTES);
     assert_eq!(PREVIEW_BYTES, 2048);
 }
+
+#[test]
+fn capped_audit_text_stays_in_its_limit_marks_the_cut_and_is_stable() {
+    use crate::cap_audit_text;
+    assert_eq!(cap_audit_text("/bin/ls", 7), "/bin/ls");
+    // Two-byte characters put a boundary inside every other cut.
+    let capped = cap_audit_text(&"é".repeat(1000), 101).into_owned();
+    assert!(capped.len() <= 101);
+    assert!(capped.ends_with(" [truncated from 2000 bytes]"));
+    assert_eq!(cap_audit_text(&capped, 101), capped);
+}

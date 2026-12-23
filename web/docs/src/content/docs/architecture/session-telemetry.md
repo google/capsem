@@ -598,6 +598,10 @@ truncated. The `*_preview` columns and the security-rule input are the first
 ### audit_events
 
 Kernel audit `execve` records streamed from the guest over vsock:5006.
+Rules see every value in full. Stored text is capped at 16 KiB for `argv`,
+4 KiB for paths and 256 bytes for names, and a cut value ends with
+`[truncated from N bytes]`. A guest that sends records faster than 4 MiB a
+second, after a 64 MiB burst, is slowed down; none are dropped.
 
 | Column | Type | Description |
 |--------|------|-------------|

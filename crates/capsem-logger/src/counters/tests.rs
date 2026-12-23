@@ -275,3 +275,14 @@ fn cost_is_whole_micro_usd_and_never_negative() {
     assert_eq!(cost_micro_usd(f64::NAN), 0);
     assert_eq!(usd_from_micro(1_500_000), 1.5);
 }
+
+/// The counters are persisted with the ledger, so a guest's executable path is
+/// kept no longer here than in the row it counts.
+#[test]
+fn an_oversized_executable_is_counted_under_its_stored_name() {
+    let exe = format!("/{}", "x".repeat(300 * 1024));
+    let counters = tally(&[audit(&exe, 1.0), audit(&exe, 2.0)]);
+    let (name, process) = counters.audit.by_exe.iter().next().unwrap();
+    assert_eq!(name.len(), crate::AUDIT_PATH_BYTES);
+    assert_eq!(process.count, 2);
+}

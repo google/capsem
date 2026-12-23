@@ -20,6 +20,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
 use crate::events::{Decision, SecurityAskStatus};
+use crate::writer::audit_fields::{cap_audit_text, AUDIT_PATH_BYTES};
 use crate::writer::{format_timestamp, WriteOp};
 
 /// The tool-call origins every surface counts as a tool call.
@@ -162,7 +163,10 @@ impl LedgerTally {
             WriteOp::AuditEvent(event) => {
                 counters.audit.events += 1;
                 let seen = format_timestamp(event.timestamp);
-                let process = bounded_entry(&mut counters.audit.by_exe, &event.exe);
+                // The stored row's own key: a guest-sized path must not be
+                // kept here in full.
+                let exe = cap_audit_text(&event.exe, AUDIT_PATH_BYTES);
+                let process = bounded_entry(&mut counters.audit.by_exe, &exe);
                 process.count += 1;
                 if process.first_seen.is_empty() || seen < process.first_seen {
                     process.first_seen.clone_from(&seen);

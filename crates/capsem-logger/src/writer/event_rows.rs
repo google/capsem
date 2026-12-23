@@ -1,6 +1,7 @@
 //! Row inserts for the DNS, audit, substitution, security and policy-mutation
 //! ledgers.
 
+use super::audit_fields::{cap_audit_text, AUDIT_ARGV_BYTES, AUDIT_NAME_BYTES, AUDIT_PATH_BYTES};
 use super::*;
 use capsem_proto::forensic::SecurityForensicEvent;
 
@@ -76,6 +77,16 @@ pub(super) fn insert_dns_event(conn: &Connection, event: &DnsEvent, target: Writ
 
 pub(super) fn insert_audit_event(conn: &Connection, event: &AuditEvent, target: WriteTarget) -> rusqlite::Result<()> {
     let timestamp = format_timestamp(event.timestamp);
+    let path = |value: &'_ Option<String>| {
+        value
+            .as_deref()
+            .map(|value| cap_audit_text(value, AUDIT_PATH_BYTES).into_owned())
+    };
+    let name = |value: &'_ Option<String>| {
+        value
+            .as_deref()
+            .map(|value| cap_audit_text(value, AUDIT_NAME_BYTES).into_owned())
+    };
     execute_cached(
         conn,
         &format!(
@@ -92,15 +103,15 @@ pub(super) fn insert_audit_event(conn: &Connection, event: &AuditEvent, target: 
             i64::from(event.pid),
             i64::from(event.ppid),
             i64::from(event.uid),
-            event.exe,
-            event.comm,
-            event.argv,
-            event.cwd,
+            cap_audit_text(&event.exe, AUDIT_PATH_BYTES),
+            name(&event.comm),
+            cap_audit_text(&event.argv, AUDIT_ARGV_BYTES),
+            path(&event.cwd),
             event.session_id.map(i64::from),
-            event.tty,
-            event.audit_id,
+            name(&event.tty),
+            name(&event.audit_id),
             event.exec_event_id,
-            event.parent_exe,
+            path(&event.parent_exe),
             event.trace_id,
             event.trace_id,
             event.credential_ref,
