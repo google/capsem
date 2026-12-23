@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Updated Vite, Hono, parse5, postcss-selector-parser and LiteLLM to releases that fix their published advisories.
+
+- Security: Extended the exception for the unmaintained chrono crate to January 20, 2027. Capsem does not build it; two vendored lockfiles record it for optional features that are turned off.
+
 - Security: Release workflows give the Cloudflare token only to the steps that call Cloudflare, and pull request builds no longer receive it.
 
 - Security: Documentation and marketing builds run without deployment credentials. Pages publication uses a separate runner and an isolated deployment tool.

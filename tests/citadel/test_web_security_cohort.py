@@ -15,6 +15,10 @@ SECURITY_FLOORS = {
     "@vitest/mocker": "4.1.11",
     "js-yaml": "4.3.2",  # GHSA-2883-xcg3-v3hh; this repo overrides to v4
     "svgo": "4.1.0",  # GHSA-w27v-7q3p-w38r; this repo uses v4
+    "vite": "8.3.7",  # GHSA-p4f5-76q4-ffq7
+    "hono": "4.13.26",  # GHSA-fchq-xxfc-3c5m
+    "parse5": "8.1.1",  # GHSA-wp8c-jm64-5g84
+    "postcss-selector-parser": "7.1.8",  # GHSA-67xj-gfww-g738; this repo uses v7
     "semver": "7.8.6",  # GHSA-rfgr-cjwv-66j6
 }
 SECURITY_COHORT_RATIONALE = (
