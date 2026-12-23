@@ -11,7 +11,10 @@ use doctor_mock_server::{spawn_doctor_mock_server, DOCTOR_MOCK_SERVER_ADDR};
 mod doctor_output;
 use doctor_output::push_doctor_output_tail;
 mod gateway_runtime;
-use gateway_runtime::{gateway_url_from_runtime, wait_for_gateway_url};
+use gateway_runtime::{
+    gateway_url_from_runtime, loopback_http_client, read_local_gateway_credentials, wait_for_gateway_url,
+    LocalGatewayCredentials,
+};
 mod grouped_help;
 mod image_commands;
 use grouped_help::GROUPED_HELP;
@@ -554,59 +557,11 @@ async fn check_service_health() -> Result<Vec<String>> {
         None => issues.push("Service is STALE (socket dead or no /version endpoint)".into()),
     }
 
-    let port_path = cli_gateway_port_path();
-    let token_path = cli_gateway_token_path();
-    match (
-        std::fs::read_to_string(&port_path),
-        std::fs::read_to_string(&token_path),
-    ) {
-        (Ok(port_str), Ok(token)) => {
-            let port = port_str.trim();
-            let token = token.trim();
-            let client = reqwest::Client::new();
-
-            // Check gateway version (unauthenticated health endpoint)
-            let health_url = format!("http://127.0.0.1:{}/health", port);
-            let gw_version: Option<String> = async {
-                let r = client
-                    .get(&health_url)
-                    .timeout(std::time::Duration::from_secs(2))
-                    .send()
-                    .await
-                    .ok()?;
-                let v: serde_json::Value = r.json().await.ok()?;
-                v.get("version")?.as_str().map(String::from)
-            }
-            .await;
-
-            // Check token validity (authenticated endpoint)
-            let auth_url = format!("http://127.0.0.1:{}/vms/list", port);
-            let token_ok = client
-                .get(&auth_url)
-                .header("Authorization", format!("Bearer {}", token))
-                .timeout(std::time::Duration::from_secs(2))
-                .send()
-                .await
-                .map(|r| r.status().is_success())
-                .unwrap_or(false);
-
-            match (gw_version, token_ok) {
-                (Some(ref v), true) if v == my_version => {}
-                (Some(ref v), true) => {
-                    issues.push(format!(
-                        "Gateway is STALE (running v{}, binary is v{}) -- restart service",
-                        v, my_version
-                    ));
-                }
-                (Some(_), false) => {
-                    issues.push(format!("Gateway token MISMATCH (port {}) -- restart service", port));
-                }
-                (None, _) => {
-                    issues.push(format!("Gateway is DOWN (port {} not responding)", port));
-                }
-            }
-        }
-        _ => issues.push("Gateway files not found (no token/port files)".into()),
+    if let Err(issue) = probe_local_gateway(my_version).await {
+        issues.push(match issue {
+            Some(detail) => format!("Gateway {detail}"),
+            None => "Gateway files not found (no token/port files)".into(),
+        });
     }
 
     let status_client = client::ServiceAdminClient::new(sock, false);
@@ -642,6 +597,50 @@ fn cli_runtime_paths() -> CliRuntimePaths {
 
 fn cli_service_socket_path() -> PathBuf {
     cli_runtime_paths().service_socket
+}
+
+/// Probe the local loopback gateway without following symlinks, proxies, or redirects.
+/// Returns `Ok(summary)` when healthy, `Err(None)` when files are absent, or `Err(Some(detail))`.
+async fn probe_local_gateway(my_version: &str) -> std::result::Result<String, Option<String>> {
+    let (port, token) = match read_local_gateway_credentials(&cli_gateway_port_path(), &cli_gateway_token_path()).await
+    {
+        LocalGatewayCredentials::Missing => return Err(None),
+        LocalGatewayCredentials::Invalid(reason) => {
+            return Err(Some(format!("is INVALID ({reason}) -- restart service")))
+        }
+        LocalGatewayCredentials::Ready { port, token } => (port, token),
+    };
+    let client = loopback_http_client().map_err(|_| Some(format!("is DOWN (port {port} not responding)")))?;
+    let timeout = std::time::Duration::from_secs(2);
+    let version = async {
+        let r = client
+            .get(format!("http://127.0.0.1:{port}/health"))
+            .timeout(timeout)
+            .send()
+            .await
+            .ok()?;
+        let v: serde_json::Value = r.json().await.ok()?;
+        v.get("version")?.as_str().map(String::from)
+    }
+    .await
+    .ok_or_else(|| Some(format!("is DOWN (port {port} not responding)")))?;
+    let token_ok = !token.is_empty()
+        && client
+            .get(format!("http://127.0.0.1:{port}/vms/list"))
+            .header("Authorization", format!("Bearer {token}"))
+            .timeout(timeout)
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success());
+    if !token_ok {
+        return Err(Some(format!("token MISMATCH (port {port}) -- restart service")));
+    }
+    if version != my_version {
+        return Err(Some(format!(
+            "is STALE (running v{version}, binary is v{my_version}) -- restart service"
+        )));
+    }
+    Ok(format!("ok (port {port}, v{version})"))
 }
 
 fn cli_gateway_port_path() -> PathBuf {
@@ -955,61 +954,10 @@ async fn main() -> Result<()> {
                     None => println!("Service:   STALE (socket dead or no /version endpoint)"),
                 }
 
-                let port_path = cli_gateway_port_path();
-                let token_path = cli_gateway_token_path();
-                match (
-                    std::fs::read_to_string(&port_path),
-                    std::fs::read_to_string(&token_path),
-                ) {
-                    (Ok(port_str), Ok(token)) => {
-                        let port = port_str.trim();
-                        let token = token.trim();
-                        let client = reqwest::Client::new();
-
-                        // Check gateway version (unauthenticated health endpoint)
-                        let health_url = format!("http://127.0.0.1:{}/health", port);
-                        let gw_version: Option<String> = async {
-                            let r = client
-                                .get(&health_url)
-                                .timeout(std::time::Duration::from_secs(2))
-                                .send()
-                                .await
-                                .ok()?;
-                            let v: serde_json::Value = r.json().await.ok()?;
-                            v.get("version")?.as_str().map(String::from)
-                        }
-                        .await;
-
-                        // Check token validity (authenticated endpoint)
-                        let auth_url = format!("http://127.0.0.1:{}/vms/list", port);
-                        let token_ok = client
-                            .get(&auth_url)
-                            .header("Authorization", format!("Bearer {}", token))
-                            .timeout(std::time::Duration::from_secs(2))
-                            .send()
-                            .await
-                            .map(|r| r.status().is_success())
-                            .unwrap_or(false);
-
-                        match (gw_version, token_ok) {
-                            (Some(ref v), true) if v == my_version => {
-                                println!("Gateway:   ok (port {}, v{})", port, v);
-                            }
-                            (Some(ref v), true) => {
-                                println!(
-                                    "Gateway:   STALE (running v{}, binary is v{}) -- restart service",
-                                    v, my_version
-                                );
-                            }
-                            (Some(_), false) => {
-                                println!("Gateway:   token MISMATCH (port {}) -- restart service", port);
-                            }
-                            (None, _) => {
-                                println!("Gateway:   DOWN (port {} not responding)", port);
-                            }
-                        }
-                    }
-                    _ => println!("Gateway:   no token/port files"),
+                match probe_local_gateway(my_version).await {
+                    Ok(summary) => println!("Gateway:   {summary}"),
+                    Err(Some(detail)) => println!("Gateway:   {}", detail.strip_prefix("is ").unwrap_or(&detail)),
+                    Err(None) => println!("Gateway:   no token/port files"),
                 }
             }
 
