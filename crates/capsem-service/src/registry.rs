@@ -185,11 +185,7 @@ impl PersistentRegistry {
 /// Atomic write: write to temp file, fsync, then rename. Prevents torn
 /// writes on crash from losing all persistent VM state.
 fn write_registry_file(path: &std::path::Path, json: &str) -> Result<()> {
-    let tmp_path = path.with_extension("json.tmp");
-    let mut f = std::fs::File::create(&tmp_path)?;
-    std::io::Write::write_all(&mut f, json.as_bytes())?;
-    f.sync_all()?;
-    std::fs::rename(&tmp_path, path)?;
+    capsem_foundation::unix::fs::atomic_write_private(path, json.as_bytes())?;
     Ok(())
 }
 

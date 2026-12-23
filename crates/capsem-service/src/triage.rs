@@ -75,15 +75,18 @@ fn civil_to_secs(y: i64, m: u32, d: u32, h: u32, mi: u32, s: u32) -> u64 {
     days * 86400 + u64::from(h) * 3600 + u64::from(mi) * 60 + u64::from(s)
 }
 
+/// How much of a log one triage request reads. A log grows for the life of its
+/// process, and a polled route must not grow with it.
+const PANIC_TAIL_BYTES: u64 = 1024 * 1024;
+
 /// Scan one file's tail for panics. Returns a list of `PanicEvent`s.
 ///
 /// Two passes:
 /// 1. JSON tracing line with a `panic` or `panicked` substring.
 /// 2. Plain-text fallback regex for `thread '<name>' panicked at <loc>`.
 pub fn scan_panics_in_file(path: &Path, binary_name: &str, since_unix_secs: u64) -> Vec<PanicEvent> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(_) => return Vec::new(),
+    let Some(bytes) = read_tail(path, PANIC_TAIL_BYTES) else {
+        return Vec::new();
     };
     let text = match std::str::from_utf8(&bytes) {
         Ok(t) => t,
@@ -192,9 +195,8 @@ pub fn scan_panics_in_file(path: &Path, binary_name: &str, since_unix_secs: u64)
 /// `since` window. Plain-text lines are skipped (this is post-W2; all
 /// long-lived binaries emit JSON).
 pub fn scan_errors_in_file(path: &Path, binary_name: &str, since_unix_secs: u64, limit: usize) -> Vec<ErrorEvent> {
-    let bytes = match read_tail(path, 1024 * 1024) {
-        Some(b) => b,
-        None => return Vec::new(),
+    let Some(bytes) = read_tail(path, PANIC_TAIL_BYTES) else {
+        return Vec::new();
     };
     let text = match std::str::from_utf8(&bytes) {
         Ok(t) => t,
@@ -247,9 +249,8 @@ pub fn scan_slow_ops_in_file(
     since_unix_secs: u64,
     threshold_ms: u64,
 ) -> Vec<SlowOpEvent> {
-    let bytes = match read_tail(path, 1024 * 1024) {
-        Some(b) => b,
-        None => return Vec::new(),
+    let Some(bytes) = read_tail(path, PANIC_TAIL_BYTES) else {
+        return Vec::new();
     };
     let text = match std::str::from_utf8(&bytes) {
         Ok(t) => t,

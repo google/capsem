@@ -39,10 +39,32 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// Escape a path for systemd ExecStart (spaces must be escaped).
+/// Escape the program path of a systemd `ExecStart=` line. systemd unescapes
+/// the word and expands `%` specifiers but never `$`, so `$$` here would name
+/// another file. It refuses a program path holding quotes or backslashes.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn systemd_escape_path(p: &Path) -> String {
-    p.display().to_string().replace(' ', "\\x20")
+fn systemd_escape_program(p: &Path) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    for ch in p.display().to_string().chars() {
+        match ch {
+            '\\' | '"' | '\'' => out.extend(['\\', ch]),
+            '%' => out.push_str("%%"),
+            ' ' | ';' | '\0'..='\x1f' | '\x7f' => {
+                let _ = write!(out, "\\x{:02x}", ch as u32);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Escape a path passed as an `ExecStart=` argument, where systemd also
+/// expands `$NAME` and reads `$$` as a literal dollar sign.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn systemd_escape_argument(p: &Path) -> String {
+    systemd_escape_program(p).replace('$', "$$")
 }
 
 /// Service installation status.
@@ -142,16 +164,16 @@ pub fn generate_plist(binaries: ServiceBinaries<'_>, assets_dir: &Path, home: &s
 
 /// Generate a systemd user unit file for capsem-service.
 ///
-/// All paths are absolute. Spaces are escaped with `\x20` per systemd syntax.
+/// All paths are absolute and escaped per systemd syntax.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn generate_systemd_unit(binaries: ServiceBinaries<'_>, assets_dir: &Path) -> String {
-    let service_bin = systemd_escape_path(binaries.service);
-    let process_bin = systemd_escape_path(binaries.process);
-    let ledger_bin = systemd_escape_path(binaries.ledger);
-    let proxy_bin = systemd_escape_path(binaries.proxy);
-    let gateway_bin = systemd_escape_path(binaries.gateway);
-    let tray_bin = systemd_escape_path(binaries.tray);
-    let assets_dir = systemd_escape_path(assets_dir);
+    let service_bin = systemd_escape_program(binaries.service);
+    let process_bin = systemd_escape_argument(binaries.process);
+    let ledger_bin = systemd_escape_argument(binaries.ledger);
+    let proxy_bin = systemd_escape_argument(binaries.proxy);
+    let gateway_bin = systemd_escape_argument(binaries.gateway);
+    let tray_bin = systemd_escape_argument(binaries.tray);
+    let assets_dir = systemd_escape_argument(assets_dir);
     format!(
         r#"[Unit]
 Description=Capsem sandbox service

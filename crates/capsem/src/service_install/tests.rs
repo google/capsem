@@ -318,17 +318,41 @@ fn test_plist_with_special_chars_in_path() {
 // -- systemd space escaping -----------------------------------------------
 
 #[test]
-fn test_systemd_escape_path_no_spaces() {
-    let p = Path::new("/home/user/.capsem/bin/capsem-service");
-    assert_eq!(systemd_escape_path(p), "/home/user/.capsem/bin/capsem-service");
+fn systemd_escapes_spaces_and_leaves_ordinary_paths_alone() {
+    for escape in [systemd_escape_program, systemd_escape_argument] {
+        let plain = "/home/user/.capsem/bin/capsem-service";
+        assert_eq!(escape(Path::new(plain)), plain);
+        assert_eq!(
+            escape(Path::new("/home/John Doe/.capsem/bin/capsem-service")),
+            "/home/John\\x20Doe/.capsem/bin/capsem-service"
+        );
+    }
+}
+
+/// Checked against systemd 259: `systemd-analyze verify` finds the program
+/// `a$x b%h;c` only when its `$` is single, and a started unit receives the
+/// argument `a$HOME/p` only when it is doubled.
+#[test]
+fn systemd_escapes_syntax_and_doubles_a_dollar_only_in_arguments() {
+    let path = Path::new("/opt/a\\b\"c'd%h$VAR;e\tf\ng\rh");
+    assert_eq!(
+        systemd_escape_program(path),
+        "/opt/a\\\\b\\\"c\\'d%%h$VAR\\x3be\\x09f\\x0ag\\x0dh"
+    );
+    assert_eq!(
+        systemd_escape_argument(path),
+        "/opt/a\\\\b\\\"c\\'d%%h$$VAR\\x3be\\x09f\\x0ag\\x0dh"
+    );
 }
 
 #[test]
-fn test_systemd_escape_path_with_spaces() {
-    let p = Path::new("/home/John Doe/.capsem/bin/capsem-service");
-    let escaped = systemd_escape_path(p);
-    assert_eq!(escaped, "/home/John\\x20Doe/.capsem/bin/capsem-service");
-    assert!(!escaped.contains(' '), "spaces must be escaped for systemd");
+fn systemd_unit_escapes_the_program_and_its_arguments_differently() {
+    let path = Path::new("/opt/$x");
+    let unit = generate_systemd_unit(ServiceBinaries::new(path, path, path, path, path, path), path);
+    assert!(
+        unit.contains("ExecStart=/opt/$x --foreground --assets-dir /opt/$$x --process-binary /opt/$$x "),
+        "{unit}"
+    );
 }
 
 #[test]

@@ -201,3 +201,39 @@ fn short_provider_keys_stay_untouched_by_design() {
     let r = redact_line("branch sk-fix and file sk-notes.md");
     assert_eq!(r, "branch sk-fix and file sk-notes.md");
 }
+
+#[test]
+fn basic_token_auth_and_fine_grained_github_pat_are_redacted() {
+    let basic = redact_line("Authorization: Basic dXNlcjpzZWNyZXQ=");
+    assert_eq!(basic, "Authorization: Basic <redacted>");
+    let token = redact_line(r#"{"Authorization": "Token abcdef123456"}"#);
+    assert_eq!(token, r#"{"Authorization": "Token <redacted>"}"#);
+    let pat = "github_pat_11AAAAAAA0BBBBBBBBBBBB_CCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+    let line = redact_line(&format!("git header {pat}"));
+    assert_eq!(line, "git header <redacted-key>");
+}
+
+#[test]
+fn config_redaction_scrubs_inline_secrets_home_paths_and_private_keys() {
+    let cfg = r#"args = ["--flag", "sk-ant-api03-inline-secret-value-123456"]
+header = "Authorization: Basic c2VjcmV0OnBhc3M="
+workspace = "/Users/alice/work/repo"
+private_key = "-----BEGIN PRIVATE KEY-----"
+credential = "opaque-cred"
+refresh_token = "opaque-refresh"
+"client-secret": "opaque-client",
+token_limit = 4096
+credential_mode = "file"
+"#;
+    let r = redact_config_text(cfg);
+    assert!(!r.contains("sk-ant-api03-inline-secret-value-123456"), "{r}");
+    assert!(!r.contains("c2VjcmV0OnBhc3M="), "{r}");
+    assert!(!r.contains("/Users/alice/"), "{r}");
+    assert!(r.contains("workspace = \"~/work/repo\""), "{r}");
+    assert!(!r.contains("BEGIN PRIVATE KEY"), "{r}");
+    for value in ["opaque-cred", "opaque-refresh", "opaque-client"] {
+        assert!(!r.contains(value), "{r}");
+    }
+    assert!(r.contains("token_limit = 4096"), "{r}");
+    assert!(r.contains("credential_mode = \"file\""), "{r}");
+}
