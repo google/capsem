@@ -112,6 +112,13 @@ NAMESPACE_CASES = {
 }
 
 
+# The iperf3 image without its own entrypoint, so the command is the probe.
+PROBE_IMAGE_CONFIG = {
+    "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
+    "Cmd": ["true"],
+}
+
+
 @pytest.mark.parametrize(
     ("labels", "column"),
     [
@@ -123,11 +130,7 @@ NAMESPACE_CASES = {
 def test_only_the_xpra_surface_allows_chromiums_namespace_sandbox(
     service, tmp_path, labels, column
 ):
-    config = {
-        "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
-        "Cmd": ["true"],
-        "Labels": labels,
-    }
+    config = PROBE_IMAGE_CONFIG | {"Labels": labels}
     cases = [f"{call}={flags:#x}" for call, flags in NAMESPACE_CASES]
     with registry(tmp_path, image="iperf3", image_config=config) as (reference, certificate, _):
         result = subprocess.run(
@@ -180,7 +183,11 @@ for my $case (@ARGV) {
 
 def test_the_workload_opens_only_the_listed_netlink_protocols(service, tmp_path):
     cases = [f"{family}={protocol}" for family, protocol in SOCKET_CASES]
-    with registry(tmp_path, image="iperf3") as (reference, certificate, _):
+    with registry(tmp_path, image="iperf3", image_config=PROBE_IMAGE_CONFIG) as (
+        reference,
+        certificate,
+        _,
+    ):
         result = subprocess.run(
             [*command(service, reference, certificate), "perl", "-e", SOCKET_PROBE, *cases],
             env=environment(service),
