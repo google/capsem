@@ -81,6 +81,23 @@ pub struct Grant {
     expires_wall_ms: u64,
     deadline: Instant,
     cancel: CancellationToken,
+    /// VMs this grant launched. The service mints each ID once and never
+    /// reuses it, so the ID stays bound across VM restarts while its process
+    /// generation changes. Held only in memory: ownership dies with the grant.
+    launched: Mutex<HashMap<String, Launch>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Launch {
+    Starting,
+    Settled,
+}
+
+/// Held by the launch task. Dropping it before `settle` forgets the VM.
+pub struct LaunchReservation {
+    grant: Arc<Grant>,
+    session_id: String,
+    settled: bool,
 }
 
 impl Registry {
@@ -216,6 +233,34 @@ impl Registry {
         Ok(changed)
     }
 
+    /// Who launched this VM, for audit. Not an authorization check.
+    pub fn launcher(&self, session_id: &str) -> Option<Uuid> {
+        let index = self.inner.lock().ok()?;
+        let launcher = index.entries.iter().find_map(|(id, entry)| match &entry.state {
+            State::Active { grant, .. } if grant.launched(session_id) => Some(*id),
+            _ => None,
+        });
+        drop(index);
+        launcher
+    }
+
+    /// Live grants only, in expiry order. Closed history stays in the ledger.
+    pub fn live(&self, mut sample: impl FnMut() -> Option<LeaseClock>) -> Result<Vec<Arc<Grant>>, Failure> {
+        let mut index = self.inner.lock().map_err(|_| Failure::Unavailable)?;
+        index.expire(&mut sample);
+        let mut grants: Vec<_> = index
+            .entries
+            .values()
+            .filter_map(|entry| match &entry.state {
+                State::Active { grant, .. } => Some(Arc::clone(grant)),
+                State::Pending { .. } | State::Closed => None,
+            })
+            .collect();
+        drop(index);
+        grants.sort_unstable_by_key(|grant| (grant.expires_wall_ms, grant.id));
+        Ok(grants)
+    }
+
     pub fn expire(&self, mut sample: impl FnMut() -> Option<LeaseClock>) -> Result<(), Failure> {
         self.inner.lock().map_err(|_| Failure::Unavailable)?.expire(&mut sample);
         Ok(())
@@ -270,6 +315,7 @@ impl Admission {
             deadline: lease.deadline(),
             lease: Mutex::new(lease),
             cancel: CancellationToken::new(),
+            launched: Mutex::new(HashMap::new()),
         });
         entry.state = State::Active {
             grant: Arc::clone(&grant),
@@ -331,6 +377,9 @@ impl Grant {
         self.is_live(sample) && self.scope.permits(operation)
     }
 
+    /// Explicit bindings name one generation. A launched VM is recognized by
+    /// the ID the service minted for it. The caller must supply the live
+    /// generation from its own registry, never from a request.
     pub fn authorizes_session(
         &self,
         operation: AgentOperation,
@@ -338,7 +387,83 @@ impl Grant {
         generation: &str,
         sample: impl FnMut() -> Option<LeaseClock>,
     ) -> bool {
-        self.authorizes_operation(operation, sample) && self.scope.permits_session(session_id, generation)
+        self.authorizes_operation(operation, sample)
+            && match operation {
+                AgentOperation::Inspect
+                | AgentOperation::Propose
+                | AgentOperation::CancelOwn
+                | AgentOperation::Execute => {
+                    self.scope.permits_session(session_id, generation) || self.launched(session_id)
+                }
+                AgentOperation::ManageOwnedSessions => self.launched(session_id),
+                AgentOperation::Discover | AgentOperation::Launch => false,
+            }
+    }
+
+    /// Lifecycle, file and log access, including while the VM is stopped.
+    pub fn manages(&self, session_id: &str, sample: impl FnMut() -> Option<LeaseClock>) -> bool {
+        self.authorizes_operation(AgentOperation::ManageOwnedSessions, sample) && self.launched(session_id)
+    }
+
+    fn launched(&self, session_id: &str) -> bool {
+        self.launched
+            .lock()
+            .is_ok_and(|launched| launched.contains_key(session_id))
+    }
+
+    /// Record ownership before the VM can run. `exists` lets a full grant
+    /// forget VMs that ended without a delete; it never drops one in flight.
+    pub fn reserve_launch(
+        self: &Arc<Self>,
+        session_id: String,
+        exists: impl Fn(&str) -> bool,
+    ) -> Result<LaunchReservation, Failure> {
+        let mut launched = self.launched.lock().map_err(|_| Failure::Unavailable)?;
+        if launched.len() >= capsem_proto::AGENT_ACCESS_MAX_SESSION_BINDINGS {
+            launched.retain(|id, state| *state == Launch::Starting || exists(id));
+        }
+        if launched.len() >= capsem_proto::AGENT_ACCESS_MAX_SESSION_BINDINGS {
+            return Err(Failure::Capacity);
+        }
+        if launched.contains_key(&session_id) {
+            return Err(Failure::Conflict);
+        }
+        launched.insert(session_id.clone(), Launch::Starting);
+        drop(launched);
+        Ok(LaunchReservation {
+            grant: Arc::clone(self),
+            session_id,
+            settled: false,
+        })
+    }
+}
+
+impl LaunchReservation {
+    /// Keep ownership only if the grant is still live, so a launch that
+    /// outlives its authority is torn down by its caller.
+    pub fn settle(mut self, sample: impl FnMut() -> Option<LeaseClock>) -> Result<(), Failure> {
+        if !self.grant.is_live(sample) {
+            return Err(Failure::Closed);
+        }
+        let mut launched = self.grant.launched.lock().map_err(|_| Failure::Unavailable)?;
+        launched.insert(self.session_id.clone(), Launch::Settled);
+        drop(launched);
+        self.settled = true;
+        Ok(())
+    }
+
+    pub fn grant(&self) -> &Arc<Grant> {
+        &self.grant
+    }
+}
+
+impl Drop for LaunchReservation {
+    fn drop(&mut self) {
+        if !self.settled {
+            if let Ok(mut launched) = self.grant.launched.lock() {
+                launched.remove(&self.session_id);
+            }
+        }
     }
 }
 
