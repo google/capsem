@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 from typing import TextIO
 
+from .console import show
 from .errors import GateError
 from .invocation import Command, ConsoleMode
 from .planseal import _refuse_while_sealed
@@ -66,10 +67,10 @@ class Runner:
 
     def step(self, message: str) -> None:
         """Announce a phase boundary in the gate's own output."""
-        print(f"=== {message} ===", file=self._stream, flush=True)
+        show(self._stream, f"=== {message} ===\n")
 
     def note(self, message: str) -> None:
-        print(message, file=self._stream, flush=True)
+        show(self._stream, f"{message}\n")
 
     # -- where a command's output belongs ----------------------------------
     #
@@ -129,8 +130,7 @@ class Runner:
                 # so those need no lock and must not wait behind one.
                 if command.console is ConsoleMode.STREAM:
                     with _TERMINAL:
-                        self._stream.write(line)
-                        self._stream.flush()
+                        show(self._stream, line)
 
             status = tee_foreground(
                 command.argv,

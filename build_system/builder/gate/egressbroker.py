@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from .. import crypto as hmac
+from .console import show
 from .egress import _receive, _send
 
 
@@ -50,8 +51,7 @@ def _execute(request: dict) -> dict:
         assert process.stdout is not None
         for line in process.stdout:
             target.write(line)
-            sys.stderr.write(line)
-            sys.stderr.flush()
+            show(sys.stderr, line)
         process.wait()
     return {"ok": True, "returncode": process.returncode}
 

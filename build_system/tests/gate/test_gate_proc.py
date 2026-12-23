@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import io
 import os
 import signal
@@ -337,3 +338,34 @@ def test_a_survivor_is_reported_rather_than_refused_on_a_disposable_runner(
 
     assert "reaped rather than refused" in capfd.readouterr().err
     _assert_gone(pids)
+
+
+def test_a_closed_console_does_not_fail_the_command(tmp_path: Path) -> None:
+    """A gate outlives the terminal that started it.
+
+    Run 20261215-223605 lost its agent session, and the next line written to
+    that console failed `contracts.build-system` with `Broken pipe`.
+    """
+    reader, writer = os.pipe()
+    os.close(reader)
+    log = tmp_path / "step.log"
+    with os.fdopen(writer, "w") as console:
+        runner = Runner(tmp_path, stream=console, stop_policy=STOP_POLICY)
+        runner.step("starting")
+        status = runner.run(
+            [sys.executable, "-c", "print('first'); print('second')"],
+            log=log,
+        )
+        runner.note("done")
+
+    assert status == 0
+    assert log.read_text() == "first\nsecond\n"
+
+
+def test_a_console_error_that_is_not_a_lost_reader_still_surfaces(tmp_path: Path) -> None:
+    class Full(io.StringIO):
+        def write(self, text: str) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    with pytest.raises(OSError, match="No space left"):
+        Runner(tmp_path, stream=Full()).note("done")

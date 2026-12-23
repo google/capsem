@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from .config import GateConfig
+from .console import show
 from .faultlog import FaultLog
 from .faultrules import SOURCE_TREE
 from .faults import Fault
@@ -59,7 +60,7 @@ def observing(
         def record() -> None:
             seen.append(fault)
             level = "FATAL" if fatal else "OBSERVATION"
-            print(f"HERMETICITY {level} {fault.render()}", file=sys.stderr, flush=True)
+            show(sys.stderr, f"HERMETICITY {level} {fault.render()}\n")
             errors(fault)
             note = getattr(log, "note", None)
             if note is not None:
@@ -102,8 +103,4 @@ def observing(
     finally:
         errors.close()
         if seen:
-            print(
-                f"{len(seen)} filesystem fault(s) -- see {errors.path}",
-                file=sys.stderr,
-                flush=True,
-            )
+            show(sys.stderr, f"{len(seen)} filesystem fault(s) -- see {errors.path}\n")
