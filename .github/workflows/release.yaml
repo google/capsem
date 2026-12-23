@@ -193,8 +193,11 @@ jobs:
           name: binary-public-before-runtime
           path: cache/target/binary-public-before/runtime/
 
+  # Building needs no proof about the source; publishing needs all of them. The
+  # fast gate runs beside the builds, and every job that deploys or publishes
+  # names it (tests/citadel/test_release_publication_needs_every_proof.py).
   preflight:
-    needs: [runtime-preflight, fast-gate]
+    needs: runtime-preflight
     runs-on: macos-15
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -880,7 +883,7 @@ jobs:
             --timeout 300
 
   test-binary-pairing:
-    needs: [resolve-channel-source, build-app-macos, build-app-linux, author-binary-candidate]
+    needs: [fast-gate, resolve-channel-source, build-app-macos, build-app-linux, author-binary-candidate]
     runs-on: ubuntu-24.04
     name: Complete binary pairing gate
     steps:
@@ -1059,7 +1062,7 @@ jobs:
           if-no-files-found: error
 
   create-release:
-    needs: [test-native-macos-package, test-native-linux-package, test-binary-pairing]
+    needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing]
     if: ${{ inputs.publish == true }}
     runs-on: ubuntu-latest
     # The release and its assets; provenance and SBOM attestations.

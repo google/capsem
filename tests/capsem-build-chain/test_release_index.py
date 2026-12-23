@@ -701,7 +701,7 @@ def test_runtime_release_deploys_generated_preview_only_when_activation_ready() 
     assert '"$ACTIVATION_READY"' in qualify["run"]
     assert steps.index(preview) < steps.index(qualify)
 
-    assert "needs: [author-runtime-release, test-runtime-pairing" in publish
+    assert "needs: [fast-gate, author-runtime-release, test-runtime-pairing" in publish
     assert "build_system/scripts/release/build-complete-release-channel.py" in publish
     assert "--out-dir cache/target/release/distribution" in publish
     assert "name: asset-channel-preview" in publish

@@ -30,7 +30,7 @@ def test_release_workflows_generate_binary_sbom_and_asset_obom() -> None:
     publish_runtime = asset_workflow.split("  publish-runtime-release:", maxsplit=1)[1].split(
         "  deploy-channel:", maxsplit=1
     )[0]
-    assert "needs: [author-runtime-release, test-runtime-pairing" in publish_runtime
+    assert "needs: [fast-gate, author-runtime-release, test-runtime-pairing" in publish_runtime
     assert "if: ${{ inputs.dry_run == false }}" in publish_runtime
     assert "build_system/scripts/release/stage-runtime-publication.py" in asset_workflow
     assert "build_system/scripts/release/verify-runtime-publication.py" in asset_workflow

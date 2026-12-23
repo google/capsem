@@ -2131,7 +2131,7 @@ def test_binary_release_installs_exact_artifacts_before_publication() -> None:
     assert "/usr/bin/capsem run" not in linux
     assert "run: just test" not in workflow
     assert (
-        "needs: [test-native-macos-package, test-native-linux-package, test-binary-pairing]"
+        "needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing]"
         in create_release
     )
     assert "_gate-install" not in create_release

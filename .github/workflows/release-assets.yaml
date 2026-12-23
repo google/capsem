@@ -250,7 +250,8 @@ jobs:
             --project "$RELEASE_CHANNEL_PROJECT"
 
   build-assets:
-    needs: [cloudflare-release-site-preflight, resolve-current-binary, fast-gate]
+    # The fast gate runs beside this build; the pairing and the publication name it.
+    needs: [cloudflare-release-site-preflight, resolve-current-binary]
     if: ${{ needs.resolve-current-binary.outputs.release_needed == 'true' }}
     strategy:
       matrix:
@@ -302,7 +303,7 @@ jobs:
           path: cache/target/assets/${{ matrix.arch }}/
 
   test-runtime-pairing:
-    needs: [author-runtime-release, resolve-current-binary]
+    needs: [fast-gate, author-runtime-release, resolve-current-binary]
     runs-on: ubuntu-24.04
     name: Complete runtime pairing gate
     steps:
@@ -598,7 +599,7 @@ jobs:
           path: cache/target/runtime-release.json
 
   publish-runtime-release:
-    needs: [author-runtime-release, test-runtime-pairing, resolve-current-binary]
+    needs: [fast-gate, author-runtime-release, test-runtime-pairing, resolve-current-binary]
     runs-on: ubuntu-latest
     name: Publish verified runtime assets
     permissions:
