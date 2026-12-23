@@ -423,3 +423,25 @@ fn shared_registry_writes_land_in_table_order() {
     let reloaded = PersistentRegistry::load(path).unwrap();
     assert_eq!(reloaded.list().count(), 8, "every committed entry is in the file");
 }
+
+#[cfg(unix)]
+#[test]
+fn write_registry_file_is_owner_only_and_ignores_predictable_tmp_symlink() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("persistent_registry.json");
+    let victim = dir.path().join("victim");
+    std::fs::write(&victim, b"untouched").unwrap();
+    let predictable = path.with_extension("json.tmp");
+    std::os::unix::fs::symlink(&victim, &predictable).unwrap();
+
+    write_registry_file(&path, r#"{"vms":{}}"#).unwrap();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "registry file containing env must be owner-only");
+    assert_eq!(std::fs::read(&victim).unwrap(), b"untouched");
+    assert!(std::fs::symlink_metadata(&predictable)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
