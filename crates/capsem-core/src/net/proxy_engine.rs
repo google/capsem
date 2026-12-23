@@ -64,19 +64,20 @@ pub trait ProxyCredentials: Send + Sync {
     }
 }
 
-/// In-process adapter used until the proxy runs behind the coordinator IPC.
+/// In-process adapter without credential authority: a request that carries a
+/// broker reference is refused. The coordinator alone resolves approved ones.
 pub struct LocalProxyCredentials;
 
 impl ProxyCredentials for LocalProxyCredentials {
     fn substitute_upstream(
         &self,
-        domain: &str,
+        _domain: &str,
         _https_port: Option<u16>,
-        ai_provider: Option<ProviderKind>,
+        _ai_provider: Option<ProviderKind>,
         headers: &mut http::HeaderMap,
         query: Option<&str>,
     ) -> Result<BrokeredUpstreamCredentials, String> {
-        crate::credential_broker::substitute_brokered_upstream_credentials(domain, ai_provider, headers, query)
+        crate::credential_broker::substitute_scoped_upstream_credentials(headers, query, None)
     }
 }
 

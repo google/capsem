@@ -135,7 +135,7 @@ flowchart TD
   style D fill:#6b7280,color:#fff
 ```
 
-**Corp override is final.** When corp.toml sets a value, it becomes `corp_locked: true`. The user cannot change it via the UI.
+**Corp override is final.** When corp.toml sets a value, it becomes `corp_locked: true`. The user cannot change it via the UI. Setting a service toggle (`<service>.allow`) also locks its `<service>.domains`: when corp turns a service off, the block covers the domains corp lists, or the built-in list, never a list from the user.
 
 ### Enabled resolution
 

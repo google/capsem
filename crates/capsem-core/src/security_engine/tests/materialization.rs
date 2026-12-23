@@ -1,4 +1,71 @@
 use super::*;
+use crate::credential_broker::{substitute_scoped_upstream_credentials, HttpCredentialAuthority};
+use crate::net::proxy_engine::ProxyCredentials;
+use capsem_credentials::{CredentialPersistence, CredentialStore, HttpCredentialBinding, HttpCredentialPlacement};
+
+/// Two secrets approved for one header of one origin, as a coordinator
+/// would hold them.
+struct Approved {
+    store: CredentialStore,
+    bindings: Vec<uuid::Uuid>,
+}
+
+impl Approved {
+    fn new(secrets: &[&str]) -> (Self, Vec<String>) {
+        let store = CredentialStore::default();
+        let bindings: Vec<_> = secrets
+            .iter()
+            .map(|secret| {
+                let binding = HttpCredentialBinding::new(
+                    "https://api.anthropic.com",
+                    HttpCredentialPlacement::Header("authorization".into()),
+                )
+                .unwrap();
+                store
+                    .register_http(binding, secret, CredentialPersistence::Memory)
+                    .unwrap()
+                    .id
+            })
+            .collect();
+        let references = bindings
+            .iter()
+            .map(|id| store.http_reference(*id, &bindings).unwrap().unwrap())
+            .collect();
+        (Self { store, bindings }, references)
+    }
+}
+
+impl ProxyCredentials for Approved {
+    fn substitute_upstream(
+        &self,
+        domain: &str,
+        _https_port: Option<u16>,
+        _ai_provider: Option<ProviderKind>,
+        headers: &mut http::HeaderMap,
+        query: Option<&str>,
+    ) -> Result<BrokeredUpstreamCredentials, String> {
+        let origin = format!("https://{domain}").parse().unwrap();
+        let authority = HttpCredentialAuthority {
+            store: &self.store,
+            origin: &origin,
+            approved: &self.bindings,
+        };
+        substitute_scoped_upstream_credentials(headers, query, Some(&authority))
+    }
+}
+
+fn event_with_authorization(values: &[&str]) -> SecurityEvent {
+    let mut headers = http::HeaderMap::new();
+    for value in values {
+        headers.append(http::header::AUTHORIZATION, value.parse().unwrap());
+    }
+    SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http_request(HttpRequestSecurityEvent::new(
+        "api.anthropic.com",
+        Some(ProviderKind::Anthropic),
+        headers,
+        None,
+    ))
+}
 
 #[test]
 fn http_materializer_without_substitute_action_refuses_references() {
@@ -47,12 +114,10 @@ fn http_materializer_without_substitute_action_preserves_ordinary_requests() {
 
 #[test]
 fn credential_broker_plugin_marks_broker_ref_for_injection_not_recapture() {
-    let (mut event, reference, raw, _tmp, _store_guard, _user_config_guard, _lock) = brokered_anthropic_header_event();
-    let request = event.http_request.as_mut().expect("http request event");
-    request.headers.insert(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_str(&format!("Bearer {reference}")).unwrap(),
-    );
+    let raw = "materialize-secret".to_string();
+    let (credentials, references) = Approved::new(&[&raw]);
+    let reference = references[0].clone();
+    let event = event_with_authorization(&[&format!("Bearer {reference}")]);
     let registry = SecurityActionRegistry::with_builtin_actions().with_plugin_policy(BTreeMap::from([(
         "credential_broker".to_string(),
         plugin_config(SecurityPluginMode::Rewrite, DetectionLevel::Informational),
@@ -73,7 +138,7 @@ fn credential_broker_plugin_marks_broker_ref_for_injection_not_recapture() {
     );
     assert_eq!(event.credential_injections[0].source, "http.header.authorization");
     assert_eq!(event.action_trace, vec![PolicyActionId::CredentialBrokerSubstitute]);
-    let materialized = materialize_http_request_for_upstream(&event).unwrap();
+    let materialized = materialize_http_request_for_upstream_with_credentials(&event, &credentials).unwrap();
     assert_eq!(
         event
             .http_request
@@ -102,22 +167,10 @@ fn credential_broker_plugin_marks_broker_ref_for_injection_not_recapture() {
 
 #[test]
 fn materializer_records_every_repeated_credential_slot_for_response_restoration() {
-    let (mut event, first_ref, first_raw, _tmp, _store_guard, _user_config_guard, _lock) =
-        brokered_anthropic_header_event();
-    let second_raw = "sk-ant-second-materialized-secret";
-    let second = broker_observed_credential(&CredentialObservation {
-        provider: CredentialProvider::Anthropic,
-        raw_value: second_raw.to_string(),
-        source: "http.request.headers.authorization".to_string(),
-        event_type: Some("http.request".to_string()),
-        trace_id: None,
-        context_json: None,
-    })
-    .unwrap();
-    event.http_request.as_mut().unwrap().headers.append(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_str(&second.credential_ref).unwrap(),
-    );
+    let (first_raw, second_raw) = ("first-materialized-secret", "second-materialized-secret");
+    let (credentials, references) = Approved::new(&[first_raw, second_raw]);
+    let [first_ref, second_ref] = references.try_into().unwrap();
+    let mut event = event_with_authorization(&[&first_ref, &second_ref]);
     event.action_trace.push(PolicyActionId::CredentialBrokerSubstitute);
     event.credential_injections = vec![
         crate::credential_broker::CredentialInjection {
@@ -130,7 +183,7 @@ fn materializer_records_every_repeated_credential_slot_for_response_restoration(
         },
         crate::credential_broker::CredentialInjection {
             provider: Some(CredentialProvider::Anthropic),
-            credential_ref: second.credential_ref.clone(),
+            credential_ref: second_ref.clone(),
             source: "http.header.authorization".into(),
             event_type: Some("http.request".into()),
             trace_id: None,
@@ -138,23 +191,23 @@ fn materializer_records_every_repeated_credential_slot_for_response_restoration(
         },
     ];
 
-    let materialized = materialize_http_request_for_upstream(&event).unwrap();
+    let materialized = materialize_http_request_for_upstream_with_credentials(&event, &credentials).unwrap();
 
     assert_eq!(
         materialized.credential_response_rewrites,
         vec![
             crate::credential_broker::CredentialResponseRewrite {
                 credential_ref: first_ref,
-                raw_value: first_raw.clone(),
+                raw_value: first_raw.into(),
             },
             crate::credential_broker::CredentialResponseRewrite {
-                credential_ref: second.credential_ref,
+                credential_ref: second_ref,
                 raw_value: second_raw.into(),
             },
         ]
     );
     let debug = format!("{:?}", materialized.credential_response_rewrites);
-    assert!(!debug.contains(&first_raw));
+    assert!(!debug.contains(first_raw));
     assert!(!debug.contains(second_raw));
 }
 
@@ -210,10 +263,13 @@ fn http_materializer_requires_allow_enforcement_decision() {
 
 #[test]
 fn http_materializer_resolves_broker_ref_only_for_upstream_copy() {
-    let (mut event, reference, raw, _tmp, _store_guard, _user_config_guard, _lock) = brokered_anthropic_header_event();
+    let raw = "materialize-secret".to_string();
+    let (credentials, references) = Approved::new(&[&raw]);
+    let reference = references[0].clone();
+    let mut event = event_with_authorization(&[&reference]);
     event.action_trace.push(PolicyActionId::CredentialBrokerSubstitute);
 
-    let materialized = materialize_http_request_for_upstream(&event).unwrap();
+    let materialized = materialize_http_request_for_upstream_with_credentials(&event, &credentials).unwrap();
 
     assert_eq!(
         event

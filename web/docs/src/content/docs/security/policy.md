@@ -321,7 +321,7 @@ at all -- `has(http.valid)`, not `has(http)`.
 | `file.write` | `file.write.valid`, `file.write.path`, `file.write.name`, `file.write.ext`, `file.write.mime_type`, `file.write.content` |
 | `file.delete` | `file.delete.valid`, `file.delete.path`, `file.delete.name`, `file.delete.ext`, `file.delete.mime_type`, `file.delete.content` |
 | `process` | `process.valid`, `process.name`, `process.command`, `process.exec.valid`, `process.exec.id`, `process.exec.path`, `process.exec.exit_code`, `process.exec.stdout`, `process.exec.stderr`, `process.audit.valid` |
-| `ip` | `ip.valid`, `ip.value`, `ip.version` |
+| `ip` | `ip.valid`, `ip.value`, `ip.version`, `ip.public` |
 | `tcp` | `tcp.valid`, `tcp.port` |
 | `udp` | `udp.valid`, `udp.port` |
 
@@ -332,7 +332,14 @@ move the connection after the check. When a name resolves to several
 addresses and any of them is loopback, private, link-local or otherwise
 non-public, `ip.value` is that one, so a rule on the address cannot be
 sidestepped by choosing a name. An IPv4-mapped IPv6 answer is reported as its
-IPv4 address. Hosts routed by `network.upstream_overrides` are administrator
+IPv4 address. `ip.public` is `"true"` only for an address on the public
+Internet; it is `"false"` for loopback, private, link-local, shared
+(`100.64.0.0/10`), reserved and documentation ranges, and for an IPv6 address
+that carries one of those (IPv4-mapped, 6to4, NAT64, Teredo). Prefer it to
+matching `ip.value` against a list of prefixes. The built-in default rules ask
+before any request to an address that is not public. The built-in HTTP tools
+also refuse such an address when the only rule allowing the request is a
+default that would have allowed it at any address. Hosts routed by `network.upstream_overrides` are administrator
 routing: they are dialed as configured and carry `ip.value` only when the
 requested host is itself an IP literal.
 

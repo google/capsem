@@ -11,7 +11,10 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use super::{authorize_upstream, parse_tool_url, SecurityEnforcementDecision, SecurityPluginPolicy, SecurityRuleSet};
+use super::{
+    authorize_upstream, parse_tool_url, url_host, SecurityEnforcementDecision, SecurityPluginPolicy, SecurityRuleSet,
+};
+use crate::net::upstream_address::PinnedResolver;
 use capsem_mcp_transport::http_transport::BrokerHttpClient;
 use capsem_proto::mcp_worker::{McpHttpAdmission, MCP_ADMISSION_HEADER};
 use reqwest::Client;
@@ -79,7 +82,7 @@ impl BuiltinHttpClient {
         let failed = |error| RequestFailure::Failed(format!("HTTP request failed: {error}"));
         if let Some((broker, builder)) = &self.broker {
             let parsed = parse_tool_url(url).map_err(RequestFailure::Denied)?;
-            let domain = parsed.host_str().unwrap_or_default().to_owned();
+            let domain = url_host(&parsed).map(|(host, _)| host).unwrap_or_default();
             let request = builder
                 .request(method.parse::<http::Method>().expect("builtin HTTP method"), parsed)
                 .timeout(self.request_timeout)
@@ -125,7 +128,10 @@ impl BuiltinHttpClient {
             .pinned(&checked.domain, &checked.addresses)
             .map_err(|error| RequestFailure::Failed(format!("HTTP client setup failed: {error}")))?;
         let response = client
-            .request(method.parse::<http::Method>().expect("builtin HTTP method"), url)
+            .request(
+                method.parse::<http::Method>().expect("builtin HTTP method"),
+                checked.url,
+            )
             .send()
             .await
             .map_err(|error| failed(error.to_string()))?;
@@ -145,6 +151,7 @@ impl BuiltinHttpClient {
         let builder = Client::builder()
             .timeout(self.request_timeout)
             .connect_timeout(self.connect_timeout)
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none());
         match &self.user_agent {
             Some(user_agent) => builder.user_agent(user_agent.clone()),
@@ -152,11 +159,12 @@ impl BuiltinHttpClient {
         }
     }
 
-    /// A client whose connections for `host` go only to `addresses`: the
-    /// ones the boundary judged. A name that re-resolves elsewhere between
-    /// the check and the dial reaches nothing new.
+    /// A client that reaches `host` at `addresses`, the ones the boundary
+    /// judged, and no other name at all.
     pub fn pinned(&self, host: &str, addresses: &[SocketAddr]) -> reqwest::Result<Client> {
-        self.builder().resolve_to_addrs(host, addresses).build()
+        self.builder()
+            .dns_resolver(PinnedResolver::new(host, addresses))
+            .build()
     }
 }
 

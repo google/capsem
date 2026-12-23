@@ -1,8 +1,7 @@
 //! Provider binding is a label-boundary suffix match, never a substring one.
 //!
 //! `evil-openai.com` once bound to OpenAI because `ends_with("openai.com")`
-//! is true for it, so a guest that presented the user's brokered OpenAI
-//! reference to that host had the real key injected on the way out.
+//! is true for it, so a key captured there was attributed to OpenAI.
 
 use super::*;
 
@@ -124,43 +123,6 @@ fn provider_binding_rejects_lookalike_domains() {
         ("api.github.com", Some(CredentialProvider::Github)),
     ] {
         assert_eq!(credential_provider_for_request(host, None), provider, "{host:?}");
-    }
-}
-
-#[test]
-fn brokered_reference_is_never_dereferenced_for_lookalike_domain() {
-    let dir = tempfile::tempdir().unwrap();
-    let capsem_home = dir.path().join("capsem-home");
-    let test_store = dir.path().join("credential-store.json");
-    let _guard = EnvGuard::install(TEST_ENV_LOCK.blocking_lock(), &capsem_home, dir.path(), &test_store);
-
-    let secret = "sk-openai-real-key-do-not-leak";
-    let reference = seed(CredentialProvider::OpenAi, secret);
-
-    for host in HOSTILE_OPENAI_HOSTS {
-        let mut headers = bearer(&reference);
-        let result = substitute_brokered_upstream_credentials(host, None, &mut headers, None);
-        assert!(result.is_err(), "{host:?} must not receive the brokered secret");
-        let auth = headers[http::header::AUTHORIZATION].to_str().unwrap().to_string();
-        assert!(!auth.contains(secret), "{host:?}: plaintext leaked into header: {auth}");
-        assert!(
-            auth.contains(&reference),
-            "{host:?}: reference must stay opaque: {auth}"
-        );
-
-        let query = format!("api_key={reference}");
-        let result = substitute_brokered_upstream_credentials(host, None, &mut http::HeaderMap::new(), Some(&query));
-        assert!(result.is_err(), "{host:?} must not receive the secret via query either");
-    }
-
-    for host in LEGITIMATE_OPENAI_HOSTS {
-        let mut headers = bearer(&reference);
-        substitute_brokered_upstream_credentials(host, None, &mut headers, None)
-            .unwrap_or_else(|e| panic!("{host:?} must resolve the OpenAI reference: {e}"));
-        assert_eq!(
-            headers[http::header::AUTHORIZATION].to_str().unwrap(),
-            format!("Bearer {secret}")
-        );
     }
 }
 

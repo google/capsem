@@ -7,6 +7,7 @@ use capsem_core::{
         RepositoryAdmission, RepositoryHttpsResolver, RepositoryNetworkAuthority, RepositoryResolutionError,
     },
     net::{
+        hostname::url_host,
         policy_config::{ActivePolicyFile, SecurityPluginConfig, SecurityRuleSet},
         upstream_address::{is_public_address, UpstreamResolver},
     },
@@ -40,15 +41,12 @@ impl RepositoryNetworkAuthority for Authority {
             if discovery.scheme() != "https" || !discovery.username().is_empty() || discovery.password().is_some() {
                 return Err(Error::Refused);
             }
-            let host = discovery.host_str().ok_or(Error::InvalidIntent)?;
-            let resolver_host = host
-                .strip_prefix('[')
-                .and_then(|host| host.strip_suffix(']'))
-                .unwrap_or(host);
+            // The host the rules judge is the host every other path judges.
+            let (host, _) = url_host(discovery).ok_or(Error::InvalidIntent)?;
             let port = discovery.port_or_known_default().ok_or(Error::InvalidIntent)?;
             let addresses = self
                 .resolver
-                .resolve(resolver_host, port)
+                .resolve(&host, port)
                 .await
                 .map_err(|_| Error::Unavailable)?;
             if addresses.is_empty() || addresses.iter().any(|address| !is_public_address(address.ip())) {
@@ -64,22 +62,19 @@ impl RepositoryNetworkAuthority for Authority {
                 headers.insert(http::header::CACHE_CONTROL, http::HeaderValue::from_static("no-cache"));
                 let event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest)
                     .with_http(HttpSecurityEvent {
-                        host: Some(host.into()),
+                        host: Some(host.clone()),
                         method: Some("GET".into()),
                         path: Some(discovery.path().into()),
                         query: discovery.query().map(str::to_owned),
                         ..Default::default()
                     })
                     .with_http_request(HttpRequestSecurityEvent::new(
-                        host,
+                        host.clone(),
                         None,
                         headers,
                         discovery.query().map(str::to_owned),
                     ))
-                    .with_ip(IpSecurityEvent {
-                        value: Some(address.ip().to_string()),
-                        version: Some(if address.is_ipv4() { "4" } else { "6" }.into()),
-                    })
+                    .with_ip(IpSecurityEvent::new(address.ip()))
                     .with_tcp(TcpSecurityEvent {
                         port: Some(port.to_string()),
                     });
