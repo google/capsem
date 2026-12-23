@@ -176,6 +176,7 @@ component_management:
       paths:
         - crates/capsem-core/src/vm/**
         - crates/capsem-core/src/hypervisor/**
+        - crates/capsem-core/src/host_disk.rs
         - crates/capsem-core/src/host_state.rs
         - crates/capsem-core/src/container.rs
         - crates/capsem-core/src/container/**
