@@ -1,6 +1,5 @@
 use super::*;
 use capsem_foundation::unix::process::{probe, ProcessId, ProcessState};
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 /// A stand-in router: records its pid, writes `answer` back on the startup
@@ -11,16 +10,24 @@ fn stand_in(dir: &std::path::Path, answer: &[u8], then: &str) -> PathBuf {
         write!(escaped, "\\{byte:03o}").unwrap();
         escaped
     });
-    let script = dir.join("capsem-router");
+    let source = dir.join("source");
     std::fs::write(
-        &script,
+        &source,
         format!(
             "#!/bin/sh\necho $$ > '{}'\nprintf '{escaped}' >&0\n{then}\n",
             dir.join("pid").display()
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Another process creates the executable: a child forked by a parallel test
+    // would inherit this one's write descriptor, and exec fails with ETXTBSY.
+    let script = dir.join("capsem-router");
+    let installed = std::process::Command::new("install")
+        .args(["-m", "755"])
+        .args([&source, &script])
+        .status()
+        .unwrap();
+    assert!(installed.success());
     script
 }
 
