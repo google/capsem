@@ -15,11 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Security: The proxy bounds the host memory it uses to decode gzip responses and to read token usage from streamed model responses.
 
-- Security: One rule decides which network addresses are public, for both IPv4 and IPv6, and the proxy connects only to the address it checked.
+- Changed: Default rules ask before reaching any address that is not public, including shared, reserved and IPv6-embedded ones. Rules can match `ip.public`.
+
+- Security: Built-in tools, MCP servers from environments and repository discovery connect only to the host and addresses policy checked, and ignore the host's proxy environment variables.
 
 - Security: Credentials are no longer substituted by destination domain. Only an approved reference is resolved, at its exact origin and field.
 
-- Security: Settings decided by the corporate configuration can no longer be widened with user domains.
+- Changed: When corporate policy sets a service toggle, the service's domain list comes from corporate policy or the built-in list and is locked.
 
 - Security: The built-in MCP web tools extract and search large or deeply nested pages in bounded memory.
 
