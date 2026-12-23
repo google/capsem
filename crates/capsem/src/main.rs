@@ -138,7 +138,7 @@ enum SessionCommands {
     /// Create and boot a new session
     ///
     /// Sessions are ephemeral by default and destroyed on delete. Use -n <name> to
-    /// create a persistent session that survives suspend/resume cycles.
+    /// create a persistent session that keeps its files when stopped.
     Create(create_command::CreateArgs),
     /// Open the terminal UI
     ///
@@ -153,15 +153,16 @@ enum SessionCommands {
         #[arg(value_name = "SESSION")]
         session: Option<String>,
     },
-    /// Resume a suspended session or attach to a running one
+    /// Start a stopped session or attach to a running one
     #[command(alias = "attach")]
     Resume {
         /// Name of the persistent session
         name: String,
     },
-    /// Suspend a running session to disk
+    /// Disabled in this release; stop and resume instead
     ///
-    /// Saves RAM and CPU state. Only persistent sessions can be suspended.
+    /// Warm suspend is turned off, so this reports an error and leaves the
+    /// session running. A stopped persistent session keeps its files.
     Suspend {
         /// Name or ID of the session
         #[arg(value_name = "SESSION")]
@@ -194,7 +195,7 @@ enum SessionCommands {
         /// `-` for stdout on download).
         dst: String,
     },
-    /// List all sessions (running + suspended persistent)
+    /// List all sessions (running + stopped persistent)
     #[command(alias = "ls")]
     List {
         /// Print only IDs, one per line (for scripting)
