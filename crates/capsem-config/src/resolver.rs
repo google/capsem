@@ -2,9 +2,13 @@ use crate::settings_metadata::setting_definitions;
 use crate::types::*;
 use std::collections::HashMap;
 
-/// Check if a setting is locked by corp.
+/// Check if a setting is locked by corp: corp sets it, or it lists the domains
+/// of a service toggle corp sets. The toggle and its domains are one decision.
 pub fn is_setting_corp_locked(id: &str, corp: &SettingsFile) -> bool {
     corp.settings.contains_key(id)
+        || id
+            .strip_suffix(".domains")
+            .is_some_and(|service| corp.settings.contains_key(&format!("{service}.allow")))
 }
 
 /// Resolve all settings from user + corp files against the registry.
@@ -18,7 +22,7 @@ pub fn resolve_settings(user: &SettingsFile, corp: &SettingsFile) -> Vec<Resolve
 
     for def in &defs {
         let (effective_value, source, modified) = resolve_value(&def.id, &def.default_value, user, corp);
-        let corp_locked = corp.settings.contains_key(&def.id);
+        let corp_locked = is_setting_corp_locked(&def.id, corp);
 
         resolved.push(ResolvedSetting {
             id: def.id.clone(),
@@ -74,7 +78,8 @@ pub fn resolve_settings(user: &SettingsFile, corp: &SettingsFile) -> Vec<Resolve
     resolved
 }
 
-/// Resolve a single setting value: corp > user > default.
+/// Resolve a single setting value: corp > user > default. A user value under a
+/// corp lock has no effect, so it is not reported as the effective one.
 fn resolve_value(
     id: &str,
     default: &SettingValue,
@@ -83,7 +88,7 @@ fn resolve_value(
 ) -> (SettingValue, PolicySource, Option<String>) {
     if let Some(entry) = corp.settings.get(id) {
         (entry.value.clone(), PolicySource::Corp, Some(entry.modified.clone()))
-    } else if let Some(entry) = user.settings.get(id) {
+    } else if let Some(entry) = user.settings.get(id).filter(|_| !is_setting_corp_locked(id, corp)) {
         (entry.value.clone(), PolicySource::User, Some(entry.modified.clone()))
     } else {
         (default.clone(), PolicySource::Default, None)

@@ -35,13 +35,17 @@ pub(super) fn toggle_block_rules(settings: &SettingsFile, corp: &SettingsFile) -
             continue;
         }
         let domains_id = format!("{prefix}.domains");
-        let listed =
-            [corp, settings]
-                .iter()
-                .find_map(|file| match file.settings.get(&domains_id).map(|entry| &entry.value) {
-                    Some(SettingValue::Text(text)) if !text.trim().is_empty() => Some(text.clone()),
-                    _ => None,
-                });
+        // Whoever turned the toggle off says what it blocks. A corp decision
+        // reads corp's list or the registry's, never the user's: a user list
+        // there would aim the corp block at an unrelated host, or, being
+        // invalid, stop the corp policy from compiling.
+        let files: &[&SettingsFile] = if corp_set.is_some() { &[corp] } else { &[corp, settings] };
+        let listed = files
+            .iter()
+            .find_map(|file| match file.settings.get(&domains_id).map(|entry| &entry.value) {
+                Some(SettingValue::Text(text)) if !text.trim().is_empty() => Some(text.clone()),
+                _ => None,
+            });
         let domains: Vec<String> = match listed {
             Some(text) => text.split(',').map(|domain| domain.trim().to_string()).collect(),
             None => def.metadata.domains.clone(),
