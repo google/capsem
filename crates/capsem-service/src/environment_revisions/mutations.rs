@@ -22,12 +22,14 @@ mod decisions;
 pub use decisions::{ApprovedEnvironmentReview, ResolvedEnvironmentReview, ReviewedEnvironmentChange};
 mod promotion;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EnvironmentMutationError {
     InvalidIntent,
     Refused,
     NotFound,
     Conflict,
+    /// The fork carries a secret its parent does not: named, never adopted.
+    UnreviewedBinding(String),
     Archived,
     Resolution(EnvironmentResolutionError),
     LedgerFailure,
@@ -41,6 +43,13 @@ impl std::fmt::Display for EnvironmentMutationError {
             Self::InvalidIntent => "invalid environment mutation intent",
             Self::Refused => "delegated session scope ended or does not cover this operation and owner",
             Self::Conflict => "request identity already has different or non-replayable intent",
+            Self::UnreviewedBinding(name) => {
+                return write!(
+                    f,
+                    "the fork's secret \"{name}\" is not an approved binding of the parent environment; \
+                     add it to the parent or remove it from the fork, then promote again"
+                )
+            }
             Self::Archived => "environment is archived",
             Self::Resolution(error @ EnvironmentResolutionError::CatalogChanged) => {
                 return std::fmt::Display::fmt(error, f)
@@ -539,7 +548,7 @@ impl EnvironmentMutationCoordinator {
             .map(|_| self.revisions.lock_for(&environment_id))
             .transpose()
             .map_err(EnvironmentMutationError::Publication)?;
-        let (environment_guard, fork_parent) = if let Some(lock) = &environment_lock {
+        let (environment_guard, fork_parent, parent) = if let Some(lock) = &environment_lock {
             let guard = lock.lock().await;
             self.revisions
                 .reconcile_locked(&environment_id, now()?)
@@ -565,9 +574,13 @@ impl EnvironmentMutationCoordinator {
             {
                 return Err(EnvironmentMutationError::Conflict);
             }
-            (Some(guard), current.revision.fork_parent)
+            (
+                Some(guard),
+                current.revision.fork_parent,
+                Some(current.document.specification),
+            )
         } else {
-            (None, None)
+            (None, None, None)
         };
         let at = now()?;
         let kind = payload.kind();
@@ -601,11 +614,13 @@ impl EnvironmentMutationCoordinator {
             EnvironmentRequestPayload::Change { specification }
             | EnvironmentRequestPayload::ImageUpdate { specification } => specification,
             EnvironmentRequestPayload::Promotion { source } => {
-                self.revisions
+                let fork = self
+                    .revisions
                     .load_revision(&source.environment_id, &source.revision_id)
                     .await
-                    .map_err(EnvironmentMutationError::Publication)?
-                    .specification
+                    .map_err(EnvironmentMutationError::Publication)?;
+                let parent = parent.as_ref().ok_or(EnvironmentMutationError::Conflict)?;
+                promotion::for_parent(fork.specification, parent)?
             }
             _ => return Err(EnvironmentMutationError::Conflict),
         };

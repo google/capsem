@@ -218,12 +218,28 @@ async fn approved_exact_change_and_image_update_content_can_prepare_result() {
 }
 
 #[tokio::test]
-async fn promotion_result_requires_the_exact_immutable_source_content() {
-    for substitute in [false, true] {
+async fn promotion_result_requires_the_exact_source_content_with_the_parents_secrets() {
+    use capsem_config::environment::{EnvironmentSecretBinding, EnvironmentSecretSandbox};
+    let shared = EnvironmentSecretBinding {
+        binding_id: id(40),
+        env_name: None,
+        sandbox: None,
+    };
+    let scoped = EnvironmentSecretBinding {
+        sandbox: Some(EnvironmentSecretSandbox {
+            session_id: id(41),
+            generation: id(42),
+        }),
+        ..shared.clone()
+    };
+    let secret = |binding: &EnvironmentSecretBinding| [("api".to_string(), binding.clone())].into();
+    for change in ["none", "image", "secrets"] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("host.db");
         let writer = DbWriter::open(&path, 8).unwrap();
-        committed(&writer, &revision(2, 3)).await;
+        let mut parent = revision(2, 3);
+        parent.specification.secrets = secret(&shared);
+        committed(&writer, &parent).await;
         let source = crate::events::EnvironmentRevisionParent {
             environment_id: id(6),
             revision_id: id(7),
@@ -234,6 +250,7 @@ async fn promotion_result_requires_the_exact_immutable_source_content() {
             revision_id: id(3),
         });
         fork.specification = Box::new(toml::from_str(RESOLVED).unwrap());
+        fork.specification.secrets = secret(&scoped);
         committed(&writer, &fork).await;
         let mut request = proposal();
         request.timestamp_unix_ms = 30;
@@ -256,8 +273,11 @@ async fn promotion_result_requires_the_exact_immutable_source_content() {
         result.previous_revision_id = Some(id(3));
         result.request_id = Some(id(1));
         result.specification = fork.specification;
-        if substitute {
+        result.specification.secrets = secret(if change == "secrets" { &scoped } else { &shared });
+        if change == "image" {
             result.specification.image.as_mut().unwrap().resolved_digest = format!("sha256:{}", "f".repeat(64));
+        }
+        if change != "none" {
             rejected(&writer, WriteOp::PrepareEnvironmentRevision(result)).await;
         } else {
             writer

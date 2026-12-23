@@ -50,6 +50,24 @@ fn mcp_inputs(
 }
 
 impl EnvironmentSpecification {
+    /// The revision that promoting this fork publishes for `parent`: the fork's
+    /// settings with the parent's own secret bindings. A fork's approvals belong
+    /// to its sandbox, so none is copied. Fails with the name of a secret the
+    /// parent does not already bind the same way.
+    pub fn promoted_into(mut self, parent: &Self) -> Result<Self, String> {
+        for (name, binding) in &self.secrets {
+            let bound = parent
+                .secrets
+                .get(name)
+                .is_some_and(|own| (&own.binding_id, &own.env_name) == (&binding.binding_id, &binding.env_name));
+            if !bound {
+                return Err(name.clone());
+            }
+        }
+        self.secrets.clone_from(&parent.secrets);
+        Ok(self)
+    }
+
     /// Consume resolved content to recover the exact editable intent. Only host
     /// resolution fields are discarded; large user buffers retain ownership.
     /// The resulting draft follows the ordinary validation and approval flow.

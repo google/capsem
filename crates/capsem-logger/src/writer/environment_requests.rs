@@ -467,7 +467,16 @@ pub(super) fn require_revision_request(
         EnvironmentRequestPayload::Change { specification }
         | EnvironmentRequestPayload::ImageUpdate { specification } => specification == record.specification,
         EnvironmentRequestPayload::Promotion { source } => {
-            super::environment::committed_specification(conn, &source, bodies)? == *record.specification
+            let base = EnvironmentRevisionParent {
+                environment_id: old.environment_id,
+                revision_id: old
+                    .base_revision_id
+                    .ok_or_else(|| invalid("environment promotion has no parent revision"))?,
+            };
+            let parent = super::environment::committed_specification(conn, &base, bodies)?;
+            super::environment::committed_specification(conn, &source, bodies)?
+                .promoted_into(&parent)
+                .is_ok_and(|promoted| promoted == *record.specification)
         }
         EnvironmentRequestPayload::Archive { .. } | EnvironmentRequestPayload::Apply { .. } => false,
     };

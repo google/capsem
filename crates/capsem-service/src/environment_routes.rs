@@ -267,6 +267,7 @@ pub(crate) fn mutation_error(error: EnvironmentMutationError) -> AppError {
         Mutation::NotFound => StatusCode::NOT_FOUND,
         Mutation::Refused => StatusCode::FORBIDDEN,
         Mutation::Conflict
+        | Mutation::UnreviewedBinding(_)
         | Mutation::Archived
         | Mutation::Publication(EnvironmentFileError::Changed | EnvironmentFileError::RecoveryRequired) => {
             StatusCode::CONFLICT

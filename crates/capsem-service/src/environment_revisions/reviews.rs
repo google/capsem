@@ -95,7 +95,9 @@ impl EnvironmentRevisions {
                     proposed.specification = Some(specification);
                 }
                 EnvironmentRequestPayload::Promotion { source } => {
-                    proposed = self.revision_review(&reference(source)).await?;
+                    // The published parent revision keeps the parent's bindings.
+                    let published = observed.result.clone().unwrap_or_else(|| reference(source));
+                    proposed = self.revision_review(&published).await?;
                 }
                 EnvironmentRequestPayload::Apply {
                     revision,

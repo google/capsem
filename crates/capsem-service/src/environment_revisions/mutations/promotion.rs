@@ -5,6 +5,19 @@ use std::future::Future;
 
 type Error = EnvironmentMutationError;
 
+/// The revision to publish. The ledger admits only this same content.
+pub(super) fn for_parent(
+    fork: Box<EnvironmentSpecification>,
+    parent: &EnvironmentSpecification,
+) -> Result<Box<EnvironmentSpecification>, Error> {
+    let promoted = fork.promoted_into(parent).map_err(Error::UnreviewedBinding)?;
+    // A fork variable may reuse the name of a binding the fork had dropped.
+    promoted
+        .validate()
+        .map_err(|_| Error::Resolution(EnvironmentResolutionError::InvalidIntent))?;
+    Ok(Box::new(promoted))
+}
+
 impl EnvironmentMutationCoordinator {
     pub fn submit_promotion<F>(
         self: &Arc<Self>,
@@ -68,7 +81,7 @@ impl EnvironmentMutationCoordinator {
             return self.reconcile_view(record, "operator").await;
         }
 
-        self.load_base(&base).await?;
+        let parent = self.load_base(&base).await?.document.specification;
         if self
             .revisions
             .is_archived(&base.environment_id)
@@ -89,7 +102,7 @@ impl EnvironmentMutationCoordinator {
         {
             return Err(Error::Conflict);
         }
-        validate(fork.specification).await?;
+        validate(for_parent(fork.specification, &parent)?).await?;
         let result = self
             .publish_operator_revision(
                 request.request_id,

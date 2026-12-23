@@ -194,3 +194,82 @@ async fn an_approved_change_keeps_credentials_for_its_sandbox_across_restarts_on
     }
     assert!(CredentialStore::global().revoke_http(binding).unwrap());
 }
+
+/// Commit a parent and one of its forks, each with the given secret tables.
+async fn parent_and_fork(state: &crate::ServiceState, parent: &str, fork: &str) {
+    for (reference, lineage, editor, secrets) in [
+        (reference(1, 2), None, "vim", parent),
+        (reference(5, 6), Some(reference(1, 2)), "emacs", fork),
+    ] {
+        let source = format!("name='development'\n[variables]\nEDITOR='{editor}'\n{secrets}");
+        state
+            .environments
+            .commit(
+                revision(reference, lineage, Box::new(toml::from_str(&source).unwrap())),
+                10,
+            )
+            .wait()
+            .await
+            .unwrap();
+    }
+}
+
+fn promotion(request: u64) -> serde_json::Value {
+    json!({
+        "request_id": id(request), "base_revision_id": id(2), "reason": "adopt the reviewed fork",
+        "source": {"environment_id": id(5), "revision_id": id(6)},
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn promotion_keeps_the_parents_bindings_and_never_adopts_the_forks() {
+    let _lock = SETTINGS_ENV_LOCK.lock().await;
+    let directory = tempfile::tempdir().unwrap();
+    let (_paths, _, _) = install_empty_settings_env(&directory);
+    let shared = format!("[secrets.api]\nbinding_id='{}'\nenv_name='API_KEY'\n", id(40));
+    let scope = format!(
+        "[secrets.api.sandbox]\nsession_id='{}'\ngeneration='{}'\n",
+        id(3),
+        id(4)
+    );
+    let promote = format!("/environments/{}/promote", id(1));
+
+    let state = make_test_state();
+    parent_and_fork(&state, &shared, &format!("{shared}{scope}")).await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let (status, body) = route_request(app, Method::POST, &promote, Some(promotion(710))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let promoted = state.environments.load_current(&id(1)).await.unwrap().document;
+    assert_eq!(promoted.specification.variables["EDITOR"], "emacs");
+    let binding = &promoted.specification.secrets["api"];
+    assert_eq!(binding.binding_id, id(40));
+    assert!(
+        binding.sandbox.is_none(),
+        "the parent's shared approval must not narrow to the fork's sandbox"
+    );
+
+    let state = make_test_state();
+    let requested = format!("[secrets.requested]\nbinding_id='{}'\n", id(41));
+    parent_and_fork(&state, &shared, &format!("{shared}{scope}{requested}")).await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let (status, body) = route_request(app, Method::POST, &promote, Some(promotion(711))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("requested"), "{body}");
+    let parent = state.environments.load_current(&id(1)).await.unwrap().document;
+    assert_eq!(parent.identity.revision_id, id(2));
+    assert!(state
+        .host_ledger
+        .environment_request_snapshot(&id(711))
+        .await
+        .unwrap()
+        .is_none());
+
+    // A fork that dropped the parent's binding does not revoke it on promotion.
+    let state = make_test_state();
+    parent_and_fork(&state, &shared, "").await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let (status, body) = route_request(app, Method::POST, &promote, Some(promotion(712))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let promoted = state.environments.load_current(&id(1)).await.unwrap().document;
+    assert_eq!(promoted.specification.secrets["api"].binding_id, id(40));
+}

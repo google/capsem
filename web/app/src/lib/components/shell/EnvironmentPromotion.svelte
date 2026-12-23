@@ -64,7 +64,7 @@
       if (cause instanceof ApiError && (cause.status === 409 || cause.status === 412)) {
         reviewed = null;
         attempt = null;
-        error = 'The reviewed revisions or their admission changed. Load the current parent and review again.';
+        error = `Promotion refused: ${sessionActionError(cause)}. Review it again.`;
       } else {
         error = sessionActionError(cause);
       }
@@ -79,7 +79,7 @@
     <p role="status" class="break-all">Promoted to parent revision {receipt.revision_id}.</p>
   {:else if reviewed}
     <p>Review the exact revision that will replace the saved configuration for future sandboxes in {reviewed.name}.
-      Running sandboxes keep their pinned revisions.</p>
+      Running sandboxes keep their pinned revisions. The parent keeps its own secret bindings.</p>
     <div class="grid gap-3 md:grid-cols-2">
       <div>
         <p class="break-all pb-1 text-xs text-muted-foreground-1">Parent revision {reviewed.revision}</p>
