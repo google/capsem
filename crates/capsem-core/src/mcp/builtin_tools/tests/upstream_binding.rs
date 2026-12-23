@@ -177,6 +177,74 @@ async fn an_explicit_allow_rule_reaches_loopback_through_the_tool() {
     assert!(extract_tool_text(&resp).contains("Elie"), "{resp:?}");
 }
 
+fn builtin_defaults() -> SecurityRuleSet {
+    SecurityRuleSet::compile_profile(
+        crate::net::policy_config::ProviderRuleProfile::builtin_security_defaults(),
+        crate::net::policy_config::SecurityRuleSource::BuiltinDefault,
+    )
+    .expect("built-in rules compile")
+}
+
+fn literal_url(address: &str) -> String {
+    let host = if address.contains(':') {
+        format!("[{address}]")
+    } else {
+        address.to_owned()
+    };
+    format!("http://{host}:1/")
+}
+
+/// The untouched defaults allow HTTP wherever it goes. That is no reason to
+/// reach an address inside the host's network, whatever form it is written in.
+#[tokio::test]
+async fn built_in_defaults_reach_only_public_addresses() {
+    use crate::net::upstream_address::tests::{NON_PUBLIC, PUBLIC};
+    let defaults = builtin_defaults();
+    for address in NON_PUBLIC {
+        let refused = authorize_upstream(&literal_url(address), "GET", &defaults, &BTreeMap::new()).await;
+        assert!(refused.is_err(), "{address} was authorized: {refused:?}");
+    }
+    for address in PUBLIC {
+        authorize_upstream(&literal_url(address), "GET", &defaults, &BTreeMap::new())
+            .await
+            .unwrap_or_else(|error| panic!("{address}: {error}"));
+    }
+}
+
+/// Without the local-network guard, the catch-all is the only rule that
+/// matches, and it still does not speak for the address.
+#[tokio::test]
+async fn a_default_catch_all_never_authorizes_a_non_public_address() {
+    use crate::net::upstream_address::tests::NON_PUBLIC;
+    let catch_all = rules(
+        r#"
+        [default.http]
+        name = "http"
+        action = "allow"
+        priority = "default"
+        match = 'has(http.host)'
+        "#,
+    );
+    for address in NON_PUBLIC {
+        let refused = authorize_upstream(&literal_url(address), "GET", &catch_all, &BTreeMap::new())
+            .await
+            .expect_err(address);
+        assert!(refused.contains("non-public"), "{address}: {refused}");
+    }
+    let refused = authorize_upstream("http://localhost:1/", "GET", &catch_all, &BTreeMap::new()).await;
+    assert!(refused.unwrap_err().contains("non-public"));
+}
+
+/// The doctor's mock server is a default rule about one exact address, not
+/// a catch-all, and stays reachable.
+#[tokio::test]
+async fn a_default_rule_about_one_address_authorizes_that_address() {
+    let defaults = builtin_defaults();
+    authorize_upstream("http://127.0.0.1:3713/", "GET", &defaults, &BTreeMap::new())
+        .await
+        .expect("the mock server rule names this address");
+}
+
 #[tokio::test]
 async fn the_pinned_client_connects_only_to_the_judged_address() {
     // `pinned.invalid` never resolves. Pinning it to the fixture's address

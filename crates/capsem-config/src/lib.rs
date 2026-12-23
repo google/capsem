@@ -126,6 +126,7 @@ pub const SECURITY_EVENT_CEL_FIELDS: &[&str] = &[
     "http.query",
     "http.status",
     "http.valid",
+    "ip.public",
     "ip.valid",
     "ip.value",
     "ip.version",

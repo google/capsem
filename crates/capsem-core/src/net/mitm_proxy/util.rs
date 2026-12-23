@@ -241,13 +241,7 @@ pub(super) fn security_event_with_transport(
         port: Some(upstream_port.to_string()),
     });
     if let Some(ip) = ip {
-        event = event.with_ip(IpSecurityEvent {
-            value: Some(ip.to_string()),
-            version: Some(match ip {
-                IpAddr::V4(_) => "4".to_string(),
-                IpAddr::V6(_) => "6".to_string(),
-            }),
-        });
+        event = event.with_ip(IpSecurityEvent::new(ip));
     }
 
     event

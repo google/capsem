@@ -734,8 +734,8 @@ fn evaluate_builtin_http_request(
 /// hand back the addresses so the connection can be pinned to them.
 ///
 /// A non-public address (loopback, private, link-local, ...) is reached only
-/// through an explicit allow rule: host rules are written against names, and
-/// the name is the guest's to choose. Anything the rules block by address
+/// through a rule someone wrote for this target, never through a built-in
+/// default that would have allowed the request wherever it went. Anything the rules block by address
 /// blocks the request whatever the name said.
 pub async fn authorize_upstream(
     url: &str,
@@ -749,12 +749,13 @@ pub async fn authorize_upstream(
     let parsed = parse_tool_url(url)?;
     let port = parsed.port_or_known_default().unwrap_or(80);
     let addresses = resolve_upstream(&by_name.domain, port).await?;
+    let by_host = tool_event(&parsed, method, &by_name.domain, None);
     let mut decision = by_name.decision;
     for address in &addresses {
         let event = tool_event(&parsed, method, &by_name.domain, Some(address.ip()));
         let judged = enforce_builtin_http_event(security_rules, plugin_policy, &by_name.domain, event)
             .map_err(|reason| format!("{reason} (resolved address {})", address.ip()))?;
-        if !is_public_address(address.ip()) && judged.rule_id.is_none() {
+        if !is_public_address(address.ip()) && !names_the_target(security_rules, &judged, &by_host)? {
             return Err(non_public_refusal(&by_name.domain, address.ip()));
         }
         if judged.rule_id.is_some() {
@@ -766,6 +767,24 @@ pub async fn authorize_upstream(
         addresses,
         decision,
     })
+}
+
+/// Whether the rule that allowed a request to a non-public address speaks for
+/// that target. No rule does not, and neither does a default rule that allows
+/// the same request without knowing its address.
+fn names_the_target(
+    security_rules: &SecurityRuleSet,
+    judged: &SecurityEnforcementDecision,
+    by_host: &SecurityEvent,
+) -> Result<bool, String> {
+    let rule = judged
+        .rule_id
+        .as_ref()
+        .and_then(|id| security_rules.rules().iter().find(|rule| rule.rule_id == *id));
+    match rule {
+        Some(rule) if rule.default_rule => Ok(!rule.matches_security_event(by_host)?),
+        rule => Ok(rule.is_some()),
+    }
 }
 
 fn parse_tool_url(url: &str) -> Result<reqwest::Url, String> {
@@ -803,13 +822,7 @@ fn tool_event(parsed: &reqwest::Url, method: &str, domain: &str, ip: Option<IpAd
         });
     }
     if let Some(ip) = ip {
-        event = event.with_ip(IpSecurityEvent {
-            value: Some(ip.to_string()),
-            version: Some(match ip {
-                IpAddr::V4(_) => "4".to_string(),
-                IpAddr::V6(_) => "6".to_string(),
-            }),
-        });
+        event = event.with_ip(IpSecurityEvent::new(ip));
     }
     event
 }

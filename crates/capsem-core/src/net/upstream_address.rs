@@ -12,53 +12,53 @@
 //! the cloud metadata names a guest would aim for.
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// True for an address on the public Internet; false for loopback, private,
-/// link-local, shared, documentation, benchmark, multicast, broadcast and
-/// unspecified space, and for an IPv6 address that maps or embeds one of
-/// those.
+/// link-local, shared, protocol-assigned, documentation, benchmark,
+/// multicast, broadcast and unspecified space, and for an IPv6 address that
+/// carries an IPv4 one of those.
+///
+/// This is the one classifier: rules read it as `ip.public`, and the built-in
+/// tools and repository discovery call it. IPv6 is an allow list, because
+/// only `2000::/3` is assigned as global unicast; anything outside it --
+/// site-local, IPv4-compatible, discard-only, ranges not assigned yet -- is
+/// not public without being named here.
 pub fn is_public_address(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => is_public_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_public_v4(v4);
-            }
-            let segments = v6.segments();
-            !(v6.is_unspecified()
-                || v6.is_loopback()
-                || v6.is_multicast()
-                || (segments[0] & 0xfe00) == 0xfc00 // fc00::/7 unique local
-                || (segments[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
-                || (segments[0] == 0x2001 && segments[1] == 0x0db8) // documentation
-                || (segments[0] == 0x2002 && !is_public_v4(embedded_6to4(segments))) // 6to4 of a private v4
-                || (segments[0] == 0x0064 && segments[1] == 0xff9b && !is_public_v4(embedded_nat64(segments))))
-        }
+        IpAddr::V6(v6) => is_public_v6(v6),
+    }
+}
+
+fn is_public_v6(address: Ipv6Addr) -> bool {
+    let embedded = |high: u16, low: u16| is_public_v4(Ipv4Addr::from((u32::from(high) << 16) | u32::from(low)));
+    match address.segments() {
+        [0, 0, 0, 0, 0, 0xffff, high, low] => embedded(high, low), // ::ffff:0:0/96 mapped
+        [0x0064, 0xff9b, 0, 0, 0, 0, high, low] => embedded(high, low), // 64:ff9b::/96 NAT64
+        [0x2002, high, low, ..] => embedded(high, low),            // 2002::/16 6to4
+        // 2001::/32 Teredo: the relay's address, and the client's, inverted.
+        [0x2001, 0, relay_high, relay_low, _, _, high, low] => embedded(relay_high, relay_low) && embedded(!high, !low),
+        [0x2001, 0..=0x01ff, ..] => false, // 2001::/23 protocol assignments
+        [0x2001, 0x0db8, ..] => false,     // 2001:db8::/32 documentation
+        [0x3fff, 0..=0x0fff, ..] => false, // 3fff::/20 documentation
+        [first, ..] => first & 0xe000 == 0x2000,
     }
 }
 
 fn is_public_v4(address: Ipv4Addr) -> bool {
-    let [a, b, _, _] = address.octets();
-    !(address.is_unspecified()
-        || address.is_loopback()
+    let [a, b, c, _] = address.octets();
+    !(address.is_loopback()
         || address.is_private()
         || address.is_link_local()
-        || address.is_broadcast()
         || address.is_multicast()
         || address.is_documentation()
         || a == 0 // 0.0.0.0/8 "this network"
         || (a == 100 && (64..=127).contains(&b)) // 100.64.0.0/10 shared address space
+        || (a == 192 && b == 0 && c == 0) // 192.0.0.0/24 protocol assignments
+        || (a == 192 && b == 88 && c == 99) // 192.88.99.0/24 retired 6to4 relays
         || (a == 198 && (b == 18 || b == 19)) // 198.18.0.0/15 benchmarking
         || a >= 240) // 240.0.0.0/4 reserved, incl. broadcast
-}
-
-fn embedded_6to4(segments: [u16; 8]) -> Ipv4Addr {
-    Ipv4Addr::from((u32::from(segments[1]) << 16) | u32::from(segments[2]))
-}
-
-fn embedded_nat64(segments: [u16; 8]) -> Ipv4Addr {
-    Ipv4Addr::from((u32::from(segments[6]) << 16) | u32::from(segments[7]))
 }
 
 /// Resolve `host:port` through the system resolver. An IP literal resolves
@@ -147,4 +147,4 @@ pub fn judged_address(addresses: &[SocketAddr]) -> Option<IpAddr> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -107,21 +107,24 @@ async fn fresh_selection_is_the_same_target_the_mitm_path_judges() {
 
 #[tokio::test]
 async fn a_public_looking_name_that_resolves_locally_is_asked_by_the_default_guard() {
-    for (name, address) in [
-        ("loopback.example", "127.0.0.1"),
-        ("gateway.example", "127.0.0.1"),
-        ("metadata.example", "169.254.169.254"),
-        ("intranet.example", "10.1.2.3"),
-        ("v6-loopback.example", "::1"),
-        ("v6-link-local.example", "fe80::1"),
-        ("mapped.example", "::ffff:127.0.0.1"),
-    ] {
+    for address in crate::net::upstream_address::tests::NON_PUBLIC {
+        let name = "local.example";
         let resolver = UpstreamResolver::system().with_fixed_answer(name, vec![address.parse().unwrap()]);
         let target = select(&resolver, &NetworkMechanics::new(), name, 80).await;
         assert_eq!(
             decision(&target, name, 80),
             (LOCAL_NETWORK.to_string(), SecurityRuleAction::Ask),
             "{name} -> {address} must be judged as the local address it reaches"
+        );
+    }
+    for address in crate::net::upstream_address::tests::PUBLIC {
+        let name = "public.example";
+        let resolver = UpstreamResolver::system().with_fixed_answer(name, vec![address.parse().unwrap()]);
+        let target = select(&resolver, &NetworkMechanics::new(), name, 80).await;
+        assert_eq!(
+            decision(&target, name, 80).1,
+            SecurityRuleAction::Allow,
+            "{name} -> {address}"
         );
     }
 }
