@@ -122,11 +122,11 @@ impl ServiceState {
         service_runtime::remove_instance_sentinels(&uds_path);
 
         self.validate_persistent_entry(&entry)?;
-        let (active_policy, variables) = self.prepare_environment_policy(
-            &entry.session_dir,
-            entry.environment.as_ref(),
-            entry.environment.as_ref(),
-        )?;
+        let crate::environment_launch::EnvironmentLaunch {
+            policy: active_policy,
+            variables,
+            unavailable_credentials,
+        } = self.prepare_environment_policy(&vm_id, &entry.session_dir, entry.environment.as_ref())?;
         if let Some(variables) = variables {
             entry.env = Some(variables);
         }
@@ -136,6 +136,7 @@ impl ServiceState {
                 active_policy.digest.clone(),
             );
             binding.cold_restart = !entry.suspended;
+            binding.unavailable_credentials = unavailable_credentials;
             binding
         });
         let active_policy_path = active_policy.path.clone();

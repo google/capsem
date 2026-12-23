@@ -117,6 +117,7 @@ fn credential_proposal_required() -> AppError {
     )
 }
 
+/// Carry shared bindings into the fork for the requesting sandbox alone.
 fn scope_inherited_credentials(
     specification: &mut capsem_config::environment::EnvironmentDraft,
     owner: &OwnerConnection,

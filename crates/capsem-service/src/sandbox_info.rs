@@ -18,6 +18,7 @@ pub(super) fn running_sandbox_info(i: &InstanceInfo) -> SandboxInfo {
             owner_generation: Some(i.generation.to_string()),
             policy_digest: binding.acknowledged.then(|| binding.policy_digest.clone()),
             pending_restart: binding.acknowledged.then_some(binding.pending_restart),
+            unavailable_credentials: binding.unavailable_credentials.clone(),
         }
     });
     info.name = Some(i.name.clone());
@@ -58,6 +59,7 @@ pub(super) fn inactive_sandbox_info(
             owner_generation: None,
             policy_digest: None,
             pending_restart: None,
+            unavailable_credentials: Vec::new(),
         });
     info.name = Some(entry.name.clone());
     info.ram_mb = Some(entry.ram_mb);

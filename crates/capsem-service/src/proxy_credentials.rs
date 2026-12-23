@@ -45,8 +45,7 @@ impl HttpCredentialOwner {
         if current_revision() != Some(revision) {
             return Vec::new();
         }
-        crate::environment_launch::binding_ids(&snapshot.specification, Some((&self.vm_id, self.generation)))
-            .unwrap_or_default()
+        crate::environment_launch::binding_ids(&snapshot.specification, &self.vm_id).unwrap_or_default()
     }
 }
 

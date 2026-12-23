@@ -40,6 +40,7 @@ pub(super) struct Plan {
     policy: ActivePolicyFile,
     corporate_policy_id: String,
     pending_restart: bool,
+    unavailable_credentials: Vec<String>,
 }
 
 pub(super) struct UnconfirmedPolicy {
@@ -121,6 +122,14 @@ pub(super) async fn validate(state: &Arc<ServiceState>, review: ReviewedEnvironm
     if corporate_settings(state).await? != corporate {
         return Err(Error::Resolution(EnvironmentResolutionError::Refused));
     }
+    let session_id = owner.id().to_owned();
+    let secrets = review.specification.clone();
+    let unavailable_credentials = state
+        .off_worker(move |_| crate::environment_launch::sandbox_credentials(&secrets, &session_id))
+        .await
+        .map_err(|_| Error::WorkerFailed)?
+        .map_err(|_| Error::Resolution(EnvironmentResolutionError::Unavailable))?
+        .unavailable;
     owner.validate(state, false).map_err(|_| Error::Conflict)?;
     let canonical = serde_json::to_value(&corporate).map_err(|_| Error::WorkerFailed)?;
     let bytes = serde_json::to_vec(&canonical).map_err(|_| Error::WorkerFailed)?;
@@ -134,6 +143,7 @@ pub(super) async fn validate(state: &Arc<ServiceState>, review: ReviewedEnvironm
         policy,
         corporate_policy_id,
         pending_restart,
+        unavailable_credentials,
     })
 }
 
@@ -355,6 +365,7 @@ async fn apply_runtime(
             recovery: Recovery::Fence,
         })?;
     binding.live_policy = desired.clone();
+    binding.unavailable_credentials = plan.unavailable_credentials.clone();
     drop(instances);
     Ok(())
 }

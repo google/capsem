@@ -171,7 +171,7 @@ pub struct EnvironmentSecretBinding {
     pub binding_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_name: Option<String>,
-    /// A scoped approval is valid for the indicated running sandbox owner.
+    /// A scoped approval belongs to one sandbox, across its stops and starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<EnvironmentSecretSandbox>,
 }
@@ -182,6 +182,7 @@ pub struct EnvironmentSecretBinding {
 pub struct EnvironmentSecretSandbox {
     #[cfg_attr(feature = "schema", schema(format = "uuid"))]
     pub session_id: String,
+    /// The run that requested access. It records provenance, not a limit.
     #[cfg_attr(feature = "schema", schema(format = "uuid"))]
     pub generation: String,
 }

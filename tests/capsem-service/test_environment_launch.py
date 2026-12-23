@@ -22,6 +22,7 @@ def _environment(client, vm, reference):
     value = info["environment"]
     assert set(value) == {
         "boot", "live_policy", "desired", "owner_generation", "policy_digest", "pending_restart",
+        "unavailable_credentials",
     }
     assert value["boot"] == reference
     assert value["live_policy"] == reference
@@ -30,6 +31,7 @@ def _environment(client, vm, reference):
     assert value["policy_digest"].startswith("blake3:")
     assert len(value["policy_digest"]) == 71
     assert value["pending_restart"] is False
+    assert value["unavailable_credentials"] == []
     execution = _request(client, "POST", f"/vms/{vm}/exec", {"command": 'printf "%s" "$BOUND_REVISION"'})
     assert execution["exit_code"] == 0
     assert exec_output_text(execution) == "original"

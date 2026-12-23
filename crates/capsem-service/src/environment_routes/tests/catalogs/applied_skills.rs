@@ -42,7 +42,7 @@ async fn applied_skills_require_a_boot_receipt_and_block_revoked_files_and_new_b
         let selection = reference.clone();
         let session = session.clone();
         fx.state
-            .off_worker(move |state| state.prepare_environment_policy(&session, Some(&selection), Some(&selection)))
+            .off_worker(move |state| state.prepare_environment_policy("prepared", &session, Some(&selection)))
     };
     prepare().await.unwrap().unwrap();
 

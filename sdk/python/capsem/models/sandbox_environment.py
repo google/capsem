@@ -9,6 +9,7 @@ from .model_base import Model
 
 
 class SandboxEnvironment(Model):
+    nonnullable_optional = frozenset(['unavailable_credentials'])
     model_config = ConfigDict(strict=True, populate_by_name=True, extra="forbid")
     boot: EnvironmentRevisionReference | None = None
     desired: EnvironmentRevisionReference
@@ -16,3 +17,4 @@ class SandboxEnvironment(Model):
     owner_generation: StrictStr | None = None
     pending_restart: StrictBool | None = None
     policy_digest: StrictStr | None = None
+    unavailable_credentials: list[StrictStr] | None = None

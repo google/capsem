@@ -266,6 +266,11 @@ pub struct SandboxEnvironment {
     pub owner_generation: Option<String>,
     pub policy_digest: Option<String>,
     pub pending_restart: Option<bool>,
+    /// Names of the environment's secrets this sandbox cannot use: approved
+    /// only for another sandbox, or without a stored value. Checked at each
+    /// start and each applied environment change.
+    #[serde(default)]
+    pub unavailable_credentials: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]

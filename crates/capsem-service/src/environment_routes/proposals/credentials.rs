@@ -21,8 +21,7 @@ pub(crate) async fn list(
         .await
         .map_err(EnvironmentMutationError::Publication)
         .map_err(mutation_error)?;
-    let approved = crate::environment_launch::binding_ids(&snapshot.specification, Some((&id, owner.generation())))
-        .map_err(unavailable)?;
+    let approved = crate::environment_launch::binding_ids(&snapshot.specification, &id).map_err(unavailable)?;
     let inventory = crate::credential_routes::inventory(&state, Some(approved)).await?;
     actor.check_session(&state, &owner, operation)?;
     if bound_revision(&state, &owner, |binding| &binding.live_policy).map_err(mutation_error)? != live {
@@ -63,8 +62,7 @@ async fn request_access_owned(
         .await
         .map_err(EnvironmentMutationError::Publication)
         .map_err(mutation_error)?;
-    let approved = crate::environment_launch::binding_ids(&snapshot.specification, Some((&id, generation)))
-        .map_err(unavailable)?;
+    let approved = crate::environment_launch::binding_ids(&snapshot.specification, &id).map_err(unavailable)?;
     let (metadata, pending) = select(&state, &owner, input, &approved).await?;
     let binding_id = metadata.id;
     let active_binding = approved.contains(&binding_id);
@@ -123,8 +121,7 @@ async fn request_access_owned(
             .map_err(EnvironmentMutationError::Publication)
             .map_err(mutation_error)?
     };
-    let desired_ids =
-        crate::environment_launch::binding_ids(&desired.specification, Some((&id, generation))).map_err(unavailable)?;
+    let desired_ids = crate::environment_launch::binding_ids(&desired.specification, &id).map_err(unavailable)?;
     if desired_ids.contains(&binding_id) {
         return Err(AppError::new(
             StatusCode::CONFLICT,

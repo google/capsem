@@ -11,4 +11,5 @@ export const SandboxEnvironmentSchema: z.ZodType<SandboxEnvironment> = z.strictO
   "owner_generation": z.string().nullable().exactOptional(),
   "pending_restart": z.boolean().nullable().exactOptional(),
   "policy_digest": z.string().nullable().exactOptional(),
+  "unavailable_credentials": z.array(z.string()).exactOptional(),
 });

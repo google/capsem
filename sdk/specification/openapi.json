@@ -9784,7 +9784,7 @@
               },
               {
                 "$ref": "#/components/schemas/EnvironmentSecretSandbox",
-                "description": "A scoped approval is valid for the indicated running sandbox owner."
+                "description": "A scoped approval belongs to one sandbox, across its stops and starts."
               }
             ]
           }
@@ -9800,7 +9800,8 @@
         "properties": {
           "generation": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "The run that requested access. It records provenance, not a limit."
           },
           "session_id": {
             "type": "string",
@@ -14195,6 +14196,13 @@
               "string",
               "null"
             ]
+          },
+          "unavailable_credentials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the environment's secrets this sandbox cannot use: approved\nonly for another sandbox, or without a stored value. Checked at each\nstart and each applied environment change."
           }
         },
         "additionalProperties": false

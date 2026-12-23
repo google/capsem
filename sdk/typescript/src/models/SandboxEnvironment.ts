@@ -9,4 +9,5 @@ export interface SandboxEnvironment {
   "owner_generation"?: string | null;
   "pending_restart"?: boolean | null;
   "policy_digest"?: string | null;
+  "unavailable_credentials"?: Array<string>;
 }

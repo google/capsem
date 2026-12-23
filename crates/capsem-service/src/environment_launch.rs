@@ -2,7 +2,7 @@
 //! reference is not an applied receipt; acknowledgement is recorded separately.
 use crate::{active_policy::PublishedActivePolicy, ServiceState};
 use anyhow::{ensure, Context, Result};
-use capsem_config::environment::EnvironmentSpecification;
+use capsem_config::environment::{EnvironmentSecretBinding, EnvironmentSpecification};
 use capsem_core::environment::EnvironmentPolicyInputs;
 use capsem_logger::events::EnvironmentRevisionParent;
 use std::{collections::HashMap, path::Path};
@@ -19,6 +19,8 @@ pub(crate) struct EnvironmentBinding {
     pub(crate) pending_restart: bool,
     /// This generation started from a stopped persistent VM.
     pub(crate) cold_restart: bool,
+    /// Approved secrets this sandbox cannot use, by name.
+    pub(crate) unavailable_credentials: Vec<String>,
 }
 impl EnvironmentBinding {
     pub(crate) fn starting(reference: EnvironmentRevisionParent, policy_digest: String) -> Self {
@@ -30,8 +32,25 @@ impl EnvironmentBinding {
             acknowledged: false,
             pending_restart: false,
             cold_restart: false,
+            unavailable_credentials: Vec::new(),
         }
     }
+}
+
+/// What the bound credentials of one environment give one sandbox.
+#[derive(Default)]
+pub(crate) struct SandboxCredentials {
+    /// Opaque references by the variable each binding names.
+    pub(crate) variables: HashMap<String, String>,
+    /// Secrets approved only for another sandbox, or whose stored value is gone.
+    pub(crate) unavailable: Vec<String>,
+}
+
+/// Policy and guest inputs for one new generation.
+pub(crate) struct EnvironmentLaunch {
+    pub(crate) policy: PublishedActivePolicy,
+    pub(crate) variables: Option<HashMap<String, String>>,
+    pub(crate) unavailable_credentials: Vec<String>,
 }
 
 /// Refuse preparation fields until their trusted launch/binding owners are
@@ -55,16 +74,17 @@ impl ServiceState {
         boot: Option<&EnvironmentRevisionParent>,
         live: Option<&EnvironmentRevisionParent>,
     ) -> Result<PublishedActivePolicy> {
-        Ok(self.compile_environment_policy(session_dir, boot, live, false)?.0)
+        Ok(self.compile_environment_policy(session_dir, boot, live, None)?.policy)
     }
 
+    /// A new generation boots and enforces the same revision.
     pub(crate) fn prepare_environment_policy(
         &self,
+        session_id: &str,
         session_dir: &Path,
-        boot: Option<&EnvironmentRevisionParent>,
-        live: Option<&EnvironmentRevisionParent>,
-    ) -> Result<(PublishedActivePolicy, Option<HashMap<String, String>>)> {
-        self.compile_environment_policy(session_dir, boot, live, true)
+        selected: Option<&EnvironmentRevisionParent>,
+    ) -> Result<EnvironmentLaunch> {
+        self.compile_environment_policy(session_dir, selected, selected, Some(session_id))
     }
 
     fn compile_environment_policy(
@@ -72,10 +92,16 @@ impl ServiceState {
         session_dir: &Path,
         boot: Option<&EnvironmentRevisionParent>,
         live: Option<&EnvironmentRevisionParent>,
-        admit_boot_skills: bool,
-    ) -> Result<(PublishedActivePolicy, Option<HashMap<String, String>>)> {
+        launching: Option<&str>,
+    ) -> Result<EnvironmentLaunch> {
         let (boot_ref, live_ref) = match (boot, live) {
-            (None, None) => return Ok((self.materialize_active_policy(session_dir)?, None)),
+            (None, None) => {
+                return Ok(EnvironmentLaunch {
+                    policy: self.materialize_active_policy(session_dir)?,
+                    variables: None,
+                    unavailable_credentials: Vec::new(),
+                })
+            }
             (Some(boot), Some(live)) => (boot, live),
             _ => anyhow::bail!("environment policy requires both boot and live revision ownership"),
         };
@@ -101,8 +127,22 @@ impl ServiceState {
         };
         let live = live.as_ref().unwrap_or(&boot);
         validate_preparation(&boot.specification)?;
-        let variables = environment_variables(&boot.specification, &live.specification)?;
-        if admit_boot_skills {
+        let mut variables = None;
+        let mut unavailable_credentials = Vec::new();
+        if let Some(session_id) = launching {
+            let credentials = sandbox_credentials(&boot.specification, session_id)?;
+            if !credentials.unavailable.is_empty() {
+                tracing::warn!(session_id, secrets = ?credentials.unavailable, "environment credentials unavailable to this sandbox");
+            }
+            unavailable_credentials = credentials.unavailable;
+            let mut merged = credentials.variables;
+            for (name, value) in &boot.specification.variables {
+                ensure!(
+                    merged.insert(name.clone(), value.clone()).is_none(),
+                    "duplicate environment credential variable"
+                );
+            }
+            variables = capsem_core::container::session_env(Some(merged), boot.specification.image.is_some());
             runtime
                 .block_on(crate::environment_routes::admit_boot_skills(
                     self,
@@ -120,60 +160,64 @@ impl ServiceState {
         let policy = runtime
             .block_on(crate::environment_routes::launch_policy(self, &inputs))
             .context("admit and compile selected environment rule catalogs")?;
-        Ok((
-            crate::active_policy::publish_active_policy(session_dir, &policy)?,
-            capsem_core::container::session_env(Some(variables), boot.specification.image.is_some()),
-        ))
+        Ok(EnvironmentLaunch {
+            policy: crate::active_policy::publish_active_policy(session_dir, &policy)?,
+            variables,
+            unavailable_credentials,
+        })
     }
 }
 
-pub(crate) fn binding_ids(
-    specification: &EnvironmentSpecification,
-    owner: Option<(&str, uuid::Uuid)>,
-) -> Result<Vec<uuid::Uuid>> {
-    let owner = owner.map(|(id, generation)| (id, generation.to_string()));
+/// An approval scoped to a sandbox belongs to its session, so it survives stop
+/// and start. A session ID is a random UUID that no other sandbox, VM fork or
+/// later sandbox ever receives; the recorded generation says which run asked.
+/// Use still requires the exact live generation, checked by the caller.
+fn authorizes(binding: &EnvironmentSecretBinding, session_id: &str) -> bool {
+    binding
+        .sandbox
+        .as_ref()
+        .is_none_or(|sandbox| sandbox.session_id == session_id)
+}
+
+fn binding_id(binding: &EnvironmentSecretBinding) -> Result<uuid::Uuid> {
+    uuid::Uuid::parse_str(&binding.binding_id).context("invalid environment credential binding")
+}
+
+/// The bindings this environment lets one sandbox use.
+pub(crate) fn binding_ids(specification: &EnvironmentSpecification, session_id: &str) -> Result<Vec<uuid::Uuid>> {
     specification
         .secrets
         .values()
-        .filter(|binding| {
-            binding.sandbox.as_ref().is_none_or(|sandbox| {
-                owner
-                    .as_ref()
-                    .is_some_and(|(id, generation)| sandbox.session_id == *id && sandbox.generation == *generation)
-            })
-        })
-        .map(|binding| uuid::Uuid::parse_str(&binding.binding_id).context("invalid environment credential binding"))
+        .filter(|binding| authorizes(binding, session_id))
+        .map(binding_id)
         .collect()
 }
 
-fn environment_variables(
-    boot: &EnvironmentSpecification,
-    live: &EnvironmentSpecification,
-) -> Result<HashMap<String, String>> {
+/// Resolve each binding once: every secret is either usable or reported.
+/// Blocking: reads the credential store.
+pub(crate) fn sandbox_credentials(
+    specification: &EnvironmentSpecification,
+    session_id: &str,
+) -> Result<SandboxCredentials> {
     let store = capsem_credentials::CredentialStore::global();
-    let approved = binding_ids(live, None)?;
-    for id in &approved {
-        ensure!(
-            store.http_metadata(*id).map_err(anyhow::Error::msg)?.is_some(),
-            "approved environment credential binding is unavailable"
-        );
-    }
-    let mut variables: HashMap<_, _> = boot
-        .variables
-        .iter()
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect();
-    for binding in boot.secrets.values() {
-        let Some(name) = &binding.env_name else { continue };
-        let id = uuid::Uuid::parse_str(&binding.binding_id).context("invalid environment credential binding")?;
-        if let Some(reference) = store.http_reference(id, &approved).map_err(anyhow::Error::msg)? {
-            ensure!(
-                variables.insert(name.clone(), reference).is_none(),
+    let mut credentials = SandboxCredentials::default();
+    for (name, binding) in &specification.secrets {
+        let id = binding_id(binding)?;
+        let reference = if authorizes(binding, session_id) {
+            store.http_reference(id, &[id]).map_err(anyhow::Error::msg)?
+        } else {
+            None
+        };
+        match (reference, &binding.env_name) {
+            (None, _) => credentials.unavailable.push(name.clone()),
+            (Some(reference), Some(variable)) => ensure!(
+                credentials.variables.insert(variable.clone(), reference).is_none(),
                 "duplicate environment credential variable"
-            );
+            ),
+            (Some(_), None) => {}
         }
     }
-    Ok(variables)
+    Ok(credentials)
 }
 
 /// Initial application records are written only after all original-generation

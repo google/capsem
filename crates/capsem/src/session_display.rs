@@ -94,6 +94,12 @@ pub(crate) fn print_session_info(info: &SessionInfo) {
         if environment.pending_restart == Some(true) {
             println!("Workload changes pending restart");
         }
+        if !environment.unavailable_credentials.is_empty() {
+            println!(
+                "Credentials unavailable to this sandbox: {}",
+                environment.unavailable_credentials.join(", ")
+            );
+        }
     }
 
     let has_telemetry = info.created_at.is_some()

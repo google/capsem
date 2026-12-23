@@ -208,11 +208,19 @@ impl ServiceState {
             }
         }
 
-        let (active_policy, variables) =
-            self.prepare_environment_policy(&session_dir, environment.as_ref(), environment.as_ref())?;
+        let crate::environment_launch::EnvironmentLaunch {
+            policy: active_policy,
+            variables,
+            unavailable_credentials,
+        } = self.prepare_environment_policy(id, &session_dir, environment.as_ref())?;
         env = variables.or(env);
         let environment_binding = environment.as_ref().map(|reference| {
-            crate::environment_launch::EnvironmentBinding::starting(reference.clone(), active_policy.digest.clone())
+            let mut binding = crate::environment_launch::EnvironmentBinding::starting(
+                reference.clone(),
+                active_policy.digest.clone(),
+            );
+            binding.unavailable_credentials = unavailable_credentials;
+            binding
         });
         let active_policy_path = active_policy.path.clone();
         let (upstream_broker, owner_upstream_policy) = crate::upstream_broker::PendingBroker::pair_for_session(

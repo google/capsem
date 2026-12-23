@@ -112,15 +112,13 @@ async fn generation_policy_materializes_bound_history_without_ambient_user_rules
     let prepared = {
         let state = state.clone();
         let session = session.clone();
-        tokio::task::spawn_blocking(move || {
-            state.prepare_environment_policy(&session, Some(&reference(2)), Some(&reference(2)))
-        })
-        .await
-        .unwrap()
-        .unwrap()
+        tokio::task::spawn_blocking(move || state.prepare_environment_policy("session", &session, Some(&reference(2))))
+            .await
+            .unwrap()
+            .unwrap()
     };
-    assert_eq!(prepared.1.unwrap()["REVISION"], "revision-2");
-    assert!(!allowed(&prepared.0));
+    assert_eq!(prepared.variables.unwrap()["REVISION"], "revision-2");
+    assert!(!allowed(&prepared.policy));
     std::fs::write(
         corporate,
         "[corp.rules.mandatory]\nname='mandatory'\naction='block'\nmatch='http.host == \"scoped.example\"'",
