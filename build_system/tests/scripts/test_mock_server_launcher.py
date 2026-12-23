@@ -654,7 +654,14 @@ def test_mock_server_replays_recorded_agy_code_assist_experiments() -> None:
 
         flags = payload["flags"]
         assert len(payload["experimentIds"]) == 68
-        assert len(flags) == 250
+        # Newer AGY hides each customization kind behind a flag the recording
+        # predates. The mock adds those to the 250 recorded flags.
+        added = {
+            f"enable-customization-kind-{kind}"
+            for kind in ("agent", "hooks", "mcp", "plugin", "rule", "skill", "workflow")
+        }
+        assert added <= {flag["name"] for flag in flags}
+        assert len([flag for flag in flags if flag["name"] not in added]) == 250
         assert len(json.dumps(payload, separators=(",", ":")).encode()) > 20_000
         assert {
             "GcliConfigPayload__config_payload",
