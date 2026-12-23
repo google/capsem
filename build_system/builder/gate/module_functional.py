@@ -20,7 +20,7 @@ from .command import GateCommand
 from .config import GateConfig
 from .content import RuntimeContent
 from .contentcheck import ContentComplete
-from .execution import Kind, Needs, Speed, Step, step
+from .execution import Kind, Needs, Requires, Speed, Step, step
 from .plan import Plan
 from .qualification import Qualification
 from .testmodules import InWorkspace
@@ -168,34 +168,49 @@ def functional(
             needs=frozenset({Needs.DISK}),
             speed=Speed.SLOW,
         ),
-        after=(native,),
+        after=first,
+        waits_for=(native,),
     )
-    fixture = phase.add(kingslanding.prefetch(config), after=(logger,))
+    fixture = phase.add(kingslanding.prefetch(config), waits_for=(logger,))
+    # A pulled lane compiles these two for the broad suite alone. A local one
+    # rebuilds the host binaries on the way, which every suite then runs.
+    needed = (*first, fixture) if qualification.pulled else (native, fixture)
+
+    def suite(added: Step, *previous: Step) -> Step:
+        """One proof: it needs what was built, and only waits for its sibling.
+
+        A red suite says nothing about the next one. Joined by data, a single
+        slow-runner timeout in the first hid fourteen later results, and each
+        hosted release run reported one problem.
+        """
+        return phase.add(added, after=needed, requires=Requires.ARTIFACT, waits_for=previous)
+
     # The suites that can share the machine, in order: they claim Apple VZ and
     # the workspace binaries shared, and the xdist suite claims the VM fleet
     # alone so its four VMs never overlap another fleet.
-    current = phase.add(
+    current = suite(
         content.suite(
             pytestsuite.broad(config, source_contracts_proved=source_contracts_proved)
-        ).as_step(config),
-        after=(fixture,),
+        ).as_step(config)
     )
+    for built in (native, logger):
+        plan.edge(before=built, after=current, requires=Requires.ARTIFACT)
     for owned in (
         pytestsuite.inspect_live(config),
         kingslanding.suite(config, benchmark=False),
         kingslanding.greyjoy_suite(config),
         pytestsuite.host_snapshot(config),
     ):
-        current = phase.add(content.suite(owned).as_step(config), after=(current,))
-    current = phase.add(vmproofs.injection(config, **content.proof_arguments()), after=(current,))
-    current = phase.add(vmproofs.integration(config, **content.proof_arguments()), after=(current,))
+        current = suite(content.suite(owned).as_step(config), current)
+    for driver in (vmproofs.injection, vmproofs.integration):
+        current = suite(driver(config, **content.proof_arguments()), current)
     # Measurements hold Apple VZ alone, so they run last, one at a time.
-    for suite in (
+    for measured in (
         pytestsuite.timing(config),
         kingslanding.benchmark_suite(config),
         pytestsuite.benchmark(config),
     ):
-        current = phase.add(content.suite(suite).as_step(config), after=(current,))
+        current = suite(content.suite(measured).as_step(config), current)
     return current
 
 

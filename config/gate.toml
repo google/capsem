@@ -2260,6 +2260,7 @@ source_contract = [
     "build_system/tests/gate/test_gate_actions.py",
     "build_system/tests/gate/test_gate_assetlanes.py",
     "build_system/tests/gate/test_gate_assets.py",
+    "build_system/tests/gate/test_gate_asset_identity.py",
     "build_system/tests/gate/test_gate_asset_recovery.py",
     "build_system/tests/gate/test_guest_rust_builder_hermetic.py",
     "build_system/tests/gate/test_gate_bench.py",

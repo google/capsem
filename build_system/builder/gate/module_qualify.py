@@ -42,8 +42,9 @@ def _pairing(
 ) -> Plan:
     """Artifacts, then every VM suite, then the installed-package proof.
 
-    The order is the dependency: the functional suites boot what the artifact
-    module produced, and the glow-up installs the package those suites proved.
+    The suites and the glow-up both need what the artifact module verified, and
+    only wait for each other: a hosted run that found a red suite still says
+    whether the package installs.
     """
     recorded = plan.shared(record_step(config))
     built = artifacts(plan, config, qualification=qualification, after=(recorded,))
@@ -58,7 +59,8 @@ def _pairing(
         plan,
         config,
         qualification=qualification,
-        after=(proved,),
+        after=(built,),
+        waits_for=(proved,),
         staged=staged,
     )
     plan.add(verify_step(), after=(completed,))

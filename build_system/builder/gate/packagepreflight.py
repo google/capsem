@@ -47,7 +47,7 @@ def fragment(plan: Plan, config: GateConfig, *, after: tuple[Step, ...]) -> Step
                 speed=Speed.SLOW,
             ),
             after=(() if previous is None else (previous,)),
-            requires=Requires.ORDER,
+            requires=Requires.EVIDENCE,
         )
         plan.edge(before=builder, after=dependency, requires=Requires.ARTIFACT)
         previous = dependency

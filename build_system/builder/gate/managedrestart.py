@@ -18,7 +18,12 @@ from .pythonenv import uv_run
 
 
 def fragment(
-    plan: Plan, config: GateConfig, *, after: tuple[Step, ...], content: RuntimeContent
+    plan: Plan,
+    config: GateConfig,
+    *,
+    after: tuple[Step, ...],
+    content: RuntimeContent,
+    waits_for: tuple[Step, ...] = (),
 ) -> Step:
     """Run the managed-restart suite once the SDK it drives is usable."""
     settings = config.suites.pytest
@@ -53,4 +58,5 @@ def fragment(
             speed=Speed.SLOW,
         ),
         after=(*after, bundled, sdkchecks.python_environment(plan, config)),
+        waits_for=waits_for,
     )

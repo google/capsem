@@ -22,7 +22,7 @@ from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.actions import Action, Run
 from capsem_builder.gate.context import Context
 from capsem_builder.gate.errors import GateError
-from capsem_builder.gate.execution import step
+from capsem_builder.gate.execution import Kind, Requires, step
 from capsem_builder.gate.plan import Plan
 from helpers.gate import RecordingJournal, RecordingRunner
 
@@ -300,6 +300,61 @@ def test_a_dependent_step_does_not_run_when_its_dependency_failed(
 
     assert "install" not in ran, "it depends on what failed"
     assert "elsewhere" in ran, "it does not, so it still runs"
+
+
+def test_a_step_that_only_waits_still_runs_after_a_failure(context: Context) -> None:
+    """Sequence is not a dependency: a red suite must not hide its sibling."""
+    ran: list[str] = []
+    plan = Plan("t")
+    built = plan.add(_appending("built", ran))
+    red = plan.add(_raising("red"), after=(built,))
+    later = plan.add(_appending("later", ran), after=(built,), waits_for=(red,))
+    plan.add(_raising("last"), after=(built,), waits_for=(later,))
+
+    with pytest.raises(GateError, match=r"last: .*red: "):
+        plan.run(context)
+    assert ran == ["built", "later"]
+    assert {label: outcome.status for label, outcome in plan.outcomes.items()} == {
+        "built": "ok",
+        "red": "failed",
+        "later": "ok",
+        "last": "failed",
+    }
+
+
+def test_a_step_that_only_waits_is_skipped_when_its_own_input_failed(context: Context) -> None:
+    ran: list[str] = []
+    plan = Plan("t")
+    waited = plan.add(_appending("waited", ran))
+    built = plan.add(_raising("built"))
+    plan.add(_appending("later", ran), after=(built,), waits_for=(waited,))
+    with pytest.raises(GateError, match="skipped, never ran: later"):
+        plan.run(context)
+    assert ran == ["waited"]
+
+
+@pytest.mark.parametrize("terminal", [{"kind": Kind.PUBLISH}, {"certifies": True}])
+def test_a_terminal_step_is_stopped_by_any_failure_upstream(context: Context, terminal) -> None:
+    """The failure is two edges away and was only waited for."""
+    ran: list[str] = []
+    plan = Plan("t")
+    red = plan.add(_raising("red"))
+    green = plan.add(_appending("green", ran), waits_for=(red,))
+    plan.add(_appending("ship", ran, **terminal), after=(green,))
+    with pytest.raises(GateError, match="skipped, never ran: ship"):
+        plan.run(context)
+    assert ran == ["green"]
+
+
+@pytest.mark.parametrize("stronger", [Requires.ARTIFACT, Requires.EVIDENCE, Requires.UNDECLARED])
+@pytest.mark.parametrize("order_first", [True, False])
+def test_waiting_never_relaxes_a_dependency_on_the_same_edge(stronger, order_first: bool) -> None:
+    plan = Plan("t")
+    before, after = plan.add(step("a", *_noop())), plan.add(step("b", *_noop()))
+    kinds = (Requires.ORDER, stronger)
+    for requires in kinds if order_first else reversed(kinds):
+        plan.edge(before=before, after=after, requires=requires)
+    assert plan.requires_of("a", "b") is stronger
 
 
 def test_a_skipped_step_is_reported_as_skipped_not_passed(
