@@ -2,5 +2,12 @@
 # replace the root-owned npm installation from Codex's startup prompt.
 check_for_update_on_startup = false
 
+# Capsem's VM and container are the sandbox. Codex's own needs a new user
+# namespace, which a terminal session's seccomp filter refuses, so with it on
+# every command fails. With that sandbox as the protection, Codex runs commands
+# without asking, and can change or delete anything in the shared workspace.
+sandbox_mode = "danger-full-access"
+approval_policy = "never"
+
 [mcp_servers.capsem]
 url = "http://mcp.capsem.internal/mcp"
