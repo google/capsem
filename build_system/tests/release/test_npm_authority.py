@@ -1,5 +1,6 @@
 """A release learns that npm will refuse it before it builds anything."""
 
+from email.message import Message
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -33,7 +34,7 @@ class Registry:
 
 
 def _http(code: int) -> HTTPError:
-    return HTTPError("https://registry.npmjs.org", code, "body-secret", None, None)  # type: ignore[arg-type]
+    return HTTPError("https://registry.npmjs.org", code, "body-secret", Message(), None)
 
 
 def test_the_checked_names_are_the_packages_the_release_publishes() -> None:

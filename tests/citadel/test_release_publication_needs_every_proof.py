@@ -30,7 +30,13 @@ PREVIEW = "./.github/actions/release-pairing-preview"
 #: Writers that are not part of this lane's publication, each for a reason.
 #: `cleanup` deletes the claim of a version that did *not* ship. `resume`
 #: continues another run, whose native proofs `client_recovery` verifies.
-ELSEWHERE = {"cleanup-unpublished-version-claim", "resume-client-packages"}
+#: `prerequisites` shows npm its identity and uploads nothing; its permissions
+#: and its one command are pinned by test_client_package_publication.py.
+ELSEWHERE = {
+    "cleanup-unpublished-version-claim",
+    "client-publication-prerequisites",
+    "resume-client-packages",
+}
 
 
 def _needs(job: dict) -> set[str]:
