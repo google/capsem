@@ -844,8 +844,28 @@ identity_roots = [
     "Cargo.lock",
     "build_system/pyproject.toml",
     "build_system/uv.lock",
-    ".cargo",
+    # Not the directory: `.cargo/audit.toml` beside it is read by the advisory
+    # audit alone, and an ignore comment there once rebuilt every image.
+    ".cargo/config.toml",
     "rust-toolchain.toml",
+]
+# This file is a root through `config`, and most of it schedules tests. It is
+# digested as parsed values, so a comment is not an input, and without the
+# tables named here. A table that is not named is an input: a new one counts
+# until somebody shows no asset builder reads it, which
+# `test_no_asset_builder_reads_an_ignored_gate_table` keeps true.
+identity_ignored_gate_tables = [
+    "benchmark",
+    "benchmark_regression",
+    "boundary",
+    "docs_metrics_scanner",
+    "functional",
+    "integrations_inspect_ai",
+    "lint",
+    "lint_surfaces",
+    "runlog",
+    "smoke",
+    "suites",
 ]
 # The subset of `identity_roots` whose change is refused without `--slow`.
 # Honouring one costs the guest Rust builder image, every guest agent, the
@@ -857,7 +877,7 @@ identity_roots = [
 expensive_inputs = [
     "Cargo.toml",
     "Cargo.lock",
-    ".cargo",
+    ".cargo/config.toml",
     "rust-toolchain.toml",
     "build_system/pyproject.toml",
     "build_system/uv.lock",
