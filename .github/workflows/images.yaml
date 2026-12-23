@@ -100,6 +100,9 @@ jobs:
       - name: Smoke the base
         if: steps.published.outputs.exists == 'false'
         run: sh images/smoke.sh capsem-base:local
+      - name: Refuse a fixable critical vulnerability
+        if: steps.published.outputs.exists == 'false'
+        run: uv run --project build_system --frozen python -m images.ci.scan --image capsem-base:local
       - name: Push the base for this architecture
         if: steps.published.outputs.exists == 'false'
         env:
@@ -271,6 +274,9 @@ jobs:
         run: |
           read -r -a agent <<< "$AGENT_VERSION"
           sh images/smoke.sh capsem-image:local "${agent[@]}"
+      - name: Refuse a fixable critical vulnerability
+        if: steps.published.outputs.build == 'true'
+        run: uv run --project build_system --frozen python -m images.ci.scan --image capsem-image:local
       - name: Push the image for this architecture
         id: push
         if: steps.published.outputs.build == 'true'
