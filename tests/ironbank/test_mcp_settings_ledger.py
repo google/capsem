@@ -108,7 +108,7 @@ def _guest_mcp_call(client, vm_id: str, params: dict):
 
 
 def _host_vm_mcp(mcp, vm_id: str, method: str, params: dict):
-    result = structured(mcp.call_tool("capsem_exec", {
+    result = structured(mcp.call_tool("capsem_vm_exec", {
         "vm_id": vm_id, "command": _guest_mcp_command(method, params), "timeout_secs": 30,
     }))
     return _mcp_exec_reply(result)
@@ -136,7 +136,7 @@ def test_packed_host_mcp_refreshes_and_calls_a_tool_in_its_scoped_vm():
             gateway_url=access.gateway_url, access_id=access.access_id, capability=access.capability,
         ) as mcp:
             inventory = environment_request(service, "GET", f"/vms/{vm_id}/mcps")
-            assert structured(mcp.call_tool("capsem_mcp_servers", {"vm_id": vm_id})) == inventory
+            assert structured(mcp.call_tool("capsem_mcp_server_list", {"vm_id": vm_id})) == inventory
             listed = structured(mcp.call_tool("capsem_mcp_tool_list", {"vm_id": vm_id, "server_id": "local"}))
             assert isinstance(listed, dict)
             assert listed == environment_request(service, "GET", f"/vms/{vm_id}/mcps/local/tools")
@@ -146,7 +146,7 @@ def test_packed_host_mcp_refreshes_and_calls_a_tool_in_its_scoped_vm():
             assert isinstance(matches, dict)
             assert matches == {**listed, "tools": [tool for tool in listed["tools"] if tool["original_name"] == "echo"]}
             assert [tool["original_name"] for tool in matches["tools"]] == ["echo"]
-            refreshed = structured(mcp.call_tool("capsem_mcp_refresh", {"vm_id": vm_id, "server_id": "local"}))
+            refreshed = structured(mcp.call_tool("capsem_mcp_server_refresh", {"vm_id": vm_id, "server_id": "local"}))
             assert refreshed == {
                 "vm_id": vm_id, "owner_generation": inventory["owner_generation"], "server_id": "local",
             }
@@ -411,7 +411,7 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
                 assert "Status: 200 OK" in approved["result"]["content"][0]["text"]
                 assert len(upstream_calls()) == 2, "one approval must dispatch exactly once"
                 assert client.delete(f"/agent-access/{access.access_id}") == {"success": True}
-                revoked = mcp.request("tools/call", {"name": "capsem_exec", "arguments": {
+                revoked = mcp.request("tools/call", {"name": "capsem_vm_exec", "arguments": {
                     "vm_id": vm_id, "command": "printf revoked-must-not-run", "timeout_secs": 5,
                 }})
                 assert revoked["result"]["isError"] is True
@@ -531,21 +531,10 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
         ) as mcp:
             listed = mcp.request("tools/list")
             tool_names = {tool["name"] for tool in listed["result"]["tools"]}
-            assert {
-                "capsem_status",
-                "capsem_mcp_servers",
-                "capsem_mcp_tool_list",
-                "capsem_exec",
-            } <= tool_names
-            assert {
-                "capsem_version",
-                "capsem_suspend",
-                "capsem_service_logs",
-                "capsem_mcp_call",
-                "capsem_mcp_default",
-                "capsem_mcp_info",
-                "capsem_mcp_tools",
-            }.isdisjoint(tool_names)
+            # Execute alone offers no inventory, catalog or lifecycle tool.
+            assert tool_names == {
+                "capsem_access_get", "capsem_vm_exec", "capsem_mcp_tool_call", "capsem_mcp_server_refresh",
+            }
             assert all(
                 tool["description"] and tool["inputSchema"]["type"] == "object"
                 for tool in listed["result"]["tools"]
@@ -567,15 +556,14 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
             assert route_http_tool["original_name"] == "http_headers"
             assert route_http_tool["definition_digest"] and route_http_tool["input_schema"]["type"] == "object"
 
-            # Execute alone does not grant inventory reads, even in this VM.
-            for name, arguments in [
-                ("capsem_mcp_list", {}),
-                ("capsem_mcp_servers", {"vm_id": vm_id}),
-                ("capsem_mcp_tool_list", {"vm_id": vm_id, "server_id": "local"}),
-            ]:
-                response = mcp.request("tools/call", {"name": name, "arguments": arguments})
-                assert response["result"]["isError"] is True
-                assert response["result"]["structuredContent"] == {"error": {"kind": "http", "status": 403}}
+            # The gateway refuses those reads too, whatever client asks.
+            agent_api = TcpHttpClient(access.gateway_url, access.bearer)
+            try:
+                for path in ("/mcps/list", f"/vms/{vm_id}/mcps", f"/vms/{vm_id}/mcps/local/tools"):
+                    status, refusal = agent_api.call_json("GET", path)
+                    assert (status, refusal["code"]) == (403, "scope_denied"), (path, refusal)
+            finally:
+                agent_api.close()
             inventory = _host_vm_mcp(mcp, vm_id, "tools/list", {})
             assert "error" not in inventory, inventory
             guest_http_tool = next(tool for tool in inventory["result"]["tools"] if tool["name"] == "local__http_headers")
