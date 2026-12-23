@@ -12,6 +12,8 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+import pytest
+
 INSTALL_SH = (
     Path(__file__).resolve().parents[3]
     / "web"
@@ -641,3 +643,87 @@ def test_package_integrity_failure_never_invokes_native_installer(tmp_path: Path
         assert result.returncode != 0
         assert "integrity check failed" in result.stderr
         assert not sudo_marker.exists()
+
+
+# ---------------------------------------------------------------------------
+# Transport policy
+# ---------------------------------------------------------------------------
+
+LOOPBACK_MANIFEST = "http://127.0.0.1:8765/assets/nightly/manifest.json"
+
+
+def _fetch(manifest_url: str, body: str) -> subprocess.CompletedProcess[str]:
+    """Run body with curl replaced by a printer of its arguments."""
+    return _run_shell(
+        textwrap.dedent(f"""\
+            __INSTALL_SH_SOURCED=1
+            CAPSEM_MANIFEST_URL='{manifest_url}'
+            . "{INSTALL_SH}"
+            curl() {{ printf 'curl %s\\n' "$*"; }}
+            verify_package() {{ exit 0; }}
+            TMPDIR_INSTALL=/nonexistent-capsem-install
+            {body}
+        """)
+    )
+
+
+FETCHES = {
+    "manifest": "fetch_release_manifest /nonexistent-capsem-install/manifest.json",
+    "macos": "install_macos '{url}' 1.5.0 1 00 Capsem.pkg",
+    "linux": "install_linux '{url}' 1.5.0 1 00 capsem.deb",
+}
+
+
+@pytest.mark.parametrize("kind", FETCHES)
+def test_every_download_is_https_only_including_redirects(kind: str) -> None:
+    url = "https://release.capsem.org/assets/stable/manifest.json"
+    result = _fetch(url, FETCHES[kind].format(url="https://github.com/p"))
+    assert result.returncode == 0, result.stderr
+    (command,) = [line for line in result.stdout.splitlines() if line.startswith("curl ")]
+    assert "--proto =https" in command
+    assert "--proto-redir =https" in command
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://release.capsem.org/assets/stable/manifest.json",
+        "HTTP://release.capsem.org/manifest.json",
+        "file:///tmp/manifest.json",
+        "ftp://release.capsem.org/manifest.json",
+        "release.capsem.org/manifest.json",
+        "http://127.0.0.1:80@evil.example/manifest.json",
+        "http://127.0.0.1.evil.example/manifest.json",
+        "http://127.0.0.1:evil.example/manifest.json",
+        "http://localhost.evil.example:80/manifest.json",
+    ],
+)
+def test_an_insecure_manifest_url_is_refused_before_any_request(url: str) -> None:
+    result = _fetch(url, FETCHES["manifest"])
+    assert result.returncode != 0
+    assert "https is required" in result.stderr
+    assert "curl " not in result.stdout
+
+
+@pytest.mark.parametrize("kind", ["macos", "linux"])
+@pytest.mark.parametrize("manifest", ["https://release.capsem.org/m.json", LOOPBACK_MANIFEST])
+def test_no_manifest_can_select_a_remote_package_without_tls(kind: str, manifest: str) -> None:
+    result = _fetch(manifest, FETCHES[kind].format(url="http://example.com/p"))
+    assert result.returncode != 0
+    assert "https is required" in result.stderr
+    assert "curl " not in result.stdout
+
+
+@pytest.mark.parametrize("kind", FETCHES)
+@pytest.mark.parametrize("manifest", ["https://preview.capsem.org/m.json", LOOPBACK_MANIFEST])
+def test_the_release_proofs_may_install_from_loopback_without_redirects(
+    kind: str, manifest: str
+) -> None:
+    """The staging preview serves its manifest over TLS and its packages here."""
+    if kind == "manifest":
+        manifest = LOOPBACK_MANIFEST
+    result = _fetch(manifest, FETCHES[kind].format(url="http://127.0.0.1:8765/p"))
+    assert result.returncode == 0, result.stderr
+    (command,) = [line for line in result.stdout.splitlines() if line.startswith("curl ")]
+    assert "--proto =http " in command
+    assert "--max-redirs 0 --noproxy *" in command

@@ -213,13 +213,6 @@ find_asset_url() {
             return 1
             ;;
     esac
-    case "$ASSET_URL" in
-        http://*|https://*) ;;
-        *)
-            echo "Error: release channel package $ASSET_NAME has an invalid URL: $ASSET_URL" >&2
-            return 1
-            ;;
-    esac
 }
 
 verify_package() {
@@ -251,13 +244,45 @@ verify_package() {
     echo "Verified $_package_name ($_actual_bytes bytes, SHA-256 $_actual_sha256)."
 }
 
+# The release proofs install candidates served on this machine, some of them
+# named by a manifest fetched over TLS. Nothing that crosses a network may be
+# fetched without TLS: the manifest names the package and its digest, so
+# whoever can rewrite it chooses what gets installed as root.
+is_loopback_url() {
+    _loopback_port="${1#http://127.0.0.1:}"
+    [ "$_loopback_port" != "$1" ] || return 1
+    _loopback_port="${_loopback_port%%/*}"
+    case "$_loopback_port" in
+        ""|*[!0-9]*) return 1 ;;
+    esac
+}
+
+# download URL curl-args... -- https only, redirects included.
+download() {
+    _download_url="$1"
+    shift
+    case "$_download_url" in
+        https://*)
+            curl --proto '=https' --proto-redir '=https' -fSL "$@" "$_download_url"
+            ;;
+        *)
+            if is_loopback_url "$_download_url"; then
+                curl --proto '=http' --max-redirs 0 --noproxy '*' -fS "$@" "$_download_url"
+            else
+                echo "Error: refusing to download over an insecure URL (https is required): $_download_url" >&2
+                return 1
+            fi
+            ;;
+    esac
+}
+
 fetch_release_manifest() {
     _manifest_path="$1"
     if [ -z "$CAPSEM_MANIFEST_URL" ]; then
         echo "Error: CAPSEM_MANIFEST_URL is empty." >&2
         return 1
     fi
-    curl -fsSL -o "$_manifest_path" "$CAPSEM_MANIFEST_URL"
+    download "$CAPSEM_MANIFEST_URL" -s -o "$_manifest_path"
 }
 
 ensure_install_workspace() {
@@ -343,7 +368,7 @@ install_macos() {
     trap cleanup_install EXIT
 
     echo "Downloading $_pkg_url..."
-    curl -fSL --progress-bar -o "$PKG_PATH" "$_pkg_url"
+    download "$_pkg_url" --progress-bar -o "$PKG_PATH"
     verify_package "$PKG_PATH" "$_package_name" "$_expected_bytes" "$_expected_sha256"
 
     echo "Installing .pkg package (may prompt for sudo password)..."
@@ -371,7 +396,7 @@ install_linux() {
     trap cleanup_install EXIT
 
     echo "Downloading $_deb_url..."
-    curl -fSL --progress-bar -o "$DEB_PATH" "$_deb_url"
+    download "$_deb_url" --progress-bar -o "$DEB_PATH"
     verify_package "$DEB_PATH" "$_package_name" "$_expected_bytes" "$_expected_sha256"
 
     echo "Installing .deb package (may prompt for sudo password)..."
