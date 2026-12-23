@@ -20,6 +20,7 @@ from capsem_builder.gate.config import for_root
 from capsem_builder.gate.execution import Needs
 from capsem_builder.gate.installfixture import PreviewInstallFixture
 from capsem_builder.release.tools.fetch_release_artifacts import fetch_release_inputs
+from capsem_builder.release.tools.release_fixture_server import FIXTURE_TLS_DIR_ENV
 from capsem_builder.release.tools.verify_release_inputs import verify_release_inputs
 from helpers.gate import RecordingRunner, built_command
 
@@ -135,6 +136,19 @@ def test_the_glowup_gets_the_release_lanes_pairing(monkeypatch) -> None:
 def test_a_first_release_has_nothing_to_update_from(monkeypatch, tmp_path) -> None:
     gate, shells = _gate(monkeypatch)
     gate._before = tmp_path
+    monkeypatch.setattr(gate._container, "runtime_options", list)
+    gate._container.boots_a_guest = True
+    gate.run()
+    assert shells == []
+
+
+def test_a_checkout_without_https_leaves_the_update_to_the_release_lane(monkeypatch, tmp_path) -> None:
+    gate, shells = _gate(monkeypatch)
+    for name in (
+        FIXTURE_TLS_DIR_ENV, CONFIG.install.preview.release_url, CONFIG.install.preview.release_socket
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(gate, "_before_package", lambda: tmp_path / "before.deb")
     monkeypatch.setattr(gate._container, "runtime_options", list)
     gate._container.boots_a_guest = True
     gate.run()

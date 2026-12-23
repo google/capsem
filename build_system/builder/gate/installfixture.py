@@ -96,15 +96,14 @@ class InstallFixture:
     guest_dir: Path
 
     @classmethod
-    def require(cls, settings: InstallConfig, checkout: Path) -> "InstallFixture":
+    def from_environment(cls, settings: InstallConfig, checkout: Path) -> "InstallFixture | None":
+        """The operator's trusted HTTPS server identity, when one is configured."""
         try:
             tls = ReleaseFixtureTLS.from_environment()
         except (OSError, ValueError) as error:
             raise GateError(f"invalid release HTTPS fixture: {error}") from error
         if tls is None:
-            raise GateError(
-                f"installed release glow-up requires a trusted HTTPS fixture via {FIXTURE_TLS_DIR_ENV}"
-            )
+            return None
         root = checkout.resolve()
         if any((tls.directory / name).resolve().is_relative_to(root) for name in _FIXTURE_FILES):
             raise GateError("release HTTPS fixture files must be outside the source checkout")

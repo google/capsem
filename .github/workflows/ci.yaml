@@ -657,8 +657,9 @@ jobs:
         run: uv run --project build_system --frozen capsem-gate host-image --slow
 
       # Pull request code never runs beside the Pages token: this runner has
-      # executed the branch's build scripts by now. A pull request proves the
-      # same installer against the local fixture instead.
+      # executed the branch's build scripts by now. A pull request installs the
+      # package and boots it; installed updates are proved on main and by the
+      # release lanes, which have the HTTPS preview.
       - name: Build the exact install candidate
         if: ${{ github.repository == 'google/capsem' && github.event_name != 'pull_request' }}
         env:

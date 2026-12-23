@@ -157,7 +157,13 @@ class TransitionGate:
             )
             return
         with transition_preview(self._settings, self._config.root) as preview:
-            fixture = self._container.require_release_fixture(preview=preview)
+            fixture = self._container.select_release_fixture(preview=preview)
+            if fixture is None:
+                self._runner.note(
+                    "SKIPPED: the public-to-candidate update needs the staging HTTPS "
+                    "preview; the release lane proves it before publishing."
+                )
+                return
             self._run_installed(before_package, options, fixture.arguments())
 
     def _run_installed(self, before_package: Path, options: list[str], fixture_arguments: tuple[str, ...]) -> None:

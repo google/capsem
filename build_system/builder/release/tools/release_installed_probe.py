@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -469,3 +470,39 @@ dump_update_diagnostics() {{
   journalctl --user-unit capsem.service --no-pager -n 200 -o cat >&2 2>&1 || true
 }}
 """
+
+
+def prove_installed_package(package: Path, *, manifest_url: str, evidence_dir: Path) -> None:
+    """Verify an already installed exact package and boot its real guests."""
+    identity = packaged_manifest_metadata(package)
+
+    def field(name: str) -> str:
+        return subprocess.run(
+            ["dpkg-deb", "-f", str(package), name], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    probe = shlex.join([
+        "probe_installed_transition", "installed-package", manifest_url, identity["channel"],
+        field("Version"), str(package), "linux", field("Architecture"), identity["manifest_url"],
+    ])
+    script = f"""set -euo pipefail
+{exact_installed_probe_shell(evidence_dir)}
+wait_for_assets "$EVIDENCE_DIR/assets-after-install.json"
+{probe}
+"""
+    subprocess.run(["bash", "-lc", script], check=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Boot real guests from the installed package.")
+    parser.add_argument("--package", required=True, type=Path)
+    parser.add_argument("--manifest-url", required=True)
+    parser.add_argument("--evidence-dir", required=True, type=Path)
+    args = parser.parse_args()
+    prove_installed_package(
+        args.package, manifest_url=args.manifest_url, evidence_dir=args.evidence_dir
+    )
+
+
+if __name__ == "__main__":
+    main()

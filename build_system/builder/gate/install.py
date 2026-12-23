@@ -79,6 +79,7 @@ class InstallGate:
         )
         self._graph = ReleaseGraph(Docker(runner), self._config, source_commit=source_commit)
         self._macos_report = macos_glowup_report or None
+        self._updates_over_https = False
         self.root = runner.root
         self.version = workspace_version(runner.root)
         self.arch = self._config.host_arch()
@@ -104,7 +105,9 @@ class InstallGate:
         platformproof.prove(self._runner, self._config, self.package)
         self._require_content()
         options = self._container.runtime_options()
-        self._container.require_release_fixture(preview=self._preview)
+        self._updates_over_https = (
+            self._container.select_release_fixture(preview=self._preview) is not None
+        )
 
         # The rails this used to release -- `deferred-install-target` and both
         # `completed-package-*` -- are steps in the phase that composes this,
@@ -202,6 +205,17 @@ class InstallGate:
         # Recheck owned usage after package installation, before VM fixtures.
         self._cache.enforce("docker", "install")
 
+        installed_updates = self._container.boots_a_guest and self._updates_over_https
+        if self._container.boots_a_guest and not installed_updates:
+            self._runner.note(
+                "SKIPPED: installed update tests need the staging HTTPS preview; "
+                "main CI and the release lanes run them."
+            )
+            manifest = self._graph.handed_off
+            if manifest is None:
+                raise GateError("the installed package has no authoritative manifest handoff")
+            # Before the suite, which replaces parts of this installation.
+            self._proof.prove_installed_guest(package, manifest=manifest)
         fixture_environment = self._container.release_fixture_environment()
         suite_environment = self._preview.install_suite_environment() if self._preview else fixture_environment
         self._proof.run_install_suite(fixture_environment=suite_environment)
@@ -212,9 +226,9 @@ class InstallGate:
             )
         self._proof.prove_glowup(
             package,
-            boots_a_guest=self._container.boots_a_guest,
+            installed_updates=installed_updates,
             fixture_environment={**self._preview_pairing, **fixture_environment},
-            preview_arguments=self._preview.arguments() if self._preview and self._container.boots_a_guest else (),
+            preview_arguments=self._preview.arguments() if self._preview and installed_updates else (),
         )
 
     def _stage(self) -> None:

@@ -17,6 +17,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from ..release.tools import release_installed_probe
 from . import cachelayout, referenceimage
 from . import config as gate_config
 from .content import RuntimeContent
@@ -198,27 +199,41 @@ class InstallProof:
             },
         )
 
+    def prove_installed_guest(self, package: str, *, manifest: str) -> None:
+        """Boot real guests from the installed package; it needs no publisher."""
+        self._runner.note("Booting guests from the installed package (doctor, Winterfell)...")
+        self._docker.shell(
+            self._container,
+            f"{self._settings.venv_python} -m {release_installed_probe.__name__} "
+            f'--package "{package}" --manifest-url "{manifest}" '
+            f"--evidence-dir {self._layout.glowup_evidence}/installed-package",
+            user=self._guest.name,
+            cwd=self._mount,
+            env={
+                "XDG_RUNTIME_DIR": self._guest.runtime_dir,
+                "UV_PROJECT_ENVIRONMENT": self._settings.venv,
+                **referenceimage.environment(self._config),
+            },
+        )
+
     def prove_glowup(
-        self, package: str, *, boots_a_guest: bool, fixture_environment: Mapping[str, str],
+        self, package: str, *, installed_updates: bool, fixture_environment: Mapping[str, str],
         preview_arguments: tuple[str, ...] = (),
     ) -> None:
         """Install, channel switch, and upgrade against the installed package.
 
-        Without a bootable guest this still proves Linux package and channel
-        assembly; it just cannot exercise the nested VM, so it skips the
-        install half rather than pretending to have run it.
+        Without a bootable guest and a trusted HTTPS endpoint this still
+        proves Linux package and channel assembly; it skips the install half
+        rather than pretending to have run it.
         """
-        if self._pairing is not None and not boots_a_guest:
-            raise ValueError("exact installed pairing requires a real bootable guest")
-        if boots_a_guest:
+        if self._pairing is not None and not installed_updates:
+            raise ValueError("exact installed pairing requires a bootable guest and HTTPS")
+        if installed_updates:
             self._runner.note(
                 "Running Linux native release glow-up (install, channel switch, upgrade)..."
             )
         else:
-            self._runner.note(
-                "Validating Linux package/channel assembly without unsupported "
-                "nested ARM VM boot..."
-            )
+            self._runner.note("Validating Linux package/channel assembly without installed updates...")
         glowup = (
             f"{self._settings.venv_python} {self._suite.glowup_script} "
             f'--input-deb "{package}" '
@@ -233,7 +248,7 @@ class InstallProof:
             glowup += " " + shlex.join(preview_arguments)
         self._docker.shell(
             self._container,
-            glowup if boots_a_guest else f"{glowup} --skip-install",
+            glowup if installed_updates else f"{glowup} --skip-install",
             user=self._guest.name,
             cwd=self._mount,
             env={

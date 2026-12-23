@@ -336,16 +336,27 @@ def test_package_dependency_authority_is_verified_before_install(
     runner.assert_order(r"install-deb-runtime-dependencies\.py .*--verify-only", r"dpkg -i")
 
 
-def test_missing_https_fixture_fails_before_starting_the_container(
-    gate: tuple[InstallGate, RecordingRunner], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("https", [True, False])
+def test_a_checkout_without_https_boots_the_package_and_skips_only_updates(
+    gate: tuple[InstallGate, RecordingRunner], monkeypatch: pytest.MonkeyPatch, https: bool
 ) -> None:
     built, runner = gate
-    monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
+    if not https:
+        monkeypatch.delenv(FIXTURE_TLS_DIR_ENV)
 
-    with pytest.raises(GateError, match=FIXTURE_TLS_DIR_ENV):
-        built.run()
+    def native_guest() -> list[str]:
+        built._container.boots_a_guest = True
+        return []
 
-    assert not runner.ran(r"docker run")
+    monkeypatch.setattr(built._container, "runtime_options", native_guest)
+    built.run()
+
+    probe = r"release_installed_probe .*--manifest-url \"?file://"
+    assert runner.ran(r"--skip-install") is not https
+    assert runner.ran(probe) is not https
+    if not https:
+        runner.assert_order(r"dpkg -i", probe, r"local-release-glowup\.py")
+        assert not runner.ran(FIXTURE_TLS_DIR_ENV)
 
 
 def test_exact_transition_can_mount_the_private_preview_relay(
@@ -368,7 +379,7 @@ def test_exact_transition_can_mount_the_private_preview_relay(
         listener.bind(str(path))
         path.chmod(0o600)
         with transition_preview(INSTALL, PROJECT_ROOT) as preview:
-            fixture = container.require_release_fixture(preview=preview)
+            fixture = container.select_release_fixture(preview=preview)
             assert isinstance(fixture, PreviewInstallFixture)
             mount, = fixture.mounts()
             assert (mount.source, mount.options) == (str(path), "ro")
@@ -381,8 +392,7 @@ def test_exact_transition_can_mount_the_private_preview_relay(
             fixture.install(Docker(runner), container.name, INSTALL.guest_user.name)
             assert runner.ran(rf"docker exec -d .*staging_fixture_tunnel\.py relay .* --port {RELAY_PORT}")
         assert path.is_socket()
-        with pytest.raises(GateError, match=FIXTURE_TLS_DIR_ENV):
-            container.require_release_fixture()
+        assert container.select_release_fixture() is None
 
 
 def test_exact_transition_can_own_and_reap_the_preview_relay(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -792,7 +802,7 @@ def test_a_host_that_boots_a_guest_runs_the_complete_glowup(tmp_path: Path) -> N
     runner = RecordingRunner(tmp_path)
     InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
         "/src/x.deb",
-        boots_a_guest=True,
+        installed_updates=True,
         fixture_environment={FIXTURE_TLS_DIR_ENV: "/opt/capsem-release-fixture"},
     )
 
@@ -807,7 +817,7 @@ def test_native_install_glowup_forwards_exact_preview_inputs(tmp_path: Path) -> 
     url = "https://12345678.release-eq7.pages.dev/qualification/exact-package"
     InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
         "/src/exact.deb",
-        boots_a_guest=True,
+        installed_updates=True,
         fixture_environment={"CAPSEM_RELEASE_AFTER_MANIFEST": "/staged/manifest.json"},
         preview_arguments=("--replay-preview", "--preview-url", url),
     )
@@ -835,7 +845,7 @@ def test_glowup_writes_bounded_evidence_through_one_host_mount(
 def test_a_host_without_a_guest_skips_only_the_install_half(tmp_path: Path) -> None:
     runner = RecordingRunner(tmp_path)
     InstallProof(runner, CONFIG, source_commit=SOURCE_COMMIT).prove_glowup(
-        "/src/x.deb", boots_a_guest=False, fixture_environment={}
+        "/src/x.deb", installed_updates=False, fixture_environment={}
     )
 
     assert runner.ran(r"local-release-glowup\.py .*--skip-install")

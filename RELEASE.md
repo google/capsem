@@ -1420,8 +1420,15 @@ Required scenarios include:
 - Preservation of the prior installed state after rejection.
 - Healthy service and functional command after every successful transition.
 
-The Linux install suite and native glow-up serve release fixtures over HTTPS
-inside the sealed install container. Set `CAPSEM_RELEASE_FIXTURE_TLS_DIR` to a
+The installed updater accepts only publicly trusted HTTPS, so these transitions
+run where a trusted endpoint exists: CI on `main` and both release lanes deploy
+an immutable preview to the staging Pages project. A release lane MUST NOT
+publish without that proof. A local `just test` and a pull request have no
+endpoint. They install the exact package from the local graph, boot real guests
+from it, run the rest of the install suite, and report the update transitions as
+skipped.
+
+To run the transitions locally as well, set `CAPSEM_RELEASE_FIXTURE_TLS_DIR` to a
 directory outside the source checkout containing `hostname`, `certificate.pem`
 with a publicly trusted certificate chain for that hostname, and its dedicated
 unencrypted PEM key in `private-key.pem`. The runner maps the fixture hostname

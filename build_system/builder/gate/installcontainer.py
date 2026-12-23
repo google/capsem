@@ -104,9 +104,9 @@ class InstallContainer:
         self.boots_a_guest = False
         self._release_fixture: InstallFixture | PreviewInstallFixture | None = None
 
-    def require_release_fixture(self, *, preview: PreviewInstallFixture | None = None) -> InstallFixture | PreviewInstallFixture:
-        """Select the HTTPS fixture for the installed proof being run."""
-        self._release_fixture = preview or InstallFixture.require(self._settings, self._config.root)
+    def select_release_fixture(self, *, preview: PreviewInstallFixture | None = None) -> InstallFixture | PreviewInstallFixture | None:
+        """Select this proof's trusted HTTPS endpoint; a bare checkout has none."""
+        self._release_fixture = preview or InstallFixture.from_environment(self._settings, self._config.root)
         return self._release_fixture
 
     def release_fixture_environment(self) -> dict[str, str]:

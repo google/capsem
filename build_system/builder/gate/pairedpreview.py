@@ -74,7 +74,7 @@ def _run_preview(config: GateConfig, runner: Runner, package: str) -> None:
         options = container.runtime_options()
         if not container.boots_a_guest:
             raise GateError("installed release preview requires a native Linux guest")
-        container.require_release_fixture(preview=preview)
+        container.select_release_fixture(preview=preview)
         evidence = Path(settings.layout.glowup_evidence) / "package"
         evidence_path = config.path(str(evidence))
         remove(evidence_path)

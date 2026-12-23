@@ -28,6 +28,7 @@ from capsem_builder.gate.config import for_root
 from capsem_builder.release.tools.local_release_glowup import (
     verify_exact_release_preview,
 )
+from capsem_builder.release.tools.release_fixture_server import FIXTURE_TLS_DIR_ENV
 from capsem_builder.release.tools.staging_fixture_tunnel import immutable_preview_base
 from helpers.bounded import bounded
 from helpers.install_update_publisher import write_publisher
@@ -38,6 +39,9 @@ def update_preview_url(tmp_path_factory: pytest.TempPathFactory) -> str | None:
     preview = for_root(Path(__file__).resolve().parents[2]).install.preview
     value = os.environ.get(preview.update_url)
     if not value:
+        # The installed updater accepts only publicly trusted HTTPS.
+        if os.environ.get("CAPSEM_DEB_INSTALLED") == "1" and not os.environ.get(FIXTURE_TLS_DIR_ENV):
+            pytest.skip("installed updates need the staging HTTPS preview; main CI and releases run this")
         return None
     selected = immutable_preview_base(value)
     root = tmp_path_factory.mktemp("update-publisher") / "publisher"
