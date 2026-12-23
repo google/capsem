@@ -315,6 +315,7 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
         asset_manifest_cache: IdentityCache::new("service.asset_manifest"),
         list_response_cache: IdentityCache::new("service.vm_list"),
         lifecycle: capsem_service::lifecycle::VmLifecycle::default(),
+        disk_watch: Default::default(),
         shutdown_lock: tokio::sync::Mutex::new(()),
         update_lock: Arc::new(tokio::sync::Mutex::new(())),
         policy_mutation: policy_mutation::PolicyMutationLock::default(),
@@ -412,6 +413,8 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
             }
         });
     }
+
+    disk_guard::start(Arc::clone(&state));
 
     let app = build_service_router(Arc::clone(&state));
 

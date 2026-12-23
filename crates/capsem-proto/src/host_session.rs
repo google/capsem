@@ -28,6 +28,9 @@ pub struct HostSessionDetail {
     /// How the session ended: `stopped`, `crashed`, ...; set on a stop.
     #[serde(default, skip_serializing_if = "is_default")]
     pub status: Option<String>,
+    /// Why Capsem ended the session on its own; absent when it was asked to.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub reason: Option<String>,
     /// The session ledger's counters when it stopped.
     #[serde(default, skip_serializing_if = "is_default")]
     pub counters: Option<LedgerCounters>,

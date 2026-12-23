@@ -584,14 +584,34 @@
             "step": 1
           }
         },
-        "max_disk_gb": {
-          "name": "Maximum disk usage",
-          "description": "Maximum total disk usage for all sessions in GB.",
+        "disk_reserve_gb": {
+          "name": "Disk reserve",
+          "description": "Free space to keep on the host disk, in GB. Below it, the VM filling the disk is stopped and new VMs are refused. The smaller of this and the disk reserve share applies.",
           "type": "number",
-          "default": 100,
+          "default": 5,
           "meta": {
             "min": 1,
             "max": 1000
+          }
+        },
+        "disk_reserve_percent": {
+          "name": "Disk reserve share",
+          "description": "Free space to keep on the host disk, as a percentage of its size. The smaller of this and the disk reserve applies.",
+          "type": "number",
+          "default": 5,
+          "meta": {
+            "min": 1,
+            "max": 50
+          }
+        },
+        "disk_check_secs": {
+          "name": "Disk check interval",
+          "description": "Longest time between free-space checks, in seconds. Checks are more frequent near the reserve.",
+          "type": "number",
+          "default": 10,
+          "meta": {
+            "min": 1,
+            "max": 300
           }
         }
       }

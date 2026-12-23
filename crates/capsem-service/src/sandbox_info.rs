@@ -69,6 +69,8 @@ pub(super) fn inactive_sandbox_info(
     info.can_resume = can_resume;
     if can_resume {
         info.resume_blocked_reason = None;
+        // Why Capsem stopped it on its own, until it runs again.
+        info.last_error = entry.last_error.clone();
     } else if entry.defunct {
         info.last_error = blocked_reason;
     } else {
