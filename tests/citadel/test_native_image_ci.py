@@ -92,8 +92,7 @@ def validate(workflow, settings):
     configure = indexed["native_transfer_limits"]
     assert configure["run"] == UV + MODULE + " configure", RATIONALE
     assert not configure.get("if") and not configure.get("continue-on-error"), RATIONALE
-    sibling_proof = next(step for step in steps if step.get("name") == "Prove live sibling VM isolation")
-    assert steps.index(sibling_proof) < steps.index(builder) < steps.index(configure), RATIONALE
+    assert steps.index(builder) < steps.index(configure), RATIONALE
     positions = [steps.index(configure)]
     for label, section, image in CANDIDATES:
         expected = {

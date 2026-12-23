@@ -36,7 +36,7 @@ def test_current_workflow_and_dispatched_script_form_one_fail_closed_contract() 
             "continue-on-error: true\n        name: Require all CI jobs",
             1,
         ),
-        lambda text: text.replace("scope, fast-gate, ", "fast-gate, ", 1),
+        lambda text: text.replace("scope, fast-gate, test-linux, ", "fast-gate, test-linux, ", 1),
     ],
     ids=("skip-on-failure", "neutralized-dispatch", "optional-step", "removed-need"),
 )

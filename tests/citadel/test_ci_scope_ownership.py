@@ -48,6 +48,8 @@ REQUIRED_JOBS = frozenset(
         "test",
         "test-install",
         "test-native-images",
+        "test-kingslanding",
+        "install-assets",
         "docs-build",
         "site-build",
         "release-site-build",
@@ -60,11 +62,16 @@ REQUIRED_VARIABLES = {
     "test": "TEST_MACOS_REQUIRED",
     "test-install": "TEST_INSTALL_REQUIRED",
     "test-native-images": "TEST_NATIVE_IMAGES_REQUIRED",
+    "test-kingslanding": "TEST_KINGSLANDING_REQUIRED",
+    "install-assets": "INSTALL_ASSETS_REQUIRED",
     "docs-build": "DOCS_BUILD_REQUIRED",
     "site-build": "SITE_BUILD_REQUIRED",
     "release-site-build": "RELEASE_SITE_BUILD_REQUIRED",
 }
-SHARED_OWNERS = {"test-native-images": "test-install"}
+SHARED_OWNERS = {"test-native-images": "test-install", "test-kingslanding": "test-install", "install-assets": "test-install"}
+#: What each job of the install owner waits for. Proofs wait for the fast gate;
+#: a build proves nothing and runs beside it.
+OWNER_NEEDS = {"install-assets": "scope", "test-install": ["scope", "fast-gate", "install-assets"]}
 
 
 def _workflow_problems(workflow: dict[str, Any]) -> list[str]:
@@ -230,10 +237,10 @@ def test_ci_jobs_are_selected_by_one_fail_closed_owner_stream() -> None:
     assert "if" not in jobs["fast-gate"]
     assert "needs" not in jobs["fast-gate"]
     for name in INDEPENDENT_JOBS:
-        # Source-runtime/install construction is expensive and must wait for
-        # the fast gate; all other scoped jobs retain independent scheduling.
+        # The install proofs are expensive and must wait for the fast gate;
+        # all other scoped jobs retain independent scheduling.
         owner = SHARED_OWNERS.get(name, name)
-        expected = ["scope", "fast-gate"] if owner == "test-install" else "scope"
+        expected = OWNER_NEEDS.get(name, ["scope", "fast-gate"] if owner == "test-install" else "scope")
         assert jobs[name]["needs"] == expected
         assert jobs[name]["if"] == (
             f"${{{{ contains(fromJSON(needs.scope.outputs.owners), '{owner}') }}}}"
