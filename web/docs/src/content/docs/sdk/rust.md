@@ -794,6 +794,16 @@ pub async fn get_request_info(
 ) -> Result<RequestDetailResponse>
 ```
 
+## capsem_sdk::operations::get_request_status
+
+```rust
+pub async fn get_request_status(
+    transport: &Transport,
+    input: &GetRequestStatusParams,
+    options: CallOptions,
+) -> Result<EnvironmentMutationResponse>
+```
+
 ## capsem_sdk::operations::get_triage
 
 ```rust
@@ -941,6 +951,15 @@ pub async fn inject_credential(
     input: &InjectCredentialParams,
     options: CallOptions,
 ) -> Result<CredentialInjectResponse>
+```
+
+## capsem_sdk::operations::list_agent_access
+
+```rust
+pub async fn list_agent_access(
+    transport: &Transport,
+    options: CallOptions,
+) -> Result<AgentAccessListResponse>
 ```
 
 ## capsem_sdk::operations::list_catalog_mcps
@@ -1790,6 +1809,14 @@ pub struct GetPanicsParams {
 
 ```rust
 pub struct GetRequestInfoParams {
+    pub id: String,
+}
+```
+
+## capsem_sdk::operations::GetRequestStatusParams
+
+```rust
+pub struct GetRequestStatusParams {
     pub id: String,
 }
 ```
@@ -6030,6 +6057,16 @@ pub struct TerminalState {
 // Metadata precedes the corresponding display projection. A reset replaces the display at these dimensions. Snapshot events are always empty.
 
 pub fn validate(&self) -> Result<(), &'static str>
+```
+
+## capsem_api::AgentAccessListResponse
+
+```rust
+pub struct AgentAccessListResponse {
+    pub access: Vec<AgentAccessSummary>,
+}
+
+// Live grants visible to the caller: all of them for an operator, only its own for a delegate. Capabilities are never returned.
 ```
 
 ## capsem_api::AgentAccessScope
