@@ -324,12 +324,11 @@ where
         // them. Hashing the source and then copying it separately verified one
         // set of bytes and installed another if the source changed in between,
         // under a filename that says it was verified.
-        let tmp = arch_dir.join(format!("{hname}.tmp"));
-        let _ = std::fs::remove_file(&tmp);
-        let actual =
-            copy_hashed(&source, &tmp).with_context(|| format!("copy {} -> {}", source.display(), tmp.display()))?;
+        let mut sibling = capsem_foundation::unix::fs::create_private_sibling(&target)
+            .with_context(|| format!("create temporary asset beside {}", target.display()))?;
+        let actual = copy_hashed(&source, sibling.file())
+            .with_context(|| format!("copy {} -> {}", source.display(), sibling.path().display()))?;
         if actual != entry.hash {
-            let _ = std::fs::remove_file(&tmp);
             bail!(
                 "{}: local asset hash mismatch at {} (expected {}, got {})",
                 name,
@@ -338,7 +337,8 @@ where
                 actual
             );
         }
-        std::fs::rename(&tmp, &target).with_context(|| format!("rename {} -> {}", tmp.display(), target.display()))?;
+        capsem_foundation::unix::fs::rename_private_sibling(sibling, &target)
+            .with_context(|| format!("install {}", target.display()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
