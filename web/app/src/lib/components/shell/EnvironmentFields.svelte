@@ -108,7 +108,7 @@
     <EnvironmentCatalogBrowser kind="rules" bind:sections={fields.sections} {savedRulePins} />
     <EnvironmentCatalogBrowser kind="mcp" bind:sections={fields.sections} {savedMcpPins} />
     <EnvironmentInlineMcpServers bind:value={fields.sections.mcps} hasImage={!!fields.image.trim()} />
-    <EnvironmentMcpPermissions bind:value={fields.sections.mcps} />
+    <EnvironmentMcpPermissions {reference} bind:value={fields.sections.mcps} />
     {#each environmentSectionKeys as key (key)}
       {#if key === 'plugins'}
       <EnvironmentPluginFields {reference} bind:value={fields.sections.plugins} />

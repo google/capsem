@@ -84,7 +84,7 @@ def test_vm_mcp_inventory_preserves_identity_and_input_schema():
             response.clear()
             response.update(**scope, server_id="library", tools=[{
                 "namespaced_name": "library__search", "original_name": "search",
-                "input_schema": schema, "definition_digest": "observed",
+                "input_schema": schema, "definition_digest": "observed", "definition_pin": "not_recorded",
             }])
             assert (await vm.mcp_tools("library")).tools[0].input_schema == schema
             assert received[-1][1] == "/vms/vm-1/mcps/library/tools"

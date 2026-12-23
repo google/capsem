@@ -22,12 +22,7 @@ impl Dispatcher {
             let (decision, approval_event_id) = evaluate_mcp_security_event(
                 &self.endpoint,
                 &self.db,
-                mcp_security_event_from_summary(
-                    runtime_mcp_event_type(&summary.method),
-                    &summary,
-                    &call.process_name,
-                    None,
-                ),
+                invocation_event(&self.endpoint, &summary, &call.process_name).await,
                 held_bytes,
                 None,
             )

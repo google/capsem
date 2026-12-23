@@ -3117,6 +3117,12 @@ export declare const VmLifecycleSelectionSchema: z.ZodType<VmLifecycleSelection>
 export declare const VmLifecycleStateSchema: z.ZodType<VmLifecycleState>;
 ```
 
+## validation/VmMcpDefinitionPin
+
+```ts
+export declare const VmMcpDefinitionPinSchema: z.ZodType<VmMcpDefinitionPin>;
+```
+
 ## validation/VmMcpRefreshResponse
 
 ```ts
@@ -4514,6 +4520,7 @@ export interface EnvironmentMcpDefinitionSandbox {
 export interface EnvironmentMcpPermissions {
     "default"?: EnvironmentCapabilityDecision;
     "enabled"?: boolean;
+    "tool_pins"?: Record<string, string>;
     "tools"?: Record<string, EnvironmentCapabilityDecision>;
 }
 ```
@@ -7818,6 +7825,16 @@ export declare enum VmLifecycleState {
 }
 ```
 
+## models/VmMcpDefinitionPin
+
+```ts
+export declare enum VmMcpDefinitionPin {
+    NOT_RECORDED = "not_recorded",
+    APPROVED = "approved",
+    CHANGED = "changed"
+}
+```
+
 ## models/VmMcpRefreshResponse
 
 ```ts
@@ -7866,6 +7883,7 @@ export interface VmMcpServersResponse {
 export interface VmMcpTool {
     "annotations"?: JSONType;
     "definition_digest": string;
+    "definition_pin": VmMcpDefinitionPin;
     "description"?: string | null;
     "input_schema": JSONType;
     "namespaced_name": string;

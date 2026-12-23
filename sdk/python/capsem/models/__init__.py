@@ -175,11 +175,12 @@ from ._part153 import UpdateApplyRequest, UpdateCheckRequest, UpdateCommandPlan
 from ._part154 import UpdateCompatibilityState, UpdateStatusResponse, UpdateTrackState
 from ._part155 import UpdateTrackStatus, UploadResponse, ValidationStatus, Value, VmAction
 from ._part156 import VmActionResponse, VmAiInfo, VmFilesInfo, VmLifecycleIntent
-from ._part157 import VmLifecycleSelection, VmLifecycleState, VmMcpRefreshResponse, VmMcpServer
-from ._part158 import VmMcpServerKind, VmMcpServersResponse, VmMcpTool, VmMcpToolsResponse
-from ._part159 import VmNetworkInfo, VmReadinessResponse, VmSkillDetailResponse, VmSkillListResponse
-from ._part160 import VmStartRequest, VmStatsDetailResponse, VmStatsSummaryResponse
-from ._part161 import VmStatusResponse, VmSummary, Widget
+from ._part157 import VmLifecycleSelection, VmLifecycleState, VmMcpDefinitionPin
+from ._part158 import VmMcpRefreshResponse, VmMcpServer, VmMcpServerKind, VmMcpServersResponse
+from ._part159 import VmMcpTool, VmMcpToolsResponse, VmNetworkInfo, VmReadinessResponse
+from ._part160 import VmSkillDetailResponse, VmSkillListResponse, VmStartRequest
+from ._part161 import VmStatsDetailResponse, VmStatsSummaryResponse, VmStatusResponse, VmSummary
+from ._part162 import Widget
 
 __all__ = [
     'AgentAccessScope', 'AgentAccessSummary', 'AgentOperation', 'AgentSessionScope', 'ArchivedEventBody', 'AssetFileState',
@@ -290,8 +291,8 @@ __all__ = [
     'ToolOrigin', 'TransactionState', 'TriageResponse', 'UpdateActionResponse', 'UpdateActionStatus', 'UpdateApplyRequest',
     'UpdateCheckRequest', 'UpdateCommandPlan', 'UpdateCompatibilityState', 'UpdateStatusResponse', 'UpdateTrackState',
     'UpdateTrackStatus', 'UploadResponse', 'ValidationStatus', 'Value', 'VmAction', 'VmActionResponse', 'VmAiInfo',
-    'VmFilesInfo', 'VmLifecycleIntent', 'VmLifecycleSelection', 'VmLifecycleState', 'VmMcpRefreshResponse', 'VmMcpServer',
-    'VmMcpServerKind', 'VmMcpServersResponse', 'VmMcpTool', 'VmMcpToolsResponse', 'VmNetworkInfo', 'VmReadinessResponse',
-    'VmSkillDetailResponse', 'VmSkillListResponse', 'VmStartRequest', 'VmStatsDetailResponse', 'VmStatsSummaryResponse',
-    'VmStatusResponse', 'VmSummary', 'Widget',
+    'VmFilesInfo', 'VmLifecycleIntent', 'VmLifecycleSelection', 'VmLifecycleState', 'VmMcpDefinitionPin',
+    'VmMcpRefreshResponse', 'VmMcpServer', 'VmMcpServerKind', 'VmMcpServersResponse', 'VmMcpTool', 'VmMcpToolsResponse',
+    'VmNetworkInfo', 'VmReadinessResponse', 'VmSkillDetailResponse', 'VmSkillListResponse', 'VmStartRequest',
+    'VmStatsDetailResponse', 'VmStatsSummaryResponse', 'VmStatusResponse', 'VmSummary', 'Widget',
 ]

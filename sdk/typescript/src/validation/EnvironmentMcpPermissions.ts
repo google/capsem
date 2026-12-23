@@ -7,5 +7,6 @@ import {EnvironmentCapabilityDecisionSchema} from "./EnvironmentCapabilityDecisi
 export const EnvironmentMcpPermissionsSchema: z.ZodType<EnvironmentMcpPermissions> = z.strictObject({
   "default": z.lazy(() => EnvironmentCapabilityDecisionSchema).exactOptional(),
   "enabled": z.boolean().exactOptional(),
+  "tool_pins": z.record(z.string(), z.string()).exactOptional(),
   "tools": z.record(z.string(), z.lazy(() => EnvironmentCapabilityDecisionSchema)).exactOptional(),
 });

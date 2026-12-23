@@ -94,7 +94,7 @@ it('checks the VM and server identity of live MCP inventory', async () => {
       await expect(vm.mcps()).rejects.toThrow('inventory identity changed');
       payload = {...scope, server_id: 'library', tools: [{
         namespaced_name: 'library__search', original_name: 'search',
-        input_schema: inputSchema, definition_digest: 'observed',
+        input_schema: inputSchema, definition_digest: 'observed', definition_pin: 'not_recorded',
       }]};
       expect((await vm.mcpTools('library')).tools[0]?.input_schema).toEqual(inputSchema);
       expect(received.at(-1)?.url).toBe('/vms/vm-1/mcps/library/tools');

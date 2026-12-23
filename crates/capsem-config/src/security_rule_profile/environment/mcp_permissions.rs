@@ -1,7 +1,11 @@
 //! Invocation defaults exclude explicit tool overrides. Observed responses keep
-//! their own rules, and definition pinning remains a separate mandatory gate.
+//! their own rules. A pinned tool is allowed only with its approved definition;
+//! any other definition blocks, so approving one call cannot replace the pin.
 use super::*;
 use crate::environment::{EnvironmentCapabilityDecision, EnvironmentMcpPermissions};
+
+/// Digest of the called tool's definition as its server reports it now.
+pub const MCP_TOOL_DEFINITION_FIELD: &str = "mcp.tool_call.definition";
 
 fn action(decision: EnvironmentCapabilityDecision) -> SecurityRuleAction {
     match decision {
@@ -35,7 +39,7 @@ fn rule(
 
 /// Compile one configured server's permissions at user priority. Core composes
 /// these with current corporate rules. This leaf compiler confers no server
-/// availability, definition pin, credential or caller authority.
+/// availability, credential or caller authority.
 pub fn compile_environment_mcp_permissions(
     server: &str,
     permissions: &EnvironmentMcpPermissions,
@@ -82,7 +86,19 @@ pub fn compile_environment_mcp_permissions(
     if permissions.enabled {
         for (index, (tool, decision)) in permissions.tools.iter().enumerate() {
             let name = capsem_proto::mcp_contracts::namespace_name(server, tool);
-            let condition = format!("{base} && mcp.tool_call.name == {}", condition_string(&name));
+            let mut condition = format!("{base} && mcp.tool_call.name == {}", condition_string(&name));
+            if let Some(digest) = permissions.tool_pins.get(tool) {
+                let digest = condition_string(digest);
+                let mut changed = rule(
+                    server,
+                    &format!("tool_{index}_definition_changed"),
+                    SecurityRuleAction::Block,
+                    format!("{condition} && {MCP_TOOL_DEFINITION_FIELD} != {digest}"),
+                )?;
+                changed.name = "MCP tool definition changed; approve the new definition".into();
+                compiled.push(changed);
+                condition.push_str(&format!(" && {MCP_TOOL_DEFINITION_FIELD} == {digest}"));
+            }
             let mut compiled_rule = rule(server, &format!("tool_{index}"), action(*decision), condition)?;
             compiled_rule.managed = Some(SecurityRuleManagedTarget::McpTool {
                 server: server.into(),

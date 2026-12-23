@@ -1659,9 +1659,10 @@ class EnvironmentMcpDefinitionSandbox(Model):
 
 ```python
 class EnvironmentMcpPermissions(Model):
-    nonnullable_optional = frozenset(['default', 'enabled', 'tools'])
+    nonnullable_optional = frozenset(['default', 'enabled', 'tool_pins', 'tools'])
     default: EnvironmentCapabilityDecision | None = None
     enabled: StrictBool | None = None
+    tool_pins: dict[str, StrictStr] | None = None
     tools: dict[str, EnvironmentCapabilityDecision] | None = None
 ```
 
@@ -4673,6 +4674,15 @@ class VmLifecycleState(StrEnum):
     INCOMPATIBLE = 'Incompatible'
 ```
 
+## models.VmMcpDefinitionPin
+
+```python
+class VmMcpDefinitionPin(StrEnum):
+    NOT_RECORDED = 'not_recorded'
+    APPROVED = 'approved'
+    CHANGED = 'changed'
+```
+
 ## models.VmMcpRefreshResponse
 
 ```python
@@ -4717,6 +4727,7 @@ class VmMcpServersResponse(Model):
 class VmMcpTool(Model):
     annotations: JsonValue = None
     definition_digest: StrictStr
+    definition_pin: VmMcpDefinitionPin
     description: StrictStr | None = None
     input_schema: JsonValue
     namespaced_name: StrictStr

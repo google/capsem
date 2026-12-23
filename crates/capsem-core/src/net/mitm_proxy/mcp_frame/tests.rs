@@ -10,6 +10,7 @@ mod retirement;
 
 mod approval;
 mod bounds;
+mod definition_pins;
 mod fragmentation;
 
 fn request(method: &str, params: serde_json::Value) -> JsonRpcRequest {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { VmMcpServerKind, VmMcpServersResponse, VmMcpToolsResponse } from '@capsem/sdk';
+  import { VmMcpDefinitionPin, type VmMcpServerKind, type VmMcpServersResponse, type VmMcpToolsResponse } from '@capsem/sdk';
   import { listSandboxMcpServers, listSandboxMcpTools } from '../../api';
   import { sessionActionError } from '../../models/session-action-error';
 
@@ -105,6 +105,11 @@
                   <p class="break-all font-mono">{tool.original_name}</p>
                   {#if tool.description}<p class="break-words text-muted-foreground-1">{tool.description}</p>{/if}
                   <p class="break-all font-mono text-xs text-muted-foreground-1">Definition digest {tool.definition_digest}</p>
+                  {#if tool.definition_pin === VmMcpDefinitionPin.CHANGED}
+                    <p role="alert" class="text-xs text-destructive-text">The definition changed since it was approved. Calls are blocked until you approve it in the environment's MCP permissions.</p>
+                  {:else if tool.definition_pin === VmMcpDefinitionPin.APPROVED}
+                    <p class="text-xs text-muted-foreground-1">Approved definition</p>
+                  {/if}
                 </li>
               {:else}
                 <li class="p-3 text-sm text-muted-foreground-1">{tools.tools.length ? 'No tools match the filter.' : 'No tools reported.'}</li>

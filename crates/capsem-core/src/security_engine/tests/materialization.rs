@@ -258,6 +258,7 @@ fn fully_populated_security_event() -> SecurityEvent {
             method: text(),
             server_name: text(),
             tool_call_name: text(),
+            tool_call_definition: text(),
             tool_list: text(),
             request: Some(McpRequestSecurityEvent {
                 id: text(),

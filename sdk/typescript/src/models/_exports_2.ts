@@ -21,6 +21,7 @@ export type { VmFilesInfo } from "./VmFilesInfo.js";
 export { VmLifecycleIntent } from "./VmLifecycleIntent.js";
 export type { VmLifecycleSelection } from "./VmLifecycleSelection.js";
 export { VmLifecycleState } from "./VmLifecycleState.js";
+export { VmMcpDefinitionPin } from "./VmMcpDefinitionPin.js";
 export type { VmMcpRefreshResponse } from "./VmMcpRefreshResponse.js";
 export type { VmMcpServer } from "./VmMcpServer.js";
 export { VmMcpServerKind } from "./VmMcpServerKind.js";

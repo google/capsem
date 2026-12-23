@@ -72,7 +72,7 @@ event. Field names are case-sensitive; unknown names are rejected.
 | HTTP | `http.host`, `http.method`, `http.path`, `http.query`, `http.status`, `http.body`, `http.valid` |
 | DNS | `dns.qname`, `dns.qtype`, `dns.valid` |
 | Model | `model.provider`, `model.name`, `model.request.body`, `model.request.tool_calls`, `model.request.valid`, `model.response.body`, `model.response.valid`, `model.tool_call.valid`, `model.valid` |
-| MCP | `mcp.method`, `mcp.server.name`, `mcp.server.valid`, `mcp.tool_call.name`, `mcp.tool_call.valid`, `mcp.tool_list`, `mcp.tool_list.valid`, `mcp.request.id`, `mcp.request.method`, `mcp.request.arguments`, `mcp.request.valid`, `mcp.response.content`, `mcp.response.valid`, `mcp.event.valid`, `mcp.valid` |
+| MCP | `mcp.method`, `mcp.server.name`, `mcp.server.valid`, `mcp.tool_call.name`, `mcp.tool_call.definition`, `mcp.tool_call.valid`, `mcp.tool_list`, `mcp.tool_list.valid`, `mcp.request.id`, `mcp.request.method`, `mcp.request.arguments`, `mcp.request.valid`, `mcp.response.content`, `mcp.response.valid`, `mcp.event.valid`, `mcp.valid` |
 | Container | `container.image`, `container.registry`, `container.digest`, `container.valid` |
 | IP / transport | `ip.value`, `ip.version`, `ip.valid`, `tcp.port`, `tcp.valid`, `udp.port`, `udp.valid` |
 | Process | `process.name`, `process.command`, `process.valid`, `process.audit.valid`, `process.exec.id`, `process.exec.path`, `process.exec.stdout`, `process.exec.stderr`, `process.exec.exit_code`, `process.exec.valid` |

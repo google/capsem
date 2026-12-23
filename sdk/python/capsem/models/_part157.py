@@ -2,9 +2,8 @@
 
 from .vm_lifecycle_selection import VmLifecycleSelection
 from .vm_lifecycle_state import VmLifecycleState
-from .vm_mcp_refresh_response import VmMcpRefreshResponse
-from .vm_mcp_server import VmMcpServer
+from .vm_mcp_definition_pin import VmMcpDefinitionPin
 
 __all__ = [
-    'VmLifecycleSelection', 'VmLifecycleState', 'VmMcpRefreshResponse', 'VmMcpServer',
+    'VmLifecycleSelection', 'VmLifecycleState', 'VmMcpDefinitionPin',
 ]

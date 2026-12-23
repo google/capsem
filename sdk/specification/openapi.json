@@ -8562,6 +8562,16 @@
           "enabled": {
             "type": "boolean"
           },
+          "tool_pins": {
+            "type": "object",
+            "description": "Approved definition digest of an allowed tool. A server that reports\nanother definition is refused until the user approves the new digest.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "tools": {
             "type": "object",
             "additionalProperties": {
@@ -16210,6 +16220,15 @@
           "Incompatible"
         ]
       },
+      "VmMcpDefinitionPin": {
+        "type": "string",
+        "description": "How a tool's reported definition compares with the one its allow approved.",
+        "enum": [
+          "not_recorded",
+          "approved",
+          "changed"
+        ]
+      },
       "VmMcpRefreshResponse": {
         "type": "object",
         "required": [
@@ -16295,13 +16314,17 @@
           "namespaced_name",
           "original_name",
           "input_schema",
-          "definition_digest"
+          "definition_digest",
+          "definition_pin"
         ],
         "properties": {
           "annotations": {},
           "definition_digest": {
             "type": "string",
             "description": "Digest of the definition currently reported by this VM's MCP runtime."
+          },
+          "definition_pin": {
+            "$ref": "#/components/schemas/VmMcpDefinitionPin"
           },
           "description": {
             "type": [

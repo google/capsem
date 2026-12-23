@@ -46,6 +46,11 @@ The boot revision fixes the endpoint. The broker checks the method and resolved
 addresses against the active HTTP policy before connecting.
 The server's default permission also governs resource reads and prompt retrieval.
 
+To approve one definition of an allowed tool, record the tool's
+`definition_digest` in the server's `tool_pins` permission. If the server later
+reports a different definition, calls are blocked until you approve the new digest.
+`GET /vms/{id}/mcps/{server_id}/tools` returns `definition_pin` for each tool.
+
 Sandbox servers with ordinary configuration run inside the environment's OCI
 workload as its configured user. The VM owner starts a server on discovery or
 first use and keeps its executable, arguments, working directory, and variables
@@ -697,6 +702,15 @@ Propose a new environment for the selected running sandbox. Operator approval cr
                   },
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "tool_pins": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
                   },
                   "tools": {
                     "type": "object",
@@ -1929,6 +1943,15 @@ Propose changes to the exact saved revision of the requesting sandbox for operat
                   },
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "tool_pins": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
                   },
                   "tools": {
                     "type": "object",

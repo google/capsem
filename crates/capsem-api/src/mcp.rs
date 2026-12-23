@@ -29,6 +29,17 @@ pub struct VmMcpServersResponse {
     pub servers: Vec<VmMcpServer>,
 }
 
+/// How a tool's reported definition compares with the one its allow approved.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmMcpDefinitionPin {
+    /// The environment records no approved definition for this tool.
+    NotRecorded,
+    Approved,
+    /// Calls stay blocked until the new definition is approved.
+    Changed,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, ToSchema)]
 pub struct VmMcpTool {
     pub namespaced_name: String,
@@ -38,6 +49,7 @@ pub struct VmMcpTool {
     pub annotations: Option<serde_json::Value>,
     /// Digest of the definition currently reported by this VM's MCP runtime.
     pub definition_digest: String,
+    pub definition_pin: VmMcpDefinitionPin,
 }
 
 #[derive(Debug, Default, Deserialize, IntoParams)]

@@ -8,6 +8,8 @@ pub struct McpSecurityEvent {
     pub method: Option<String>,
     pub server_name: Option<String>,
     pub tool_call_name: Option<String>,
+    /// Digest of the called tool's definition, looked up when a rule needs it.
+    pub tool_call_definition: Option<String>,
     pub tool_list: Option<String>,
     pub request: Option<McpRequestSecurityEvent>,
     pub response: Option<McpResponseSecurityEvent>,
@@ -24,15 +26,19 @@ impl Serialize for McpSecurityEvent {
             valid: bool,
             #[serde(skip_serializing_if = "Option::is_none")]
             name: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            definition: Option<&'a str>,
         }
 
         let server = ValidFact {
             valid: self.server_name.is_some(),
             name: self.server_name.as_deref(),
+            definition: None,
         };
         let tool_call = ValidFact {
             valid: self.tool_call_name.is_some(),
             name: self.tool_call_name.as_deref(),
+            definition: self.tool_call_definition.as_deref(),
         };
 
         let mut state = serializer.serialize_struct("McpSecurityEvent", 10)?;
@@ -50,6 +56,7 @@ impl Serialize for McpSecurityEvent {
             &ValidFact {
                 valid: self.method.is_some(),
                 name: None,
+                definition: None,
             },
         )?;
         state.end()
@@ -82,6 +89,12 @@ impl McpSecurityEvent {
             "server.valid" => Some(PolicySubjectValue::Bool(self.server_name.is_some())),
             "tool_call.valid" => Some(PolicySubjectValue::Bool(self.tool_call_name.is_some())),
             "tool_call.name" => borrowed_string(self.tool_call_name.as_deref()),
+            // An unknown definition compares as empty, so it never matches a pin.
+            "tool_call.definition" => borrowed_string(
+                self.tool_call_name
+                    .as_ref()
+                    .map(|_| self.tool_call_definition.as_deref().unwrap_or_default()),
+            ),
             "tool_list.valid" => Some(PolicySubjectValue::Bool(self.tool_list.is_some())),
             "tool_list" => borrowed_string(self.tool_list.as_deref()),
             "request.valid" => Some(PolicySubjectValue::Bool(self.request.is_some())),

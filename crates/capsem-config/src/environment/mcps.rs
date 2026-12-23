@@ -158,6 +158,10 @@ pub struct EnvironmentMcpPermissions {
     pub default: EnvironmentCapabilityDecision,
     #[serde(default)]
     pub tools: BTreeMap<String, EnvironmentCapabilityDecision>,
+    /// Approved definition digest of an allowed tool. A server that reports
+    /// another definition is refused until the user approves the new digest.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tool_pins: BTreeMap<String, String>,
 }
 impl Default for EnvironmentMcpPermissions {
     fn default() -> Self {
@@ -165,6 +169,7 @@ impl Default for EnvironmentMcpPermissions {
             enabled: true,
             default: Default::default(),
             tools: BTreeMap::new(),
+            tool_pins: BTreeMap::new(),
         }
     }
 }
@@ -175,6 +180,13 @@ impl EnvironmentMcpPermissions {
         }
         if self.tools.keys().any(|name| name.is_empty() || !text(name)) {
             return Err("invalid environment MCP tool override name");
+        }
+        if self.tool_pins.iter().any(|(tool, digest)| {
+            self.tools.get(tool) != Some(&EnvironmentCapabilityDecision::Allow)
+                || digest.len() != 64
+                || !digest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        }) {
+            return Err("an environment MCP definition pin needs an allowed tool and its reported digest");
         }
         Ok(())
     }

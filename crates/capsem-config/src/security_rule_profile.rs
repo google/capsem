@@ -7,7 +7,9 @@ use crate::types::{default_true, PolicySubject};
 use crate::validation::{validate_identifier, validate_non_empty, validate_policy_target};
 
 mod environment;
-pub use environment::{compile_environment_mcp_permissions, CompiledEnvironmentDetectionRule};
+pub use environment::{
+    compile_environment_mcp_permissions, CompiledEnvironmentDetectionRule, MCP_TOOL_DEFINITION_FIELD,
+};
 mod rule_set;
 mod sigma;
 use sigma::SigmaRule;

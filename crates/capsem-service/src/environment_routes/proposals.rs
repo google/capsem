@@ -159,6 +159,26 @@ fn bound_base(
     bound_revision(state, owner, |binding| &binding.desired)
 }
 
+/// Approved definition digests the sandbox's live policy enforces for a server.
+pub(crate) async fn live_tool_pins(
+    state: &ServiceState,
+    owner: &OwnerConnection,
+    server: &str,
+) -> Result<std::collections::BTreeMap<String, String>, AppError> {
+    // A sandbox without an acknowledged environment enforces no pins.
+    let Ok(live) = bound_revision(state, owner, |binding| &binding.live_policy) else {
+        return Ok(Default::default());
+    };
+    let mut revision = state
+        .environments
+        .load_revision(&live.environment_id, &live.revision_id)
+        .await
+        .map_err(EnvironmentMutationError::Publication)
+        .map_err(mutation_error)?;
+    let permissions = revision.specification.mcps.permissions.remove(server);
+    Ok(permissions.map(|permissions| permissions.tool_pins).unwrap_or_default())
+}
+
 fn bound_revision(
     state: &ServiceState,
     owner: &OwnerConnection,

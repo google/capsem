@@ -136,11 +136,10 @@ pub async fn dispatch_cancellable_mcp_request(
         transport,
     };
     let summary = interpret_mcp_method(&request);
-    let runtime_event_type = runtime_mcp_event_type(&summary.method);
     let (request_decision, request_approval_event_id) = evaluate_mcp_security_event(
         &endpoint,
         &db,
-        mcp_security_event_from_summary(runtime_event_type, &summary, &process_name, None),
+        invocation_event(&endpoint, &summary, &process_name).await,
         memory::request(&request),
         Some(&cancellation),
     )
@@ -788,6 +787,20 @@ fn current_unix_ms() -> i64 {
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+/// The event that decides a request before dispatch.
+async fn invocation_event(
+    endpoint: &McpEndpointState,
+    summary: &McpMethodSummary,
+    process_name: &str,
+) -> SecurityEvent {
+    let mut event =
+        mcp_security_event_from_summary(runtime_mcp_event_type(&summary.method), summary, process_name, None);
+    if let (Some(mcp), Some(tool)) = (event.mcp.as_mut(), summary.tool_name.as_deref()) {
+        mcp.tool_call_definition = endpoint.tool_definition(tool).await;
+    }
+    event
 }
 
 fn mcp_security_event_from_summary(

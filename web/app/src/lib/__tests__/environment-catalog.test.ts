@@ -140,6 +140,18 @@ describe('MCP permissions in an editable draft', () => {
     } });
   });
 
+  it('records an approved definition only while the tool stays allowed', () => {
+    const digest = 'a'.repeat(64);
+    const pinned = stageMcpPermission(value, 'review', { tool: 'read', decision: Decision.ALLOW, definition: digest });
+    expect(JSON.parse(pinned).permissions.review.tool_pins).toEqual({ read: digest });
+    const kept = stageMcpPermission(pinned, 'review', { tool: 'write', decision: Decision.ASK });
+    expect(JSON.parse(kept).permissions.review.tool_pins).toEqual({ read: digest });
+    for (const decision of [Decision.ASK, Decision.BLOCK, 'inherit'] as const) {
+      const changed = stageMcpPermission(kept, 'review', { tool: 'read', decision });
+      expect(JSON.parse(changed).permissions.review).not.toHaveProperty('tool_pins');
+    }
+  });
+
   it('inherits the server default by removing only the named override', () => {
     const changed = stageMcpPermission(value, 'review', { tool: 'read', decision: Decision.BLOCK });
     const retained = stageMcpPermission(changed, 'review', { tool: 'write', decision: Decision.ASK });

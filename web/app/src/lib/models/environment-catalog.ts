@@ -164,7 +164,7 @@ export function mcpPermissionServerIds(draft: NonNullable<EnvironmentDraft['mcps
 }
 
 export type McpPermissionChange = Pick<EnvironmentMcpPermissions, 'default' | 'enabled'>
-  | { tool: string; decision: EnvironmentCapabilityDecision | 'inherit' };
+  | { tool: string; decision: EnvironmentCapabilityDecision | 'inherit'; definition?: string };
 
 export function stageMcpPermission(value: string, id: string, change: McpPermissionChange): string {
   const draft = mcpCatalogDraft(value);
@@ -176,7 +176,13 @@ export function stageMcpPermission(value: string, id: string, change: McpPermiss
     if (!change.tool.trim() || /[\p{Cc}]/u.test(change.tool)) throw new Error('Enter a valid MCP tool name.');
     const tools = Object.entries(current.tools ?? {}).filter(([name]) => name !== change.tool);
     if (change.decision !== 'inherit') tools.push([change.tool, change.decision]);
-    permissions[id] = { ...current, tools: Object.fromEntries(tools) };
+    // A pin approves one definition of an allowed tool; any other choice drops it.
+    const { tool_pins, ...other } = current;
+    const pins = Object.entries(tool_pins ?? {}).filter(([name]) => name !== change.tool);
+    if (change.definition) pins.push([change.tool, change.definition]);
+    permissions[id] = {
+      ...other, tools: Object.fromEntries(tools), ...(pins.length ? { tool_pins: Object.fromEntries(pins) } : {}),
+    };
   } else {
     permissions[id] = { ...current, ...change };
   }

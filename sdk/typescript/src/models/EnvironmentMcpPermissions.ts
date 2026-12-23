@@ -5,5 +5,6 @@ import type { EnvironmentCapabilityDecision } from "./EnvironmentCapabilityDecis
 export interface EnvironmentMcpPermissions {
   "default"?: EnvironmentCapabilityDecision;
   "enabled"?: boolean;
+  "tool_pins"?: Record<string, string>;
   "tools"?: Record<string, EnvironmentCapabilityDecision>;
 }

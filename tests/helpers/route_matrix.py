@@ -28,7 +28,7 @@ RETIRED_GLOBAL_MCP_ROUTES = (
 )
 
 VM_MCP_SERVER_FIELDS = {"name", "kind", "enabled", "connected", "tool_count"}
-VM_MCP_TOOL_FIELDS = {"namespaced_name", "original_name", "description", "input_schema", "annotations", "definition_digest"}
+VM_MCP_TOOL_FIELDS = {"namespaced_name", "original_name", "description", "input_schema", "annotations", "definition_digest", "definition_pin"}
 
 CREDENTIAL_BROKER_KEYS = frozenset({"plugin_id", "store", "inventory", "grants", "corp_constraints"})
 

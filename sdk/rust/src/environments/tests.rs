@@ -349,7 +349,7 @@ async fn vm_mcp_inventory_preserves_identity_and_input_schema() {
             json!({"vm_id":"vm-1","owner_generation":REQUEST,"server_id":"library","tools":[{
                 "namespaced_name":"library__search","original_name":"search",
                 "input_schema":{"type":"object","properties":{"query":{"type":"string"}}},
-                "definition_digest":"observed",
+                "definition_digest":"observed","definition_pin":"not_recorded",
             }]})
         };
         Response::new(Body::from(body.to_string()))

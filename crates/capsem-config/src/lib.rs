@@ -139,6 +139,7 @@ pub const SECURITY_EVENT_CEL_FIELDS: &[&str] = &[
     "mcp.response.valid",
     "mcp.server.name",
     "mcp.server.valid",
+    "mcp.tool_call.definition",
     "mcp.tool_call.name",
     "mcp.tool_call.valid",
     "mcp.tool_list",

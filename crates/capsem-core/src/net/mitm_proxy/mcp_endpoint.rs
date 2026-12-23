@@ -162,6 +162,27 @@ impl McpEndpointState {
         }
     }
 
+    /// Digest of the named tool's current definition, when a rule compares it.
+    pub(super) async fn tool_definition(&self, tool: &str) -> Option<String> {
+        let (rules, _) = self.policy_snapshot();
+        if !rules
+            .rules()
+            .iter()
+            .any(|rule| rule.condition.contains(capsem_config::MCP_TOOL_DEFINITION_FIELD))
+        {
+            return None;
+        }
+        let mut tools = self.aggregator.list_tools().await.unwrap_or_else(|error| {
+            warn!(%error, "MCP tool definitions unavailable; pinned tools stay blocked");
+            Vec::new()
+        });
+        tools.extend(self.scoped_tools.iter().flat_map(|scoped| scoped.definitions()));
+        tools
+            .iter()
+            .find(|definition| definition.namespaced_name == tool)
+            .map(crate::mcp::compute_tool_hash)
+    }
+
     pub fn with_scoped_tools(mut self, scoped_tools: Arc<dyn ScopedMcpTools>) -> Self {
         self.scoped_tools = Some(scoped_tools);
         self

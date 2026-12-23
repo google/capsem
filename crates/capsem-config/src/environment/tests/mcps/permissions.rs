@@ -69,12 +69,45 @@ fn environment_mcp_permissions_disabled_servers_keep_no_allowing_tool_override()
         enabled: false,
         default: EnvironmentCapabilityDecision::Allow,
         tools: [("read".into(), EnvironmentCapabilityDecision::Allow)].into(),
+        tool_pins: [("read".into(), "a".repeat(64))].into(),
     };
     let rules = compile_environment_mcp_permissions("remote", &permissions).unwrap();
     assert_eq!(rules.rules().len(), 1);
     for tool in ["read", "other"] {
         assert_eq!(matched(&rules, "remote", tool, false), [SecurityRuleAction::Block]);
     }
+}
+
+#[test]
+fn a_pinned_allow_covers_only_its_approved_definition() {
+    use EnvironmentCapabilityDecision::{Allow, Ask, Block};
+    let approved = "a".repeat(64);
+    let mut permissions = EnvironmentMcpPermissions {
+        default: Allow,
+        tools: [("read".into(), Allow)].into(),
+        tool_pins: [("read".into(), approved.clone())].into(),
+        ..Default::default()
+    };
+    let rules = compile_environment_mcp_permissions("remote", &permissions).unwrap();
+    for (definition, expected) in [
+        (approved.as_str(), SecurityRuleAction::Allow),
+        ("b", SecurityRuleAction::Block),
+        ("", SecurityRuleAction::Block),
+    ] {
+        let event = serde_json::json!({"mcp": {"server": {"name": "remote"}, "response": {"valid": false},
+            "tool_call": {"name": "remote__read", "definition": definition}}});
+        let evaluation = rules.evaluate(&event).unwrap();
+        let actions: Vec<_> = evaluation.matched_rules().iter().map(|rule| rule.action).collect();
+        assert_eq!(actions, [expected], "{definition}");
+    }
+    // A pin belongs to an allow; it can neither soften a block nor an ask.
+    for decision in [Ask, Block] {
+        permissions.tools.insert("read".into(), decision);
+        assert!(permissions.validate().is_err());
+    }
+    permissions.tools.insert("read".into(), Allow);
+    permissions.tool_pins.insert("read".into(), "A".repeat(64));
+    assert!(permissions.validate().is_err());
 }
 
 #[test]

@@ -77,6 +77,7 @@ async fn vm_mcp_inventory_reads_the_requested_owner_and_preserves_the_tool_schem
     assert!(listed[0]["definition_digest"]
         .as_str()
         .is_some_and(|hash| !hash.is_empty()));
+    assert_eq!(listed[0]["definition_pin"], "not_recorded");
     assert_eq!(process.await.unwrap().len(), 3);
 }
 

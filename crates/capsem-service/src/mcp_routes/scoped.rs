@@ -9,8 +9,8 @@ use axum::{
     Json,
 };
 use capsem_api::{
-    AgentOperation, VmMcpRefreshResponse, VmMcpServer, VmMcpServerKind, VmMcpServersResponse, VmMcpTool,
-    VmMcpToolsQuery, VmMcpToolsResponse,
+    AgentOperation, VmMcpDefinitionPin, VmMcpRefreshResponse, VmMcpServer, VmMcpServerKind, VmMcpServersResponse,
+    VmMcpTool, VmMcpToolsQuery, VmMcpToolsResponse,
 };
 use capsem_proto::ipc::{McpServerStatus, ProcessToService, ServiceToProcess};
 use capsem_proto::mcp_aggregator::McpServerRefreshOutcome;
@@ -73,6 +73,7 @@ pub(crate) async fn list_tools(
     let ProcessToService::McpToolsResult { tools, .. } = inspect(&actor, &state, &owner, command).await? else {
         return Err(unavailable());
     };
+    let pins = crate::environment_routes::proposals::live_tool_pins(&state, &owner, &server_id).await?;
     let search = query.search.as_deref().unwrap_or_default().trim().to_lowercase();
     let mut tools: Vec<_> = tools
         .into_iter()
@@ -88,6 +89,11 @@ pub(crate) async fn list_tools(
         .map(|tool| {
             let definition = McpToolDef::from(tool);
             let definition_digest = capsem_core::mcp::compute_tool_hash(&definition);
+            let definition_pin = match pins.get(&definition.original_name) {
+                None => VmMcpDefinitionPin::NotRecorded,
+                Some(pin) if *pin == definition_digest => VmMcpDefinitionPin::Approved,
+                Some(_) => VmMcpDefinitionPin::Changed,
+            };
             VmMcpTool {
                 namespaced_name: definition.namespaced_name,
                 original_name: definition.original_name,
@@ -95,6 +101,7 @@ pub(crate) async fn list_tools(
                 input_schema: definition.input_schema,
                 annotations: definition.annotations.map(|annotations| annotations.to_mcp_json()),
                 definition_digest,
+                definition_pin,
             }
         })
         .collect();

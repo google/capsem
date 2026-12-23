@@ -2,7 +2,7 @@
 use super::*;
 use crate::environment::{EnvironmentAccessRule, EnvironmentDetectionRule};
 mod mcp_permissions;
-pub use mcp_permissions::compile_environment_mcp_permissions;
+pub use mcp_permissions::{compile_environment_mcp_permissions, MCP_TOOL_DEFINITION_FIELD};
 
 impl CompiledSecurityRule {
     /// Own the bounded source and compiled AST once. Runtime evaluation neither
