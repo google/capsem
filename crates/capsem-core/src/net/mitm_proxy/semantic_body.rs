@@ -1,39 +1,50 @@
 use std::time::Duration;
 
+use bytes::BytesMut;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Body, Bytes};
+use tokio::time::Instant;
 use tracing::Instrument;
 
 use super::body::ProxyBoxBody;
 
+mod budget;
 #[cfg(test)]
 mod tests;
 
-const BODY_LIMIT: usize = 16 * 1024 * 1024;
-pub(super) const DECOMPRESSED_BODY_LIMIT: usize = 32 * 1024 * 1024;
-const BODY_DEADLINE: Duration = Duration::from_secs(60);
+pub(super) use budget::Reservation;
+pub use budget::SemanticBodyBudget;
 
-pub(super) async fn admit(
-    budget: &std::sync::Arc<tokio::sync::Semaphore>,
-) -> anyhow::Result<tokio::sync::OwnedSemaphorePermit> {
-    // Keep the buffer budget unchanged, but apply backpressure to ordinary
-    // concurrent model/MCP requests instead of failing immediately with 502.
-    tokio::time::timeout(BODY_DEADLINE, std::sync::Arc::clone(budget).acquire_owned())
-        .await
-        .map_err(|_| anyhow::anyhow!("content inspection admission timed out"))?
-        .map_err(Into::into)
+/// Largest body one direction may collect, as sent on the wire.
+pub(super) const BODY_LIMIT: usize = 16 * 1024 * 1024;
+/// Largest collected body after gzip decoding.
+pub(super) const DECOMPRESSED_BODY_LIMIT: usize = 32 * 1024 * 1024;
+
+/// How long a collected body may take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Deadline {
+    /// The complete body must arrive within this time.
+    Total(Duration),
+    /// The next piece must arrive within this time.
+    Idle(Duration),
 }
 
-pub(super) fn retain_admission<B>(
-    body: super::body::ChunkDispatchBody<B>,
-    permit: Option<tokio::sync::OwnedSemaphorePermit>,
-) -> super::body::ChunkDispatchBody<B> {
-    if let Some(permit) = permit {
-        body.seed(permit)
+pub(super) const BODY_DEADLINE: Deadline = Deadline::Total(Duration::from_secs(60));
+/// An upload collected only to recognize its protocol may be slow, not stalled.
+pub(super) const SNIFF_DEADLINE: Deadline = Deadline::Idle(Duration::from_secs(60));
+/// A long model turn is valid for as long as the provider keeps sending.
+const MODEL_RESPONSE_DEADLINE: Deadline = Deadline::Idle(Duration::from_secs(5 * 60));
+
+pub(super) const fn response_deadline(model_response: bool) -> Deadline {
+    if model_response {
+        MODEL_RESPONSE_DEADLINE
     } else {
-        body
+        BODY_DEADLINE
     }
 }
+
+/// Most bytes deflate can produce from one input byte.
+const MAX_DEFLATE_RATIO: usize = 1032;
 
 /// Carry the actual pre-forwarding decision, never reconstruct a detector
 /// result from a truncated or already-redacted telemetry preview.
@@ -139,6 +150,7 @@ pub(super) async fn inspection_body(
     body: Bytes,
     headers: &http::HeaderMap,
     require_utf8: bool,
+    reservation: &mut Reservation,
 ) -> anyhow::Result<Bytes> {
     let encodings: Vec<_> = headers.get_all(http::header::CONTENT_ENCODING).iter().collect();
     let gzip = match encodings.as_slice() {
@@ -147,11 +159,7 @@ pub(super) async fn inspection_body(
         [value] if value.as_bytes().eq_ignore_ascii_case(b"gzip") => true,
         _ => anyhow::bail!("content inspection refuses unsupported content encoding"),
     };
-    let body = if gzip {
-        tokio::task::spawn_blocking(move || decompress_gzip(body, true)).await??
-    } else {
-        body
-    };
+    let body = decode_gzip(body, gzip, reservation).await?;
     if require_utf8 {
         std::str::from_utf8(&body).map_err(|_| anyhow::anyhow!("content inspection refuses non-UTF-8 body"))?;
     }
@@ -183,30 +191,76 @@ impl UpstreamRequestBody {
     }
 }
 
-pub(super) async fn collect<B>(body: B, span: tracing::Span) -> Result<Bytes, String>
+/// Read a complete body, charging each piece before asking for the next one.
+/// Returns with the body charged for the policy decision that follows.
+pub(super) async fn collect<B>(
+    body: B,
+    limit: usize,
+    deadline: Deadline,
+    reservation: &mut Reservation,
+    span: tracing::Span,
+) -> Result<Bytes, String>
 where
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    match tokio::time::timeout(
-        BODY_DEADLINE,
-        http_body_util::Limited::new(body, BODY_LIMIT)
-            .collect()
-            .instrument(span),
-    )
-    .await
-    {
-        Ok(Ok(collected)) => Ok(collected.to_bytes()),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(error) => Err(error.to_string()),
+    async {
+        // Admission precedes the first read, so an exhausted budget leaves
+        // the sender's bytes in its socket.
+        reservation.hold(1).await.map_err(|error| error.to_string())?;
+        let mut body = std::pin::pin!(http_body_util::Limited::new(body, limit));
+        let (Deadline::Total(allowed) | Deadline::Idle(allowed)) = deadline;
+        let mut expires = Instant::now() + allowed;
+        // A body that arrives in one piece is forwarded without a copy.
+        let mut only = Bytes::new();
+        let mut joined = BytesMut::new();
+        while let Some(frame) = tokio::time::timeout_at(expires, body.frame())
+            .await
+            .map_err(|_| format!("body collection deadline has elapsed ({deadline:?})"))?
+        {
+            let Ok(data) = frame.map_err(|error| error.to_string())?.into_data() else {
+                continue;
+            };
+            let received = only.len() + joined.len() + data.len();
+            // The joined buffer grows by doubling, so up to half of it is spare.
+            reservation
+                .hold(received * 2)
+                .await
+                .map_err(|error| error.to_string())?;
+            if only.is_empty() && joined.is_empty() {
+                only = data;
+            } else {
+                joined.extend_from_slice(&std::mem::take(&mut only));
+                joined.extend_from_slice(&data);
+            }
+            if matches!(deadline, Deadline::Idle(_)) {
+                expires = Instant::now() + allowed;
+            }
+        }
+        let body = if joined.is_empty() { only } else { joined.freeze() };
+        reservation.judge(body.len()).await.map_err(|error| error.to_string())?;
+        Ok(body)
     }
+    .instrument(span)
+    .await
 }
 
-pub(super) fn decompress_gzip(body: Bytes, is_gzip: bool) -> anyhow::Result<Bytes> {
+/// Decode a collected body off the proxy's I/O thread. A small compressed body
+/// can expand into a much larger policy event, so the worst case is charged
+/// first and the exact size once it is known.
+pub(super) async fn decode_gzip(body: Bytes, is_gzip: bool, reservation: &mut Reservation) -> anyhow::Result<Bytes> {
     if !is_gzip {
         return Ok(body);
     }
-    // A small compressed response can expand into a much larger policy event.
-    let decompressed = crate::net::decompress::decompress_gzip_capped(&body, DECOMPRESSED_BODY_LIMIT)?;
-    Ok(Bytes::from(decompressed))
+    let largest = body
+        .len()
+        .saturating_mul(MAX_DEFLATE_RATIO)
+        .min(DECOMPRESSED_BODY_LIMIT);
+    reservation.hold(body.len() + largest).await?;
+    let decoded = tokio::task::spawn_blocking(move || {
+        crate::net::decompress::decompress_gzip_capped(&body, DECOMPRESSED_BODY_LIMIT)
+    })
+    .await??;
+    reservation.judge(decoded.len()).await?;
+    Ok(Bytes::from(decoded))
 }

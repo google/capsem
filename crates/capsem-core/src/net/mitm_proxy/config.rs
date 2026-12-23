@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use capsem_logger::DbWriter;
-use tokio::sync::Semaphore;
 
 use super::mcp_endpoint::McpEndpointState;
 use super::pipeline;
+use super::semantic_body::SemanticBodyBudget;
 use super::telemetry_hook;
 use super::upstream::TcpUpstreamGrants;
 use crate::net::cert_authority::CertAuthority;
@@ -43,16 +43,16 @@ pub struct MitmProxyConfig {
     /// Trusted coordinator connection grants for confined workers.
     pub upstream_grants: Option<Arc<dyn TcpUpstreamGrants>>,
     /// Shared by all requests in this VM. Semantic policy evaluates complete
-    /// bodies, so admitting every connected client would multiply the body
+    /// bodies, so buffering for every connected client would multiply the body
     /// limit by the network client's much larger connection capacity.
-    pub semantic_body_budget: Arc<Semaphore>,
+    pub semantic_body_budget: Arc<SemanticBodyBudget>,
     /// Session-owner stop signal. Existing HTTP work must cancel and drain
     /// its original audit before the confined worker relinquishes its ledger.
     pub shutdown: tokio_util::sync::CancellationToken,
 }
 
 impl MitmProxyConfig {
-    pub fn new_semantic_body_budget() -> Arc<Semaphore> {
-        Arc::new(Semaphore::new(2))
+    pub fn new_semantic_body_budget() -> Arc<SemanticBodyBudget> {
+        Arc::new(SemanticBodyBudget::new())
     }
 }

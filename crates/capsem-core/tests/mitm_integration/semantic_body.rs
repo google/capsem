@@ -5,8 +5,7 @@ async fn stalled_admission_times_out_before_upstream_without_bypassing_inspectio
     let upstream_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let upstream_port = upstream_listener.local_addr().unwrap().port();
     let (config, _db) = make_proxy_config_full(&["127.0.0.1"], &[], false, &[80, upstream_port]);
-    let _first = Arc::clone(&config.semantic_body_budget).try_acquire_owned().unwrap();
-    let _second = Arc::clone(&config.semantic_body_budget).try_acquire_owned().unwrap();
+    let _held = config.semantic_body_budget.exhaust().await;
     let (proxy_task, proxy_addr) = spawn_proxy(config).await;
 
     let mut tcp = tokio::net::TcpStream::connect(proxy_addr).await.unwrap();
@@ -42,8 +41,7 @@ async fn queued_model_request_reaches_upstream_after_body_capacity_returns() {
     })
     .await;
     let (config, _db) = make_proxy_config_full(&["127.0.0.1"], &[], false, &[80, upstream_port]);
-    let first = Arc::clone(&config.semantic_body_budget).acquire_owned().await.unwrap();
-    let second = Arc::clone(&config.semantic_body_budget).acquire_owned().await.unwrap();
+    let held = config.semantic_body_budget.exhaust().await;
     let (proxy, addr) = spawn_proxy(config).await;
     let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
     socket.write_all(format!("POST /api/generate HTTP/1.1\r\nHost: 127.0.0.1:{upstream_port}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes()).await.unwrap();
@@ -54,8 +52,7 @@ async fn queued_model_request_reaches_upstream_after_body_capacity_returns() {
             .is_err(),
         "capacity pressure must wait instead of returning 502"
     );
-    drop(first);
-    drop(second);
+    drop(held);
     let mut response = Vec::new();
     tokio::time::timeout(std::time::Duration::from_secs(5), socket.read_to_end(&mut response))
         .await
@@ -140,4 +137,55 @@ async fn collected_model_response_is_decoded_exactly_once() {
     let (_, received) = model_exchange("/api/generate", b"{}", response).await;
 
     assert_eq!(received, artifact);
+}
+
+/// Each turn stays open until the provider has seen all of them, so a limit on
+/// concurrent turns shows as a deadlock here rather than as a late 502.
+#[tokio::test]
+async fn concurrent_model_turns_do_not_wait_for_each_other() {
+    const TURNS: usize = 6;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_port = listener.local_addr().unwrap().port();
+    let all_open = Arc::new(tokio::sync::Barrier::new(TURNS));
+    let upstream = tokio::spawn(async move {
+        let mut turns = tokio::task::JoinSet::new();
+        for _ in 0..TURNS {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let all_open = Arc::clone(&all_open);
+            turns.spawn(async move {
+                read_http11_request(&mut socket).await;
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nturn")
+                    .await
+                    .unwrap();
+                all_open.wait().await;
+                socket.write_all(b" end").await.unwrap();
+            });
+        }
+        while let Some(turn) = turns.join_next().await {
+            turn.unwrap();
+        }
+    });
+    let (config, _db) = make_proxy_config_full(&["127.0.0.1"], &[], false, &[80, upstream_port]);
+    let mut guests = tokio::task::JoinSet::new();
+    for _ in 0..TURNS {
+        let (_proxy, addr) = spawn_proxy(Arc::clone(&config)).await;
+        guests.spawn(async move {
+            let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let request = format!(
+                "POST /api/generate HTTP/1.1\r\nHost: 127.0.0.1:{upstream_port}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            );
+            socket.write_all(request.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            socket.read_to_end(&mut response).await.unwrap();
+            http_body(&response)
+        });
+    }
+    let served = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while let Some(body) = guests.join_next().await {
+            assert_eq!(body.unwrap(), b"turn end");
+        }
+    });
+    served.await.expect("every turn is in flight at the same time");
+    upstream.await.unwrap();
 }

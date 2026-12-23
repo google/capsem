@@ -79,6 +79,7 @@ use body::{BodyStats, ProxyBoxBody, TrackedBody};
 use fd_stream::{AsyncFdStream, ReplayReader};
 use mcp_observe::{observed_mcp_http_request_for_body, should_sniff_mcp_http_body, ObservedMcpHttpRequest};
 use protocol::Protocol;
+pub use semantic_body::SemanticBodyBudget;
 use semantic_body::UpstreamRequestBody;
 use telemetry_hook::TelemetryRequestContext;
 use upstream::{CachedUpstream, UpstreamCache, UpstreamPolicy};
@@ -439,25 +440,9 @@ async fn handle_request(
     let inspect_outbound = semantic_body::inspection_enabled(&policy_snapshot, false)
         || semantic_body::utf8_enabled(&policy_snapshot, false, &parts.headers);
     let inspect_inbound = semantic_body::inspection_enabled(&policy_snapshot, true);
-    // This permit precedes body collection, bounding concurrent plugin buffers.
-    let mut _content_body_permit = if inspect_outbound || inspect_inbound {
-        match semantic_body::admit(&config.semantic_body_budget).await {
-            Ok(permit) => Some(permit),
-            Err(error) => {
-                return Ok(make_502(
-                    &error,
-                    &method,
-                    &path,
-                    &query,
-                    &req_hdrs,
-                    start_time,
-                    &request_security_decision,
-                ))
-            }
-        }
-    } else {
-        None
-    };
+    // Every body this request holds complete, in either direction, is charged
+    // here before it is read.
+    let mut reservation = config.semantic_body_budget.reservation();
     if is_upgrade && (inspect_outbound || inspect_inbound) {
         return Ok(make_502(
             &anyhow::anyhow!("content inspection does not support upgraded tunnels"),
@@ -532,16 +517,12 @@ async fn handle_request(
             } else {
                 MCP_BODY_CAPTURE_LIMIT
             };
-            let collected = if inspect_outbound {
-                semantic_body::collect(body, sniff_span.clone()).await
+            let (limit, deadline) = if inspect_outbound {
+                (semantic_body::BODY_LIMIT, semantic_body::BODY_DEADLINE)
             } else {
-                http_body_util::Limited::new(body, preview_limit)
-                    .collect()
-                    .instrument(sniff_span.clone())
-                    .await
-                    .map(|body| body.to_bytes())
-                    .map_err(|error| error.to_string())
+                (preview_limit, semantic_body::SNIFF_DEADLINE)
             };
+            let collected = semantic_body::collect(body, limit, deadline, &mut reservation, sniff_span.clone()).await;
             let body_bytes = match collected {
                 Ok(body) => body,
                 Err(error) => {
@@ -561,6 +542,7 @@ async fn handle_request(
                     body_bytes,
                     &original_headers,
                     semantic_body::inspection_enabled(&policy_snapshot, false),
+                    &mut reservation,
                 )
                 .await
                 {
@@ -1011,28 +993,6 @@ async fn handle_request(
 
     let should_evaluate_model_request =
         sniffed_model_request || effective_ai_protocol.is_some_and(|protocol| is_llm_api_path(protocol, &path));
-    // A connected client is much cheaper than a semantic body. Keep the
-    // body permit through both request and response evaluation, and wait
-    // boundedly for capacity before collecting an attacker-controlled upload.
-    let mut _semantic_body_permit =
-        if _content_body_permit.is_none() && (should_evaluate_model_request || observed_mcp_request.is_some()) {
-            match semantic_body::admit(&config.semantic_body_budget).await {
-                Ok(permit) => Some(permit),
-                Err(error) => {
-                    return Ok(make_502(
-                        &error,
-                        &method,
-                        &path,
-                        &query,
-                        &req_hdrs,
-                        start_time,
-                        &request_security_decision,
-                    ));
-                }
-            }
-        } else {
-            None
-        };
     let upstream_req_body: UpstreamRequestBody = if should_evaluate_model_request {
         let model_request_span = tracing::debug_span!(
             target: "capsem.mitm",
@@ -1045,7 +1005,15 @@ async fn handle_request(
         );
         let body_bytes = match request_body_source {
             RequestBodySource::Collected(body_bytes) => body_bytes,
-            RequestBodySource::Incoming(body) => match semantic_body::collect(body, model_request_span.clone()).await {
+            RequestBodySource::Incoming(body) => match semantic_body::collect(
+                body,
+                semantic_body::BODY_LIMIT,
+                semantic_body::BODY_DEADLINE,
+                &mut reservation,
+                model_request_span.clone(),
+            )
+            .await
+            {
                 Ok(body_bytes) => body_bytes,
                 Err(error) => {
                     model_request_span.record("decision", "error");
@@ -1208,6 +1176,10 @@ async fn handle_request(
             }
         }
     };
+
+    if let UpstreamRequestBody::Replayable(body) = &upstream_req_body {
+        reservation.keep(body.len());
+    }
 
     // Try to reuse a cached upstream sender, or create a new
     // connection. Each MITM connection serves one upstream via
@@ -1639,25 +1611,6 @@ async fn handle_request(
     // Replay decoded bytes without stale gzip/length headers. Complete-body
     // policy decodes here; ordinary forwarding uses the DecompressionHook.
     let inspect_inbound = inspect_inbound || semantic_body::utf8_enabled(&policy_snapshot, true, &resp_parts.headers);
-    let mut _response_content_permit =
-        if inspect_inbound && _content_body_permit.is_none() && _semantic_body_permit.is_none() {
-            match semantic_body::admit(&config.semantic_body_budget).await {
-                Ok(permit) => Some(permit),
-                Err(error) => {
-                    return Ok(make_502(
-                        &error,
-                        &method,
-                        &path,
-                        &query,
-                        &req_hdrs,
-                        start_time,
-                        &effective_security_decision,
-                    ))
-                }
-            }
-        } else {
-            None
-        };
     let inspection_encoding_headers = inspect_inbound.then(|| resp_parts.headers.clone());
     let is_gzip = resp_parts
         .headers
@@ -1703,7 +1656,15 @@ async fn handle_request(
             status = tracing::field::Empty,
             error_kind = tracing::field::Empty,
         );
-        let collected = match semantic_body::collect(resp_body, model_response_span.clone()).await {
+        let collected = match semantic_body::collect(
+            resp_body,
+            semantic_body::BODY_LIMIT,
+            semantic_body::response_deadline(should_evaluate_model_response),
+            &mut reservation,
+            model_response_span.clone(),
+        )
+        .await
+        {
             Ok(body_bytes) => body_bytes,
             Err(error) => {
                 model_response_span.record("decision", "error");
@@ -1725,10 +1686,11 @@ async fn handle_request(
                 collected,
                 headers,
                 semantic_body::inspection_enabled(&policy_snapshot, true),
+                &mut reservation,
             )
             .await
         } else {
-            semantic_body::decompress_gzip(collected, is_gzip)
+            semantic_body::decode_gzip(collected, is_gzip, &mut reservation).await
         };
         let mut response_body = match decoded {
             Ok(body) => body,
@@ -1937,6 +1899,7 @@ async fn handle_request(
         }
         materialize_collected_response_headers(&mut resp_parts.headers, response_body.len(), is_gzip);
         resp_hdrs = format_headers(&resp_parts.headers);
+        reservation.keep(response_body.len());
 
         Full::new(response_body)
             .map_err(|never| -> anyhow::Error { match never {} })
@@ -1999,19 +1962,10 @@ async fn handle_request(
         credential_response_rewrites.clone(),
     ))
     .seed::<Option<TelemetryRequestContext>>(Some(req_ctx))
+    // A buffered response stays charged until it is consumed or dropped:
+    // releasing it here would let slow readers accumulate complete bodies.
+    .seed::<Option<semantic_body::Reservation>>(should_collect_semantic_response.then_some(reservation))
     .with_completion_tasks(Arc::clone(mcp_responses));
-    // Retain admission until the buffered response is consumed or dropped.
-    // Releasing at handler return lets slow readers accumulate complete bodies.
-    let chunk_dispatched = semantic_body::retain_admission(
-        chunk_dispatched,
-        _content_body_permit
-            .take()
-            .or(_semantic_body_permit.take())
-            .or(_response_content_permit.take()),
-    );
-    drop(_content_body_permit);
-    drop(_semantic_body_permit);
-    drop(_response_content_permit);
     let chunk_dispatched = if is_gzip || !credential_response_rewrites.is_empty() {
         chunk_dispatched.without_size_hint()
     } else {
