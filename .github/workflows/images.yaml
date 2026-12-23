@@ -207,8 +207,10 @@ jobs:
           build=false
           if [ "$FORCE" = true ] || [ "$exists" = false ]; then build=true; fi
           printf 'key=%s\nbuild=%s\n' "$key" "$build" >> "$GITHUB_OUTPUT"
-      # Docker smoke is not Capsem VM proof. Refuse missing native devices
-      # before expensive production; hosted ARM KVM is a required capability.
+      # Docker smoke is not Capsem VM proof. amd64 refuses missing native devices
+      # before expensive production. Hosted ARM runners have no /dev/kvm, so
+      # arm64 may publish without a VM boot, recorded as "VM qualification not
+      # run"; images/ci/qualify.py owns that rule.
       - name: Enable required KVM and vsock devices
         if: steps.published.outputs.build == 'true'
         run: |
@@ -307,8 +309,9 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: |
           uv run --project build_system --frozen python -m images.ci.qualify \
-            --image "$IMAGE" --arch "$ARCH" --repository "$REGISTRY/$IMAGE" --digest "$DIGEST" --output "$RUNNER_TEMP/rootfs"
-      - name: Attach the OBOM, package inventory and the EROFS rootfs
+            --image "$IMAGE" --arch "$ARCH" --repository "$REGISTRY/$IMAGE" --digest "$DIGEST" --output "$RUNNER_TEMP/rootfs" \
+            --result "$RUNNER_TEMP/vm-qualification.json"
+      - name: Attach the OBOM, package inventory, VM qualification and the EROFS rootfs
         id: attach
         if: steps.published.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/rootfs
@@ -319,6 +322,9 @@ jobs:
             "$SUBJECT" obom.cdx.json:application/vnd.cyclonedx+json | jq -r .digest)"
           inventory="$(oras attach --format json --artifact-type application/vnd.capsem.package-inventory.v1+json \
             "$SUBJECT" packages.json:application/vnd.capsem.package-inventory.v1+json | jq -r .digest)"
+          cp ../vm-qualification.json .
+          oras attach --artifact-type application/vnd.capsem.vm-qualification.v1+json \
+            "$SUBJECT" vm-qualification.json:application/vnd.capsem.vm-qualification.v1+json
           integrity="$(cat rootfs.blake3)"
           erofs="$(oras attach --format json --artifact-type application/vnd.capsem.rootfs.erofs.v2 \
             --annotation "org.capsem.rootfs.blake3=$integrity" \
@@ -335,15 +341,17 @@ jobs:
         run: |
           mkdir -p records
           version=""
+          outcome=""
           if [ "$BUILT" = true ]; then
+            outcome="$(jq -r .vm_qualification "$RUNNER_TEMP/vm-qualification.json")"
             version="$(docker image inspect --format '{{json .Config.Labels}}' capsem-image:local \
               | jq -r '.["org.capsem.software.version"] // empty')"
           fi
           jq -n --arg image "$IMAGE" --arg arch "$ARCH" --arg key "$KEY" --argjson built "$BUILT" \
             --arg digest "$DIGEST" --arg obom "$OBOM" --arg erofs "$EROFS" --arg inventory "$INVENTORY" \
-            --arg version "$version" \
+            --arg version "$version" --arg outcome "$outcome" \
             '{kind: "platform", image: $image, arch: $arch, key: $key, built: $built}
-             + (if $built then {digest: $digest, obom: $obom, erofs: $erofs, inventory: $inventory} else {} end)
+             + (if $built then {digest: $digest, obom: $obom, erofs: $erofs, inventory: $inventory, vm_qualification: $outcome} else {} end)
              + (if $version != "" then {version: $version} else {} end)' \
             > "records/$IMAGE-$ARCH.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

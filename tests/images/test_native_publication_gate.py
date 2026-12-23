@@ -1,5 +1,6 @@
 """Official activation requires original-child Capsem VM qualification."""
 
+import json
 import shutil
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -27,7 +28,7 @@ def test_original_root_is_qualified_before_evidence_or_activation():
     names = [step.get("name") for step in steps]
     pack = names.index("Inventory and pack the rootfs")
     qualify = names.index("Qualify the original platform image under Capsem")
-    attach = names.index("Attach the OBOM, package inventory and the EROFS rootfs")
+    attach = names.index("Attach the OBOM, package inventory, VM qualification and the EROFS rootfs")
     assert pack < qualify < attach < names.index("Record this architecture")
     step = steps[qualify]
     assert step["if"] == steps[pack]["if"] == steps[attach]["if"]
@@ -79,14 +80,31 @@ def test_typed_preflight_is_the_single_named_device_authority_after_grant():
     assert "|| true" not in script
 
 
-def test_real_absent_device_reports_its_exact_name(tmp_path, monkeypatch):
-    monkeypatch.setattr(qualify, "host_platform", lambda: "linux/arm64")
+def test_only_arm64_may_go_without_kvm(tmp_path, monkeypatch):
+    """Hosted ARM runners have no /dev/kvm; every other missing device fails."""
     monkeypatch.setattr(qualify, "Path", lambda name: tmp_path / Path(name).name)
+    monkeypatch.setattr(qualify, "host_platform", lambda: "linux/arm64")
+    assert qualify.preflight("arm64") is False
+    monkeypatch.setattr(qualify, "host_platform", lambda: "linux/amd64")
     with pytest.raises(ValueError, match=r"missing /dev/kvm$"):
-        qualify.preflight("arm64")
+        qualify.preflight("amd64")
 
 
-@pytest.mark.parametrize("failure", [None, "qualifier", "root", "platform", "subject"])
+@pytest.mark.parametrize("outcome", [qualify.PASSED, qualify.NOT_RUN])
+def test_the_outcome_is_recorded_as_evidence_and_in_the_summary(tmp_path, monkeypatch, outcome):
+    summary, result = tmp_path / "summary.md", tmp_path / "vm-qualification.json"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    qualify.record(result, "arm64", "sha256:" + "1" * 64, outcome)
+    assert summary.read_text() == f"arm64: VM qualification {outcome}\n"
+    assert json.loads(result.read_text()) == {
+        "schema_version": 1,
+        "platform": "linux/arm64",
+        "subject": "sha256:" + "1" * 64,
+        "vm_qualification": outcome,
+    }
+
+
+@pytest.mark.parametrize("failure", [None, "no kvm", "qualifier", "root", "platform", "subject"])
 def test_original_artifact_and_live_lease_through_exact_qualification(
     tmp_path, monkeypatch, failure
 ):
@@ -114,7 +132,7 @@ def test_original_artifact_and_live_lease_through_exact_qualification(
             copying = False
 
     monkeypatch.setattr(qualify, "leased", finite)
-    monkeypatch.setattr(qualify, "preflight", lambda _: None)
+    monkeypatch.setattr(qualify, "preflight", lambda _: failure != "no kvm")
     monkeypatch.setattr(qualify, "load_paths", lambda _: paths)
     raw = (source / "blobs/sha256" / digest.split(":")[1]).read_bytes()
     monkeypatch.setattr(qualify.pinned_image, "download_intent", lambda *_, **__: raw)
@@ -151,7 +169,7 @@ def test_original_artifact_and_live_lease_through_exact_qualification(
             (original / "rootfs.erofs").write_bytes(b"changed after qualification")
 
     def invoke():
-        qualify.qualify(
+        return qualify.qualify(
             config,
             "dev",
             "amd64" if failure == "platform" else "arm64",
@@ -162,9 +180,13 @@ def test_original_artifact_and_live_lease_through_exact_qualification(
         )
 
     if failure is None:
-        invoke()
+        assert invoke() == "passed"
         assert calls == ["pull", "qualify"]
         assert (original / "rootfs.erofs").read_bytes() == b"ORIGINAL root bytes"
+    elif failure == "no kvm":
+        # The original bytes are still pulled and verified; only the boot is absent.
+        assert invoke() == "not run"
+        assert calls == ["pull"]
     else:
         with pytest.raises((ValueError, RuntimeError)):
             invoke()
@@ -181,11 +203,11 @@ def test_foreign_or_unknown_host_never_claims_native_arm(monkeypatch, platform):
         qualify.preflight("arm64")
 
 
-def test_missing_native_devices_are_a_failure_not_a_skip(monkeypatch):
-    monkeypatch.setattr(qualify, "host_platform", lambda: "linux/arm64")
+def test_missing_amd64_devices_are_a_failure_not_a_skip(monkeypatch):
+    monkeypatch.setattr(qualify, "host_platform", lambda: "linux/amd64")
     monkeypatch.setattr(qualify, "Path", lambda _: SimpleNamespace(exists=lambda: False))
     with pytest.raises(ValueError, match="/dev/kvm"):
-        qualify.preflight("arm64")
+        qualify.preflight("amd64")
 
 
 @pytest.mark.parametrize(
@@ -239,7 +261,7 @@ def test_nearly_full_protected_stage_refuses_before_any_original_copy(tmp_path, 
     calls = []
     monkeypatch.setattr(qualify, "load_paths", lambda _: paths)
     monkeypatch.setattr(qualify, "leased", lambda *_, **__: nullcontext())
-    monkeypatch.setattr(qualify, "preflight", lambda _: None)
+    monkeypatch.setattr(qualify, "preflight", lambda _: True)
     raw = (source / "blobs/sha256" / digest.split(":")[1]).read_bytes()
     monkeypatch.setattr(
         qualify.pinned_image, "download_intent", lambda *_, **__: raw, raising=False

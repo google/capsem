@@ -113,7 +113,7 @@ def _records(*, built: bool = True, key: str = "k1") -> list[dict]:
     for arch, digest in (("arm64", ARM), ("amd64", AMD)):
         leg = {"kind": "platform", "image": "dev", "arch": arch, "key": key, "built": built}
         if built:
-            leg |= {"digest": digest, "obom": digest, "erofs": digest}
+            leg |= {"digest": digest, "obom": digest, "erofs": digest, "vm_qualification": "passed"}
         legs.append(leg)
     index = {"kind": "index", "image": "dev", "key": key, "built": built}
     if built:

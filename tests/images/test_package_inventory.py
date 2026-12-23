@@ -76,7 +76,8 @@ def test_package_inventory_artifact_is_bound_to_each_platform() -> None:
     digest = "sha256:" + "2" * 64
     records = [{"kind": "index", "image": "dev", "key": "a", "built": True, "digest": digest},
         {"kind": "platform", "image": "dev", "key": "a", "built": True, "arch": "arm64",
-         "digest": digest, "obom": digest, "erofs": digest, "inventory": digest}]
+         "digest": digest, "obom": digest, "erofs": digest, "inventory": digest,
+         "vm_qualification": "passed"}]
     version = catalog.versions(records, "ghcr.io/google/capsem")["dev"]
     assert version["evidence"] == {"arm64": [{"kind": "package_inventory",
         "reference": "ghcr.io/google/capsem/dev@" + digest,
