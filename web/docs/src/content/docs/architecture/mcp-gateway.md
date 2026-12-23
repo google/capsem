@@ -51,7 +51,7 @@ sequenceDiagram
     participant Gateway as capsem-gateway
     participant Service as capsem-service
 
-    Agent->>MCP: tools/call capsem_exec
+    Agent->>MCP: tools/call capsem_vm_exec
     MCP->>SDK: VM.exec(vm_id, command)
     SDK->>Gateway: POST /vms/{id}/exec + bearer token
     Gateway->>Service: authenticated HTTP route

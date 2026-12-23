@@ -111,15 +111,15 @@ a coherent, quiesced evidence copy after its ledger worker has stopped; see
 
 With a failing test in hand, investigate. Do not skip this step. Common diagnostic approaches:
 
-**MCP triage trio (run FIRST when an investigation is open-ended):**
+**Triage trio (run FIRST when an investigation is open-ended):** operator routes, reached with the operator SDK (`hypervisor.debug`) or bundled by `capsem support-bundle`. Delegated MCP access cannot read host logs.
 
 ```
-capsem_panics { since: "1h" }       # any Rust panic in any host log? -> rank highest
-capsem_triage { id: "vm-1" }        # ranked recent ipc-warns + 4xx/5xx + slow_ops + session.db errors
-capsem_timeline { id: "vm-1", trace_id: "<X>" }   # follow ONE logical operation across exec/tool/net/fs/model
+GET /panics?since=1h                # any Rust panic in any host log? -> rank highest
+GET /triage?id=vm-1                 # ranked recent ipc-warns + 4xx/5xx + slow_ops + session.db errors
+GET /vms/vm-1/timeline?trace_id=<X> # follow ONE logical operation across exec/tool/net/fs/model
 ```
 
-These read post-W2 JSON logs (`~/.capsem/run/{service,mcp,gateway,tray}.log` + capsem-app's latest jsonl) and post-W6 session.db tables. The W4 `target=fs op=fsync duration_ms=...` markers feed `capsem_triage`'s slow-op rank; the W3 schema_hash check appears in `capsem_panics` output as `IPC handshake failed; refusing connection` events. Always start with `capsem_panics` -- a single panic outranks a hundred warns.
+These read post-W2 JSON logs (`~/.capsem/run/{service,mcp,gateway,tray}.log` + capsem-app's latest jsonl) and post-W6 session.db tables. The W4 `target=fs op=fsync duration_ms=...` markers feed the triage slow-op rank; the W3 schema_hash check appears in the panics output as `IPC handshake failed; refusing connection` events. Always start with panics -- a single panic outranks a hundred warns.
 
 **Cross-version mix?** The `service.start` log line emits `protocol_version=N, schema_hash=<hex>` per binary. If the support bundle (`capsem support-bundle`) shows two different schema_hash values across binaries, you're hitting the W3 cross-version-mix detection -- rebuild + restart the lagging binary.
 

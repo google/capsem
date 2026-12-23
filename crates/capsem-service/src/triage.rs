@@ -1,8 +1,7 @@
 //! Triage helpers: scan host log files for panics, errors, and slow
-//! operations. Used by `/panics` and `/triage` HTTP endpoints (which the
-//! capsem_panics + capsem_triage MCP tools call).
+//! operations. Used by the operator's `/panics` and `/triage` HTTP endpoints.
 //!
-//! Design intent: an AI agent or developer can run ONE MCP tool call and
+//! Design intent: an AI agent or developer can make ONE call and
 //! get a ranked list of suspect events from the last N minutes across
 //! `service.log`, `mcp.log`, `gateway.log`, `tray.log`, and the latest
 //! `~/.capsem/logs/<ts>.jsonl`. No follow-up grep needed.

@@ -164,21 +164,23 @@ forensic tool, not a Capsem route or UI surface.
 
 ## MCP integration
 
-AI agents can control sandboxes programmatically via the MCP server:
+Give a coding agent its own VMs, limited to environments you choose. Install
+the MCP server, then issue access to a [saved environment](/guides/users/reuse-your-environment/)
+by name:
 
 ```sh
 npm install --global @capsem/mcp
-CAPSEM_AGENT_CAPABILITY="$capability" \
-  capsem-mcp --gateway-url http://127.0.0.1:19222 --access-id "$access_id" --timeout-ms 30000
+capsem access grant my-environment --expires-in 8h
 ```
 
-An operator first issues finite scoped access through `POST /agent-access`.
-Use its access ID and the managed capability supplied at issuance. Register
-the explicit gateway URL and access ID with your MCP client and pass the
-capability through its secret environment block. Host MCP does not read
-operator token files or discover operator credentials.
-The package gives agents typed lifecycle, execution, file, diagnostics, network,
-and MCP server tools through authenticated gateway HTTP.
+The command prints a ready-to-paste configuration for Claude Code and for
+Codex. It contains a secret that is shown only once, so keep it in a private
+file. The agent can launch, use and delete VMs from that environment. It cannot
+see your other VMs, approve its own requests, or change settings, credentials or
+corporate policy.
+
+`capsem access list` shows live access and `capsem access revoke ID` ends it.
+See [MCP tools](/usage/mcp-tools/) for everything the agent can call.
 
 ## What's next
 

@@ -27,7 +27,7 @@ Tray app  -> capsem-gateway (TCP)-> HTTP/UDS -> capsem-service
 **Entry points for exec:**
 - `capsem exec <id> "cmd"` -> authenticated gateway `/vms/{id}/exec` -> service -> process IPC -> vsock
 - `capsem run "cmd"` -> authenticated gateway `/run` -> service -> provision + exec + destroy
-- MCP `capsem_exec` / `capsem_run` -> authenticated gateway HTTP -> same service path
+- MCP `capsem_vm_exec` / `capsem_vm_run` -> authenticated gateway HTTP -> same service path
 
 **Entry point for interactive shell:**
 - `capsem shell [id]` -> capsem-tui -> authenticated gateway HTTP -> service
@@ -104,9 +104,10 @@ surface requires explicit product/API approval.
 
 ### MCP tools (`@capsem/mcp`)
 
-MCP tools include `capsem_create`, `capsem_list`, `capsem_info`, `capsem_exec`,
-`capsem_run`, lifecycle tools, file read/write, logs, timeline, triage,
-status, fork, private networks, and MCP server tools (`capsem_mcp_*`). Raw SQL inspection tools are not part of
+MCP tools are named `capsem_<noun>_<verb>`: VM lifecycle and execution, files,
+records, environment proposals, credentials, a VM's MCP servers, and published
+catalogs. Each serves delegated access only, so operator work (host logs, images,
+networks, ports, approvals) has no tool. Raw SQL inspection tools are not part of
 the product surface; telemetry access must use typed routes.
 
 ## Host-guest communication
