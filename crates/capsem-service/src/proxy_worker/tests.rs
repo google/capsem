@@ -394,3 +394,26 @@ async fn unexpected_proxy_death_terminates_only_its_matching_vm_generation() {
     let _ = tokio::time::timeout(Duration::from_secs(2), reaper_a).await;
     let _ = tokio::time::timeout(Duration::from_secs(2), reaper_b).await;
 }
+
+#[tokio::test]
+async fn proxy_death_never_signals_a_pid_the_service_does_not_own() {
+    let state = crate::tests::make_test_state();
+    let mut stranger = Command::new("sleep").arg("30").kill_on_drop(true).spawn().unwrap();
+    let session = state.run_dir.join("sessions/a");
+    std::fs::create_dir_all(&session).unwrap();
+    // The instance map still names a pid, but no retirement owns that child.
+    crate::tests::insert_fake_instance_with_session_dir(&state, "a", stranger.id().unwrap(), session);
+    let generation = state.instances.lock().unwrap()["a"].generation;
+    let worker = fake("die_with_policy_pending").await.unwrap();
+    let caller = worker.clone();
+    state.register_proxy_worker("a", generation, worker).unwrap();
+
+    assert!(caller.apply_policy(ACTIVE_POLICY.to_vec()).await.is_err());
+    let exited = tokio::time::timeout(Duration::from_secs(1), stranger.wait()).await;
+    assert!(
+        exited.is_err(),
+        "a process outside the retirement registry was signalled"
+    );
+    stranger.start_kill().unwrap();
+    stranger.wait().await.unwrap();
+}
