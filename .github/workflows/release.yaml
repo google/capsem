@@ -70,6 +70,10 @@ jobs:
   client-publication-prerequisites:
     needs: source-identity
     runs-on: ubuntu-24.04
+    # npm exchanges this job's OIDC identity to prove it would accept the upload.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:

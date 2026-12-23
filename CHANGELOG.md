@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A stable release checks that npm accepts the release workflow before it builds anything. The 0.7.2 npm packages were refused only after the native release was public.
+
 - Security: Updated Vite, Hono, parse5, postcss-selector-parser and LiteLLM to releases that fix their published advisories.
 
 - Security: Extended the exception for the unmaintained chrono crate to January 20, 2027. Capsem does not build it; two vendored lockfiles record it for optional features that are turned off.
