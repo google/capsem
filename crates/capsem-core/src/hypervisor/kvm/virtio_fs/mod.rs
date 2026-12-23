@@ -185,7 +185,9 @@ impl FuseProcessor {
             snapshot.read_only == read_only,
             "VirtioFS checkpoint read-only identity mismatch"
         );
-        let inodes = InodeTable::restore(root_path, &snapshot.inodes)?;
+        let handles = &snapshot.file_handles.handles;
+        let handle_inodes = handles.iter().map(|handle| handle.inode).collect();
+        let inodes = InodeTable::restore(root_path, &snapshot.inodes, &handle_inodes)?;
         let file_handles = FileHandleTable::restore(&snapshot.file_handles, &inodes, read_only)?;
         Ok(Self {
             root_path: root_path.to_path_buf(),
