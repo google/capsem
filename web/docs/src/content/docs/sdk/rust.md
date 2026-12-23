@@ -4090,6 +4090,22 @@ pub enum VmLifecycleState {
 pub fn available_actions(self, can_resume: bool) -> Vec<VmAction>
 ```
 
+## capsem_api::VmMcpDefinitionPin
+
+```rust
+pub enum VmMcpDefinitionPin {
+    NotRecorded,
+    Approved,
+    Changed,
+}
+
+// How a tool’s reported definition compares with the one its allow approved.
+
+// The environment records no approved definition for this tool.
+
+// Calls stay blocked until the new definition is approved.
+```
+
 ## capsem_api::VmMcpServerKind
 
 ```rust
@@ -4883,7 +4899,10 @@ pub struct EnvironmentMcpPermissions {
     pub enabled: bool,
     pub default: EnvironmentCapabilityDecision,
     pub tools: BTreeMap<String, EnvironmentCapabilityDecision>,
+    pub tool_pins: BTreeMap<String, String>,
 }
+
+// Approved definition digest of an allowed tool. A server that reports another definition is refused until the user approves the new digest.
 
 pub fn validate(&self) -> Result<(), &'static str>
 ```
@@ -5217,7 +5236,7 @@ pub struct EnvironmentSecretBinding {
     pub sandbox: Option<EnvironmentSecretSandbox>,
 }
 
-// A scoped approval is valid for the indicated running sandbox owner.
+// A scoped approval belongs to one sandbox, across its stops and starts.
 ```
 
 ## capsem_api::environments::EnvironmentSecretSandbox
@@ -5227,6 +5246,8 @@ pub struct EnvironmentSecretSandbox {
     pub session_id: String,
     pub generation: String,
 }
+
+// The run that requested access. It records provenance, not a limit.
 ```
 
 ## capsem_api::environments::EnvironmentSkillDetailResponse
@@ -5305,6 +5326,13 @@ pub struct EnvironmentSpecification<I = EnvironmentImage, R = EnvironmentReposit
 }
 
 // Editable content contains no service-assigned revision/history metadata.
+
+pub fn promoted_into(
+    self,
+    parent: &EnvironmentSpecification,
+) -> Result<EnvironmentSpecification, String>
+
+// The revision that promoting this fork publishes for parent: the fork’s settings with the parent’s own secret bindings. A fork’s approvals belong to its sandbox, so none is copied. Fails with the name of a secret the parent does not already bind the same way.
 
 pub fn into_draft(
     self,
@@ -7850,9 +7878,12 @@ pub struct SandboxEnvironment {
     pub owner_generation: Option<String>,
     pub policy_digest: Option<String>,
     pub pending_restart: Option<bool>,
+    pub unavailable_credentials: Vec<String>,
 }
 
 // Environment-qualified application facts for the actual live owner. Missing boot/live values are unacknowledged, never inferred from a desired selection.
+
+// Names of the environment’s secrets this sandbox cannot use: approved only for another sandbox, or without a stored value. Checked at each start and each applied environment change.
 ```
 
 ## capsem_api::SandboxInfo
@@ -8456,6 +8487,7 @@ pub struct VmMcpTool {
     pub input_schema: Value,
     pub annotations: Option<Value>,
     pub definition_digest: String,
+    pub definition_pin: VmMcpDefinitionPin,
 }
 
 // Digest of the definition currently reported by this VM’s MCP runtime.
