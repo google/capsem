@@ -1,4 +1,4 @@
-import {accessId, authorization} from './delegated-fixture.js';
+import {accessId, accessList, authorization, environmentId} from './delegated-fixture.js';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {sha256} from '../../../sdk/typescript/tools/crypto.mjs';
@@ -166,8 +166,6 @@ describe('packed-package', () => {
     expect(manifest.dependencies).toMatchObject({'@capsem/sdk': manifest.version});
 
     const authorizations: string[] = [];
-    const pin = `registry.example/code@sha256:${'a'.repeat(64)}`;
-    const imageRequests: {path: string; method: string | undefined; body: string}[] = [];
     let slowRequestClosed: (() => void) | undefined;
     const slowClosed = new Promise<void>(resolve => {slowRequestClosed = resolve;});
     let slowRequestStarted: (() => void) | undefined;
@@ -179,25 +177,12 @@ describe('packed-package', () => {
     const gateway = createHttpServer((request, response) => {
       authorizations.push(request.headers.authorization ?? '');
       const path = new URL(request.url ?? '/', 'http://gateway.test').pathname;
-      if (path === '/images' || path === '/images/pull') {
-        let body = '';
-        request.setEncoding('utf8');
-        request.on('data', (chunk: string) => {body += chunk;});
-        request.on('end', () => {
-          imageRequests.push({path: request.url ?? '', method: request.method, body});
-          response.setHeader('content-type', 'application/json');
-          response.end(JSON.stringify(path === '/images'
-            ? {images: [{name: 'code', description: 'Tools', architectures: ['amd64'], image: pin, cached: 'unknown'}]}
-            : {image: 'code', resolved: pin, digest: `sha256:${'b'.repeat(64)}`}));
-        });
-        return;
-      }
-      if (path === '/networks') {
+      if (path === '/agent-access/list') {
         response.setHeader('content-type', 'application/json');
-        return response.end(JSON.stringify({networks: []}));
+        return response.end(JSON.stringify(accessList()));
       }
-      if (path === '/host-logs/mcp') return response.writeHead(403).end('private-denial-detail');
-      if (path === '/status') {
+      if (path === `/environments/${environmentId}/info`) return response.writeHead(403).end('private-denial-detail');
+      if (path === '/skills/list') {
         slowRequestStarted?.();
         request.on('close', () => slowRequestClosed?.());
         response.on('close', () => slowRequestClosed?.());
@@ -222,36 +207,20 @@ describe('packed-package', () => {
     }
 
     const tools = await first.client.listTools();
-    expect(tools.tools.some(tool => tool.name === 'capsem_network_list')).toBe(true);
-    const [one, two] = await Promise.all([
-      first.client.callTool({name: 'capsem_network_list', arguments: {}}),
-      second.client.callTool({name: 'capsem_network_list', arguments: {}}),
-    ]);
-    expect(one.structuredContent).toEqual({networks: []});
-    expect(two.structuredContent).toEqual({networks: []});
-    expect(new Set(authorizations.slice(0, 2))).toEqual(new Set([authorization('aa'.repeat(32)), authorization('bb'.repeat(32))]));
+    expect(tools.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['capsem_vm_create', 'capsem_vm_exec', 'capsem_file_read']));
+    const [one, two] = await Promise.all([first, second].map(({client}) => client.callTool({name: 'capsem_access_get', arguments: {}})));
+    expect(one!.structuredContent).toEqual(accessList().access[0]);
+    expect(two!.structuredContent).toEqual(accessList().access[0]);
+    expect(new Set(authorizations)).toEqual(new Set([authorization('aa'.repeat(32)), authorization('bb'.repeat(32))]));
 
-    expect(tools.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['capsem_image_list', 'capsem_image_pull']));
-    const catalog = await first.client.callTool({name: 'capsem_image_list', arguments: {refresh: true}});
-    expect(catalog.isError).not.toBe(true);
-    expect(catalog.structuredContent).toEqual({images: [{name: 'code', description: 'Tools', architectures: ['amd64'], image: pin, cached: 'unknown'}]});
-    const pulled = await first.client.callTool({name: 'capsem_image_pull', arguments: {image: 'code'}});
-    expect(pulled.isError).not.toBe(true);
-    expect(pulled.structuredContent).toEqual({image: 'code', resolved: pin, digest: `sha256:${'b'.repeat(64)}`});
-    expect(imageRequests).toEqual([
-      {method: 'GET', path: '/images?refresh=true', body: ''},
-      {method: 'POST', path: '/images/pull', body: '{"image":"code"}'},
-    ]);
-    expect(authorizations.slice(2, 4)).toEqual([authorization('aa'.repeat(32)), authorization('aa'.repeat(32))]);
-
-    const denied = await first.client.callTool({name: 'capsem_host_logs', arguments: {source: 'mcp'}});
+    const denied = await first.client.callTool({name: 'capsem_environment_get', arguments: {environment_id: environmentId}});
     expect(denied.isError).toBe(true);
     expect(denied.structuredContent).toEqual({error: {kind: 'http', status: 403}});
     expect(JSON.stringify(denied)).not.toContain('private-denial-detail');
 
     const controller = new AbortController();
     const pending = first.client.callTool(
-      {name: 'capsem_status', arguments: {}}, undefined, {signal: controller.signal},
+      {name: 'capsem_skill_list', arguments: {}}, undefined, {signal: controller.signal},
     );
     await slowStarted;
     controller.abort();
@@ -260,7 +229,7 @@ describe('packed-package', () => {
 
     const listController = new AbortController();
     const pendingList = first.client.callTool(
-      {name: 'capsem_list', arguments: {}}, undefined, {signal: listController.signal},
+      {name: 'capsem_vm_list', arguments: {}}, undefined, {signal: listController.signal},
     );
     await listStarted;
     listController.abort();

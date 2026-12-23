@@ -1,28 +1,39 @@
-import {HttpError, NetworkError} from '@capsem/sdk';
+import {ErrorCode, HttpError, NetworkError} from '@capsem/sdk';
 import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
-
-type Structured = Record<string, unknown>;
 
 /** Set to any value to write gateway failure bodies to stderr. */
 export const DIAGNOSTICS_ENV = 'CAPSEM_MCP_DEBUG';
 
-export function success(value: Structured): CallToolResult {
-  // The SDK transport serializes the complete structured result once. A
-  // second JSON text mirror or size-dependent summary adds no tool content.
+/**
+ * The complete value, structured and as JSON text. The MCP specification asks
+ * for both: a client that reads only `content` would otherwise see an empty
+ * success. The text is never shortened, so the two always agree.
+ */
+export function success(value: object): CallToolResult {
   return {
-    content: [],
-    structuredContent: value,
+    content: [{type: 'text', text: JSON.stringify(value)}],
+    structuredContent: value as Record<string, unknown>,
   };
+}
+
+/** Only codes this SDK knows; the rest of the body may quote private values. */
+function knownCode(body: string): ErrorCode | undefined {
+  try {
+    const envelope: unknown = JSON.parse(body);
+    if (envelope !== null && typeof envelope === 'object' && 'code' in envelope) {
+      return Object.values(ErrorCode).find(code => code === envelope.code);
+    }
+  } catch { /* Non-JSON errors carry no code. */ }
+  return undefined;
 }
 
 export function failure(error: unknown): CallToolResult {
   let message = 'Gateway request failed';
-  let kind = 'internal';
-  let status: number | undefined;
+  let detail: {kind: string; status?: number; code?: ErrorCode} = {kind: 'internal'};
   if (error instanceof HttpError) {
-    message = `Gateway returned HTTP ${error.status}`;
-    kind = 'http';
-    status = error.status;
+    const code = knownCode(error.body);
+    message = `Gateway returned HTTP ${error.status}${code === undefined ? '' : ` (${code})`}`;
+    detail = {kind: 'http', status: error.status, ...(code === undefined ? {} : {code})};
     // stdout is the protocol channel and stderr stays quiet in normal
     // operation (an expected denial is an ordinary tool error), so the body
     // is written only when the operator asks for diagnostics. It can quote
@@ -32,28 +43,16 @@ export function failure(error: unknown): CallToolResult {
     }
   } else if (error instanceof NetworkError) {
     message = 'Gateway connection failed';
-    kind = 'network';
+    detail = {kind: 'network'};
   } else if (error instanceof TypeError) {
     message = error.message;
-    kind = 'invalid_input';
+    detail = {kind: 'invalid_input'};
   } else if (error instanceof Error && error.name === 'AbortError') {
     message = 'Gateway request cancelled';
-    kind = 'cancelled';
+    detail = {kind: 'cancelled'};
   } else if (error instanceof Error && error.name === 'TimeoutError') {
     message = 'Gateway request deadline exceeded';
-    kind = 'timeout';
+    detail = {kind: 'timeout'};
   }
-  return {
-    content: [{type: 'text', text: message}],
-    structuredContent: {error: {kind, ...(status === undefined ? {} : {status})}},
-    isError: true,
-  };
-}
-
-export async function toolCall<T extends object>(operation: () => Promise<T>): Promise<CallToolResult> {
-  try {
-    return success(await operation() as Structured);
-  } catch (error) {
-    return failure(error);
-  }
+  return {content: [{type: 'text', text: message}], structuredContent: {error: detail}, isError: true};
 }

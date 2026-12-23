@@ -4,7 +4,7 @@ import {listHostTools, updateReference} from './mcp-reference.mjs';
 
 test('reference includes every live tool and its complete declared schemas', async () => {
   const tools = await listHostTools();
-  assert(tools.some(tool => tool.name === 'capsem_exec'));
+  assert(tools.some(tool => tool.name === 'capsem_vm_exec'));
   const page = updateReference('manual before\n<!-- MCP-TOOLS:START -->\nold\n<!-- MCP-TOOLS:END -->\nmanual after', tools);
   assert(page.startsWith('manual before\n'));
   assert(page.endsWith('\nmanual after'));

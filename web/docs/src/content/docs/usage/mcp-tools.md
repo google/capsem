@@ -12,182 +12,184 @@ start Capsem services.
 
 ## Install and configure
 
-Install the npm package separately from the native Capsem package:
+Install the npm package separately from the native Capsem package. It needs
+Node.js 20 or later:
 
 ```sh
 npm install --global @capsem/mcp
 ```
 
-The native installer does not install Node.js or download npm packages. Pass an
-explicit gateway URL, operator-issued access ID, and transport timeout when
-registering the server. The operator creates scoped access through
-`POST /agent-access`; supply the managed capability from issuance only through
-`CAPSEM_AGENT_CAPABILITY`. Token files, operator environment fallback, and
-credential arguments are unsupported. For example:
+Then issue access to one or more saved environments, by name or ID:
+
+```sh
+capsem access grant my-environment --expires-in 8h
+```
+
+This prints the configuration to paste, for Claude Code and for Codex. For
+Claude Code it looks like this:
 
 ```json
 {
   "mcpServers": {
     "capsem": {
       "command": "capsem-mcp",
-      "args": ["--gateway-url", "http://127.0.0.1:19222", "--access-id", "<operator-issued-access-id>", "--timeout-ms", "30000"],
-      "env": {"CAPSEM_AGENT_CAPABILITY": "${CAPSEM_AGENT_CAPABILITY}"}
+      "args": ["--gateway-url", "http://127.0.0.1:19222", "--access-id", "<access-id>"],
+      "env": {"CAPSEM_AGENT_CAPABILITY": "<capability>"}
     }
   }
 }
 ```
 
-Use your MCP client's secret or environment-variable support rather than
-committing the capability. It belongs to the host MCP process. Do not copy it
-into a VM, container, tool argument, or webpage. Revocation, expiry, or service
-restart requires fresh operator-issued access; the server never falls back to
-operator authority.
+The capability is a secret and is shown only once. Keep it in the client's
+private configuration. Do not commit it, or copy it into a VM, a tool argument
+or a web page. If you lose it, revoke the access and issue a new one.
 
-stdout carries MCP protocol messages only. Sanitized diagnostics use stderr.
-Successful tools return structured content. Failures set `isError` and return a
-machine-readable category and, for HTTP failures, a status code. Gateway bodies,
-tokens, registry credentials, and low-level causes are omitted from MCP errors.
+## What an agent may do
 
-`--timeout-ms` is the HTTP transport deadline. `timeout_secs` on `capsem_exec`
-and `capsem_run` is the guest command deadline. Set the HTTP timeout high enough
-for the guest deadline. Cancelling a tool call cancels its local HTTP request;
-it does not delete the VM and cannot undo a mutation the gateway already
-accepted. Mutations are not retried automatically.
+By default an agent can do everything in this table within the environments you
+named. Pass `--allow` with a comma-separated list to give it less.
 
-## Images
+| Operation | What it permits |
+| --- | --- |
+| `discover` | Browse published skills, rules and MCP templates. |
+| `inspect` | Read the named environments, and the tools and credential bindings of VMs in scope. |
+| `propose` | Propose changes to environments and request credentials. You approve or deny them. |
+| `cancel-own` | Withdraw its own proposals. |
+| `execute` | Run commands and MCP tools in VMs in scope. |
+| `launch` | Launch VMs from the current revision of the named environments. |
+| `manage-owned-sessions` | List, start, stop, delete, read records of, and transfer files with VMs it launched. |
 
-| Tool | Main parameters | Purpose |
-| --- | --- | --- |
-| `capsem_image_list` | `refresh?` | List service-admitted images, compatible immutable pins and reported cache state. Unknown cache state does not prove readiness. |
-| `capsem_image_pull` | `image` | Prefetch an admitted image and return its resolved pin. |
+An agent launches an environment as you saved it. It cannot choose another
+image, or add variables, mounts, networks, scripts, credentials or resources.
+It never approves requests, injects credentials, issues access, applies or
+promotes revisions, publishes ports, or reads or edits settings and corporate
+policy.
 
-Image pulls preserve service-owned admission and registry credentials. They
-create no VM and are not retried automatically.
+The server reads its own access when it starts and lists only the tools that
+access can use. Restart the client after issuing different access.
 
-## VM lifecycle and files
+## When access ends
 
-The image catalog and prefetch tools work without creating a VM:
+Access ends at its expiry, when you run `capsem access revoke ID`, and when the
+Capsem service restarts. The agent is then refused at once, including on calls
+in progress. VMs it launched keep running and stay visible to you, so delete
+them when you no longer need them. New access never takes over VMs launched
+under earlier access.
 
-| Tool | Main parameters | Purpose |
-| --- | --- | --- |
-| `capsem_image_list` | `refresh?` | Read the admitted catalog, immutable image pins, and reported disk-cache state. Unknown state does not establish readiness. |
-| `capsem_image_pull` | `image` | Prefetch an admitted image and return its resolved pin. Registry credentials stay service-owned. |
+An agent keeps the VMs it launched across a stop and start. A running VM that
+you add with `--session VM` is different: the agent can run commands in it until
+that VM next restarts, and never manages it.
 
-All VM-scoped tools take the immutable `vm_id` returned by `capsem_create` or
-`capsem_list`.
+## Results and errors
 
-| Tool | Main parameters | Purpose |
-| --- | --- | --- |
-| `capsem_status` | — | Read gateway and service status. |
-| `capsem_list` | — | List VMs and their typed lifecycle state. |
-| `capsem_create` | `name?`, `cpus?`, `memory?`, `env?`, `network_ids?`, `image?`, `command?`, `registry?` | Create a detached VM from the installed runtime image (default 4 CPUs, 12 GiB). Memory is GiB; an image selects OCI execution. |
-| `capsem_info` | `vm_id` | Read VM identity, resources, network, files, and telemetry. |
-| `capsem_list_credentials` | `session_id` | List credential binding metadata authorized by the live sandbox policy. |
-| `capsem_request_credential` | `session_id`, one of `binding_id` or `binding` | Request an existing credential or ask for one by exact HTTPS origin and placement. Repeating the request returns the same review or the approved opaque reference. |
-| `capsem_exec` | `vm_id`, `command`, `timeout_secs?` | Execute in an existing VM. |
-| `capsem_run` | `command`, `cpus?`, `memory?`, `env?`, `timeout_secs?` | Execute once in a temporary VM. |
-| `capsem_start` / `capsem_stop` | `vm_id` | Start or stop a VM. |
-| `capsem_pause` / `capsem_resume` | `vm_id` | Warm pause is disabled in 0.7.1 (#378). Resume starts a stopped persistent VM. |
-| `capsem_delete` | `vm_id` | Delete the VM and its owned state. |
-| `capsem_fork` | `vm_id`, `name`, `description?` | Create a stopped fork. |
-| `capsem_persist` | `vm_id`, `name` | Retain an ephemeral VM under a stable name. |
-| `capsem_purge` | `all?` | Purge service-reported disposable state. |
-| `capsem_list_files` | `vm_id`, `path?`, `depth?` | List workspace files. |
-| `capsem_read_file` | `vm_id`, `path`, `encoding?`, `offset?`, `max_bytes?` | Read a bounded window of file content as UTF-8 or base64. |
-| `capsem_write_file` | `vm_id`, `path`, `content`, `encoding?` | Write UTF-8 or base64 bytes. |
-| `capsem_container_status` | `vm_id` | Read workload diagnostics; creation already waits for readiness. |
-| `capsem_port_open` | `vm_id`, `guest_port`, `host_port?`, `authenticate?` | Open a workload port; target selection is automatic. |
-| `capsem_port_list` / `capsem_port_close` | `vm_id`, `port_id?` | Inspect or close the workload's ports. |
+Successful tools return their result as structured content and as the same
+complete JSON in text, so every client can read it. Unknown arguments are
+refused. Failures set `isError` and return a category, plus an HTTP status and a
+known error `code` when the gateway supplied one. Gateway bodies, tokens and
+low-level causes are left out.
 
-File transfers use the gateway's existing file API and require a running VM's
-security ledger. Cancelling a request never deletes a VM.
+`--timeout-ms` is the HTTP deadline (30 seconds by default). `timeout_secs` on
+`capsem_vm_exec` and `capsem_vm_run` is the guest command deadline. Set the HTTP
+deadline above the guest deadline for long commands. Cancelling a call closes
+its request; it does not delete the VM or undo a change the gateway already
+accepted. Changes are not retried automatically.
 
-## Diagnostics and audit
+## Access
 
 | Tool | Main parameters | Purpose |
 | --- | --- | --- |
-| `capsem_vm_logs` | `vm_id`, `grep?`, `tail?`, `max_bytes?` | Read VM serial and process logs. |
-| `capsem_host_logs` | `source?`, `grep?`, `tail?`, `max_bytes?` | Read an allowlisted host log. |
-| `capsem_panics` | `since?`, `limit?` | Read structured host panics. |
-| `capsem_triage` | `vm_id?`, `since?`, `limit?` | Correlate host and optional VM failures. |
-| `capsem_timeline` | `vm_id`, `trace_id?`, `since?`, `limit?`, `layers?` | Read correlated session events. |
-| `capsem_history` | `vm_id`, `search?`, `limit?`, `offset?` | Read command and audit history. |
-| `capsem_stats` / `capsem_stats_detail` | `vm_id` | Read aggregate or typed detailed telemetry. |
+| `capsem_access_get` | none | Read this connection's operations, environment IDs and expiry. |
 
-These tools query the same logger-owned data used by the SDK and UI. They do not
-open SQLite directly or maintain a second projection cache.
+## VMs
 
-## Private networks
-
-`capsem_network_create`, `capsem_network_list`, `capsem_network_inspect`, and
-`capsem_network_delete` manage networks by immutable `network_id`.
-`capsem_network_attach` and `capsem_network_detach` change membership with an
-immutable `vm_id`. `capsem_network_logs` reads cursor-based audit events and
-accepts VM, connection, event type, decision, and time filters.
-
-## Saved environments
-
-Lists and reads use delegated inspect access. A proposal returns its request
-receipt for operator review. Reuse the same `request_id` when retrying an
-identical proposal.
-
-| Tool | Inputs | Result |
-| --- | --- | --- |
-| `capsem_environment_list` | `search?`, `limit?`, `after?` | List visible environments with a cursor for the next page. |
-| `capsem_environment_get` | `environment_id` | Read the current saved environment and its revision. |
-| `capsem_environment_create` | `request_id`, `specification`, `reason`, `requesting_sandbox` | Propose an environment fork for the specified running sandbox. Supply its `session_id` and owner `generation`. |
-| `capsem_environment_update` | `environment_id`, `base_revision_id`, `request_id`, `specification`, `reason` | Propose changes against the exact saved revision used by the requesting sandbox. |
-
-## Published skill and rule catalogs
-
-Catalog reads require delegated discovery access. Pass the `catalog` snapshot
-returned by list or search when fetching an exact version.
-
-| Tool | Inputs | Result |
-| --- | --- | --- |
-| `capsem_skill_list` | `limit?`, `after?` | List skill versions and the current catalog snapshot. |
-| `capsem_skill_search` | `search`, `limit?`, `after?` | Search skill metadata and return the catalog snapshot. |
-| `capsem_skill_get` | `skill_id`, `version`, `catalog` | Read the complete verified skill files and metadata. |
-| `capsem_rule_list` | `limit?`, `after?` | List rule versions and the current catalog snapshot. |
-| `capsem_rule_search` | `search`, `limit?`, `after?` | Search rule metadata and return the catalog snapshot. |
-| `capsem_rule_get` | `rule_id`, `version`, `catalog` | Read the verified rule definition, parameters, and metadata. |
-
-## Sandbox MCP servers
-
-Each sandbox uses the MCP servers and permissions applied from its saved
-environment and corporate policy. The host MCP client needs `inspect` access
-on the running sandbox's owner generation for inventory and search, and
-`execute` access for refresh and tool calls.
+VM tools take the immutable `vm_id` returned by `capsem_vm_create` or
+`capsem_vm_list`.
 
 | Tool | Main parameters | Purpose |
 | --- | --- | --- |
-| `capsem_mcp_servers` | `vm_id` | List the sandbox's MCP servers and their current status. |
-| `capsem_mcp_tool_list` | `vm_id`, `server_id` | List the server's live tool definitions. |
-| `capsem_mcp_tool_search` | `vm_id`, `server_id`, `search` | Find live tools by name or description. |
-| `capsem_mcp_refresh` | `vm_id`, `server_id` | Refresh discovery for a configured server in the selected sandbox. |
-| `capsem_mcp_tool_call` | `vm_id`, `server_id`, `tool_id`, `arguments` | Call a tool by its original name through the selected sandbox's MCP policy. |
+| `capsem_vm_create` | `environment_id`, `name?` | Launch a VM from an allowed environment. A name keeps the VM when it stops. |
+| `capsem_vm_run` | `environment_id`, `command`, `timeout_secs?` | Run one command in a fresh VM, then delete it. |
+| `capsem_vm_exec` | `vm_id`, `command`, `timeout_secs?` | Run a command in a running VM. |
+| `capsem_vm_list` | none | List the VMs launched with this access. |
+| `capsem_vm_info` | `vm_id` | Read state, environment, resources and telemetry. |
+| `capsem_vm_start` / `capsem_vm_stop` | `vm_id` | Start or stop a VM. |
+| `capsem_vm_persist` | `vm_id`, `name` | Keep a temporary VM under a name. |
+| `capsem_vm_delete` | `vm_id` | Delete the VM and everything stored in it. |
+| `capsem_container_status` | `vm_id` | Read the state of the VM's container. |
 
-Agents running inside the guest use the VM-owned MCP relay. The relay binds
-tool calls to that VM for policy and ledger attribution.
-
-### Published MCP templates
-
-The `discover` operation grants access to the configured MCP catalog. Pass the
-`catalog` object returned by list or search when reading a template version.
+## Files
 
 | Tool | Main parameters | Purpose |
 | --- | --- | --- |
-| `capsem_mcp_list` | `limit?`, `after?` | List template versions from the current catalog snapshot. |
-| `capsem_mcp_search` | `search`, `limit?`, `after?` | Find template versions by catalog metadata. |
-| `capsem_mcp_get` | `mcp_id`, `version`, `catalog` | Read a template's configuration requirements and published tool metadata. |
+| `capsem_file_list` | `vm_id`, `path?`, `depth?` | List workspace files. |
+| `capsem_file_read` | `vm_id`, `path`, `encoding?`, `offset?`, `max_bytes?` | Read part of a file as UTF-8 or base64. |
+| `capsem_file_write` | `vm_id`, `path`, `content`, `encoding?` | Write UTF-8 or base64 bytes. |
 
-A guest agent also discovers `capsem__expose_port` from its VM-owned endpoint.
-It must select the `container` or `vm` namespace explicitly and may request host
-port zero for allocation. Trusted VM identity comes from the existing relay;
-the schema accepts no VM ID, gateway token, or control socket. MCP admission and
-tool-call logging wrap the request, then the VM owner's existing exposure policy
-and network audit run before any listener can forward traffic.
+## Records
 
-`capsem_pause` and `capsem_status` are the canonical tool names. The npm server
-does not expose the retired `capsem_suspend`, `capsem_version`, or duplicate
-`capsem_service_logs` tools.
+| Tool | Main parameters | Purpose |
+| --- | --- | --- |
+| `capsem_vm_logs` | `vm_id`, `grep?`, `tail?`, `max_bytes?` | Read serial and process logs. |
+| `capsem_vm_timeline` | `vm_id`, `trace_id?`, `since?`, `limit?`, `layers?` | Read correlated events. |
+| `capsem_vm_history` | `vm_id`, `search?`, `limit?`, `offset?` | Read the commands that ran. |
+| `capsem_vm_stats` / `capsem_vm_stats_detail` | `vm_id` | Read totals, or the individual events. |
+
+Host logs, panics and triage cover every VM on the computer, so they stay with
+the operator: use `capsem support-bundle` or the app.
+
+## Environments and requests
+
+A proposal returns a receipt while you review it with `capsem requests` or in
+the app. Keep the same `request_id` when retrying the same proposal.
+
+| Tool | Main parameters | Purpose |
+| --- | --- | --- |
+| `capsem_environment_list` | `search?`, `limit?`, `after?` | List the environments in scope. |
+| `capsem_environment_get` | `environment_id` | Read an environment and its current revision. |
+| `capsem_environment_update` | `environment_id`, `base_revision_id`, `request_id`, `specification`, `reason` | Propose a change. Exactly one VM in scope must be running that environment revision. |
+| `capsem_environment_create` | `vm_id`, `request_id`, `specification`, `reason` | Propose a new environment based on the one a running VM uses. |
+| `capsem_request_get` | `request_id` | Read the decision and application state of its own proposal. |
+| `capsem_request_cancel` | `request_id`, `observed_revision`, `reason` | Withdraw its own pending proposal. |
+| `capsem_credential_list` | `vm_id` | List credential bindings approved for a running VM. |
+| `capsem_credential_request` | `vm_id`, one of `binding_id` or `binding` | Ask for a credential. Approval returns an opaque reference, never the secret. |
+
+## MCP servers inside a VM
+
+Each VM uses the MCP servers and permissions of its environment and corporate
+policy.
+
+| Tool | Main parameters | Purpose |
+| --- | --- | --- |
+| `capsem_mcp_server_list` | `vm_id` | List the VM's MCP servers and their status. |
+| `capsem_mcp_server_refresh` | `vm_id`, `server_id` | Rediscover one server's tools. |
+| `capsem_mcp_tool_list` | `vm_id`, `server_id` | List one server's tools. |
+| `capsem_mcp_tool_search` | `vm_id`, `server_id`, `search` | Find tools by name or description. |
+| `capsem_mcp_tool_call` | `vm_id`, `server_id`, `tool_id`, `arguments` | Call a tool by its original name, under the VM's policy. |
+
+## Published catalogs
+
+Pass the `catalog` object returned by a list or search when reading an exact
+version.
+
+| Tool | Main parameters | Purpose |
+| --- | --- | --- |
+| `capsem_skill_list` / `capsem_skill_search` | `search`, `limit?`, `after?` | Browse published skills. |
+| `capsem_skill_get` | `skill_id`, `version`, `catalog` | Read the verified files of a skill. |
+| `capsem_rule_list` / `capsem_rule_search` | `search`, `limit?`, `after?` | Browse published security rules. |
+| `capsem_rule_get` | `rule_id`, `version`, `catalog` | Read a rule's definition and parameters. |
+| `capsem_mcp_list` / `capsem_mcp_search` | `search`, `limit?`, `after?` | Browse published MCP templates. |
+| `capsem_mcp_get` | `mcp_id`, `version`, `catalog` | Read a template's configuration requirements. |
+
+## Agents running inside a VM
+
+An agent inside a VM does not have the tools on this page. It connects to the
+VM's own MCP endpoint, which offers:
+
+- the built-in `local__fetch_http`, `local__grep_http`, `local__http_headers`
+  and `local__echo` tools;
+- the tools of MCP servers its environment configures, as `SERVER__TOOL`;
+- `capsem__expose_port`, which publishes a `vm` or `container` port, subject to
+  the VM's policy.
+
+It cannot read or propose environments, request credentials, or manage VMs from
+there. Those need the host MCP server on this page.
