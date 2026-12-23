@@ -23,7 +23,8 @@ def test_requested_tools_are_unique_and_release_artifacts_are_pinned_for_both_ar
     names = [tool["name"] for tool in manifest["tools"]]
     assert len(names) == len(set(names))
     assert set(names) == {"bash", "zsh", "tmux", "fzf", "starship", "git", "git-lfs", "gh", "delta", "lazygit",
-                          "ripgrep", "fd", "jq", "yq", "bat", "ast-grep", "ugrep", "curl", "wget"}
+                          "ripgrep", "fd", "jq", "yq", "bat", "ast-grep", "ugrep", "curl", "wget",
+                          "gcc", "g++", "make", "vim"}
     for tool in manifest["downloads"]:
         assert set(tool["artifacts"]) == {"arm64", "amd64"}
         for artifact in tool["artifacts"].values():

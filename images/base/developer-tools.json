@@ -8,7 +8,9 @@
     "bat",
     "ugrep",
     "wget",
-    "unzip"
+    "unzip",
+    "build-essential",
+    "vim-tiny"
   ],
   "downloads": [
     {
@@ -255,6 +257,34 @@
       "name": "wget",
       "command": [
         "wget",
+        "--version"
+      ]
+    },
+    {
+      "name": "gcc",
+      "command": [
+        "gcc",
+        "--version"
+      ]
+    },
+    {
+      "name": "g++",
+      "command": [
+        "g++",
+        "--version"
+      ]
+    },
+    {
+      "name": "make",
+      "command": [
+        "make",
+        "--version"
+      ]
+    },
+    {
+      "name": "vim",
+      "command": [
+        "vim",
         "--version"
       ]
     }

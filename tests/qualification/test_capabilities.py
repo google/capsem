@@ -35,3 +35,23 @@ def test_ollama_serves_on_the_workload_loopback(service, candidate, session):
     )
     assert result.get("exit_code") == 0, result
     assert '"version"' in result["stdout_text"], result
+
+
+@pytest.mark.capability("user_installs")
+def test_the_image_user_installs_and_runs_an_npm_tool(service, candidate, session):
+    result = workload_exec(
+        service.client(),
+        session,
+        f"mkdir -p {WORKSPACE}/tool && cd {WORKSPACE}/tool && "
+        """printf '{"name":"probe-tool","version":"1.0.0","bin":"probe.js"}' > package.json && """
+        """printf '#!/usr/bin/env node\nconsole.log("caf\\u00e9")\n' > probe.js && """
+        "npm install --global --offline --no-audit --no-fund . >/dev/null && "
+        "cd / && command -v probe-tool && probe-tool && locale charmap && command -v \"$EDITOR\"",
+    )
+    assert result.get("exit_code") == 0, result
+    assert result["stdout_text"].splitlines() == [
+        "/home/capsem/.local/bin/probe-tool",
+        "caf\u00e9",
+        "UTF-8",
+        "/usr/local/bin/vim",
+    ], result

@@ -46,7 +46,14 @@ COPY skills/capsem-sandbox/SKILL.md /usr/local/share/capsem/skills/capsem-sandbo
 RUN chmod 0444 /usr/local/share/capsem/skills/capsem-sandbox/SKILL.md \
     && useradd --create-home --uid 1000 --shell /bin/bash capsem
 USER capsem
+# `npm install -g` lands beside pip's and uv's user tools in ~/.local, already
+# on PATH. An npmrc rather than NPM_CONFIG_PREFIX: descendants that install
+# their agent as root must keep the root-owned default prefix.
+RUN mkdir -p /home/capsem/.local/bin \
+    && echo 'prefix=/home/capsem/.local' > /home/capsem/.npmrc
 WORKDIR /workspace
 ENV PATH=/home/capsem/.local/bin:/usr/local/bin:/usr/bin:/bin \
+    LANG=C.UTF-8 \
+    EDITOR=vim \
     OLLAMA_HOST=127.0.0.1:11434
 CMD ["/bin/bash"]

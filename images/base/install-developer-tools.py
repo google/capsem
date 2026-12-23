@@ -46,7 +46,8 @@ def install(arch: str, path: Path) -> None:
                    env=environment, check=True)
     subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", *manifest["packages"]],
                    env=environment, check=True)
-    for name, target in [("fd", "/usr/bin/fdfind"), ("bat", "/usr/bin/batcat")]:
+    for name, target in [("fd", "/usr/bin/fdfind"), ("bat", "/usr/bin/batcat"),
+                         ("vim", "/usr/bin/vim.tiny")]:
         Path("/usr/local/bin", name).symlink_to(target)
     for tool in manifest["downloads"]:
         artifact = tool["artifacts"][arch]

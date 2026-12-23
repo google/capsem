@@ -14,7 +14,7 @@ from tests.qualification.candidate import declared as qualification_declaration
 
 ROOT = Path(__file__).resolve().parents[2]
 #: The capability groups tests/qualification implements.
-KNOWN = {"agent", "surface", "ollama", "toolchain"}
+KNOWN = {"agent", "surface", "ollama", "toolchain", "user_installs"}
 
 
 def public_images() -> set[str]:
