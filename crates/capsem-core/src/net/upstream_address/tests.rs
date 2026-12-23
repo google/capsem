@@ -100,6 +100,20 @@ fn public_addresses_are_told_apart_from_everything_else() {
     }
 }
 
+/// A pinned client has no DNS: a name that is not the judged one, a trailing
+/// dot included, is an error rather than a fresh lookup.
+#[tokio::test]
+async fn a_pinned_resolver_answers_only_for_the_judged_host() {
+    let pinned = PinnedResolver::new("judged.invalid", &addresses(&["10.0.0.7", "10.0.0.8"], 80));
+    for name in ["judged.invalid", "JUDGED.invalid"] {
+        let answer: Vec<_> = pinned.resolve(name.parse().unwrap()).await.unwrap().collect();
+        assert_eq!(answer, addresses(&["10.0.0.7", "10.0.0.8"], 80), "{name}");
+    }
+    for name in ["judged.invalid.", "localhost", "localhost.", "x.judged.invalid"] {
+        assert!(pinned.resolve(name.parse().unwrap()).await.is_err(), "{name}");
+    }
+}
+
 #[tokio::test]
 async fn ip_literals_resolve_to_themselves_and_names_through_the_resolver() {
     assert_eq!(

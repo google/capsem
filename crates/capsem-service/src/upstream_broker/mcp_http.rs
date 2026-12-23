@@ -136,8 +136,8 @@ async fn prepare(
         "invalid MCP HTTP target"
     );
     let mut headers = request.headers().clone();
-    let (client, admission) = match role {
-        McpHttpRole::Aggregator => configured_client(&url, &method, &mut headers, policy, client).await?,
+    let Admitted { client, url, admission } = match role {
+        McpHttpRole::Aggregator => configured_client(url, &method, &mut headers, policy, client).await?,
         McpHttpRole::Builtin => builtin_client(&url, &method, &mut headers, policy).await?,
     };
     let body = http_body_util::Limited::new(request.into_body(), capsem_proto::MCP_JSON_RPC_MAX_BYTES)
@@ -159,13 +159,21 @@ async fn prepare(
     Ok(Prepared { response, admission })
 }
 
+/// The client to use and the URL to send. A judged target is sent with the
+/// host that was judged, through a client that can reach nothing else.
+struct Admitted {
+    client: reqwest::Client,
+    url: reqwest::Url,
+    admission: Option<McpHttpAdmission>,
+}
+
 async fn configured_client(
-    url: &reqwest::Url,
+    url: reqwest::Url,
     method: &Method,
     headers: &mut HeaderMap,
     policy: &BrokerPolicy,
     client: &reqwest::Client,
-) -> Result<(reqwest::Client, Option<McpHttpAdmission>)> {
+) -> Result<Admitted> {
     ensure!(
         matches!(*method, Method::GET | Method::POST | Method::DELETE),
         "unapproved MCP server method"
@@ -192,7 +200,7 @@ async fn configured_client(
         "MCP server disabled"
     );
     let expected = reqwest::Url::parse(&server.url).context("configured MCP server URL is invalid")?;
-    ensure!(*url == expected, "MCP server URL differs from its configured endpoint");
+    ensure!(url == expected, "MCP server URL differs from its configured endpoint");
     let mut selected = HeaderMap::new();
     for key in [
         "accept",
@@ -226,7 +234,7 @@ async fn configured_client(
         selected.insert(http::header::AUTHORIZATION, authorization);
     }
     *headers = selected;
-    let client = if policy.runtime.scoped_mcp_servers.contains(name) {
+    let (client, url) = if policy.runtime.scoped_mcp_servers.contains(name) {
         // An environment definition selects the exact URL. The active HTTP
         // policy judges the method and resolved addresses before the dial.
         let admission = capsem_core::mcp::builtin_tools::authorize_upstream(
@@ -237,13 +245,15 @@ async fn configured_client(
         )
         .await
         .map_err(anyhow::Error::msg)?;
-        client_builder()
-            .resolve_to_addrs(&admission.domain, &admission.addresses)
-            .build()?
+        (admission.pin(client_builder()).build()?, admission.url)
     } else {
-        client.clone()
+        (client.clone(), url)
     };
-    Ok((client, None))
+    Ok(Admitted {
+        client,
+        url,
+        admission: None,
+    })
 }
 
 async fn builtin_client(
@@ -251,7 +261,7 @@ async fn builtin_client(
     method: &Method,
     headers: &mut HeaderMap,
     policy: &BrokerPolicy,
-) -> Result<(reqwest::Client, Option<McpHttpAdmission>)> {
+) -> Result<Admitted> {
     ensure!(
         matches!(*method, Method::GET | Method::HEAD),
         "unapproved builtin HTTP method"
@@ -276,16 +286,14 @@ async fn builtin_client(
     .map_err(anyhow::Error::msg)?;
     // Builtin tools carry no arbitrary request headers or credential references.
     headers.clear();
-    let client = client_builder()
-        .resolve_to_addrs(&admission.domain, &admission.addresses)
-        .build()?;
-    Ok((
-        client,
-        Some(McpHttpAdmission::Allowed {
+    Ok(Admitted {
+        client: admission.pin(client_builder()).build()?,
+        url: admission.url,
+        admission: Some(McpHttpAdmission::Allowed {
             rule_id: admission.decision.rule_id,
             reason: admission.decision.reason,
         }),
-    ))
+    })
 }
 
 fn client_builder() -> reqwest::ClientBuilder {

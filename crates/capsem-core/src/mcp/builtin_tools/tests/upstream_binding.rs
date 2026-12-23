@@ -245,24 +245,65 @@ async fn a_default_rule_about_one_address_authorizes_that_address() {
         .expect("the mock server rule names this address");
 }
 
+/// The connection goes to the judged host at the judged addresses. Every
+/// other name, the same one with its root dot included, has no address.
 #[tokio::test]
-async fn the_pinned_client_connects_only_to_the_judged_address() {
-    // `pinned.invalid` never resolves. Pinning it to the fixture's address
-    // is the only way this request can succeed, so success proves the
-    // connection went where the boundary looked and nowhere else.
+async fn a_pinned_client_connects_only_to_the_judged_address() {
     let fixture = spawn_builtin_http_fixture().await;
     let port = fixture.base_url.rsplit(':').next().unwrap().parse::<u16>().unwrap();
-    let client = test_client()
-        .pinned("pinned.invalid", &[SocketAddr::from(([127, 0, 0, 1], port))])
-        .unwrap();
-    let response = client
-        .get(format!("http://pinned.invalid:{port}/about"))
-        .send()
-        .await
-        .expect("pinned connection reaches the fixture");
+    // `pinned.invalid` never resolves, so reaching the fixture through it
+    // proves the connection went where the boundary looked.
+    let decision = BuiltinHttpDecision {
+        domain: "pinned.invalid".into(),
+        url: format!("http://pinned.invalid:{port}/about").parse().unwrap(),
+        addresses: vec![SocketAddr::from(([127, 0, 0, 1], port))],
+        decision: SecurityEnforcementDecision::allow(),
+    };
+    let client = decision.pin(reqwest::Client::builder().no_proxy()).build().unwrap();
+    let response = client.get(decision.url.clone()).send().await.unwrap();
     assert_eq!(response.status().as_u16(), 200);
-    let text = response.text().await.unwrap();
-    assert!(text.contains("Elie"), "{text}");
+    assert!(response.text().await.unwrap().contains("Elie"));
+    for unjudged in ["localhost", "localhost.", "pinned.invalid."] {
+        let result = client.get(format!("http://{unjudged}:{port}/about")).send().await;
+        assert!(result.is_err(), "{unjudged} was resolved again");
+    }
+    assert_eq!(fixture.state.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn a_trailing_dot_is_sent_as_the_host_that_was_judged() {
+    let fixture = spawn_builtin_http_fixture().await;
+    let port = fixture.base_url.rsplit(':').next().unwrap();
+    let allow_localhost = rules(
+        r#"
+        [profiles.rules.allow_localhost]
+        name = "allow_localhost"
+        action = "allow"
+        match = 'http.host == "localhost"'
+        "#,
+    );
+    for (tool, host) in [
+        ("fetch_http", "localhost."),
+        ("grep_http", "LOCALHOST.."),
+        ("http_headers", "localhost."),
+    ] {
+        let resp = call_builtin_tool(
+            tool,
+            &serde_json::json!({ "url": format!("http://{host}:{port}/about"), "pattern": "Elie" }),
+            &test_client(),
+            &allow_localhost,
+            &BTreeMap::new(),
+            Some(serde_json::json!(1)),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(!is_tool_error(&resp), "{tool} {host}: {resp:?}");
+    }
+    let requests = fixture.state.requests();
+    assert_eq!(requests.len(), 3);
+    for request in requests {
+        assert_eq!(request.header("host"), Some(format!("localhost:{port}").as_str()));
+    }
 }
 
 #[tokio::test]

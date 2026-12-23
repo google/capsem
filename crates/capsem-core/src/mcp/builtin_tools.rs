@@ -18,12 +18,14 @@ use capsem_proto::mcp_contracts::builtin_ledger::{BuiltinLedgerRecord, HttpDecis
 use capsem_proto::mcp_contracts::{JsonRpcResponse, McpToolDef, ToolAnnotations};
 
 use crate::net::policy_config::SecurityRuleSet;
+use crate::net::upstream_address::PinnedResolver;
 use crate::security_engine::SecurityPluginPolicy;
 
 mod html_extract;
 mod page;
 mod upstream;
 
+use crate::net::hostname::{normalize_url_host, url_host};
 pub use crate::net::upstream_address::{is_public_address, resolve_upstream};
 use crate::security_engine::{
     evaluate_security_boundary, HttpRequestSecurityEvent, HttpSecurityEvent, IpSecurityEvent, RuntimeSecurityEventType,
@@ -668,30 +670,21 @@ fn extract_domain(url: &str) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// The host of a tool URL as policy and telemetry see it: lowercase without
-/// a DNS-root dot, and an IP literal without its URL brackets. `http://[::1]/`
-/// used to reach the rules as `http.host == "[::1]"` with no `ip` event, so
-/// every `ip.version` / `ip.value` rule written against `127.0.0.1` was blind
-/// to the same loopback spelled in IPv6.
-fn url_host(parsed: &reqwest::Url) -> Option<(String, Option<IpAddr>)> {
-    let raw = parsed.host_str()?;
-    let unbracketed = raw
-        .strip_prefix('[')
-        .and_then(|inner| inner.strip_suffix(']'))
-        .unwrap_or(raw);
-    if let Ok(ip) = unbracketed.parse::<IpAddr>() {
-        return Some((ip.to_string(), Some(ip)));
-    }
-    let host = crate::net::hostname::normalize_host(raw);
-    (!host.is_empty()).then_some((host, None))
-}
-
 #[derive(Debug, Clone)]
 pub struct BuiltinHttpDecision {
     pub domain: String,
+    /// The URL to send: the requested one, with its host as it was judged.
+    pub url: reqwest::Url,
     /// The addresses the boundary judged; the connection is pinned to them.
     pub addresses: Vec<SocketAddr>,
     pub decision: SecurityEnforcementDecision,
+}
+
+impl BuiltinHttpDecision {
+    /// Confine a client to the judged host at the judged addresses.
+    pub fn pin(&self, client: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        client.dns_resolver(PinnedResolver::new(&self.domain, &self.addresses))
+    }
 }
 
 fn blocked_decision(reason: String) -> SecurityEnforcementDecision {
@@ -725,6 +718,7 @@ fn evaluate_builtin_http_request(
         .unwrap_or_default();
     Ok(BuiltinHttpDecision {
         domain,
+        url: parsed,
         addresses,
         decision,
     })
@@ -746,7 +740,7 @@ pub async fn authorize_upstream(
     let plugin_policy = plugin_policy.into();
     let plugin_policy = &plugin_policy;
     let by_name = evaluate_builtin_http_request(url, method, security_rules, plugin_policy)?;
-    let parsed = parse_tool_url(url)?;
+    let parsed = by_name.url;
     let port = parsed.port_or_known_default().unwrap_or(80);
     let addresses = resolve_upstream(&by_name.domain, port).await?;
     let by_host = tool_event(&parsed, method, &by_name.domain, None);
@@ -764,6 +758,7 @@ pub async fn authorize_upstream(
     }
     Ok(BuiltinHttpDecision {
         domain: by_name.domain,
+        url: parsed,
         addresses,
         decision,
     })
@@ -788,9 +783,12 @@ fn names_the_target(
 }
 
 fn parse_tool_url(url: &str) -> Result<reqwest::Url, String> {
-    let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
+    let mut parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
     match parsed.scheme() {
-        "http" | "https" => Ok(parsed),
+        "http" | "https" => {
+            normalize_url_host(&mut parsed)?;
+            Ok(parsed)
+        }
         other => Err(format!("only http:// and https:// URLs are supported (got {other}://)")),
     }
 }

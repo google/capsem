@@ -13,6 +13,9 @@
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
 /// True for an address on the public Internet; false for loopback, private,
 /// link-local, shared, protocol-assigned, documentation, benchmark,
@@ -131,6 +134,35 @@ impl UpstreamResolver {
             None if self.system => resolve_upstream(host, port).await,
             None => Err("upstream resolution is disabled in this process".to_owned()),
         }
+    }
+}
+
+/// Answers for the one host policy judged, with the addresses it judged.
+/// Any other name is an error, never a system lookup: `resolve_to_addrs`
+/// alone falls back to DNS when the names differ by so much as a trailing
+/// dot, and dials an address nothing judged.
+pub struct PinnedResolver {
+    host: String,
+    addresses: Vec<SocketAddr>,
+}
+
+impl PinnedResolver {
+    pub fn new(host: &str, addresses: &[SocketAddr]) -> Arc<Self> {
+        Arc::new(Self {
+            host: host.to_owned(),
+            addresses: addresses.to_vec(),
+        })
+    }
+}
+
+impl Resolve for PinnedResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let answer = if name.as_str().eq_ignore_ascii_case(&self.host) {
+            Ok(Box::new(self.addresses.clone().into_iter()) as Addrs)
+        } else {
+            Err(format!("{} is not the host this connection was authorized for", name.as_str()).into())
+        };
+        Box::pin(std::future::ready(answer))
     }
 }
 

@@ -74,6 +74,30 @@ async fn corporate_rules_see_exact_discovery_http_and_each_socket() {
     assert!(authority(policy, &["8.8.8.8"]).admit(&url()).await.is_ok());
 }
 
+/// Corporate rules name hosts one way; no other spelling of the same host
+/// may slip past them.
+#[tokio::test]
+async fn corporate_host_rules_match_every_spelling_of_the_host() {
+    for (host, judged) in [
+        ("git.fixture.invalid.", "git.fixture.invalid"),
+        ("GIT.fixture.invalid..", "git.fixture.invalid"),
+        ("[2606:4700:4700::1111]", "2606:4700:4700::1111"),
+    ] {
+        let policy =
+            format!("[corp.rules.h]\nname='h'\naction='block'\npriority=-10\nmatch='http.host == \"{judged}\"'\n");
+        let resolver = || {
+            UpstreamResolver::disabled()
+                .with_fixed_answer("git.fixture.invalid", vec!["8.8.8.8".parse().unwrap()])
+                .with_fixed_answer("2606:4700:4700::1111", vec!["2606:4700:4700::1111".parse().unwrap()])
+        };
+        let discovery: reqwest::Url = format!("https://{host}/repo/info/refs").parse().unwrap();
+        let open = Authority::new(&toml::from_str("").unwrap(), resolver()).unwrap();
+        assert!(open.admit(&discovery).await.is_ok(), "{host}");
+        let blocked = Authority::new(&toml::from_str(&policy).unwrap(), resolver()).unwrap();
+        assert_eq!(blocked.admit(&discovery).await, Err(Error::Refused), "{host}");
+    }
+}
+
 #[tokio::test]
 async fn missing_dns_never_grants_discovery() {
     assert_eq!(authority("", &[]).admit(&url()).await, Err(Error::Unavailable));
