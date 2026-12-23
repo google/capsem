@@ -8,6 +8,7 @@ a checker at. Nothing fails, because nothing runs.
 
 from __future__ import annotations
 
+import itertools
 import runpy
 import subprocess
 import tomllib
@@ -270,6 +271,25 @@ def test_coverage_run_emits_and_checks_one_owned_report() -> None:
         assert floor in rendered, (
             RUST_COVERAGE_RATIONALE + f"\nconfigured floor is not executed: {floor}"
         )
+
+
+def test_one_torn_profile_does_not_discard_every_measurement() -> None:
+    """A child killed while writing its profile must not fail a green suite."""
+    commands = {
+        "rust_coverage": MODULES.rust_coverage,
+        "rust_coverage_report_command": MODULES.rust_coverage_report_command,
+        **CONFIG.hostimage.coverage_reports,
+    }
+    strict = [
+        name
+        for name, argv in commands.items()
+        if ("--failure-mode", "all") not in set(itertools.pairwise(argv))
+    ]
+    assert not strict, (
+        RUST_COVERAGE_RATIONALE
+        + "\nthese merge profiles in llvm-profdata's `any` mode, where one torn "
+        + f"file refuses the merge after every test passed: {strict}"
+    )
 
 
 @pytest.mark.parametrize("label", CHECKERS)

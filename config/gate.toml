@@ -1781,7 +1781,7 @@ rust_image = "rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da4
 uv_image = "ghcr.io/astral-sh/uv:0.12.3@sha256:2d890623d310b57771ce840f0da5eed5fc6d657da05ffaa45d82797b53fa3abc"
 cargo_tool_args = { TAURI_CLI_VERSION = "cargo-tauri", CARGO_NEXTEST_VERSION = "cargo-nextest", CARGO_LLVM_COV_VERSION = "cargo-llvm-cov" }
 script = "build_system/scripts/test/test-linux-rust.sh"
-coverage_reports = { "codecov.json" = ["cargo", "llvm-cov", "report", "--codecov", "--output-path", "{output}"], "summary.txt" = ["cargo", "llvm-cov", "report", "--summary-only"] }
+coverage_reports = { "codecov.json" = ["cargo", "llvm-cov", "report", "--failure-mode", "all", "--codecov", "--output-path", "{output}"], "summary.txt" = ["cargo", "llvm-cov", "report", "--failure-mode", "all", "--summary-only"] }
 mount = "/src"
 # `probe_user` and `probe_network` are gone with the probe they configured.
 # It reproduced Linux CI's "dubious ownership" case -- a checkout owned by
@@ -2700,10 +2700,15 @@ rust_format = ["cargo", "fmt", "--", "--check"]
 # lines, 66.65% functions, and 66.42% regions across 4,573 tests on Linux. The
 # floors leave bounded platform headroom while ensuring a suite cannot improve
 # one dimension and silently regress another.
-rust_coverage = ["cargo", "llvm-cov", "nextest", "--workspace", "--bins", "--lib", "--tests", "--no-cfg-coverage", "--lcov", "--output-path", "cache/target/coverage/rust-workspace.lcov"]
+# `--failure-mode all`: suites kill children on purpose, and one killed while
+# writing its profile leaves a torn file. The default refuses the whole merge
+# for it, which failed a hosted run after all 8,359 tests passed. The torn file
+# is still named in the log, an entirely unreadable set still fails, and lost
+# coverage is caught by the per-crate floors below.
+rust_coverage = ["cargo", "llvm-cov", "nextest", "--workspace", "--bins", "--lib", "--tests", "--no-cfg-coverage", "--failure-mode", "all", "--lcov", "--output-path", "cache/target/coverage/rust-workspace.lcov"]
 rust_coverage_floors = ["--fail-under-lines=67", "--fail-under-functions=66", "--fail-under-regions=65"]
 rust_coverage_report = "cache/target/coverage/rust-workspace.lcov"
-rust_coverage_report_command = ["cargo", "llvm-cov", "report", "--lcov", "--output-path"]
+rust_coverage_report_command = ["cargo", "llvm-cov", "report", "--failure-mode", "all", "--lcov", "--output-path"]
 rust_coverage_ratchet = "build_system/scripts/test/rust-coverage-ratchet.py"
 rust_coverage_workspace_manifest = "Cargo.toml"
 # No workspace member may hide behind the aggregate. This minimum is repeated
