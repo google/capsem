@@ -469,3 +469,24 @@ async fn google_experiments_keep_the_customizations_newer_agy_puts_behind_flags(
         );
     }
 }
+
+#[tokio::test]
+async fn google_mcp_finds_the_echo_tool_wherever_the_client_lists_it() {
+    let listed = |tools: &str| {
+        let mut request = captured_1_6_3_request();
+        request["request"]["contents"].as_array_mut().unwrap().truncate(1);
+        request["request"]["systemInstruction"]["parts"][0]["text"] =
+            json!(format!("<mcp_servers>\n# capsem\n{tools}\n</mcp_servers>"));
+        request
+    };
+    // AGY 1.6.3 sorts the tools by name.
+    let sorted = listed("Lazy:\ncapsem__expose_port\nlocal__echo\nlocal__fetch_http");
+    assert_eq!(stream(sorted).await.0, StatusCode::OK);
+    for other in [
+        "Lazy:\ncapsem__expose_port\nEager:\nlocal__echo",
+        "Eager:\nlocal__echo\nLazy:\ncapsem__expose_port",
+        "Lazy:\ncapsem__expose_port\n# other\nLazy:\nlocal__echo",
+    ] {
+        assert_eq!(stream(listed(other)).await.0, StatusCode::BAD_REQUEST, "{other}");
+    }
+}

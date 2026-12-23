@@ -68,8 +68,8 @@ fn proof(payload: &Value, request: &Value, contents: &[Value], prompt: &str) -> 
     }
     let mut args = json!({"ServerName":"capsem","ToolName":"local__echo","Arguments":{"text":token}});
     if labelled {
-        args["toolSummary"] = json!("MCP echo proof");
-        args["toolAction"] = json!("Calling echo");
+        args["toolSummary"] = "MCP echo proof".into();
+        args["toolAction"] = "Calling echo".into();
     }
     let original = json!({"name":DISPATCH,"id":CALL_ID,"args":args});
     let parts: Vec<_> = contents
@@ -184,7 +184,13 @@ fn advertises_echo(request: &Value) -> bool {
                 .any(|(block, _)| {
                     let mut lines = block.lines().skip_while(|line| *line != "# capsem").skip(1);
                     let section: Vec<_> = lines.by_ref().take_while(|line| !line.starts_with("# ")).collect();
-                    section.windows(2).any(|pair| pair == ["Lazy:", "local__echo"])
+                    // One tool per line under a load mode; the order is the client's.
+                    section
+                        .iter()
+                        .skip_while(|line| **line != "Lazy:")
+                        .skip(1)
+                        .take_while(|line| !line.ends_with(':'))
+                        .any(|line| *line == "local__echo")
                 })
         })
 }
