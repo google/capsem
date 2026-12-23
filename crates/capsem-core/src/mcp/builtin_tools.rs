@@ -21,6 +21,7 @@ use crate::net::policy_config::SecurityRuleSet;
 use crate::security_engine::SecurityPluginPolicy;
 
 mod html_extract;
+mod page;
 mod upstream;
 
 pub use crate::net::upstream_address::{is_public_address, resolve_upstream};
@@ -29,6 +30,7 @@ use crate::security_engine::{
     SecurityEnforcementAction, SecurityEnforcementDecision, SecurityEvent, TcpSecurityEvent,
 };
 pub use html_extract::{collapse_whitespace, extract_markdown_from_html, extract_text_from_html};
+use page::{matching_lines, write_match, PageWriter};
 pub use upstream::{non_public_refusal, BuiltinHttpClient};
 
 /// The three built-in tool names (without any namespace prefix).
@@ -421,41 +423,6 @@ async fn handle_fetch_http(
 // grep_http
 // ---------------------------------------------------------------------------
 
-/// Collect grep match blocks and the true total match count.
-///
-/// Counts *every* matching line so the caller can report an accurate total,
-/// but builds a context block only for the first `max_matches` -- the earlier
-/// `break`-after-increment left `match_count` at `max_matches + 1`, which
-/// misreported the total whenever more than one match was truncated.
-fn collect_grep_matches(
-    lines: &[&str],
-    re: &regex::Regex,
-    context_lines: usize,
-    max_matches: usize,
-) -> (Vec<String>, usize) {
-    let mut blocks = Vec::new();
-    let mut total = 0usize;
-    for (i, line) in lines.iter().enumerate() {
-        if !re.is_match(line) {
-            continue;
-        }
-        total += 1;
-        if total > max_matches {
-            continue;
-        }
-        let start = i.saturating_sub(context_lines);
-        let end = i.saturating_add(context_lines).saturating_add(1).min(lines.len());
-        let mut block = String::new();
-        for (offset, line) in lines[start..end].iter().enumerate() {
-            let j = start + offset;
-            let marker = if j == i { ">>>" } else { "   " };
-            block.push_str(&format!("{marker} {}: {}\n", j + 1, line));
-        }
-        blocks.push(block);
-    }
-    (blocks, total)
-}
-
 async fn handle_grep_http(
     args: &Value,
     http: &BuiltinHttpClient,
@@ -551,18 +518,21 @@ async fn handle_grep_http(
     let text = if raw { body } else { extract_text_from_html(&body) };
 
     let lines: Vec<&str> = text.lines().collect();
-    let (matches, match_count) = collect_grep_matches(&lines, &re, context_lines, max_matches);
+    let (matches, match_count) = matching_lines(&lines, &re, max_matches);
 
-    let mut output = format!("URL: {url}\nPattern: {pattern_str}\nMatches found: {match_count}\n");
+    let mut output = PageWriter::new(start_index, max_length);
+    output.put(format_args!(
+        "URL: {url}\nPattern: {pattern_str}\nMatches found: {match_count}\n"
+    ));
     if match_count > max_matches {
-        output.push_str(&format!("(showing first {max_matches} of {match_count} matches)\n"));
+        output.put(format_args!("(showing first {max_matches} of {match_count} matches)\n"));
     }
-    output.push('\n');
-    for (i, block) in matches.iter().enumerate() {
-        output.push_str(&format!("--- Match {} ---\n{}\n", i + 1, block));
+    output.put(format_args!("\n"));
+    for (index, &at) in matches.iter().enumerate() {
+        write_match(&mut output, index + 1, &lines, at, context_lines);
     }
 
-    let (chunk, total, has_more) = paginate(&output, start_index, max_length);
+    let (chunk, total, has_more) = output.finish();
     if has_more {
         let next_index = start_index.saturating_add(chunk.len());
         let header =
