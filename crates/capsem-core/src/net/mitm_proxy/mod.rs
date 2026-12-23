@@ -1167,7 +1167,7 @@ async fn handle_request(
             model_request_span.record("status", "ok");
             if let Some(model) = model_evaluation.event.model.as_ref() {
                 if let Some(updated_body) = model.request_body.as_ref() {
-                    if updated_body.as_bytes() != body_bytes.as_ref() {
+                    if *updated_body != String::from_utf8_lossy(&body_bytes) {
                         body_for_upstream = Bytes::from(updated_body.clone());
                         {
                             let mut st = req_stats.lock().expect("req body stats lock");
@@ -1879,7 +1879,7 @@ async fn handle_request(
                     .and_then(|model| model.response_body.as_ref())
                     .or_else(|| model_evaluation.event.http.as_ref().and_then(|http| http.body.as_ref()))
                 {
-                    if updated_body.as_bytes() != response_body.as_ref() {
+                    if *updated_body != String::from_utf8_lossy(&response_body) {
                         response_body = Bytes::from(updated_body.clone());
                     }
                 }

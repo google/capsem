@@ -65,3 +65,55 @@ async fn queued_model_request_reaches_upstream_after_body_capacity_returns() {
     assert!(String::from_utf8_lossy(&response).contains("HTTP/1.1 200"));
     assert!(String::from_utf8_lossy(&upstream.await.unwrap()).contains("POST /api/generate"));
 }
+
+/// Exchange one model request, returning what the upstream and the guest saw.
+async fn model_exchange(path: &str, request_body: &[u8], response: Vec<u8>) -> (Vec<u8>, Vec<u8>) {
+    let (upstream_port, upstream) = spawn_fake_upstream(move |mut socket| {
+        Box::pin(async move {
+            let request = read_http11_request(&mut socket).await;
+            socket.write_all(&response).await.unwrap();
+            request
+        })
+    })
+    .await;
+    let (config, _db) = make_proxy_config_full(&["127.0.0.1"], &[], false, &[80, upstream_port]);
+    let (proxy, addr) = spawn_proxy(config).await;
+    let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{upstream_port}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        request_body.len()
+    );
+    socket.write_all(head.as_bytes()).await.unwrap();
+    socket.write_all(request_body).await.unwrap();
+    let mut received = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(10), socket.read_to_end(&mut received))
+        .await
+        .unwrap()
+        .unwrap();
+    proxy.await.unwrap();
+    (http_body(&upstream.await.unwrap()), http_body(&received))
+}
+
+fn http_body(message: &[u8]) -> Vec<u8> {
+    let head = message.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+    message[head + 4..].to_vec()
+}
+
+/// Audio uploads and generated audio travel over collected model endpoints.
+/// Policy sees them as lossy text, which must never replace the real bytes.
+#[tokio::test]
+async fn binary_model_bodies_cross_the_proxy_unchanged_in_both_directions() {
+    let upload = b"RIFF\xff\xfe\x00\x80upload".to_vec();
+    let audio = b"ID3\xff\xfb\x90\x00audio".to_vec();
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        audio.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(&audio);
+
+    let (sent, received) = model_exchange("/api/generate", &upload, response).await;
+
+    assert_eq!(sent, upload, "the upstream must receive the guest's exact bytes");
+    assert_eq!(received, audio, "the guest must receive the upstream's exact bytes");
+}
