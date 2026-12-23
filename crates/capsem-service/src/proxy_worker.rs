@@ -888,11 +888,20 @@ impl ServiceState {
                     reason,
                     "proxy worker stopped while its VM owner remained active"
                 );
-                if pid > 0 {
-                    crate::process_control::send_or_log(
-                        pid,
+                if let Err(error) = state
+                    .retirements
+                    .signal(
+                        &session_id,
+                        session_generation,
                         crate::process_control::Signal::Terminate,
-                        "proxy-worker-death",
+                    )
+                    .await
+                {
+                    tracing::warn!(
+                        session_id,
+                        %session_generation,
+                        %error,
+                        "failed to signal VM owner after proxy worker death"
                     );
                 }
             }
