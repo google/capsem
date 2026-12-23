@@ -4,15 +4,33 @@ import shlex
 
 from helpers.image_session import workload_exec
 
-AGY_EXEC_HEADER = '#!/bin/sh\nexec /usr/local/bin/agy-real --dangerously-skip-permissions "$@"\n'
+
+def is_packaged_native(program, package, resolved):
+    """Whether `program` is the native program an npm launcher replaces itself with.
+
+    `package` is the launcher's own installed package; its platform binaries are
+    dependencies inside it, under the launcher's name.
+    """
+    name = resolved.rsplit("/", 1)[-1]
+    return (
+        bool(package)
+        and program.startswith(f"{package}/node_modules/")
+        and ".." not in program.split("/")
+        and program.rsplit("/", 1)[-1] == name
+    )
 
 
-def command_matches(command, resolved, header, actual):
+def npm_package(target):
+    """The npm package directory holding `target`, or None outside one."""
+    before, marker, after = target.rpartition("/node_modules/")
+    parts = after.split("/")
+    depth = 2 if after.startswith("@") else 1
+    return before + marker + "/".join(parts[:depth]) if marker and len(parts) > depth else None
+
+
+def command_matches(command, resolved, header, actual, package=None):
     if not command:
         return False
-    # This exact shipped launcher execs away the shell; PID1 must be its target.
-    if command[0] == "agy" and resolved == "/usr/local/bin/agy" and header == AGY_EXEC_HEADER:
-        return actual == ["/usr/local/bin/agy-real", "--dangerously-skip-permissions", *command[1:]]
     if actual in (command, [resolved, *command[1:]]):
         return True
     # The base-owned GUI launcher execs this exact private-bus delegation,
@@ -44,6 +62,8 @@ def command_matches(command, resolved, header, actual):
             return False
     else:
         prefix = [interpreter, *([optional] if optional else [])]
+    if prefix == ["node"] and actual[1:] == command[1:] and is_packaged_native(actual[0], package, resolved):
+        return True
     return actual == [*prefix, resolved, *command[1:]]
 
 
@@ -64,7 +84,10 @@ def assert_image_command(client, vm_id, candidate):
     # or entire CLI launcher just to identify its interpreter.
     header = workload_exec(client, vm_id, f"head -c 256 {shlex.quote(path)}")
     assert header.get("exit_code") == 0, header
-    assert command_matches(candidate.command, path, header["stdout_text"], actual), (
+    target = workload_exec(client, vm_id, f"readlink -f {shlex.quote(path)}")
+    assert target.get("exit_code") == 0, target
+    package = npm_package(target["stdout_text"].strip())
+    assert command_matches(candidate.command, path, header["stdout_text"], actual, package), (
         candidate.command,
         path,
         header["stdout_text"].splitlines()[:1],

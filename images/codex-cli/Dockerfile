@@ -3,7 +3,7 @@
 # the registry's integrity hash for the exact version.
 ARG BASE
 FROM ${BASE}
-ARG CODEX_VERSION=0.147.0
+ARG CODEX_VERSION=0.180.0
 LABEL org.capsem.software.version="${CODEX_VERSION}"
 USER root
 RUN npm install --global --no-fund --no-audit "@openai/codex@$CODEX_VERSION" \

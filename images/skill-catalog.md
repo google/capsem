@@ -2,8 +2,10 @@
 
 `images/base/skills/capsem-sandbox` contains the first-party skill for working
 inside Capsem. The official base image ships a readable copy at
-`/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`. The Codex CLI image
-links it from the user's `~/.agents/skills` discovery directory. The same
+`/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md`. Each terminal
+agent image links it from the directory its agent discovers user skills in:
+`~/.agents/skills` (Codex), `~/.claude/skills` (Claude Code) and
+`~/.gemini/config/skills` (agy). The same
 source supplies the skill catalog entry. Change the entry version when
 changing published content.
 

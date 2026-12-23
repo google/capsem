@@ -153,7 +153,7 @@ match = 'dns.qname.matches("(^|.*\.)(openai\.com|chatgpt\.com|oaistatic\.com|oai
 name = "openai_config_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.codex/config.toml"'
+match = 'file.read.path == "/home/capsem/.codex/config.toml"'
 
 [ai.openai.rules.model_api]
 name = "openai_model_api_observed"
@@ -190,19 +190,19 @@ match = 'dns.qname.matches("(^|.*\.)(anthropic\.com|claude\.ai|claude\.com)$")'
 name = "claude_settings_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.claude/settings.json"'
+match = 'file.read.path == "/home/capsem/.claude/settings.json"'
 
 [ai.anthropic.rules.claude_state_read]
 name = "claude_state_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.claude.json"'
+match = 'file.read.path == "/home/capsem/.claude.json"'
 
 [ai.anthropic.rules.claude_credentials_read]
 name = "claude_credentials_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.claude/.credentials.json"'
+match = 'file.read.path == "/home/capsem/.claude/.credentials.json"'
 
 [ai.anthropic.rules.model_api]
 name = "anthropic_model_api_observed"
@@ -245,31 +245,31 @@ match = 'dns.qname.matches("(^|.*\.)googleapis\.com$") || dns.qname.matches("(^|
 name = "gemini_settings_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.gemini/settings.json"'
+match = 'file.read.path == "/home/capsem/.gemini/settings.json"'
 
 [ai.google.rules.gemini_projects_read]
 name = "gemini_projects_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.gemini/projects.json"'
+match = 'file.read.path == "/home/capsem/.gemini/projects.json"'
 
 [ai.google.rules.gemini_trusted_folders_read]
 name = "gemini_trusted_folders_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.gemini/trustedFolders.json"'
+match = 'file.read.path == "/home/capsem/.gemini/trustedFolders.json"'
 
 [ai.google.rules.gemini_installation_id_read]
 name = "gemini_installation_id_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.gemini/installation_id"'
+match = 'file.read.path == "/home/capsem/.gemini/installation_id"'
 
 [ai.google.rules.google_adc_read]
 name = "google_adc_read"
 action = "allow"
 detection_level = "informational"
-match = 'file.read.path == "/root/.config/gcloud/application_default_credentials.json"'
+match = 'file.read.path == "/home/capsem/.config/gcloud/application_default_credentials.json"'
 
 [ai.google.rules.model_api]
 name = "google_model_api_observed"

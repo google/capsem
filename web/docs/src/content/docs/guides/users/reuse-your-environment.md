@@ -28,6 +28,11 @@ The official catalog includes:
 | `dev` | A development toolchain without an AI agent |
 | `claude-desktop` | Claude Desktop with a streamed graphical interface (arm64 only) |
 
+In `claude-code`, `codex-cli` and `agy`, the agent runs commands without asking
+first: the Capsem sandbox is the protection, and the agent can change or delete
+anything in the shared workspace. Capsem's own network rules and approvals still
+apply. To be asked again, change the agent's own settings inside the VM.
+
 Once you have chosen an image, pass its name to `--image`. For example,
 create a new VM with Codex, then open it:
 

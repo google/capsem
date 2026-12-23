@@ -23,13 +23,18 @@ def test_requested_tools_are_unique_and_release_artifacts_are_pinned_for_both_ar
     names = [tool["name"] for tool in manifest["tools"]]
     assert len(names) == len(set(names))
     assert set(names) == {"bash", "zsh", "tmux", "fzf", "starship", "git", "git-lfs", "gh", "delta", "lazygit",
-                          "ripgrep", "fd", "jq", "yq", "bat", "ast-grep", "ugrep", "curl", "wget"}
+                          "ripgrep", "fd", "jq", "yq", "bat", "ast-grep", "ugrep", "curl", "wget",
+                          "gcc", "g++", "make", "vim"}
     for tool in manifest["downloads"]:
         assert set(tool["artifacts"]) == {"arm64", "amd64"}
         for artifact in tool["artifacts"].values():
             assert re.fullmatch(r"[a-f0-9]{64}", artifact["sha256"])
             assert artifact["url"].startswith("https://github.com/")
             assert tool["version"] in artifact["url"]
+    # Debian 12 builds these two with Go 1.19, whose standard library carries
+    # criticals no Debian update fixes; they come from upstream releases.
+    assert {"gh", "git-lfs"} <= {tool["name"] for tool in manifest["downloads"]}
+    assert not {"gh", "git-lfs"} & set(manifest["packages"])
     yq = next(tool for tool in manifest["downloads"] if tool["name"] == "yq")
     assert all("mikefarah/yq/" in artifact["url"] for artifact in yq["artifacts"].values())
 

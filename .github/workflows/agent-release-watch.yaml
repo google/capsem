@@ -1,0 +1,29 @@
+name: Agent Release Watch
+
+# The official agent images pin exact versions and refuse self-updates, so a
+# new Claude Code, Codex or agy release reaches users only through a bump
+# here. This fails when a pin differs from what the vendor serves, which is
+# how a scheduled run notifies. It reports and nothing else: it holds no write
+# permission, and the bump is a reviewed commit that images.yaml then builds.
+
+on:
+  schedule:
+    # Weekly, the day after the official images rebuild.
+    - cron: "41 6 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: Agent pins match their vendors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+
+      - name: Compare each pin with its vendor's channel
+        run: uv run --project build_system --frozen python -m images.ci.releases

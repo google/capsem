@@ -17,6 +17,7 @@ import sqlite3
 import uuid
 
 import pytest
+from helpers.body_archive import SessionArchive
 from helpers.hermetic_models import hermetic_models
 from helpers.image_session import WORKSPACE, session_of, workload_exec
 from helpers.service import ServiceInstance, vm_session_db_path
@@ -80,7 +81,7 @@ def test_the_agent_completes_a_turn_and_its_tool_call_lands(model_service, candi
             calls = [
                 dict(row)
                 for row in db.execute(
-                    "SELECT id, provider, path, model, process_name, method, status_code, text_content, stop_reason, trace_id FROM model_calls ORDER BY id"
+                    "SELECT id, event_id, provider, path, model, process_name, method, status_code, text_content, stop_reason, trace_id FROM model_calls ORDER BY id"
                 )
             ]
             if expect.get("response_transport") == "websocket":
@@ -113,6 +114,12 @@ def test_the_agent_completes_a_turn_and_its_tool_call_lands(model_service, candi
                     )
                 ]
                 assert result_ids == [proposed[0]["call_id"]], result_ids
+        # The bundled skill reaches the model only if the agent discovered it.
+        with SessionArchive(db_path) as archive:
+            requests = [archive.read(call["event_id"], "model_calls", "request") for call in calls]
+        assert any(b"capsem-sandbox" in (request or b"") for request in requests), (
+            f"{candidate.name} never offered the bundled skill to its model"
+        )
     assert any(
         call["provider"] == expect["provider"]
         and call["path"] == expect["path"]

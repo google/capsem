@@ -270,6 +270,13 @@ host-side Colima clock synchronizer with a hard timeout and fail closed.
   `cargo test --no-run --all-targets` for the portable host crates: it compiles
   the KVM backend and Linux test binaries without executing hosted-runner KVM
   probes, while release CI owns real-KVM exercise.
+- **Hosted ARM KVM is not a required capability for official images.** Hosted
+  ARM runners have no `/dev/kvm`. `images/ci/qualify.py` alone decides this:
+  arm64 without the device still builds, smokes, scans and verifies its OBOM and
+  EROFS root, and is recorded as `arm64: VM qualification not run` in the job
+  summary, the platform record and an attached artifact. Never report it as a
+  pass. amd64 without `/dev/kvm` fails, and `images/ci/catalog.py` refuses an
+  amd64 record that does not say `passed`.
 - **Ordinary CI must not hide red signals.** Diagnostic-only steps should not
   use `continue-on-error`; make the diagnostic command itself non-fatal so a
   green job does not carry a red annotation. Test steps must not end in

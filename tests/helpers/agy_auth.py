@@ -23,7 +23,9 @@ token_path.write_text(json.dumps({
 }), encoding="utf-8")
 token_path.chmod(0o600)
 settings_path = Path(HOME + "/.gemini/antigravity-cli/settings.json")
-agy_model_settings = {
+# Keep the image's own settings: they are part of what is being tested.
+agy_model_settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+agy_model_settings |= {
     "trustedWorkspaces": [WORKSPACE],
     "telemetry": {"enabled": False},
     "autoUpdate": {"enabled": False}

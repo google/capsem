@@ -20,6 +20,7 @@ __all__ = ["service"]
 
 pytestmark = pytest.mark.integration
 
+# What the pinned digest holds. They move with that pin, not with the recipe.
 AGENTS = {
     "claude --version": "2.1.229 (Claude Code)",
     "codex --version": "codex-cli 0.147.0",

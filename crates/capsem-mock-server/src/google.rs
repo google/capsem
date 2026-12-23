@@ -56,6 +56,16 @@ fn load_google_fixture(name: &str) -> Result<Value> {
     serde_json::from_str(text).with_context(|| format!("parse {name}"))
 }
 
+fn declared_arguments<'a>(payload: &'a Value, tool: &str) -> Option<&'a serde_json::Map<String, Value>> {
+    payload["request"]["tools"]
+        .as_array()?
+        .iter()
+        .filter_map(|group| group["functionDeclarations"].as_array())
+        .flatten()
+        .find(|declared| declared["name"] == tool)?["parameters"]["properties"]
+        .as_object()
+}
+
 pub(super) fn google_code_assist_stream(payload: Value) -> Bytes {
     if payload.get("requestType").and_then(Value::as_str) == Some("checkpoint") {
         let model = payload
@@ -105,6 +115,18 @@ pub(super) fn google_code_assist_stream(payload: Value) -> Bytes {
         });
         return Bytes::from(format!("data: {}\n\n", json_compact(final_response)));
     }
+    let mut args = json!({
+        "CommandLine": shell_write_command(&token, &path),
+        "Cwd": target_dir(&path),
+        "WaitMsBeforeAsync": 1000,
+        "toolSummary": "Write proof",
+        "toolAction": "Writing file"
+    });
+    // The client refuses an argument its own declaration does not list, and
+    // the list differs between AGY versions.
+    if let (Some(declared), Some(args)) = (declared_arguments(&payload, "run_command"), args.as_object_mut()) {
+        args.retain(|name, _| declared.contains_key(name));
+    }
     let first = json!({
         "response": {
             "candidates": [{
@@ -114,13 +136,7 @@ pub(super) fn google_code_assist_stream(payload: Value) -> Bytes {
                         "functionCall": {
                             "name": "run_command",
                             "id": call_id,
-                            "args": {
-                                "CommandLine": shell_write_command(&token, &path),
-                                "Cwd": target_dir(&path),
-                                "WaitMsBeforeAsync": 1000,
-                                "toolSummary": "Write proof",
-                                "toolAction": "Writing file"
-                            }
+                            "args": args
                         }
                     }],
                     "role": "model"

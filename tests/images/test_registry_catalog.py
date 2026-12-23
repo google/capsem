@@ -71,3 +71,28 @@ def test_index_claims_are_checked_against_the_real_child_configuration(monkeypat
             audit.platforms(REF)
     finally:
         audit.platforms.cache_clear()
+
+
+def test_a_failed_image_does_not_hold_back_the_others(tmp_path):
+    """Stable's catalog has a desktop image with arm64 alone and lacks another."""
+    from images.ci import registry_catalog as audit
+
+    document, repositories, published = state()
+    desktop = REGISTRY + '/claude-desktop@sha256:' + '5' * 64
+    document['entries']['claude-desktop'] = {'versions': [{'image': desktop, 'platforms': ['linux/arm64']}]}
+    published[desktop] = {'linux/arm64'}
+    repositories |= {'claude-desktop', 'antigravity-desktop'}
+    expected = {'app', 'claude-desktop', 'antigravity-desktop'}
+    failed = expected - {'app'}
+    assert len(coverage_errors(document, repositories, published, expected)) == 3
+    assert coverage_errors(document, repositories, published, expected, failed) == []
+    # A reference the catalog still lists must resolve, whoever failed.
+    published[desktop] = None
+    assert coverage_errors(document, repositories, published, expected, failed)
+    published[desktop] = {'linux/arm64'}
+    assert coverage_errors(document, repositories, published, expected, {'antigravity-desktop'})
+
+    assert audit.unpublished(tmp_path) == set(), 'a metadata refresh excuses nothing'
+    (tmp_path / 'a.json').write_text('{"kind": "index", "image": "agy"}')
+    (tmp_path / 'b.json').write_text('{"kind": "platform", "image": "dev"}')
+    assert audit.unpublished(tmp_path) == set(audit.descriptions()) - {'agy'}

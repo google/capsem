@@ -10,6 +10,7 @@ unprivileged user.
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -35,11 +36,18 @@ pytestmark = [
     pytest.mark.skipif(not LAYOUTS, reason="image CI only: set CAPSEM_OFFICIAL_IMAGE_LAYOUTS"),
 ]
 
+def _pinned(name, argument):
+    """The version the image's own recipe pins, so a bump edits one line."""
+    recipe = Path(__file__).resolve().parents[2] / "images" / name / "Dockerfile"
+    (version,) = re.findall(rf"^ARG {argument}=(\S+)$", recipe.read_text(), re.MULTILINE)
+    return version
+
+
 AGENTS = {
     "dev": (["sh", "-c", "id -u && gcc --version && node --version && ollama --version"], "1000"),
-    "codex-cli": (["codex", "--version"], "codex-cli 0.147.0"),
-    "claude-code": (["claude", "--version"], "2.1.229"),
-    "agy": (["agy-real", "--version"], "1.1.3"),
+    "codex-cli": (["codex", "--version"], f"codex-cli {_pinned('codex-cli', 'CODEX_VERSION')}"),
+    "claude-code": (["claude", "--version"], _pinned("claude-code", "CLAUDE_VERSION")),
+    "agy": (["agy", "--version"], _pinned("agy", "AGY_VERSION")),
     "claude-desktop": (["dpkg-query", "-W", "claude-desktop"], "1.22209.0"),
     "antigravity-desktop": (["dpkg-query", "-W", "antigravity"], "2.26.0"),
 }
@@ -77,12 +85,21 @@ def test_codex_uses_the_managed_image_update_policy(service, tmp_path):
     )], "managed updates; MCP configured")
 
 
-def test_codex_skill_discovery_path_uses_the_bundled_source(service, tmp_path):
+# Where each agent discovers user skills.
+SKILLS = {
+    "codex-cli": ".agents/skills",
+    "claude-code": ".claude/skills",
+    "agy": ".gemini/config/skills",
+}
+
+
+@pytest.mark.parametrize("name", sorted(SKILLS))
+def test_the_skill_discovery_path_uses_the_bundled_source(service, tmp_path, name):
     source = Path(__file__).resolve().parents[2] / "images/base/skills/capsem-sandbox/SKILL.md"
     expected = hashlib.sha256(source.read_bytes()).hexdigest()
-    _run_in_image(service, tmp_path, "codex-cli", ["python3", "-c", (
+    _run_in_image(service, tmp_path, name, ["python3", "-c", (
         "import hashlib; from pathlib import Path; "
-        "skill = Path.home() / '.agents/skills/capsem-sandbox/SKILL.md'; "
+        f"skill = Path.home() / '{SKILLS[name]}/capsem-sandbox/SKILL.md'; "
         "assert skill.resolve() == Path('/usr/local/share/capsem/skills/capsem-sandbox/SKILL.md'); "
         "print(hashlib.sha256(skill.read_bytes()).hexdigest())"
     )], expected)

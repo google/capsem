@@ -22,6 +22,7 @@ import copy
 import datetime
 import json
 import re
+import sys
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -113,6 +114,11 @@ def _version_outputs(
         arches = sorted(leg["arch"] for leg in legs)
         if len(set(arches)) != len(arches):
             raise CatalogError(f"{name}: an architecture has two records")
+        for leg in legs:
+            # Only arm64 may publish without a VM boot, and only by saying so.
+            allowed = ("passed", "not run") if leg["arch"] == "arm64" else ("passed",)
+            if leg.get("vm_qualification") not in allowed:
+                raise CatalogError(f"{name}: {leg['arch']} has no passing VM qualification")
         reference = f"{registry}/{name}@{_digest(index, 'digest')}"
         declared = legs[0].get("version")
         if any(leg.get("version") != declared for leg in legs):
@@ -133,9 +139,10 @@ def _version_outputs(
                 }] for leg in legs if "inventory" in leg
             },
         }
-    orphans = sorted(set(platforms) - set(indexes))
-    if orphans:
-        raise CatalogError(f"platform records without an index: {', '.join(orphans)}")
+    # An image whose index was not published failed this run. It adds no
+    # version, so its last good catalog entry stands beside the others' new ones.
+    for name in sorted(set(platforms) - set(indexes)):
+        print(f"{name}: no index this run; its catalog entry is unchanged", file=sys.stderr)
     return found, software
 
 

@@ -4,15 +4,47 @@
     "zsh",
     "tmux",
     "fzf",
-    "git-lfs",
-    "gh",
     "fd-find",
     "bat",
     "ugrep",
     "wget",
-    "unzip"
+    "unzip",
+    "build-essential",
+    "vim-tiny"
   ],
   "downloads": [
+    {
+      "name": "gh",
+      "version": "2.108.0",
+      "artifacts": {
+        "arm64": {
+          "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz",
+          "sha256": "46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02",
+          "archive": "tar"
+        },
+        "amd64": {
+          "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+          "sha256": "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
+          "archive": "tar"
+        }
+      }
+    },
+    {
+      "name": "git-lfs",
+      "version": "3.8.1",
+      "artifacts": {
+        "arm64": {
+          "url": "https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-linux-arm64-v3.8.1.tar.gz",
+          "sha256": "67895dd77b63329796bc5efdd47b57f218e1f7b98717ebaf936a8238dbcaec0f",
+          "archive": "tar"
+        },
+        "amd64": {
+          "url": "https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-linux-amd64-v3.8.1.tar.gz",
+          "sha256": "e72cf723a4a660438862282e8aecf3885fc8123e88bfcad534cf6b941a354b75",
+          "archive": "tar"
+        }
+      }
+    },
     {
       "name": "starship",
       "version": "1.27.0",
@@ -225,6 +257,34 @@
       "name": "wget",
       "command": [
         "wget",
+        "--version"
+      ]
+    },
+    {
+      "name": "gcc",
+      "command": [
+        "gcc",
+        "--version"
+      ]
+    },
+    {
+      "name": "g++",
+      "command": [
+        "g++",
+        "--version"
+      ]
+    },
+    {
+      "name": "make",
+      "command": [
+        "make",
+        "--version"
+      ]
+    },
+    {
+      "name": "vim",
+      "command": [
+        "vim",
         "--version"
       ]
     }

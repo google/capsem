@@ -46,7 +46,8 @@ def install(arch: str, path: Path) -> None:
                    env=environment, check=True)
     subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", *manifest["packages"]],
                    env=environment, check=True)
-    for name, target in [("fd", "/usr/bin/fdfind"), ("bat", "/usr/bin/batcat")]:
+    for name, target in [("fd", "/usr/bin/fdfind"), ("bat", "/usr/bin/batcat"),
+                         ("vim", "/usr/bin/vim.tiny")]:
         Path("/usr/local/bin", name).symlink_to(target)
     for tool in manifest["downloads"]:
         artifact = tool["artifacts"][arch]
@@ -59,6 +60,8 @@ def install(arch: str, path: Path) -> None:
         destination = Path("/usr/local/bin", tool["name"])
         destination.write_bytes(binary)
         destination.chmod(0o555)
+    # Debian's git-lfs package registers its filters; the upstream binary does not.
+    subprocess.run(["git-lfs", "install", "--system", "--skip-repo"], check=True)
     versions = []
     pins = {tool["name"]: tool for tool in manifest["downloads"]}
     for tool in manifest["tools"]:

@@ -329,3 +329,29 @@ fn built_in_defaults_are_parsed_once_and_shared() {
         "the shared instance is the compiled-in TOML"
     );
 }
+
+/// Agents run in the official images as `capsem`, whose home is
+/// `/home/capsem` (images/base/Dockerfile). A rule naming another home can
+/// never match the file it exists to report.
+#[test]
+fn built_in_agent_file_reads_name_the_official_image_home() {
+    let built_in = ProviderRuleProfile::builtin_security_defaults()
+        .compile(SecurityRuleSource::BuiltinDefault)
+        .expect("built-in defaults compile");
+    let reads: Vec<_> = built_in
+        .iter()
+        .filter(|rule| rule.condition.starts_with("file.read.path == "))
+        .collect();
+    for rule in &reads {
+        assert!(
+            rule.condition.starts_with(r#"file.read.path == "/home/capsem/."#),
+            "{}: {}",
+            rule.rule_id,
+            rule.condition
+        );
+    }
+    for path in [".claude.json", ".claude/settings.json", ".codex/config.toml"] {
+        let expected = format!(r#"file.read.path == "/home/capsem/{path}""#);
+        assert!(reads.iter().any(|rule| rule.condition == expected), "{path}");
+    }
+}

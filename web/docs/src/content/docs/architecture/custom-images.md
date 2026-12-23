@@ -99,6 +99,12 @@ EROFS rootfs, and build provenance, and are appended to the channel's image
 catalog; a catalog name resolves to the newest version this host can run,
 pinned by digest.
 
+Every amd64 image boots and is tested as a Capsem VM before it is published.
+Every arm64 image is built and smoke tested natively, but GitHub's ARM machines
+cannot run VMs, so it may be published without that VM test. Each image carries
+the result as an `application/vnd.capsem.vm-qualification.v1+json` artifact,
+which says `passed` or `not run`.
+
 ### The Session Layer
 
 The workload's root filesystem is an overlay: the image's unpacked root is the

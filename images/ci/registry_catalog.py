@@ -6,6 +6,7 @@ import functools
 import json
 import subprocess
 from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 from pathlib import Path
 
 from images.ci.catalog import descriptions
@@ -17,21 +18,28 @@ SUPPORTED_PLATFORMS = frozenset({'linux/amd64', 'linux/arm64'})
 INFRASTRUCTURE = {'base', 'catalog', 'capsem-debug'}
 
 
-def coverage_errors(document, repositories, published, expected) -> list[str]:
+def coverage_errors(document, repositories, published, expected, failed=frozenset()) -> list[str]:
+    """Every disagreement between the catalog and GHCR.
+
+    `failed` names the images this run could not publish. They may still lack
+    an entry or a second platform: that is the state their failure left, and it
+    must not hold back the images that did publish. What the catalog does list
+    for them is checked like any other reference.
+    """
     entries = document['entries']
     errors = []
-    for name in sorted(repositories - set(entries)):
+    for name in sorted(repositories - set(entries) - failed):
         errors.append(f'GHCR workload repository absent from catalog: {name}')
     for name in sorted(set(entries) - repositories):
         errors.append(f'catalog image absent from GHCR repositories: {name}')
-    for name in sorted(expected - set(entries)):
+    for name in sorted(expected - set(entries) - failed):
         errors.append(f'official source image absent from catalog: {name}')
     for name, entry in sorted(entries.items()):
         versions = entry['versions']
         if not versions:
             errors.append(f'{name}: catalog contains no versions')
             continue
-        if set(versions[-1]['platforms']) != SUPPORTED_PLATFORMS:
+        if name not in failed and set(versions[-1]['platforms']) != SUPPORTED_PLATFORMS:
             errors.append(f'{name}: current version must support amd64 and arm64')
         for version in versions:
             reference = version['image']
@@ -78,7 +86,16 @@ def platforms(reference: str) -> frozenset[str]:
     return frozenset({config['os'] + '/' + config['architecture']})
 
 
-def audit(document: Mapping, registry: str) -> list[str]:
+def unpublished(records: Path) -> set[str]:
+    """Official images this run failed to index; none for a metadata refresh,
+    which builds nothing and so leaves no records."""
+    rows = [json.loads(path.read_text()) for path in records.glob('*.json')]
+    if not rows:
+        return set()
+    return set(descriptions()) - {row['image'] for row in rows if row['kind'] == 'index'}
+
+
+def audit(document: Mapping, registry: str, failed: AbstractSet[str] = frozenset()) -> list[str]:
     inventory = repositories(registry)
     published = {}
     for entry in document['entries'].values():
@@ -87,15 +104,19 @@ def audit(document: Mapping, registry: str) -> list[str]:
             if not reference.startswith(registry + '/') or '@sha256:' not in reference:
                 raise ValueError(f'catalog reference is not pinned in {registry}: {reference}')
             published[reference] = platforms(reference)
-    return coverage_errors(document, inventory, published, set(descriptions()))
+    return coverage_errors(document, inventory, published, set(descriptions()), failed)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--catalog', required=True, type=Path)
     parser.add_argument('--registry', required=True)
+    parser.add_argument('--records', required=True, type=Path)
     args = parser.parse_args()
-    errors = audit(json.loads(args.catalog.read_text()), args.registry)
+    failed = unpublished(args.records)
+    if failed:
+        print(f'not published by this run, last good entry kept: {", ".join(sorted(failed))}')
+    errors = audit(json.loads(args.catalog.read_text()), args.registry, failed)
     if errors:
         raise SystemExit('\n'.join(errors))
     print('GHCR and catalog agree on every workload image and platform')

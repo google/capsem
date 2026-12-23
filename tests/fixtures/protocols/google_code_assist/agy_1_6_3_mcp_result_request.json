@@ -1,0 +1,109 @@
+{
+  "model": "gemini-3.5-flash-low",
+  "requestType": "agent",
+  "request": {
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "<USER_REQUEST>\nCAPSEM_MCP_PROOF=3db44fd1fb994c56aa6819af770676b4. Call the Capsem MCP local echo tool.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-23T13:21:10Z.\n</ADDITIONAL_METADATA>"
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "functionCall": {
+              "id": "capsem_google_mcp_echo",
+              "name": "call_mcp_tool",
+              "args": {
+                "Arguments": {
+                  "text": "3db44fd1fb994c56aa6819af770676b4"
+                },
+                "ServerName": "capsem",
+                "ToolName": "local__echo"
+              }
+            },
+            "thoughtSignature": "c2tpcF90aG91Z2h0X3NpZ25hdHVyZV92YWxpZGF0b3I="
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "functionResponse": {
+              "id": "capsem_google_mcp_echo",
+              "name": "call_mcp_tool",
+              "response": {
+                "output": "3db44fd1fb994c56aa6819af770676b4"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "systemInstruction": {
+      "parts": [
+        {
+          "text": "<mcp_servers>\nEach MCP server has a directory `<appDataDir>/mcp/<serverName>` containing tool schemas (`<toolName>.json`).\nThe following MCP servers and their available tools are listed below, following this format:\n```\n# <serverName>\nEager:\n<toolName>\nLazy:\n<toolName>\n```\n# capsem\nLazy:\nlocal__echo\n</mcp_servers>"
+        }
+      ]
+    },
+    "tools": [
+      {
+        "functionDeclarations": [
+          {
+            "name": "run_command",
+            "parameters": {
+              "type": "OBJECT",
+              "properties": {
+                "CommandLine": {
+                  "type": "STRING"
+                },
+                "IsDaemon": {
+                  "type": "BOOLEAN"
+                },
+                "WaitMsBeforeAsync": {
+                  "type": "INTEGER"
+                },
+                "toolSummary": {
+                  "type": "STRING"
+                }
+              },
+              "required": [
+                "CommandLine",
+                "toolSummary",
+                "WaitMsBeforeAsync"
+              ]
+            }
+          },
+          {
+            "name": "call_mcp_tool",
+            "parameters": {
+              "type": "OBJECT",
+              "properties": {
+                "Arguments": {
+                  "type": "OBJECT"
+                },
+                "ServerName": {
+                  "type": "STRING"
+                },
+                "ToolName": {
+                  "type": "STRING"
+                }
+              },
+              "required": [
+                "ServerName",
+                "ToolName",
+                "Arguments"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

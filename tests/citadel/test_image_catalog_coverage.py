@@ -24,7 +24,7 @@ REGISTRY_RATIONALE = (
     'and pinned manifests in both directions, for every declared platform, before '
     'publishing any catalog. Registry/network errors must fail publication.'
 )
-AUDIT_COMMAND = 'uv run --project build_system --frozen python -m images.ci.registry_catalog --catalog catalog/catalog.json --registry "$REGISTRY"'
+AUDIT_COMMAND = 'uv run --project build_system --frozen python -m images.ci.registry_catalog --catalog catalog/catalog.json --registry "$REGISTRY" --records records'
 
 
 def workflow():
