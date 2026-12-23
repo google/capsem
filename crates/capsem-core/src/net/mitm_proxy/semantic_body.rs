@@ -10,7 +10,7 @@ use super::body::ProxyBoxBody;
 mod tests;
 
 const BODY_LIMIT: usize = 16 * 1024 * 1024;
-const DECOMPRESSED_BODY_LIMIT: usize = 32 * 1024 * 1024;
+pub(super) const DECOMPRESSED_BODY_LIMIT: usize = 32 * 1024 * 1024;
 const BODY_DEADLINE: Duration = Duration::from_secs(60);
 
 pub(super) async fn admit(

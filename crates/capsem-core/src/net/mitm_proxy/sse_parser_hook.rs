@@ -20,6 +20,11 @@ use super::hooks::{ChunkCtx, ChunkHook, ConnMeta};
 use crate::net::ai_traffic::provider::ModelProtocol;
 use crate::net::parsers::sse_parser::{SseEvent, SseParser};
 
+/// Most bytes parsed for one response. The parser holds an unfinished line and
+/// the interpreters every event, so an endless stream must not feed them
+/// forever. Collected model responses are no larger than this.
+const MAX_PARSED: usize = super::semantic_body::DECOMPRESSED_BODY_LIMIT;
+
 /// Per-request producer/consumer slot for parsed SSE events.
 ///
 /// `SseParserHook` pushes new events here on every response chunk;
@@ -39,6 +44,8 @@ pub struct SseEventStream {
 #[derive(Default)]
 struct SseParserState {
     parser: SseParser,
+    /// Response bytes fed so far.
+    fed: usize,
     /// True once we've decided whether this connection is AI traffic.
     /// Cached so the per-chunk hot path doesn't repeat the domain
     /// match.
@@ -87,6 +94,13 @@ impl ChunkHook for SseParserHook {
                 pstate.initialized = true;
             }
             if !pstate.is_ai {
+                return;
+            }
+            pstate.fed = pstate.fed.saturating_add(chunk.len());
+            if pstate.fed > MAX_PARSED {
+                // Forwarding continues; only usage extraction stops.
+                pstate.is_ai = false;
+                pstate.parser = SseParser::default();
                 return;
             }
             pstate.parser.feed(chunk)
