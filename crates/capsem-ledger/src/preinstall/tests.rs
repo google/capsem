@@ -96,3 +96,29 @@ fn identity_rejects_elevated_or_foreign_effective_uid() {
     assert!(validate_identity(&target, 501, 0).is_err());
     assert!(validate_identity(&target, 501, 502).is_err());
 }
+
+#[test]
+fn refused_existing_data_names_the_way_forward_and_keeps_the_cause() {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let home = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let saved = home.path().join(".capsem/run/persistent/named");
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&saved)
+        .unwrap();
+    let error = admit(
+        &home.path().canonicalize().unwrap(),
+        false,
+        PREINSTALL_ADMISSION_TIMEOUT,
+        Instant::now() + PREINSTALL_ADMISSION_TIMEOUT,
+    )
+    .unwrap_err();
+    let shown = format!("{error:?}");
+    assert!(shown.contains("run `capsem uninstall`"), "{shown}");
+    assert!(shown.contains("retained persistent state"), "{shown}");
+    assert!(saved.is_dir());
+}

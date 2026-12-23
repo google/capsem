@@ -47,6 +47,16 @@ You can also download the matching package from the
 - **Linux:** download the `.deb` for your architecture, then run
   `sudo apt install ./capsem_*.deb` in the download directory.
 
+## Upgrade from a version before 0.8.0
+
+Capsem 0.8.0 cannot read data from earlier versions, so its installer refuses
+to install over it and changes nothing.
+
+1. Copy the files you need out of your sandboxes.
+2. Run `capsem uninstall`. This deletes every sandbox, setting and stored
+   credential in `~/.capsem`.
+3. Install Capsem again.
+
 ## Check the installation
 
 Open a new terminal and run:

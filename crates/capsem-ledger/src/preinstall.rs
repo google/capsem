@@ -1,5 +1,6 @@
 //! Fresh, private candidate admission; never enters the ordinary ledger worker.
 use std::ffi::OsString;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure, Context, Result};
@@ -16,6 +17,11 @@ struct Args {
     #[arg(long, hide = true)]
     require_current_host: bool,
 }
+
+/// The first line an upgrading user reads when their installed data is refused.
+const EXISTING_DATA_HELP: &str = "Capsem cannot be installed over the data in ~/.capsem. Nothing was changed. \
+     If that data is from a version before 0.8.0, copy out any files you need, \
+     run `capsem uninstall` (it deletes every sandbox and setting), then install again";
 
 pub(super) fn requested() -> bool {
     is_requested(std::env::args_os().skip(1))
@@ -38,10 +44,14 @@ pub(super) fn run() -> Result<()> {
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .context("preinstall admission deadline exceeded")?;
-        let host = admit_preinstall_host_state(&target.home, remaining)?;
-        saved_state::admit(&target.home, host, args.require_current_host, deadline)?;
-        Ok(())
+        admit(&target.home, args.require_current_host, remaining, deadline)
     })
+}
+
+fn admit(home: &Path, require_current_host: bool, remaining: Duration, deadline: Instant) -> Result<()> {
+    admit_preinstall_host_state(home, remaining)
+        .and_then(|host| saved_state::admit(home, host, require_current_host, deadline))
+        .context(EXISTING_DATA_HELP)
 }
 
 fn validate_identity(target: &account::Account, current_uid: u32, effective_uid: u32) -> Result<()> {

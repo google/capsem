@@ -1,32 +1,51 @@
-version: 0.7.2
+version: 0.8.0
 ---
-Capsem 0.7.2 brings the single VM runtime and OCI application model to the
-stable channel, with typed Python, TypeScript, and Rust SDKs, the npm host MCP
-server, and the Inspect AI sandbox adapter.
+Capsem 0.8.0 adds saved environments: one reviewed definition of what a sandbox
+runs and what it may reach. Coding agents can launch sandboxes from them and
+propose changes, and you approve.
 
-### Sessions and applications
+### Before you upgrade
 
-- Run applications from the OCI image catalog on one shared VM runtime.
-- Browse workload Home files through the observed session file tree.
-- Keep terminal sessions separate from graphical and web applications.
-- Improve graphical application viewport sizing and Retina display behavior.
-- Warm pause and checkpoint restore remain disabled while workspace handles
-  cannot survive VM-owner replacement (#378). Persistent stop/start preserves
-  files and restarts programs.
+- **0.8.0 does not install over data from earlier versions.** Copy out the
+  files you need, run `capsem uninstall`, then install 0.8.0. Uninstalling
+  deletes every sandbox, setting and stored credential.
+- The global `capsem mcp` commands, the `/mcp/*` routes and `Hypervisor.mcp` in
+  the SDKs are removed. MCP servers and tool permissions belong to an
+  environment.
+- `[profiles.rules]` in `settings.toml` stops Capsem from loading. Recreate the
+  rules in Settings → Environments.
+- `@capsem/mcp` needs access issued with `capsem access grant`, and most of its
+  tools have new names.
 
-### Model inspection
+### Environments
 
-- Group model reasoning, text, and matched tool results in Stats, with raw
-  payloads available in Details.
-- Preserve wrapped Google request model identity and price reviewed Gemini
-  aliases through canonical rates.
-- Account for Anthropic one-hour cache writes and mark truncated request
-  excerpts accurately.
-- Queue concurrent model and MCP inspection within bounded capacity.
+- Save an image, variables, repositories, skills, MCP servers, plugins,
+  credentials and access rules together, and launch that exact revision.
+- Review every change before it is saved, see what applies live and what waits
+  for a restart, and promote a fork into its parent.
+- Pin an MCP tool to the definition you approved. A changed tool is blocked
+  until you approve it again.
 
-### Release and verification
+### Coding agents
 
-- Publish native binaries and VM runtimes independently, with immutable
-  manifests and exact-package installation checks.
-- Qualify packaged SDKs, the host MCP server, and Inspect against the native
-  service before registry publication.
+- `capsem access grant` gives an agent limited, expiring access. It can launch
+  and manage its own sandboxes and propose changes. Approval stays with you.
+- An agent can ask for a credential and use it without seeing the secret.
+- The Claude Code, Codex and Antigravity CLI images are current and run
+  commands without asking. They can change or delete anything in the shared
+  workspace.
+
+### Reliability and security
+
+- Long model turns no longer fail after 60 seconds.
+- Capsem stops the sandbox that is filling the host disk before the disk is
+  full. A temporary sandbox stopped this way is deleted.
+- Default rules ask before a sandbox reaches an address that is not public.
+- The installer downloads only over HTTPS.
+
+### Known limitations
+
+- Pause is still disabled (#378). Stopping a persistent sandbox keeps its files
+  and ends its programs.
+- The ARM images are built, checked and scanned, but not tested in a VM. This
+  release did not get a full test on Apple silicon; fixes will follow in 0.8.1.

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: Breaking: 0.8.0 does not install over data from earlier versions. The installer changes nothing and says what to do: copy out your files, run `capsem uninstall`, which deletes every sandbox and setting, then install again.
+
 - Changed: The official images carry Claude Code 2.1.352, Codex 0.180.0 and agy 1.6.3. They run commands without asking, from settings you can change, and can change or delete anything in the shared workspace. They no longer update themselves.
 
 - Added: The official images include a C compiler, make, an editor and a UTF-8 locale, and `npm install -g` works without root. Claude Code and agy also get the bundled Capsem skill.
@@ -397,7 +399,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed: MCP aggregator IPC refuses oversized output during bounded encoding, without allocating the complete oversized result first.
 
-- Changed: Host MCP tools return complete structured gateway results without duplicate JSON text mirrors or the 16 KiB mirror threshold.
+- Changed: Host MCP tools return the complete gateway result as structured content and as JSON text, without the 16 KiB limit on the text.
 
 - Fixed: Approved environment commits record their exact request result, and startup repairs interrupted receipts without reapplying configuration.
 
