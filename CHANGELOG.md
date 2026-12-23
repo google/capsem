@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: SDK and agent guides install the matching 0.8.0 packages. They named 0.7.0 packages that do not accept the documented options.
+
+- Changed: The Inspect extension requires the Capsem 0.8.0 Python SDK or newer.
+
+- Fixed: The Python, TypeScript, MCP, Rust and Inspect packages include the license text.
+
 - Fixed: A stable release checks that npm accepts the release workflow before it builds anything. The 0.7.2 npm packages were refused only after the native release was public.
 
 - Security: Updated Vite, Hono, parse5, postcss-selector-parser and LiteLLM to releases that fix their published advisories.
