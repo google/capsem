@@ -141,7 +141,9 @@ The cache uses double-checked locking: read lock for hits, write lock only on mi
 
 ### Why the CA key is public
 
-The MITM proxy CA private key is committed to the repository. This is intentional -- the CA is only trusted inside Capsem's own air-gapped VMs and has zero trust outside them. A public key provides transparency: anyone can verify there is no hidden interception. Per-installation key generation would reduce auditability.
+The MITM proxy CA private key is committed to the repository on purpose. Capsem never intercepts traffic with a secret key: anyone can inspect the CA, the code that uses it, and what the guest trusts.
+
+The key gives no authority outside Capsem. Hosts and browsers do not trust this CA, and you should never install it on a host or in an image used outside Capsem. Inside a guest, it does not authenticate one VM to another: anyone can issue a certificate from it, so services on a private network between VMs need their own trust root.
 
 ## Network Mechanics And Security Rules
 

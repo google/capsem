@@ -26,7 +26,7 @@ Capsem is a security tool whose job is to isolate AI coding agents inside hardwa
 - **Sandbox escape** -- any path for guest code to reach the host beyond the documented interfaces (vsock ports 5000--5005, VirtioFS mount, MITM proxy egress).
 - **MITM proxy bypass** -- guest traffic that reaches the internet without passing through the policy engine.
 - **Host-side privilege escalation** -- any way for a guest or local unprivileged user to elevate privileges on the host via the `capsem` service daemon, gateway, or per-VM process.
-- **Credential / key exposure** -- disclosure of the MITM CA private key, release publication credentials, or user session credentials.
+- **Credential / key exposure** -- disclosure of release publication credentials or user session credentials.
 - **Supply-chain integrity** -- tampering with downloaded VM assets (kernel, rootfs, initrd) undetected by the manifest hash check.
 - **Gateway authentication bypass** -- unauthenticated calls that reach the service daemon via `capsem-gateway`.
 
@@ -46,6 +46,7 @@ configuration and applicable policy govern server launches and tool calls.
 
 ## Out of scope
 
+- The MITM CA private key being public. It is committed on purpose: interception is never done with a secret key, so anyone can inspect exactly what the guest trusts. Only Capsem guests trust this CA. Do not install it on a host or in an image used outside Capsem. See [why the CA key is public](https://docs.capsem.org/architecture/mitm-proxy/#why-the-ca-key-is-public).
 - Anything running inside the guest VM **by design**. The guest is an attacker-controlled environment; arbitrary code execution inside the guest is the whole point of the product.
 - Vulnerabilities in third-party MCP servers configured by the user.
 - Denial-of-service against a single VM (guests are cheap to re-create).
