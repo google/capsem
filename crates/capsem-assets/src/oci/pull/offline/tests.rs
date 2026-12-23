@@ -362,3 +362,53 @@ async fn cached_manifest_corruption_or_missing_bytes_never_fall_back_to_the_regi
     );
     assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
 }
+
+/// Backdate every cached entry past the age limit, as a week of idleness does.
+fn idle(blobs: &Path) {
+    for entry in std::fs::read_dir(blobs).unwrap() {
+        std::fs::File::open(entry.unwrap().path())
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(std::time::SystemTime::UNIX_EPOCH))
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_idle_saved_image_still_starts_offline_after_other_images_are_pruned() {
+    let registry = Registry::start(|_, _| {}).await;
+    let parent = tempfile::tempdir().unwrap();
+    let root = super::super::super::tests::private_dir();
+    let blobs = root.path().join("blobs");
+    let cache = BlobCache::at(root.path()).unwrap();
+    let mut puller = registry.puller();
+    puller.cache = Some(cache.clone());
+    let image = puller.pull(&registry.reference(), parent.path()).await.unwrap();
+    let key = image.cache_identity().key();
+    let subject = ContentDigest::parse(&image.source_digest).unwrap();
+    let filesystem = registry.published_filesystem(&image.source_digest, None);
+    let bound = puller.fetch_rootfs(&filesystem, &subject, parent.path()).await.unwrap();
+    puller.retain_cached_root(&key, &bound).await.unwrap();
+    let reference = registry
+        .reference()
+        .replace(":latest", &format!("@{}", image.image_digest));
+    drop((image, bound));
+
+    // Same repository, no receipt: what a superseded catalog leaves behind.
+    let scoped = cache.for_repository(&image_reference(&reference).unwrap());
+    let orphan = b"superseded catalog";
+    scoped.publish_metadata(&sha256(orphan), orphan).await.unwrap();
+    let orphan = blobs.join(scoped.entry_name(&sha256(orphan)).unwrap());
+    idle(&blobs);
+
+    let fresh = b"another image";
+    scoped.publish_metadata(&sha256(fresh), fresh).await.unwrap();
+    assert!(!orphan.exists(), "an unreferenced blob past its age is reclaimed");
+
+    registry.task.abort();
+    puller.pull_cached(&reference, parent.path()).await.unwrap();
+    puller
+        .fetch_rootfs_cached(&filesystem, &subject, parent.path())
+        .await
+        .unwrap();
+    assert!(puller.cached_receipt(&key).await.unwrap().is_some());
+}

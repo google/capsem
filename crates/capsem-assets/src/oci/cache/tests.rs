@@ -434,3 +434,97 @@ async fn stripe_lease_uses_pull_timeout_while_cache_locks_keep_thirty_seconds() 
 fn integrity(bytes: &[u8]) -> String {
     format!("blake3:{}", capsem_crypto::blake3::hash(bytes).to_hex())
 }
+
+#[tokio::test]
+async fn prune_evicts_repository_namespaced_blobs_and_preserves_unmanaged_files() {
+    let root = super::super::tests::private_dir();
+    let payload = vec![0x5a; 128 * 1024];
+    let digest = identity(&payload);
+    let reference = super::super::image_reference(&format!("localhost/team/app@{digest}")).unwrap();
+    let mut cache = BlobCache::at(root.path()).unwrap().for_repository(&reference);
+    cache.prepare().await.unwrap();
+    let unmanaged = root.path().join("blobs").join("notes.txt");
+    std::fs::write(&unmanaged, b"keep-me").unwrap();
+    let baseline = cache.usage().await.unwrap().allocated_bytes;
+    cache.policy.warm_size_bytes = baseline + 1024;
+    cache.policy.max_size_bytes = baseline + 64 * 1024;
+
+    let entry_name = cache.entry_name(&digest).unwrap();
+    assert_eq!(entry_name.len(), 97);
+    let blob_path = root.path().join("blobs").join(&entry_name);
+    std::fs::write(&blob_path, &payload).unwrap();
+
+    let directory = ContainedDir::open_root(root.path())
+        .unwrap()
+        .walk(&cache.policy.entry_root)
+        .unwrap();
+    cache.prune(&directory).unwrap();
+    assert!(!blob_path.exists(), "namespaced blob {entry_name} must be pruned");
+    assert!(unmanaged.exists(), "unmanaged file must not be removed");
+}
+
+#[tokio::test]
+async fn blobs_named_by_a_superseded_scheme_are_reclaimed_on_sight() {
+    let root = super::super::tests::private_dir();
+    let cache = BlobCache::at(root.path()).unwrap();
+    cache.prepare().await.unwrap();
+    let blobs = root.path().join("blobs");
+    let old = format!("{}-{}", "a".repeat(64), "b".repeat(64));
+    std::fs::write(blobs.join(&old), b"unreachable").unwrap();
+    std::fs::write(blobs.join(format!("immutable-{old}")), b"unreachable root").unwrap();
+    let directory = ContainedDir::open_root(root.path())
+        .unwrap()
+        .walk(&cache.policy.entry_root)
+        .unwrap();
+    cache.prune(&directory).unwrap();
+    assert_eq!(std::fs::read_dir(&blobs).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_receipt_stays_with_its_last_blob_and_goes_with_it() {
+    use super::super::receipts::{BlobKind, BlobRef, CacheReceipt};
+    let root = super::super::tests::private_dir();
+    let (manifest, config) = (b"manifest bytes", b"configuration bytes");
+    let digests = [identity(manifest), identity(config)];
+    let reference = super::super::image_reference(&format!("localhost/team/image@{}", digests[0])).unwrap();
+    let mut cache = BlobCache::at(root.path()).unwrap().for_repository(&reference);
+    cache.prepare().await.unwrap();
+    cache.publish_metadata(&digests[0], manifest).await.unwrap();
+    cache.publish_metadata(&digests[1], config).await.unwrap();
+    let receipt = CacheReceipt::new(
+        super::super::CacheIdentity::new(&reference.to_string(), "amd64", super::super::RUNTIME_CONTRACT).unwrap(),
+        &reference,
+        super::super::Digest::parse(&digests[0]).unwrap(),
+        vec![
+            BlobRef::new(&digests[0], manifest.len() as u64, BlobKind::Metadata).unwrap(),
+            BlobRef::new(&digests[1], config.len() as u64, BlobKind::Private).unwrap(),
+        ],
+    )
+    .unwrap();
+    cache.publish_receipt(receipt.clone()).await.unwrap();
+    let path = |digest: &str| root.path().join("blobs").join(cache.entry_name(digest).unwrap());
+    File::open(path(&digests[0]))
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(SystemTime::UNIX_EPOCH))
+        .unwrap();
+    let blobs = digests.each_ref().map(|digest| path(digest));
+    let directory = ContainedDir::open_root(root.path())
+        .unwrap()
+        .walk(&cache.policy.entry_root)
+        .unwrap();
+
+    // Over capacity by one byte: the least recently used blob is enough.
+    let used = cache.usage().await.unwrap().allocated_bytes;
+    cache.policy.max_size_bytes = used - 1;
+    cache.policy.warm_size_bytes = used - 1;
+    cache.prune(&directory).unwrap();
+    assert!(!blobs[0].exists() && blobs[1].exists());
+    assert!(cache.read_receipt(&receipt.key()).await.unwrap().is_some());
+
+    let used = cache.usage().await.unwrap().allocated_bytes;
+    cache.policy.max_size_bytes = used - 1;
+    cache.policy.warm_size_bytes = used - 1;
+    cache.prune(&directory).unwrap();
+    assert!(!blobs[1].exists());
+    assert!(cache.read_receipt(&receipt.key()).await.unwrap().is_none());
+}
