@@ -544,10 +544,10 @@ json = { count = 39, reason = "benchmark" }
 json = { count = 8, reason = "benchmark" }
 
 [sources."crates/capsem-mock-server/src/google.rs"]
-json = { count = 7, reason = "benchmark" }
+json = { count = 9, reason = "benchmark" }
 
 [sources."crates/capsem-mock-server/src/google_mcp.rs"]
-json = { count = 11, reason = "benchmark" }
+json = { count = 13, reason = "benchmark" }
 
 [sources."crates/capsem-mock-server/src/responses/stream.rs"]
 json = { count = 28, reason = "benchmark" }

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: The official images carry Claude Code 2.1.352, Codex 0.180.0 and agy 1.6.3. They run commands without asking, from settings you can change, and can change or delete anything in the shared workspace. They no longer update themselves.
+
+- Added: The official images include a C compiler, make, an editor and a UTF-8 locale, and `npm install -g` works without root. Claude Code and agy also get the bundled Capsem skill.
+
+- Changed: `codex exec` in the Codex image reads its key from `CODEX_API_KEY`, not `OPENAI_API_KEY`.
+
+- Security: The official images use patched Debian, Node, Ollama, gh and git-lfs. An image build now fails on a critical vulnerability that has a fix.
+
+- Security: The built-in provider detection rules match agent files in the official images. They named `/root`, where agents no longer run.
+
+- Fixed: Codex can run commands in a terminal session.
+
+- Changed: The ARM images are built, checked and scanned, but not tested in a VM. GitHub's ARM machines cannot run one.
+
 - Added: Give a coding agent limited access from the command line: issue, list and revoke it. An agent can launch and manage its own VMs from the environments you allow, propose changes, and read the outcome of its requests. Approval stays with you.
 
 - Changed: Breaking: `@capsem/mcp` needs delegated access and offers only the tools that access can use. Most tools are renamed, such as `capsem_exec` to `capsem_vm_exec`.
