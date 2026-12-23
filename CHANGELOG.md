@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: The installer downloads only over HTTPS, including redirects. Plain HTTP works only from `127.0.0.1`.
+
+- Changed: Containers may use only the route, sock_diag, audit and uevent netlink protocols. Others, such as netfilter, are refused.
+
+- Security: A sandbox desktop can open links on the host only through the Capsem browser helper, which names the VM asking.
+
+- Security: A remote release channel cannot name local files.
+
+- Security: Status checks ignore proxies and redirects, and refuse symlinked gateway credential files.
+
+- Security: Support bundles redact more tokens, secret keys and home paths.
+
+- Security: Asset copies and the VM registry are written through private temporary files, and proxy lease tokens are compared in constant time.
+
+- Fixed: A long reconnect storm no longer pins a guest CPU (#411, #413).
+
+- Fixed: Unused image blobs are evicted from the cache. Saved images stay available offline until the cache needs their space (#422).
+
+- Fixed: The Linux service starts from paths containing `%` or `$` (#424).
+
+- Fixed: A proxy failure can no longer signal an unrelated process, and panic triage reads only the last 1 MiB of a log (#423).
+
 - Fixed: Long model turns no longer fail with HTTP 502 after 60 seconds. A model response fails only after five minutes without data, and slow turns no longer block other model requests (#417, #418).
 
 - Fixed: Audio uploads, generated audio and other binary bodies on model endpoints pass through the proxy unchanged.

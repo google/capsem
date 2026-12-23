@@ -76,17 +76,18 @@ const AF_NETLINK: u64 = 16;
 /// Every netlink protocol a workload may open. Anything absent is refused:
 /// netfilter (nf_tables), xfrm, crypto and generic netlink are kernel attack
 /// surface no catalog image needs.
-const NETLINK_PROTOCOLS: [u64; 4] = [
-    // NETLINK_ROUTE: `ip`, libc's getifaddrs() and getaddrinfo(), Chromium.
-    0, // NETLINK_SOCK_DIAG: `ss`.
-    4,
-    // NETLINK_AUDIT: libaudit, which shadow and PAM link on Debian. Refused
-    // with EPERM, `useradd`, `groupadd`, `chpasswd` and `su` abort, and so do
-    // the package scripts that call them. Sending needs CAP_AUDIT_WRITE,
-    // which a workload does not hold.
-    9, // NETLINK_KOBJECT_UEVENT: libudev device monitors in GUI applications.
-    15,
-];
+const NETLINK_PROTOCOLS: [u64; 4] = [NETLINK_ROUTE, NETLINK_SOCK_DIAG, NETLINK_AUDIT, NETLINK_KOBJECT_UEVENT];
+/// `ip`, libc's getifaddrs() and getaddrinfo(), Chromium.
+const NETLINK_ROUTE: u64 = 0;
+/// `ss`.
+const NETLINK_SOCK_DIAG: u64 = 4;
+/// libaudit, which shadow and PAM link on Debian. Refused with EPERM,
+/// `useradd`, `groupadd`, `chpasswd` and `su` abort, and so do the package
+/// scripts that call them. Sending needs CAP_AUDIT_WRITE, which a workload
+/// does not hold.
+const NETLINK_AUDIT: u64 = 9;
+/// libudev device monitors in GUI applications.
+const NETLINK_KOBJECT_UEVENT: u64 = 15;
 
 /// The resolved filter for `arch` (OCI name: `arm64`, `amd64`) and the
 /// workload's surface.
