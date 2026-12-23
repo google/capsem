@@ -44,7 +44,8 @@ pub enum Surface {
     /// moves each renderer into new user, PID and network namespaces and
     /// chroots it, so exactly those are allowed. Mount, IPC, UTS and cgroup
     /// namespaces stay denied, and the socket rules still refuse netfilter
-    /// netlink inside the new network namespace.
+    /// netlink inside the new network namespace, where the workload holds
+    /// CAP_NET_ADMIN.
     Xpra,
 }
 
@@ -72,7 +73,20 @@ const AF_UNIX: u64 = 1;
 const AF_INET: u64 = 2;
 const AF_INET6: u64 = 10;
 const AF_NETLINK: u64 = 16;
-const NETLINK_NETFILTER: u64 = 12;
+/// Every netlink protocol a workload may open. Anything absent is refused:
+/// netfilter (nf_tables), xfrm, crypto and generic netlink are kernel attack
+/// surface no catalog image needs.
+const NETLINK_PROTOCOLS: [u64; 4] = [
+    // NETLINK_ROUTE: `ip`, libc's getifaddrs() and getaddrinfo(), Chromium.
+    0, // NETLINK_SOCK_DIAG: `ss`.
+    4,
+    // NETLINK_AUDIT: libaudit, which shadow and PAM link on Debian. Refused
+    // with EPERM, `useradd`, `groupadd`, `chpasswd` and `su` abort, and so do
+    // the package scripts that call them. Sending needs CAP_AUDIT_WRITE,
+    // which a workload does not hold.
+    9, // NETLINK_KOBJECT_UEVENT: libudev device monitors in GUI applications.
+    15,
+];
 
 /// The resolved filter for `arch` (OCI name: `arm64`, `amd64`) and the
 /// workload's surface.
@@ -189,31 +203,23 @@ fn chromium_sandbox_rules() -> Vec<Value> {
     ]
 }
 
-/// One rule per family, never one rule with several conditions on the same
-/// argument: runc turns those into an OR, and "not vsock and not netlink"
-/// would allow everything. vsock is absent, so it is denied; netlink is
-/// allowed except the netfilter protocol, which reaches nf_tables.
+/// One rule per family and per netlink protocol, never one rule with several
+/// conditions on the same argument: runc turns those into an OR, and "not
+/// vsock and not netlink" would allow everything. vsock is absent, so it is
+/// denied. Every condition is an equality: libseccomp compares the whole
+/// 64-bit register while the kernel reads a 32-bit int, so an exclusion such
+/// as "not netfilter" would hold for that same protocol with a high bit set.
 fn socket_rules() -> Vec<Value> {
-    let family = |family: u64| {
-        json!({
-            "names": ["socket"],
-            "action": "SCMP_ACT_ALLOW",
-            "args": [{"index": 0, "value": family, "op": "SCMP_CMP_EQ"}],
-        })
+    let allow = |conditions: &[(u64, u64)]| {
+        let args: Vec<Value> = conditions
+            .iter()
+            .map(|(index, value)| json!({"index": index, "value": value, "op": "SCMP_CMP_EQ"}))
+            .collect();
+        json!({ "names": ["socket"], "action": "SCMP_ACT_ALLOW", "args": args })
     };
-    vec![
-        family(AF_UNIX),
-        family(AF_INET),
-        family(AF_INET6),
-        json!({
-            "names": ["socket"],
-            "action": "SCMP_ACT_ALLOW",
-            "args": [
-                {"index": 0, "value": AF_NETLINK, "op": "SCMP_CMP_EQ"},
-                {"index": 2, "value": NETLINK_NETFILTER, "op": "SCMP_CMP_NE"},
-            ],
-        }),
-    ]
+    let families = [AF_UNIX, AF_INET, AF_INET6].map(|family| allow(&[(0, family)]));
+    let netlink = NETLINK_PROTOCOLS.map(|protocol| allow(&[(0, AF_NETLINK), (2, protocol)]));
+    families.into_iter().chain(netlink).collect()
 }
 
 #[cfg(test)]

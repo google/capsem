@@ -131,14 +131,54 @@ fn sockets_open_only_the_allowed_families() {
             "two conditions on one argument become an OR in runc: {rule}"
         );
     }
-    let netlink = rules
-        .iter()
-        .find(|rule| rule["args"][0]["value"] == AF_NETLINK)
-        .unwrap();
-    assert_eq!(
-        netlink["args"][1],
-        json!({"index": 2, "value": NETLINK_NETFILTER, "op": "SCMP_CMP_NE"})
-    );
+}
+
+/// What libseccomp decides for `socket(family, _, protocol)`: any rule whose
+/// conditions all hold, each compared over the full 64-bit register.
+fn socket_allowed(filter: &Value, family: u64, protocol: u64) -> bool {
+    allowing(filter, "socket").iter().any(|rule| {
+        rule["args"].as_array().unwrap().iter().all(|condition| {
+            let register = match condition["index"].as_u64().unwrap() {
+                0 => family,
+                2 => protocol,
+                other => panic!("unexpected socket argument {other}: {rule}"),
+            };
+            let value = condition["value"].as_u64().unwrap();
+            match condition["op"].as_str().unwrap() {
+                "SCMP_CMP_EQ" => register == value,
+                "SCMP_CMP_NE" => register != value,
+                other => panic!("unexpected comparison {other}: {rule}"),
+            }
+        })
+    })
+}
+
+#[test]
+fn netlink_opens_only_the_protocols_workloads_use() {
+    for surface in [Surface::Terminal, Surface::Xpra] {
+        let filter = workload_seccomp("amd64", surface).unwrap();
+        let open: Vec<u64> = (0..64)
+            .filter(|protocol| socket_allowed(&filter, AF_NETLINK, *protocol))
+            .collect();
+        // route, sock_diag, audit, kobject_uevent.
+        assert_eq!(open, [0, 4, 9, 15], "{surface:?}");
+    }
+}
+
+/// The kernel reads the protocol as a 32-bit int while the filter compares
+/// the whole register, so bits above the int must never change the answer
+/// from refused to allowed.
+#[test]
+fn bits_above_the_protocol_int_never_open_a_refused_netlink_socket() {
+    let filter = filter();
+    for protocol in 0..64u64 {
+        for high in [1u64 << 32, 1 << 63, 0xFFFF_FFFF_0000_0000] {
+            assert!(
+                !socket_allowed(&filter, AF_NETLINK, high | protocol),
+                "netlink protocol {protocol} opened with high bits {high:#x}"
+            );
+        }
+    }
 }
 
 #[test]
