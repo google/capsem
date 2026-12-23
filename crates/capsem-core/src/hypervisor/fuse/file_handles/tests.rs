@@ -41,9 +41,15 @@ fn alloc_respects_limit() {
     let metadata = std::fs::metadata(&dir).unwrap();
     use std::os::unix::fs::MetadataExt;
     let mut fht = FileHandleTable::with_limit(2);
-    assert!(fht.alloc_dir(1, metadata.dev(), metadata.ino(), vec![]).is_some());
-    assert!(fht.alloc_dir(1, metadata.dev(), metadata.ino(), vec![]).is_some());
-    assert!(fht.alloc_dir(1, metadata.dev(), metadata.ino(), vec![]).is_none());
+    assert!(fht
+        .alloc_dir(1, metadata.dev(), metadata.ino(), DirListing::default())
+        .is_some());
+    assert!(fht
+        .alloc_dir(1, metadata.dev(), metadata.ino(), DirListing::default())
+        .is_some());
+    assert!(fht
+        .alloc_dir(1, metadata.dev(), metadata.ino(), DirListing::default())
+        .is_none());
 }
 
 #[test]
@@ -52,7 +58,25 @@ fn alloc_after_remove_under_limit() {
     let metadata = std::fs::metadata(&dir).unwrap();
     use std::os::unix::fs::MetadataExt;
     let mut fht = FileHandleTable::with_limit(1);
-    let fh = fht.alloc_dir(1, metadata.dev(), metadata.ino(), vec![]).unwrap();
+    let fh = fht
+        .alloc_dir(1, metadata.dev(), metadata.ino(), DirListing::default())
+        .unwrap();
     fht.remove(fh);
-    assert!(fht.alloc_dir(1, metadata.dev(), metadata.ino(), vec![]).is_some());
+    assert!(fht
+        .alloc_dir(1, metadata.dev(), metadata.ino(), DirListing::default())
+        .is_some());
+}
+
+#[test]
+fn directory_budget_is_shared_and_returned_on_remove() {
+    let mut fht = FileHandleTable::new();
+    fht.set_dir_budget(100);
+    let mut listing = DirListing::default();
+    listing.push(b"name", 7, 8, fht.dir_budget_remaining()).unwrap();
+    let charged = listing.charged_bytes();
+    let fh = fht.alloc_dir(1, 0, 0, listing).unwrap();
+    assert_eq!(fht.dir_budget_remaining(), 100 - charged);
+    fht.remove(fh);
+    fht.remove(fh);
+    assert_eq!(fht.dir_budget_remaining(), 100);
 }

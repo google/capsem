@@ -1,20 +1,20 @@
 //! Bounded, versioned serialization for process-local VirtioFS state.
 
 use std::io::{Cursor, Read};
+use std::sync::Arc;
 
 use anyhow::{bail, ensure, Context, Result};
 
 use super::TAG_LEN;
 use crate::hypervisor::fuse::file_handles::{FileHandleKindSnapshot, FileHandleSnapshot, FileHandleTableSnapshot};
 use crate::hypervisor::fuse::inode_table::{InodeSnapshot, InodeTableSnapshot};
-use crate::hypervisor::fuse::DirEntryData;
+use crate::hypervisor::fuse::DirListing;
 
 const STATE_MAGIC: &[u8; 8] = b"CPSVFS\0\0";
 const STATE_VERSION: u32 = 1;
 const MAX_STATE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_INODES: usize = 1_048_576;
 const MAX_HANDLES: usize = 4096;
-const MAX_DIR_ENTRIES: usize = 1_048_576;
 const MAX_PATH_BYTES: usize = 4096;
 const MAX_NAME_BYTES: usize = 255;
 
@@ -81,19 +81,18 @@ impl VirtioFsBackendSnapshot {
                     host_inode,
                     entries,
                 } => {
-                    ensure!(entries.len() <= MAX_DIR_ENTRIES, "too many VirtioFS directory entries");
                     out.push(2);
                     push_u64(&mut out, *device);
                     push_u64(&mut out, *host_inode);
                     push_u32(&mut out, entries.len() as u32);
-                    for entry in entries {
+                    for entry in entries.iter_from(0) {
                         ensure!(
                             entry.name.len() <= MAX_NAME_BYTES,
                             "VirtioFS directory entry name exceeds limit"
                         );
                         push_u64(&mut out, entry.ino);
                         push_u32(&mut out, entry.type_);
-                        push_bytes(&mut out, &entry.name);
+                        push_bytes(&mut out, entry.name);
                     }
                 }
             }
@@ -156,19 +155,24 @@ impl VirtioFsBackendSnapshot {
                 2 => {
                     let device = read_u64(&mut reader)?;
                     let host_inode = read_u64(&mut reader)?;
-                    let count = read_bounded_count(&mut reader, MAX_DIR_ENTRIES, "directory entry")?;
-                    let mut entries = Vec::with_capacity(count);
+                    let count = read_u32(&mut reader)?;
+                    let mut entries = DirListing::default();
                     for _ in 0..count {
-                        entries.push(DirEntryData {
-                            ino: read_u64(&mut reader)?,
-                            type_: read_u32(&mut reader)?,
-                            name: read_bounded_bytes(&mut reader, MAX_NAME_BYTES, "directory entry name")?,
-                        });
+                        let ino = read_u64(&mut reader)?;
+                        let type_ = read_u32(&mut reader)?;
+                        let name = read_bounded_bytes(&mut reader, MAX_NAME_BYTES, "directory entry name")?;
+                        // The encoding is no smaller than the listing, so the
+                        // state size limit above already bounds the total.
+                        ensure!(
+                            entries.push(&name, ino, type_, MAX_STATE_BYTES).is_ok(),
+                            "VirtioFS checkpoint directory listing exceeds limit"
+                        );
                     }
+                    entries.shrink();
                     FileHandleKindSnapshot::Dir {
                         device,
                         host_inode,
-                        entries,
+                        entries: Arc::new(entries),
                     }
                 }
                 kind => bail!("invalid VirtioFS checkpoint handle kind: {kind}"),

@@ -725,6 +725,9 @@ impl VirtioDevice for VirtioFsDevice {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[path = "tests/budgets.rs"]
+mod budget_tests;
+#[cfg(test)]
 #[path = "tests/containment.rs"]
 mod containment_tests;
 #[cfg(test)]

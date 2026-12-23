@@ -12,6 +12,7 @@ use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{bail, ensure, Context, Result};
 
@@ -19,13 +20,31 @@ const MAX_CHECKPOINT_INODES: usize = 1_048_576;
 const MAX_CHECKPOINT_PATH_BYTES: usize = 4096;
 const HOST_FILE_TYPE_MASK: u32 = libc::S_IFMT as _;
 
+/// Host memory one share's table may use, as charged by `entry_bytes`.
+///
+/// The guest kernel holds an inode and a dentry, about 1.1 KiB, for every
+/// entry it keeps here, and drops them with FORGET under memory pressure. This
+/// budget is about 7 million entries with 100-byte paths, which would take a
+/// guest about 8 GiB of its own RAM, so a workspace with millions of files
+/// fits. A guest that never forgets stops here instead of growing the host
+/// process.
+const MAX_TABLE_BYTES: usize = 2 * 1024 * 1024 * 1024;
+
+/// Both map slots at their lowest load factor, plus the shared path's header.
+const ENTRY_OVERHEAD_BYTES: usize = 192;
+
 pub struct InodeEntry {
-    pub host_path: PathBuf,
+    pub host_path: Arc<Path>,
     pub refcount: u64,
 }
 
 pub struct InodeTable {
     entries: HashMap<u64, InodeEntry>,
+    /// The inode at each path. LOOKUP runs for every name the guest touches,
+    /// so it must not scan the table.
+    by_path: HashMap<Arc<Path>, u64>,
+    charged_bytes: usize,
+    max_bytes: usize,
     next_ino: u64,
     root_canonical: PathBuf,
 }
@@ -51,6 +70,9 @@ impl InodeTable {
     pub fn empty() -> Self {
         Self {
             entries: HashMap::new(),
+            by_path: HashMap::new(),
+            charged_bytes: 0,
+            max_bytes: MAX_TABLE_BYTES,
             next_ino: 2,
             root_canonical: PathBuf::new(),
         }
@@ -60,22 +82,47 @@ impl InodeTable {
         let root_canonical = root_path
             .canonicalize()
             .with_context(|| format!("canonicalize VirtioFS root: {}", root_path.display()))?;
-        let mut entries = HashMap::new();
-        entries.insert(
-            1,
-            InodeEntry {
-                host_path: root_canonical.clone(),
-                refcount: u64::MAX / 2,
-            },
-        );
-        Ok(Self {
-            entries,
-            next_ino: 2,
-            root_canonical,
-        })
+        let mut table = Self {
+            root_canonical: root_canonical.clone(),
+            ..Self::empty()
+        };
+        table.insert(1, root_canonical.into(), u64::MAX / 2);
+        Ok(table)
     }
 
-    pub fn get(&self, ino: u64) -> Option<&PathBuf> {
+    #[cfg(test)]
+    pub(crate) fn set_max_bytes(&mut self, max_bytes: usize) {
+        self.max_bytes = max_bytes;
+    }
+
+    fn insert(&mut self, ino: u64, host_path: Arc<Path>, refcount: u64) {
+        self.charged_bytes += entry_bytes(&host_path);
+        self.by_path.insert(Arc::clone(&host_path), ino);
+        self.entries.insert(ino, InodeEntry { host_path, refcount });
+    }
+
+    fn remove(&mut self, ino: u64) {
+        if let Some(entry) = self.entries.remove(&ino) {
+            self.charged_bytes -= entry_bytes(&entry.host_path);
+            self.by_path.remove(&entry.host_path);
+        }
+    }
+
+    /// Whether a new entry of any path length still fits. Operations that
+    /// create a host file check this first, so a refused lookup cannot leave
+    /// behind a file the guest was told does not exist.
+    pub(crate) fn ensure_room(&self) -> Result<(), i32> {
+        self.ensure_room_for(ENTRY_OVERHEAD_BYTES + MAX_CHECKPOINT_PATH_BYTES)
+    }
+
+    fn ensure_room_for(&self, bytes: usize) -> Result<(), i32> {
+        if self.charged_bytes.saturating_add(bytes) > self.max_bytes {
+            return Err(libc::ENOMEM);
+        }
+        Ok(())
+    }
+
+    pub fn get(&self, ino: u64) -> Option<&Arc<Path>> {
         self.entries.get(&ino).map(|e| &e.host_path)
     }
 
@@ -121,7 +168,7 @@ impl InodeTable {
         std::fs::symlink_metadata(path)
             .ok()
             .filter(std::fs::Metadata::is_dir)
-            .map(|_| path.clone())
+            .map(|_| path.to_path_buf())
     }
 
     /// `path` is inside the share and no component of it is a symlink.
@@ -154,40 +201,32 @@ impl InodeTable {
         canonical.starts_with(&self.root_canonical).then_some(canonical)
     }
 
-    /// Resolve a child name under a parent inode. Returns inode number.
+    /// Resolve a child name under a parent inode. Returns the inode number, or
+    /// the errno: `ENOENT` for a name that is missing or not allowed, `ENOMEM`
+    /// when the table is full.
     /// Validates path traversal security: the resolved path must be under root.
-    pub fn lookup(&mut self, parent_ino: u64, name: &[u8]) -> Option<u64> {
-        let child_path = self.child_path(parent_ino, name)?;
-        let meta = std::fs::symlink_metadata(&child_path).ok()?;
-        let entry_path = if meta.file_type().is_symlink() {
-            child_path
-        } else {
-            let canonical = child_path.canonicalize().ok()?;
-            if !canonical.starts_with(&self.root_canonical) {
-                return None;
+    pub fn lookup(&mut self, parent_ino: u64, name: &[u8]) -> Result<u64, i32> {
+        let entry_path = self.resolve_child(parent_ino, name).ok_or(libc::ENOENT)?;
+        if let Some(&ino) = self.by_path.get(entry_path.as_path()) {
+            if let Some(entry) = self.entries.get_mut(&ino) {
+                entry.refcount = entry.refcount.saturating_add(1);
             }
-            canonical
-        };
-
-        for (&ino, entry) in &self.entries {
-            if entry.host_path == entry_path {
-                if let Some(e) = self.entries.get_mut(&ino) {
-                    e.refcount = e.refcount.saturating_add(1);
-                }
-                return Some(ino);
-            }
+            return Ok(ino);
         }
-
+        self.ensure_room_for(entry_bytes(&entry_path))?;
         let ino = self.next_ino;
         self.next_ino += 1;
-        self.entries.insert(
-            ino,
-            InodeEntry {
-                host_path: entry_path,
-                refcount: 1,
-            },
-        );
-        Some(ino)
+        self.insert(ino, entry_path.into(), 1);
+        Ok(ino)
+    }
+
+    fn resolve_child(&self, parent_ino: u64, name: &[u8]) -> Option<PathBuf> {
+        let child_path = self.child_path(parent_ino, name)?;
+        let meta = std::fs::symlink_metadata(&child_path).ok()?;
+        if meta.file_type().is_symlink() {
+            return Some(child_path);
+        }
+        self.contained_target(&child_path)
     }
 
     pub fn forget(&mut self, ino: u64, nlookup: u64) {
@@ -201,38 +240,61 @@ impl InodeTable {
             false
         };
         if remove {
-            self.entries.remove(&ino);
+            self.remove(ino);
         }
     }
 
-    /// Drop names removed from the share, even if the guest has not sent
+    /// Drop a removed non-directory name, even if the guest has not sent
     /// FORGET. A later file at the same path must get a fresh FUSE nodeid.
-    pub(crate) fn invalidate_path(&mut self, path: &Path) {
-        self.entries
-            .retain(|ino, entry| *ino == 1 || !same_or_descendant(&entry.host_path, path));
+    pub(crate) fn invalidate_file(&mut self, path: &Path) {
+        if let Some(&ino) = self.by_path.get(path).filter(|&&ino| ino != 1) {
+            self.remove(ino);
+        }
     }
 
-    pub fn rename_path(&mut self, old_path: &Path, new_path: &Path) {
-        let moved: Vec<u64> = self
-            .entries
-            .iter()
-            .filter_map(|(&ino, entry)| same_or_descendant(&entry.host_path, old_path).then_some(ino))
-            .collect();
-
-        self.entries
-            .retain(|ino, entry| moved.contains(ino) || !same_or_descendant(&entry.host_path, new_path));
-
-        for ino in moved {
-            if let Some(entry) = self.entries.get_mut(&ino) {
-                if let Ok(suffix) = entry.host_path.strip_prefix(old_path) {
-                    entry.host_path = if suffix.as_os_str().is_empty() {
-                        new_path.to_path_buf()
-                    } else {
-                        new_path.join(suffix)
-                    };
-                }
-            }
+    /// `invalidate_file` for a directory: its descendants go too.
+    pub(crate) fn invalidate_tree(&mut self, path: &Path) {
+        for ino in self.tree_inodes(path) {
+            self.remove(ino);
         }
+    }
+
+    /// Follow a completed host rename. Only a directory has descendants to
+    /// move, so renaming a file never scans the table.
+    pub fn rename_path(&mut self, old_path: &Path, new_path: &Path) {
+        if old_path == new_path {
+            return;
+        }
+        let is_file = std::fs::symlink_metadata(new_path).is_ok_and(|meta| !meta.is_dir());
+        let moved = if is_file {
+            self.invalidate_file(new_path);
+            self.by_path.get(old_path).copied().into_iter().collect()
+        } else {
+            let moved = self.tree_inodes(old_path);
+            self.invalidate_tree(new_path);
+            moved
+        };
+        for ino in moved {
+            let Some(entry) = self.entries.get(&ino) else { continue };
+            let Ok(suffix) = entry.host_path.strip_prefix(old_path) else {
+                continue;
+            };
+            let host_path = if suffix.as_os_str().is_empty() {
+                new_path.to_path_buf()
+            } else {
+                new_path.join(suffix)
+            };
+            let refcount = entry.refcount;
+            self.remove(ino);
+            self.insert(ino, host_path.into(), refcount);
+        }
+    }
+
+    fn tree_inodes(&self, path: &Path) -> Vec<u64> {
+        self.entries
+            .iter()
+            .filter_map(|(&ino, entry)| (ino != 1 && entry.host_path.starts_with(path)).then_some(ino))
+            .collect()
     }
 
     pub(crate) fn checkpoint(&self, handle_inodes: &HashSet<u64>) -> Result<InodeTableSnapshot> {
@@ -296,8 +358,10 @@ impl InodeTable {
         let root_canonical = root_path
             .canonicalize()
             .with_context(|| format!("canonicalize VirtioFS root: {}", root_path.display()))?;
-        let mut entries = HashMap::with_capacity(snapshot.entries.len());
-        let mut paths = HashSet::with_capacity(snapshot.entries.len());
+        let mut table = Self {
+            root_canonical: root_canonical.clone(),
+            ..Self::empty()
+        };
         let mut max_ino = 0u64;
         for entry in &snapshot.entries {
             ensure!(entry.ino != 0, "VirtioFS inode checkpoint contains inode zero");
@@ -319,29 +383,22 @@ impl InodeTable {
                 entry.ino
             );
             ensure!(
-                paths.insert(host_path.clone()),
+                !table.by_path.contains_key(host_path.as_path()),
                 "VirtioFS inode checkpoint contains duplicate path: {}",
                 host_path.display()
             );
-            if entries
-                .insert(
-                    entry.ino,
-                    InodeEntry {
-                        host_path,
-                        refcount: entry.refcount,
-                    },
-                )
-                .is_some()
-            {
+            if table.entries.contains_key(&entry.ino) {
                 bail!("VirtioFS inode checkpoint contains duplicate inode {}", entry.ino);
             }
+            table.insert(entry.ino, host_path.into(), entry.refcount);
             max_ino = max_ino.max(entry.ino);
         }
-        let root = entries
+        let root = table
+            .entries
             .get(&1)
             .context("VirtioFS inode checkpoint is missing root inode")?;
         ensure!(
-            root.host_path == root_canonical,
+            *root.host_path == *root_canonical,
             "VirtioFS root inode path does not identify the share root"
         );
         ensure!(
@@ -349,11 +406,8 @@ impl InodeTable {
             "invalid VirtioFS next inode id: {}",
             snapshot.next_ino
         );
-        Ok(Self {
-            entries,
-            next_ino: snapshot.next_ino,
-            root_canonical,
-        })
+        table.next_ino = snapshot.next_ino;
+        Ok(table)
     }
 }
 
@@ -415,8 +469,8 @@ fn valid_child_name(name: &[u8]) -> Option<&str> {
     Some(name_str)
 }
 
-fn same_or_descendant(path: &Path, prefix: &Path) -> bool {
-    path == prefix || path.strip_prefix(prefix).is_ok()
+fn entry_bytes(host_path: &Path) -> usize {
+    ENTRY_OVERHEAD_BYTES + host_path.as_os_str().len()
 }
 
 #[cfg(test)]

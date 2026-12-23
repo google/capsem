@@ -3,17 +3,12 @@
 use std::collections::HashMap;
 use std::io::{Seek, SeekFrom};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::sync::Arc;
 
 use anyhow::{bail, ensure, Context, Result};
 
+use super::dir_listing::{DirListing, MAX_DIR_LISTING_BYTES};
 use super::inode_table::InodeTable;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DirEntryData {
-    pub name: Vec<u8>,
-    pub ino: u64,
-    pub type_: u32,
-}
 
 pub struct OpenFileHandle {
     file: std::fs::File,
@@ -27,7 +22,7 @@ pub struct OpenDirHandle {
     inode: u64,
     device: u64,
     host_inode: u64,
-    entries: Vec<DirEntryData>,
+    entries: Arc<DirListing>,
 }
 
 pub enum OpenHandle {
@@ -38,7 +33,6 @@ pub enum OpenHandle {
 const DEFAULT_MAX_HANDLES: usize = 4096;
 const HOST_FILE_TYPE_MASK: u32 = libc::S_IFMT as _;
 const HOST_REGULAR_FILE_TYPE: u32 = libc::S_IFREG as _;
-const MAX_CHECKPOINT_DIR_ENTRIES: usize = 1_048_576;
 const MAX_CHECKPOINT_NAME_BYTES: usize = 255;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +62,7 @@ pub(crate) enum FileHandleKindSnapshot {
     Dir {
         device: u64,
         host_inode: u64,
-        entries: Vec<DirEntryData>,
+        entries: Arc<DirListing>,
     },
 }
 
@@ -76,6 +70,9 @@ pub struct FileHandleTable {
     handles: HashMap<u64, OpenHandle>,
     next_fh: u64,
     max_handles: usize,
+    /// Bytes held by every open directory's listing, never above `dir_budget`.
+    dir_bytes: usize,
+    dir_budget: usize,
 }
 
 impl FileHandleTable {
@@ -88,12 +85,28 @@ impl FileHandleTable {
             handles: HashMap::new(),
             next_fh: 1,
             max_handles,
+            dir_bytes: 0,
+            dir_budget: MAX_DIR_LISTING_BYTES,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_dir_budget(&mut self, dir_budget: usize) {
+        self.dir_budget = dir_budget;
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.handles.len() >= self.max_handles
+    }
+
+    /// What a new directory listing may still use of the share's budget.
+    pub fn dir_budget_remaining(&self) -> usize {
+        self.dir_budget.saturating_sub(self.dir_bytes)
     }
 
     /// Allocate a new handle. Returns `None` (EMFILE) if at capacity.
     fn alloc(&mut self, handle: OpenHandle) -> Option<u64> {
-        if self.handles.len() >= self.max_handles {
+        if self.is_full() {
             return None;
         }
         let fh = self.next_fh;
@@ -119,13 +132,17 @@ impl FileHandleTable {
         }))
     }
 
-    pub fn alloc_dir(&mut self, inode: u64, device: u64, host_inode: u64, entries: Vec<DirEntryData>) -> Option<u64> {
-        self.alloc(OpenHandle::Dir(OpenDirHandle {
+    /// Keep a listing built within `dir_budget_remaining`.
+    pub fn alloc_dir(&mut self, inode: u64, device: u64, host_inode: u64, entries: DirListing) -> Option<u64> {
+        let charged = entries.charged_bytes();
+        let fh = self.alloc(OpenHandle::Dir(OpenDirHandle {
             inode,
             device,
             host_inode,
-            entries,
-        }))
+            entries: Arc::new(entries),
+        }))?;
+        self.dir_bytes += charged;
+        Some(fh)
     }
 
     pub fn get_file(&mut self, fh: u64) -> Option<&mut std::fs::File> {
@@ -135,7 +152,7 @@ impl FileHandleTable {
         }
     }
 
-    pub fn get_dir(&self, fh: u64) -> Option<&Vec<DirEntryData>> {
+    pub fn get_dir(&self, fh: u64) -> Option<&DirListing> {
         match self.handles.get(&fh)? {
             OpenHandle::Dir(handle) => Some(&handle.entries),
             _ => None,
@@ -143,7 +160,9 @@ impl FileHandleTable {
     }
 
     pub fn remove(&mut self, fh: u64) {
-        self.handles.remove(&fh);
+        if let Some(OpenHandle::Dir(handle)) = self.handles.remove(&fh) {
+            self.dir_bytes -= handle.entries.charged_bytes();
+        }
     }
 
     pub(crate) fn checkpoint(&mut self, inodes: &InodeTable) -> Result<FileHandleTableSnapshot> {
@@ -206,7 +225,7 @@ impl FileHandleTable {
                         FileHandleKindSnapshot::Dir {
                             device: handle.device,
                             host_inode: handle.host_inode,
-                            entries: handle.entries.clone(),
+                            entries: Arc::clone(&handle.entries),
                         },
                     )
                 }
@@ -227,6 +246,7 @@ impl FileHandleTable {
         );
         let mut handles = HashMap::with_capacity(snapshot.handles.len());
         let mut max_fh = 0u64;
+        let mut dir_bytes = 0usize;
         for snapshot_handle in &snapshot.handles {
             let fh = snapshot_handle.fh;
             ensure!(fh != 0, "VirtioFS checkpoint contains file handle zero");
@@ -289,11 +309,16 @@ impl FileHandleTable {
                         "VirtioFS directory handle {fh} identity changed"
                     );
                     validate_dir_entries(fh, entries)?;
+                    dir_bytes += entries.charged_bytes();
+                    ensure!(
+                        dir_bytes <= MAX_DIR_LISTING_BYTES,
+                        "VirtioFS checkpoint directory listings exceed limit"
+                    );
                     OpenHandle::Dir(OpenDirHandle {
                         inode: snapshot_handle.inode,
                         device: *device,
                         host_inode: *host_inode,
-                        entries: entries.clone(),
+                        entries: Arc::clone(entries),
                     })
                 }
             };
@@ -311,16 +336,14 @@ impl FileHandleTable {
             handles,
             next_fh: snapshot.next_fh,
             max_handles: DEFAULT_MAX_HANDLES,
+            dir_bytes,
+            dir_budget: MAX_DIR_LISTING_BYTES,
         })
     }
 }
 
-fn validate_dir_entries(fh: u64, entries: &[DirEntryData]) -> Result<()> {
-    ensure!(
-        entries.len() <= MAX_CHECKPOINT_DIR_ENTRIES,
-        "VirtioFS directory handle {fh} entry count exceeds limit"
-    );
-    for entry in entries {
+fn validate_dir_entries(fh: u64, entries: &DirListing) -> Result<()> {
+    for entry in entries.iter_from(0) {
         ensure!(
             !entry.name.is_empty()
                 && entry.name.len() <= MAX_CHECKPOINT_NAME_BYTES

@@ -618,7 +618,7 @@ fn checkpoint_roundtrip_preserves_inode_and_open_handle_state() {
     let mut restored = FuseProcessor::restore_checkpoint(&dir, false, &encoded).unwrap();
     assert_eq!(
         restored.file_handles.get_dir(dir_fh).unwrap(),
-        &expected_dir_entries,
+        &*expected_dir_entries,
         "directory entry snapshot order must be preserved verbatim"
     );
     let seek = FuseLseekIn {

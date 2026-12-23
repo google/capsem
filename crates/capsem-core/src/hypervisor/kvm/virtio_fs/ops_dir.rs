@@ -5,7 +5,7 @@ use capsem_foundation::unix::contained::ContainedDir;
 use std::ffi::OsStr;
 use std::os::unix::{
     ffi::OsStrExt,
-    fs::{DirBuilderExt as _, MetadataExt},
+    fs::{DirBuilderExt as _, DirEntryExt as _, MetadataExt},
 };
 
 use super::FuseProcessor;
@@ -15,6 +15,9 @@ impl FuseProcessor {
     pub(super) fn do_opendir(&mut self, header: &FuseInHeader) -> Vec<u8> {
         if self.inodes.get(header.nodeid).is_none() {
             return fuse::error_response(header.unique, -libc::ENOENT);
+        }
+        if self.file_handles.is_full() {
+            return fuse::error_response(header.unique, -libc::EMFILE);
         }
         // A symlink inode (or a directory since replaced by a link) is never
         // listed through: that would enumerate whatever it points at.
@@ -31,25 +34,23 @@ impl FuseProcessor {
             Err(e) => return fuse::error_response(header.unique, -fuse::io_error_to_errno(&e)),
         };
 
-        let mut entries = vec![
-            DirEntryData {
-                name: b".".to_vec(),
-                ino: header.nodeid,
-                type_: DT_DIR,
-            },
-            DirEntryData {
-                name: b"..".to_vec(),
-                ino: header.nodeid,
-                type_: DT_DIR,
-            },
-        ];
-        for entry in read_dir.flatten() {
-            let name = entry.file_name().into_encoded_bytes().to_vec();
-            let meta = entry.metadata().ok();
-            let ino = meta.as_ref().map_or(0, |m| m.ino());
-            let type_ = meta.as_ref().map_or(DT_UNKNOWN, |m| fuse::mode_to_dtype(m.mode()));
-            entries.push(DirEntryData { name, ino, type_ });
+        // The whole listing stays in memory until RELEASEDIR, so it is charged
+        // to the share's budget while it is read, not once it is complete.
+        let budget = self.file_handles.dir_budget_remaining();
+        let mut entries = DirListing::default();
+        let listed = entries
+            .push(b".", header.nodeid, DT_DIR, budget)
+            .and_then(|()| entries.push(b"..", header.nodeid, DT_DIR, budget))
+            .and_then(|()| {
+                read_dir.flatten().try_for_each(|entry| {
+                    let type_ = entry.file_type().map_or(DT_UNKNOWN, fuse::file_type_to_dtype);
+                    entries.push(entry.file_name().as_bytes(), entry.ino(), type_, budget)
+                })
+            });
+        if listed.is_err() {
+            return fuse::error_response(header.unique, -libc::ENOMEM);
         }
+        entries.shrink();
 
         let fh = match self
             .file_handles
@@ -78,15 +79,12 @@ impl FuseProcessor {
             None => return fuse::error_response(header.unique, -libc::EBADF),
         };
 
-        let max_size = read_in.size as usize;
+        let max_size = read_in.size.min(super::MAX_READ_SIZE) as usize;
         let start = read_in.offset as usize;
         let dirent_hdr = std::mem::size_of::<FuseDirent>();
         let mut buf = Vec::new();
 
-        for (i, entry) in entries.iter().enumerate() {
-            if i < start {
-                continue;
-            }
+        for (i, entry) in (start..).zip(entries.iter_from(start)) {
             let entry_size = fuse::dirent_align(dirent_hdr + entry.name.len());
             if buf.len() + entry_size > max_size {
                 break;
@@ -99,7 +97,7 @@ impl FuseProcessor {
                 type_: entry.type_,
             };
             buf.extend_from_slice(fuse::as_bytes(&dirent));
-            buf.extend_from_slice(&entry.name);
+            buf.extend_from_slice(entry.name);
             buf.extend(std::iter::repeat_n(0u8, entry_size - dirent_hdr - entry.name.len()));
         }
 
@@ -130,6 +128,9 @@ impl FuseProcessor {
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
 
+        if let Err(errno) = self.inodes.ensure_room() {
+            return fuse::error_response(header.unique, -errno);
+        }
         if let Err(e) = std::fs::DirBuilder::new()
             .mode(mkdir_in.mode & !mkdir_in.umask)
             .create(&child_path)
@@ -142,8 +143,8 @@ impl FuseProcessor {
         }
 
         let ino = match self.inodes.lookup(header.nodeid, name) {
-            Some(i) => i,
-            None => return fuse::error_response(header.unique, -libc::EIO),
+            Ok(i) => i,
+            Err(errno) => return fuse::error_response(header.unique, -errno),
         };
         let meta = match std::fs::symlink_metadata(&child_path) {
             Ok(m) => m,
@@ -175,7 +176,7 @@ impl FuseProcessor {
         };
         match std::fs::remove_file(&path) {
             Ok(()) => {
-                self.inodes.invalidate_path(&path);
+                self.inodes.invalidate_file(&path);
                 fuse::success_response(header.unique, &[])
             }
             Err(e) => fuse::error_response(header.unique, -fuse::io_error_to_errno(&e)),
@@ -196,7 +197,7 @@ impl FuseProcessor {
         };
         match std::fs::remove_dir(&path) {
             Ok(()) => {
-                self.inodes.invalidate_path(&path);
+                self.inodes.invalidate_tree(&path);
                 fuse::success_response(header.unique, &[])
             }
             Err(e) => fuse::error_response(header.unique, -fuse::io_error_to_errno(&e)),
@@ -292,6 +293,9 @@ impl FuseProcessor {
             Some(p) => p,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
+        if let Err(errno) = self.inodes.ensure_room() {
+            return fuse::error_response(header.unique, -errno);
+        }
         let c_path = match std::ffi::CString::new(child_path.as_os_str().as_encoded_bytes()) {
             Ok(c) => c,
             Err(_) => return fuse::error_response(header.unique, -libc::EINVAL),
@@ -300,8 +304,8 @@ impl FuseProcessor {
             return fuse::error_response(header.unique, -fuse::errno());
         }
         let ino = match self.inodes.lookup(header.nodeid, name) {
-            Some(i) => i,
-            None => return fuse::error_response(header.unique, -libc::EIO),
+            Ok(i) => i,
+            Err(errno) => return fuse::error_response(header.unique, -errno),
         };
         let meta = match std::fs::symlink_metadata(&child_path) {
             Ok(m) => m,
@@ -335,14 +339,17 @@ impl FuseProcessor {
             Some(p) => p,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
+        if let Err(errno) = self.inodes.ensure_room() {
+            return fuse::error_response(header.unique, -errno);
+        }
         if let Err(e) = std::os::unix::fs::symlink(target_str, &link_path) {
             return fuse::error_response(header.unique, -fuse::io_error_to_errno(&e));
         }
         let ino = match self.inodes.lookup(header.nodeid, name) {
-            Some(i) => i,
-            None => {
+            Ok(i) => i,
+            Err(errno) => {
                 let _ = std::fs::remove_file(&link_path);
-                return fuse::error_response(header.unique, -libc::EINVAL);
+                return fuse::error_response(header.unique, -errno);
             }
         };
         let meta = match std::fs::symlink_metadata(&link_path) {
@@ -398,12 +405,15 @@ impl FuseProcessor {
             Some(p) => p,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
+        if let Err(errno) = self.inodes.ensure_room() {
+            return fuse::error_response(header.unique, -errno);
+        }
         if let Err(e) = std::fs::hard_link(&old_path, &new_path) {
             return fuse::error_response(header.unique, -fuse::io_error_to_errno(&e));
         }
         let ino = match self.inodes.lookup(header.nodeid, name) {
-            Some(i) => i,
-            None => return fuse::error_response(header.unique, -libc::EIO),
+            Ok(i) => i,
+            Err(errno) => return fuse::error_response(header.unique, -errno),
         };
         let meta = match std::fs::symlink_metadata(&new_path) {
             Ok(m) => m,

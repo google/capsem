@@ -59,8 +59,8 @@ impl FuseProcessor {
             None => return fuse::error_response(header.unique, -libc::ENOENT),
         };
         let ino = match self.inodes.lookup(header.nodeid, name) {
-            Some(i) => i,
-            None => return fuse::error_response(header.unique, -libc::ENOENT),
+            Ok(i) => i,
+            Err(errno) => return fuse::error_response(header.unique, -errno),
         };
         let path = match self.inodes.get(ino) {
             Some(p) => p.clone(),

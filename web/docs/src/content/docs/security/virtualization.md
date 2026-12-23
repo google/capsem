@@ -48,6 +48,8 @@ A malicious guest can attempt to exhaust host resources via the FUSE protocol. T
 | Giant read request (`FUSE_READ` with `size = 4GB`) | Clamp to `max_read` from FUSE_INIT | 1 MB |
 | Oversized descriptor chain | Reject in `gather_readable` | 2 MB total |
 | File descriptor exhaustion (open millions of files) | `FileHandleTable` capacity limit | 4096 handles |
+| Directory snapshots held open (`FUSE_OPENDIR` on huge directories) | Budget shared by every open directory; `ENOMEM` beyond it | 64 MiB, about 1.8 million entries |
+| Inode table growth (looking up millions of names) | Host memory budget for names the guest still references; `ENOMEM` beyond it | 2 GiB, about 7 million names |
 | Unbounded descriptor accumulation | Per-descriptor and total size checks | Enforced per request |
 
 All limits are enforced host-side. Guest-negotiated values (e.g., `max_read` in FUSE_INIT) are treated as upper bounds, not trusted inputs.
