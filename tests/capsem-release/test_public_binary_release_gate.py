@@ -421,7 +421,7 @@ def test_release_workflow_verifies_exact_installed_state_before_artifact_publica
 
     assert (
         jobs["create-release"].index(
-            "needs: [test-native-macos-package, test-native-linux-package, test-binary-pairing]"
+            "needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing]"
         )
         >= 0
     )

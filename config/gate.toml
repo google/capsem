@@ -844,8 +844,28 @@ identity_roots = [
     "Cargo.lock",
     "build_system/pyproject.toml",
     "build_system/uv.lock",
-    ".cargo",
+    # Not the directory: `.cargo/audit.toml` beside it is read by the advisory
+    # audit alone, and an ignore comment there once rebuilt every image.
+    ".cargo/config.toml",
     "rust-toolchain.toml",
+]
+# This file is a root through `config`, and most of it schedules tests. It is
+# digested as parsed values, so a comment is not an input, and without the
+# tables named here. A table that is not named is an input: a new one counts
+# until somebody shows no asset builder reads it, which
+# `test_no_asset_builder_reads_an_ignored_gate_table` keeps true.
+identity_ignored_gate_tables = [
+    "benchmark",
+    "benchmark_regression",
+    "boundary",
+    "docs_metrics_scanner",
+    "functional",
+    "integrations_inspect_ai",
+    "lint",
+    "lint_surfaces",
+    "runlog",
+    "smoke",
+    "suites",
 ]
 # The subset of `identity_roots` whose change is refused without `--slow`.
 # Honouring one costs the guest Rust builder image, every guest agent, the
@@ -857,7 +877,7 @@ identity_roots = [
 expensive_inputs = [
     "Cargo.toml",
     "Cargo.lock",
-    ".cargo",
+    ".cargo/config.toml",
     "rust-toolchain.toml",
     "build_system/pyproject.toml",
     "build_system/uv.lock",
@@ -1598,7 +1618,8 @@ sha256 = "e8ddf88034a3e73beb605811d5efe5e03c04e79d1ba4b656ff6ca837ef54640e"
 
 [release.apple_ticket_validation]
 # Apple accepted and stapled the package, but separate CloudKit lookups lost
-# their connections (-1005/exit68). Retry only that observed transport error;
+# their connections (-1005/exit68). Stapling is the same lookup. Retry only that
+# observed transport error;
 # require a successful validation and retain the following Gatekeeper proof.
 attempts = 4
 retry_delay_seconds = 5
@@ -2240,6 +2261,7 @@ source_contract = [
     "build_system/tests/gate/test_gate_actions.py",
     "build_system/tests/gate/test_gate_assetlanes.py",
     "build_system/tests/gate/test_gate_assets.py",
+    "build_system/tests/gate/test_gate_asset_identity.py",
     "build_system/tests/gate/test_gate_asset_recovery.py",
     "build_system/tests/gate/test_guest_rust_builder_hermetic.py",
     "build_system/tests/gate/test_gate_bench.py",
@@ -2810,6 +2832,33 @@ default_bin_dir = "cache/target/cargo/debug"
 fetch_script = "build_system/scripts/release/fetch-release-artifacts.py"
 before_dir = "cache/target/release/staging/public-before"
 input_cache = "cache/target/release/staging/input-cache"
+
+# How a release lane's qualification is divided between runners. Every proof
+# has one owner: a step no shard reaches is refused before anything runs, and
+# the workflows' matrices are held to these names. Balanced on the durations of
+# run 41185319219: broad 19 minutes plus 7 of compiles only it consumes; the
+# other VM suites 19; the measurements 9, on a runner no suite has just loaded;
+# the installed package on its own.
+[modules.qualification_shards]
+broad = ["functional.pytest.broad"]
+machine = [
+    "functional.pytest.inspect",
+    "functional.pytest.kingslanding",
+    "functional.pytest.greyjoy",
+    "functional.pytest.host-snapshot",
+    "functional.injection",
+    "functional.integration",
+]
+measured = [
+    "functional.pytest.timing",
+    "functional.pytest.kingslanding-benchmark",
+    "functional.pytest.benchmark",
+]
+installed = [
+    "glowup.pytest.managed-restart",
+    "glowup.platform-support",
+    "glowup.package",
+]
 
 [modules.release_pairing]
 channel = "CAPSEM_RELEASE_CHANNEL"

@@ -319,8 +319,15 @@ Ask the graph, not the file. `uv run --project build_system --frozen capsem-gate
 reports the binding set -- the nodes with no slack, whose cost *is* the run's
 cost, which is not the same as the list of slowest steps.
 
-Three rules when adding a step:
+`after=` names what a step consumes; `waits_for=` names what must merely go
+first, to share a machine or to fail in a useful order. Only a consumed step's
+failure skips the consumer, so one run reports every independent failure.
+Publishing and `source.verify` are blocked by any failure upstream of them.
 
+Four rules when adding a step:
+
+- an edge that carries no output is `waits_for`. Writing it as `after` hides
+  every later failure behind the first, one hosted run per bug.
 - `needs` is a set, and `NETWORK` must agree with whether any action is
   `outside_sandbox`. Hermeticity is derived from it over `ARTIFACT` edges, and
   is never declared: a flag would let a step claim a property its inputs

@@ -131,9 +131,10 @@ def test_staged_runtime_is_authored_once_before_pairing_tests_and_publication() 
     assert "name: authored-runtime-publication" in publish
     assert "stage-runtime-publication.py" in author
     assert "stage-runtime-publication.py" not in publish
-    assert "needs: [author-runtime-release, resolve-current-binary]" in pairing
+    assert "needs: [fast-gate, author-runtime-release, resolve-current-binary]" in pairing
     assert (
-        "needs: [author-runtime-release, test-runtime-pairing, resolve-current-binary]" in publish
+        "needs: [fast-gate, author-runtime-release, test-runtime-pairing, resolve-current-binary]"
+        in publish
     )
 
 
@@ -143,7 +144,6 @@ def test_staged_incompatible_runtime_runs_every_non_activation_gate() -> None:
         encoding="utf-8"
     )
     fast_gate = _job(workflow, "fast-gate")
-    build_assets = _job(workflow, "build-assets")
     pairing = _job(workflow, "test-runtime-pairing")
     publish = _job(workflow, "publish-runtime-release")
     deploy = workflow.split("  deploy-channel:\n", maxsplit=1)[1]
@@ -156,7 +156,8 @@ def test_staged_incompatible_runtime_runs_every_non_activation_gate() -> None:
 
     assert "uses: ./.github/workflows/fast-gate.yaml" in fast_gate
     assert "if:" not in fast_gate
-    assert "fast-gate" in build_assets.splitlines()[0]
+    assert "needs: [fast-gate, " in pairing
+    assert "needs: [fast-gate, " in publish
     assert "Run the complete fast gate" not in pairing
     assert "ACTIVATION_READY:" in pairing_setup
     assert "needs.author-runtime-release.outputs.activation_ready" in pairing_setup

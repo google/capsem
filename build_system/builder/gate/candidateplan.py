@@ -177,7 +177,8 @@ def compose_modules(
         plan,
         config,
         qualification=qualification,
-        after=(functional,),
+        after=(artifacts,),
+        waits_for=(functional,),
         local_content=RuntimeContent.built(config),
     )
     # After the glow-up, not instead of it. The local lane's install proof runs

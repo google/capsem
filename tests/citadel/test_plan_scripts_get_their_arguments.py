@@ -55,13 +55,14 @@ def _lanes():
     runtime = from_environment(config, {**release, settings.release_runtime: "1"})
     return (
         ("candidate", (), from_environment(config, {})),
-        ("qualify-binaries", (("workspace_root", STAGED),), binary),
+        ("qualify-binaries", (("workspace_root", STAGED), ("shard", None)), binary),
         (
             "qualify-assets",
             (
                 ("input_dir", STAGED / "cache/target/candidate-runtime-inputs"),
                 ("workspace_root", STAGED),
                 ("activation_ready", "true"),
+                ("shard", None),
             ),
             runtime,
         ),

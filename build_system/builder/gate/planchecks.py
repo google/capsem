@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 from .config import GateConfig
 from .contention import can_overlap
 from .errors import GateError
+from .execution import Kind, Requires
+from .resume import ancestors
 
 if TYPE_CHECKING:  # pragma: no cover - imported for typing only
     from .execution import Step
@@ -97,3 +99,20 @@ def require_one_owner_per_artifact(plan: Plan) -> None:
             f"each has to produce its own path. An edge orders a consumer after "
             f"its producer, not after every other."
         )
+
+
+def blockers(plan: Plan, label: str) -> set[str]:
+    """The steps whose failure means `label` must not run.
+
+    Its own predecessors, less those it only waits for. A step that publishes,
+    or certifies the run, is blocked by everything upstream of it, however it
+    is joined: nothing ships from a run in which a proof failed.
+    """
+    step = plan.step_named(label)
+    if step.certifies or step.kind is Kind.PUBLISH:
+        return set(ancestors(plan, label))
+    return {
+        before
+        for before in plan.after_of(label)
+        if plan.requires_of(before, label) is not Requires.ORDER
+    }

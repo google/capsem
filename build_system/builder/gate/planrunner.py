@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from operator import attrgetter
 from typing import TYPE_CHECKING
 
-from . import carry
+from . import carry, planchecks
 from .cancellation import cancellable, observing
 from .contention import Claims
 from .context import Context
@@ -107,9 +107,10 @@ def execute(plan: Plan, context: Context, *, max_parallel: int | None = None) ->
                         context.journal.carried(label)
                         sorter.done(label)
                         continue
-                    if plan.after_of(label) & broken:
+                    if planchecks.blockers(plan, label) & broken:
                         # Its inputs were never produced. Running it would
                         # report a second failure that is really the first one.
+                        # A step it only waited for is not among them.
                         outcomes[label] = Outcome(label, SKIPPED)
                         context.journal.skipped(label)
                         broken.add(label)

@@ -121,7 +121,12 @@ class Requires(StrEnum):
 
     ARTIFACT = "artifact"
     ORDER = "order"
+    """Sequence alone: the later step waits, and runs even if this one failed.
+
+    What it still needs is its own `ARTIFACT` edge. Independent suites are
+    joined this way, so one red suite does not hide the result of the others."""
     EVIDENCE = "evidence"
+    """The later step is only worth running once this one has *passed*."""
     UNDECLARED = "undeclared"
     """Until `Plan.add` carries the kind. Inferring it from whether the
     predecessor `produces` anything would be a guess wearing a type, and the
@@ -162,6 +167,9 @@ class Step:
     not read the machine, so `SATURATES` is resolved against `cores` by
     whoever is doing the arithmetic.
     """
+
+    certifies: bool = False
+    """It speaks for everything upstream, so any failure there blocks it."""
 
     @property
     def declared(self) -> bool:
@@ -211,6 +219,7 @@ def step(
     arch: Arch = Arch.ANY,
     speed: Speed = Speed.UNDECLARED,
     concurrency: int = 1,
+    certifies: bool = False,
 ) -> Step:
     """Build a step from actions given positionally, which reads better.
 
@@ -231,4 +240,5 @@ def step(
         arch=arch,
         speed=speed,
         concurrency=concurrency,
+        certifies=certifies,
     )

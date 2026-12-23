@@ -42,14 +42,14 @@ test-linux-rust:
     uv run --project build_system --frozen capsem-gate linux-rust
 
 
-# Qualify the candidate packages against the manifest-selected runtime.
-qualify-binaries workspace_root:
-    uv run --project build_system --frozen capsem-gate qualify-binaries {{quote(workspace_root)}}
+# Qualify the candidate packages against the manifest-selected runtime, whole or one shard.
+qualify-binaries workspace_root shard="":
+    uv run --project build_system --frozen capsem-gate qualify-binaries {{quote(workspace_root)}} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }}
 
 
-# Qualify the built runtime assets against the selected binary.
-qualify-assets input_dir workspace_root activation_ready:
-    uv run --project build_system --frozen capsem-gate qualify-assets {{quote(input_dir)}} {{quote(workspace_root)}} --activation-ready {{quote(activation_ready)}}
+# Qualify the built runtime assets against the selected binary, whole or one shard.
+qualify-assets input_dir workspace_root activation_ready shard="":
+    uv run --project build_system --frozen capsem-gate qualify-assets {{quote(input_dir)}} {{quote(workspace_root)}} --activation-ready {{quote(activation_ready)}} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }}
 
 
 # Replay a release qualification lane locally, against a cohort built here.
