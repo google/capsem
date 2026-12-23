@@ -173,3 +173,23 @@ it('still reconnects repeatedly while retaining one pointer handler and audio co
   expect(fixture.run('moves')).toBe(1);
   expect(fixture.contexts).toHaveLength(1);
 });
+
+it('never opens a window or offers a link when the guest sends open-url', () => {
+  const fixture = load();
+  fixture.run(`
+    globalThis.opened = [];
+    window.open = (...args) => { opened.push(args); return null; };
+    window.doNotification = (...args) => { opened.push(args); };
+    testClient.cwarn = testClient.clog = () => {};
+    // Not even a client whose flag was turned back on may act for the guest.
+    for (const flag of [testClient.open_url, true]) {
+      testClient.open_url = flag;
+      testClient._process_open_url(['open-url', 'https://guest.example/']);
+      testClient._process_open_url(['open-url', 'javascript:alert(1)']);
+    }
+  `);
+  expect(fixture.run('opened')).toEqual([]);
+  // The hello must not offer the capability either: an honest server then
+  // keeps the URL in the guest, where the Capsem browser helper owns it.
+  expect(fixture.run('new XpraClient("screen")._get_file_caps()["open-url"]')).toBe(false);
+});

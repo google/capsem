@@ -1,0 +1,35 @@
+--- a/js/Client.js
++++ b/js/Client.js
+@@ -109,7 +109,7 @@
+     this.packet_encoder = null;
+     //connection options:
+     this.sharing = false;
+-    this.open_url = true;
++    this.open_url = false;
+     this.steal = true;
+     this.remote_logging = true;
+     this.debug_categories = [];
+@@ -4919,20 +4919,7 @@
+   }
+ 
+   _process_open_url(packet) {
+-var url = packet[1];
+-    if (!this.open_url) {
+-      this.cwarn("Warning: received a request to open URL", url);
+-      this.clog(" but opening of URLs is disabled");
+-      return;
+-    }
+-    this.clog("opening url:", url);
+-var new_window = window.open(url, "_blank");
+-    if (!new_window || new_window.closed || typeof new_window.closed == "undefined") {
+-      //Popup blocked, display link in notification
+-var summary = "Open URL";
+-var body = `<a href="${url}" rel="noopener" target="_blank">${url}</a>`;
+-var timeout = 10;
+-      window.doNotification("", 0, summary, body, timeout, null, null, null, null, null);
+-    }
++    // The guest never opens a window or places a link in the host browser.
++    this.cwarn("Warning: refused a request to open URL", packet[1]);
+   }
+ }
+\ No newline at end of file
