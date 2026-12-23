@@ -282,7 +282,7 @@ def test_no_collector_asks_for_a_client_before_it_starts_the_service() -> None:
     anything, and only running a benchmark showed it.
     """
     checked = 0
-    for path in sorted((PROJECT_ROOT / "benchmarks" / "collectors").iterdir()):
+    for path in sorted((PROJECT_ROOT / SETTINGS.collectors).iterdir()):
         source = path.read_text(encoding="utf-8")
         body = source.partition("def main(")[2]
         if "service.client()" not in body:
