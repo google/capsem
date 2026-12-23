@@ -386,162 +386,53 @@ fn substitution_is_domain_separated_by_provider() {
     assert!(is_broker_reference(&openai));
 }
 
+/// A reference made by capturing a key names its provider, and that is not
+/// permission to use it: only an approved HTTP binding resolves a reference,
+/// even on the provider's own host.
 #[test]
-fn brokered_reference_does_not_leak_secret_to_unbound_domain() {
+fn a_captured_reference_is_never_resolved_by_its_destination() {
+    use crate::net::proxy_engine::{LocalProxyCredentials, ProxyCredentials};
     let dir = tempfile::tempdir().unwrap();
     let capsem_home = dir.path().join("capsem-home");
     let test_store = dir.path().join("credential-store.json");
     let _guard = EnvGuard::install(TEST_ENV_LOCK.blocking_lock(), &capsem_home, dir.path(), &test_store);
-
-    // Seed a real Anthropic secret and get its opaque broker reference.
-    let obs = CredentialObservation {
-        provider: CredentialProvider::Anthropic,
-        raw_value: "sk-ant-secret-do-not-leak".to_string(),
-        source: "http.header.authorization".to_string(),
-        event_type: Some("http.request".to_string()),
-        trace_id: None,
-        context_json: None,
-    };
-    let brokered = broker_observed_credential(&obs).unwrap();
-    let reference = brokered.credential_ref;
-
-    // A guest sends the Anthropic reference to an unrelated destination. The
-    // destination binds to no provider, so the host must NOT dereference the
-    // reference back to the raw Anthropic secret.
-    let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_str(&format!("Bearer {reference}")).unwrap(),
-    );
-    let result = substitute_brokered_upstream_credentials("evil.example.com", None, &mut headers, None);
-
-    assert!(
-        result.is_err(),
-        "reference with no provider binding for the destination must not be dereferenced"
-    );
-    let auth = headers
-        .get(http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    assert!(
-        !auth.contains("sk-ant-secret-do-not-leak"),
-        "raw secret must never be materialized into a request to an unbound domain"
-    );
-}
-
-#[test]
-fn ollama_destination_cannot_redeem_openai_reference() {
-    let dir = tempfile::tempdir().unwrap();
-    let capsem_home = dir.path().join("capsem-home");
-    let test_store = dir.path().join("credential-store.json");
-    let _guard = EnvGuard::install(TEST_ENV_LOCK.blocking_lock(), &capsem_home, dir.path(), &test_store);
-
-    let obs = CredentialObservation {
+    let reference = broker_observed_credential(&CredentialObservation {
         provider: CredentialProvider::OpenAi,
         raw_value: "sk-openai-secret-do-not-leak".to_string(),
         source: "http.header.authorization".to_string(),
         event_type: Some("http.request".to_string()),
         trace_id: None,
         context_json: None,
-    };
-    let reference = broker_observed_credential(&obs).unwrap().credential_ref;
-    let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_str(&format!("Bearer {reference}")).unwrap(),
-    );
-
-    let result = substitute_brokered_upstream_credentials("127.0.0.1", Some(ProviderKind::Ollama), &mut headers, None);
-    assert!(
-        result.is_err(),
-        "an Ollama endpoint must not redeem an OpenAI reference"
-    );
-    let auth = headers.get(http::header::AUTHORIZATION).unwrap().to_str().unwrap();
-    assert!(!auth.contains("sk-openai-secret-do-not-leak"));
-
-    substitute_brokered_upstream_credentials("api.openai.com", Some(ProviderKind::OpenAi), &mut headers, None).unwrap();
-    let auth = headers.get(http::header::AUTHORIZATION).unwrap().to_str().unwrap();
-    assert_eq!(auth, "Bearer sk-openai-secret-do-not-leak");
-}
-
-#[test]
-fn brokered_reference_substitutes_for_matching_provider_domain() {
-    let dir = tempfile::tempdir().unwrap();
-    let capsem_home = dir.path().join("capsem-home");
-    let test_store = dir.path().join("credential-store.json");
-    let _guard = EnvGuard::install(TEST_ENV_LOCK.blocking_lock(), &capsem_home, dir.path(), &test_store);
-
-    let obs = CredentialObservation {
-        provider: CredentialProvider::Anthropic,
-        raw_value: "sk-ant-legit-value".to_string(),
-        source: "http.header.authorization".to_string(),
-        event_type: Some("http.request".to_string()),
-        trace_id: None,
-        context_json: None,
-    };
-    let brokered = broker_observed_credential(&obs).unwrap();
-    let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_str(&format!("Bearer {}", brokered.credential_ref)).unwrap(),
-    );
-    // The Anthropic reference sent to an Anthropic domain resolves to the secret.
-    substitute_brokered_upstream_credentials("api.anthropic.com", None, &mut headers, None).unwrap();
-    let auth = headers.get(http::header::AUTHORIZATION).unwrap().to_str().unwrap();
-    assert_eq!(auth, "Bearer sk-ant-legit-value");
-}
-
-#[test]
-fn brokered_reference_is_refused_outside_the_providers_credential_slots() {
-    let dir = tempfile::tempdir().unwrap();
-    let capsem_home = dir.path().join("capsem-home");
-    let test_store = dir.path().join("credential-store.json");
-    let _guard = EnvGuard::install(TEST_ENV_LOCK.blocking_lock(), &capsem_home, dir.path(), &test_store);
-
-    let brokered = broker_observed_credential(&CredentialObservation {
-        provider: CredentialProvider::Github,
-        raw_value: "github_pat_reflection_secret".to_string(),
-        source: "http.header.authorization".to_string(),
-        event_type: Some("http.request".to_string()),
-        trace_id: None,
-        context_json: None,
     })
-    .unwrap();
-    let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::AUTHORIZATION,
-        http::HeaderValue::from_str(&format!("Bearer {}", brokered.credential_ref)).unwrap(),
-    );
-    headers.insert(
-        "x-probe",
-        http::HeaderValue::from_str(&brokered.credential_ref).unwrap(),
-    );
-    let header_error = substitute_brokered_upstream_credentials("uploads.github.com", None, &mut headers, None)
-        .expect_err("a provider binding must not authorize arbitrary header fields");
-    assert!(header_error.contains("credential slot"), "{header_error}");
-    assert_eq!(headers["x-probe"], brokered.credential_ref);
-    assert_eq!(
-        headers[http::header::AUTHORIZATION],
-        format!("Bearer {}", brokered.credential_ref)
-    );
-    assert!(!headers["x-probe"].to_str().unwrap().contains("reflection_secret"));
+    .unwrap()
+    .credential_ref;
 
-    let mut headers = http::HeaderMap::new();
-    let query = format!("name={}", brokered.credential_ref);
-    let query_error = substitute_brokered_upstream_credentials("uploads.github.com", None, &mut headers, Some(&query))
-        .expect_err("a provider binding must not authorize arbitrary query fields");
-    assert!(query_error.contains("credential slot"), "{query_error}");
-    assert!(headers.is_empty());
-
-    let mut headers = http::HeaderMap::new();
-    let query = format!("access_token={}", brokered.credential_ref);
-    let materialized =
-        substitute_brokered_upstream_credentials("api.github.com", None, &mut headers, Some(&query)).unwrap();
-    assert_eq!(
-        materialized.query.as_deref(),
-        Some("access_token=github_pat_reflection_secret"),
-        "the approved GitHub credential query slot remains supported"
-    );
+    for (domain, provider) in [
+        ("api.openai.com", Some(ProviderKind::OpenAi)),
+        ("api.openai.com", None),
+        ("evil-openai.com", None),
+        ("127.0.0.1", Some(ProviderKind::Ollama)),
+    ] {
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::AUTHORIZATION,
+            format!("Bearer {reference}").parse().unwrap(),
+        );
+        let original = headers.clone();
+        LocalProxyCredentials
+            .substitute_upstream(domain, Some(443), provider, &mut headers, None)
+            .expect_err(domain);
+        assert_eq!(headers, original, "{domain}");
+        LocalProxyCredentials
+            .substitute_upstream(
+                domain,
+                Some(443),
+                provider,
+                &mut http::HeaderMap::new(),
+                Some(&format!("api_key={reference}")),
+            )
+            .expect_err(domain);
+    }
 }
 
 #[test]

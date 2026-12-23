@@ -13,7 +13,7 @@ use super::*;
 use capsem_core::net::upstream_address::UpstreamResolver;
 
 /// Listener that reports whether the proxy ever dialed it.
-async fn dial_probe() -> (u16, tokio::task::JoinHandle<bool>) {
+pub(super) async fn dial_probe() -> (u16, tokio::task::JoinHandle<bool>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let task = tokio::spawn(async move {
@@ -36,7 +36,7 @@ match = 'ip.value.matches("^(127\.|::1$)")'
 
 /// Send one plain-HTTP request and return the response text, read through
 /// its `Content-Length` body: a refused upgrade leaves the connection open.
-async fn plain_http(config: Arc<MitmProxyConfig>, request: String) -> String {
+pub(super) async fn plain_http(config: Arc<MitmProxyConfig>, request: String) -> String {
     let (proxy_task, addr) = spawn_proxy(config).await;
     let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
     tcp.write_all(request.as_bytes()).await.unwrap();
@@ -174,7 +174,7 @@ fn default_rules() -> capsem_core::net::policy_config::SecurityRuleSet {
 }
 
 /// Point `name` at `address` the way a DNS record would, without DNS.
-fn resolving(config: Arc<MitmProxyConfig>, name: &str, address: &str) -> Arc<MitmProxyConfig> {
+pub(super) fn resolving(config: Arc<MitmProxyConfig>, name: &str, address: &str) -> Arc<MitmProxyConfig> {
     let mut config = Arc::try_unwrap(config).ok().expect("config not yet shared");
     config.upstream_resolver = UpstreamResolver::system().with_fixed_answer(name, vec![address.parse().unwrap()]);
     config.upstream_grants = Some(Arc::new(IntegrationGrants::new(
