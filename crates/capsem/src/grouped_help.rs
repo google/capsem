@@ -27,6 +27,11 @@ pub(crate) const GROUPED_HELP: &str = "\
   \x1b[32;1mrequests info\x1b[0m     Show the exact review and application state
   \x1b[32;1mrequests resolve\x1b[0m  Submit a decision for a reviewed request
 
+\x1b[36;1;4mAgent Access:\x1b[0m
+  \x1b[32;1maccess grant\x1b[0m   Give an agent named environments and print its MCP configuration
+  \x1b[32;1maccess list\x1b[0m    List live agent access
+  \x1b[32;1maccess revoke\x1b[0m  End agent access now
+
 \x1b[36;1;4mModel Proxy:\x1b[0m
   \x1b[32;1mproxy\x1b[0m       Run a VM-free OpenAI-compatible API endpoint
 

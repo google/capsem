@@ -1,3 +1,4 @@
+mod access_commands;
 mod client;
 mod completions;
 mod container_image;
@@ -20,6 +21,7 @@ mod paths;
 mod platform;
 mod proxy_command;
 mod request_commands;
+mod restart_command;
 mod route_ids;
 mod service_install;
 mod session_display;
@@ -102,6 +104,10 @@ enum Commands {
     /// Manage named networks: groups of sessions that can reach each other
     #[command(subcommand)]
     Network(NetworkCommands),
+
+    /// Give a coding agent finite access to named environments
+    #[command(subcommand)]
+    Access(access_commands::AccessCommands),
 
     /// Review and resolve environment change requests
     #[command(subcommand)]
@@ -1397,32 +1403,9 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Commands::Session(SessionCommands::Restart { name }) => {
-            client::validate_id(name)?;
-            let session_id = resolve_session_route_id(&client, name).await?;
-            let info_resp: ApiResponse<SessionInfo> = client.get(&format!("/vms/{}/info", session_id)).await?;
-            let info = info_resp.into_result()?;
-            if !info.persistent {
-                anyhow::bail!(
-                    "Cannot restart ephemeral session \"{}\". Only persistent sessions support restart.",
-                    name
-                );
-            }
-
-            // Stop, then resume
-            let stop_resp: ApiResponse<serde_json::Value> = client
-                .post(&format!("/vms/{}/stop", session_id), &serde_json::json!({}))
-                .await?;
-            stop_resp
-                .into_result()
-                .context("failed to stop session during restart")?;
-            let resp: ApiResponse<ProvisionResponse> = client
-                .post(&format!("/vms/{}/resume", session_id), &serde_json::json!({}))
-                .await?;
-            let resumed = resp.into_result()?;
-            println!("{}", resumed.id);
-        }
+        Commands::Session(SessionCommands::Restart { name }) => restart_command::run(&client, name).await?,
         Commands::Network(command) => network_commands::run(&client, command).await?,
+        Commands::Access(command) => access_commands::run(&client, command).await?,
         Commands::Requests(command) => request_commands::run(&client, command).await?,
         Commands::Images(args) => image_commands::run(&client, args).await?,
         Commands::Proxy(args) => {

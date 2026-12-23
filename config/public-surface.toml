@@ -39,8 +39,12 @@ approved = [
 ]
 
 [capsem_cli]
-count = 41
+count = 44
 approved = [
+  # Operator issue, inventory and revocation of delegated agent access (#407).
+  "access grant",
+  "access list",
+  "access revoke",
   "assets ensure",
   "assets status",
   "completions",
