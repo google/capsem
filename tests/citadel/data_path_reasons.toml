@@ -306,7 +306,7 @@ json = { count = 2, reason = "mcp" }
 hash = { count = 1, reason = "hash-tool-definition" }
 
 [sources."crates/capsem-core/src/net/ai_traffic/events.rs"]
-json = { count = 16, reason = "provider" }
+json = { count = 15, reason = "provider" }
 
 [sources."crates/capsem-core/src/net/ai_traffic/mod.rs"]
 json = { count = 6, reason = "provider" }

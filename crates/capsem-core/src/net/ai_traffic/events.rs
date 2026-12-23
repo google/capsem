@@ -378,18 +378,10 @@ fn google_response_envelope(json: &serde_json::Value) -> &serde_json::Value {
         .unwrap_or(json)
 }
 
+/// The capture holds decoded content: a body still in gzip here is an artifact,
+/// not an encoding to undo.
 fn parse_response_json(body: &[u8]) -> Option<serde_json::Value> {
-    if let Ok(v) = serde_json::from_slice(body) {
-        return Some(v);
-    }
-    if body.len() >= 2 && body[0] == 0x1f && body[1] == 0x8b {
-        // Bounded decompression: a compression bomb must not inflate host RAM
-        // just to parse response JSON. On cap-exceeded or decode error, skip.
-        let decompressed =
-            crate::net::decompress::decompress_gzip_capped(body, crate::net::decompress::MAX_DECOMPRESSED_BODY).ok()?;
-        return serde_json::from_slice(&decompressed).ok();
-    }
-    None
+    serde_json::from_slice(body).ok()
 }
 
 fn google_non_streaming_tool_calls(json: &serde_json::Value) -> Vec<ToolCall> {

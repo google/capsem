@@ -1,40 +1,41 @@
 //! `DecompressionHook`: streaming gzip decompression as a sync
-//! `ChunkHook`. Replaces `body::DecompressBody`'s
-//! `async_compression::tokio::bufread::GzipDecoder` with the
-//! lower-level `flate2::Decompress` raw-deflate state machine plus a
-//! tiny hand-rolled gzip-header parser, driven inline from
-//! `poll_frame`. gzip streaming-decode is fundamentally sync, so the
-//! async wrapper was plumbing-only -- removing it removes one
-//! `tokio::io::AsyncRead` adapter, one `StreamReader`, and one
-//! `Body -> Stream` shim.
-//!
-//! T1 slice 7. The hook detects gzip from the first two bytes' magic
-//! prefix (`0x1f 0x8b`) -- per RFC 1952 every gzip stream begins with
-//! these. Once classified, the gzip header is buffered and parsed
-//! (10-byte fixed prefix plus optional FEXTRA / FNAME / FCOMMENT /
-//! FHCRC sections), then the deflate body is fed into
-//! `flate2::Decompress`. If the magic is absent, the buffered prefix
-//! is emitted as-is and the hook marks itself passthrough for the
-//! rest of the body.
+//! `ChunkHook`, on `flate2::Decompress` plus an incremental gzip header
+//! parser, driven inline from `poll_frame`.
 //!
 //! `handle_request` seeds the per-body hook state with the response
 //! `Content-Encoding` decision. That header must be authoritative:
 //! package artifacts such as `.tgz` files are gzip containers as data,
 //! not HTTP transfer encoding, and decompressing them corrupts client
-//! integrity checks.
+//! integrity checks. A body that claims gzip but does not start with a
+//! gzip header passes through untouched.
+//!
+//! Memory is bounded per call, not per body. Deflate expands up to 1032
+//! times, so one call produces at most [`MAX_OUTPUT`] bytes and keeps the
+//! input it did not reach. `ChunkDispatchBody` drains that input through
+//! [`has_pending_output`] before it reads the upstream again, so a guest
+//! that stops reading stops the inflation too, and a body of any size
+//! reaches a guest that keeps reading.
 
-#![allow(dead_code)]
-
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use flate2::{Decompress, FlushDecompress, Status};
 
-use super::hooks::{ChunkCtx, ChunkHook};
+use super::hooks::{ChunkCtx, ChunkHook, HookState};
 
-/// gzip magic per RFC 1952 §2.2: ID1=0x1f, ID2=0x8b.
-const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+/// Most decompressed bytes one call produces.
+pub(super) const MAX_OUTPUT: usize = 64 * 1024;
 
-/// Minimum gzip header size with FLG=0 (no optional fields).
-const MIN_HEADER_LEN: usize = 10;
+/// Most header bytes held while looking for the deflate stream. FEXTRA alone
+/// may take 64 KiB; the name and comment are unbounded in the format.
+const MAX_HEADER: usize = 128 * 1024;
+
+/// ID1, ID2 and CM=8 (deflate), the only method RFC 1952 defines.
+const HEADER_PREFIX: [u8; 3] = [0x1f, 0x8b, 8];
+
+/// Header size before the optional fields.
+const FIXED_HEADER_LEN: usize = 10;
+
+/// CRC32 and ISIZE after each member's deflate stream.
+const TRAILER_LEN: usize = 8;
 
 /// FLG bits we care about (per RFC 1952 §2.3.1).
 const FHCRC: u8 = 0b0000_0010;
@@ -42,102 +43,129 @@ const FEXTRA: u8 = 0b0000_0100;
 const FNAME: u8 = 0b0000_1000;
 const FCOMMENT: u8 = 0b0001_0000;
 
-/// Result of attempting to parse a gzip header out of a buffer.
-enum HeaderParse {
-    /// Header parsed successfully. The deflate body starts at
-    /// `header_len` bytes into the buffer.
-    Parsed { header_len: usize },
-    /// Need more bytes before we can decide.
+#[derive(Clone, Copy, Default)]
+enum HeaderField {
+    #[default]
+    Fixed,
+    ExtraLen,
+    Extra,
+    Name,
+    Comment,
+    Crc,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum HeaderRead {
+    Complete,
     NeedMore,
-    /// First two bytes don't match gzip magic.
-    NotGzip,
-    /// Header looked like gzip but is malformed.
-    Malformed,
+    Invalid,
 }
 
-/// Try to parse a gzip header out of `buf`. Pure (no allocation).
-fn parse_gzip_header(buf: &[u8]) -> HeaderParse {
-    if buf.len() < 2 {
-        return HeaderParse::NeedMore;
-    }
-    if buf[..2] != GZIP_MAGIC {
-        return HeaderParse::NotGzip;
-    }
-    if buf.len() < MIN_HEADER_LEN {
-        return HeaderParse::NeedMore;
-    }
-    // Per RFC 1952 §2.3, CM must be 8 (deflate). Anything else is
-    // either reserved or unsupported -- treat as malformed.
-    if buf[2] != 8 {
-        return HeaderParse::Malformed;
-    }
-    let flg = buf[3];
-    let mut pos = MIN_HEADER_LEN;
-
-    if flg & FEXTRA != 0 {
-        if buf.len() < pos + 2 {
-            return HeaderParse::NeedMore;
-        }
-        let xlen = u16::from_le_bytes([buf[pos], buf[pos + 1]]) as usize;
-        pos += 2;
-        if buf.len() < pos + xlen {
-            return HeaderParse::NeedMore;
-        }
-        pos += xlen;
-    }
-    if flg & FNAME != 0 {
-        match buf[pos..].iter().position(|&b| b == 0) {
-            Some(off) => pos += off + 1,
-            None => return HeaderParse::NeedMore,
-        }
-    }
-    if flg & FCOMMENT != 0 {
-        match buf[pos..].iter().position(|&b| b == 0) {
-            Some(off) => pos += off + 1,
-            None => return HeaderParse::NeedMore,
-        }
-    }
-    if flg & FHCRC != 0 {
-        if buf.len() < pos + 2 {
-            return HeaderParse::NeedMore;
-        }
-        pos += 2;
-    }
-    HeaderParse::Parsed { header_len: pos }
+/// A gzip header read one byte at a time, so a header split over many chunks
+/// is never scanned again. The bytes are kept in case they prove not to be a
+/// header and have to be forwarded.
+#[derive(Default)]
+struct GzipHeader {
+    bytes: Vec<u8>,
+    field: HeaderField,
+    /// Bytes left in a field of known length.
+    left: usize,
 }
 
-/// Bound the total decompressed output to `remaining = cap - total`.
-///
-/// The streaming hook decompresses inline, so without a ceiling a hostile
-/// upstream's compression bomb inflates host memory (and the guest-forwarded
-/// body) without limit. Returns the bytes to emit (truncated to the remaining
-/// budget), the new running total, and whether the cap has now been reached.
-fn cap_decoded(total: usize, mut decoded: Vec<u8>, cap: usize) -> (Vec<u8>, usize, bool) {
-    let remaining = cap.saturating_sub(total);
-    if decoded.len() >= remaining {
-        decoded.truncate(remaining);
-        (decoded, cap, true)
-    } else {
-        let new_total = total + decoded.len();
-        (decoded, new_total, false)
+impl GzipHeader {
+    /// Consume `input` up to the end of the header, or up to the byte that
+    /// proves there is none.
+    fn read(&mut self, input: &mut Bytes) -> HeaderRead {
+        let mut used = 0;
+        let result = loop {
+            let Some(&byte) = input.get(used) else {
+                break HeaderRead::NeedMore;
+            };
+            if self.bytes.len() == MAX_HEADER {
+                break HeaderRead::Invalid;
+            }
+            self.bytes.push(byte);
+            used += 1;
+            let len = self.bytes.len();
+            let field_done = match self.field {
+                HeaderField::Fixed => {
+                    if HEADER_PREFIX.get(len - 1).is_some_and(|expected| *expected != byte) {
+                        break HeaderRead::Invalid;
+                    }
+                    len == FIXED_HEADER_LEN
+                }
+                HeaderField::ExtraLen => {
+                    self.left = usize::from(u16::from_le_bytes([self.bytes[len - 2], byte]));
+                    len == FIXED_HEADER_LEN + 2
+                }
+                HeaderField::Extra | HeaderField::Crc => {
+                    self.left -= 1;
+                    self.left == 0
+                }
+                HeaderField::Name | HeaderField::Comment => byte == 0,
+            };
+            if field_done && !self.next_field() {
+                break HeaderRead::Complete;
+            }
+        };
+        input.advance(used);
+        result
+    }
+
+    /// Move to the next field the flags announce; false when there is none.
+    fn next_field(&mut self) -> bool {
+        let flags = self.bytes[3];
+        loop {
+            let (field, present) = match self.field {
+                HeaderField::Fixed => (HeaderField::ExtraLen, flags & FEXTRA != 0),
+                HeaderField::ExtraLen => (HeaderField::Extra, self.left > 0),
+                HeaderField::Extra => (HeaderField::Name, flags & FNAME != 0),
+                HeaderField::Name => (HeaderField::Comment, flags & FCOMMENT != 0),
+                HeaderField::Comment => {
+                    self.left = 2;
+                    (HeaderField::Crc, flags & FHCRC != 0)
+                }
+                HeaderField::Crc => return false,
+            };
+            self.field = field;
+            if present {
+                return true;
+            }
+        }
     }
 }
 
-/// Per-request decoder state.
+#[derive(Clone, Copy, Default)]
+enum Stage {
+    #[default]
+    Header,
+    Inflate,
+    /// Bytes of the member trailer still to skip.
+    Trailer(usize),
+    /// Never was gzip: forward everything as it came.
+    PassThrough,
+    /// Corrupt deflate data, or bytes after the last member.
+    Discard,
+}
+
+enum Inflated {
+    NeedInput,
+    OutputFull,
+    MemberEnd,
+    Corrupt,
+}
+
+/// Per-response decoder state.
 #[derive(Default)]
 struct DecompressionState {
-    /// Set on first chunk; final once `initialized == true`.
-    initialized: bool,
-    /// `is_gzip` and `decoder` only meaningful after `initialized`.
-    is_gzip: bool,
+    stage: Stage,
+    header: GzipHeader,
+    /// Set once the first member's header is complete.
     decoder: Option<Decompress>,
-    /// Running count of decompressed bytes emitted, and whether the cumulative
-    /// cap has been hit (further output is dropped once capped).
-    total_out: usize,
-    capped: bool,
-    /// Pending bytes while we wait to either parse a complete gzip
-    /// header or rule out gzip via magic-byte mismatch.
-    header_buf: Vec<u8>,
+    /// Input the last call did not reach.
+    input: Bytes,
+    /// The last call stopped at `MAX_OUTPUT`; the decoder may hold more.
+    output_full: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -145,54 +173,106 @@ pub struct DecompressionConfig {
     pub gzip: bool,
 }
 
-/// Decompress one input slice through `decoder`, growing the output
-/// buffer as needed. Returns the produced bytes. The decoder retains
-/// state across calls, so partial gzip blocks split across chunks
-/// decode correctly on the next call.
-fn decompress_chunk(decoder: &mut Decompress, input: &[u8]) -> Vec<u8> {
-    let mut output: Vec<u8> = Vec::with_capacity(input.len() * 4 + 64);
-    let mut input_pos = 0usize;
+/// Whether another call with an empty chunk will release retained bytes.
+pub(super) fn has_pending_output(state: &HookState) -> bool {
+    state
+        .peek::<DecompressionState>()
+        .is_some_and(|state| state.output_full || !state.input.is_empty())
+}
 
+/// Inflate `input` into `out` until one of them runs out.
+fn inflate(decoder: &mut Decompress, input: &mut Bytes, out: &mut Vec<u8>) -> Inflated {
     loop {
-        // Reserve some headroom each iteration so the decoder always
-        // has room to write at least one frame of output.
-        let cur = output.len();
-        let extra = (input.len() - input_pos).max(1024).max(64) * 2;
-        output.resize(cur + extra, 0);
-
-        let before_in = decoder.total_in();
-        let before_out = decoder.total_out();
-        let status = match decoder.decompress(&input[input_pos..], &mut output[cur..], FlushDecompress::None) {
-            Ok(s) => s,
-            Err(_) => {
-                output.truncate(cur);
-                break;
-            }
-        };
-        let in_used = (decoder.total_in() - before_in) as usize;
-        let out_used = (decoder.total_out() - before_out) as usize;
-
-        input_pos += in_used;
-        output.truncate(cur + out_used);
-
-        if let Status::StreamEnd = status {
-            break;
+        let room = MAX_OUTPUT.saturating_sub(out.len());
+        if room == 0 {
+            return Inflated::OutputFull;
         }
-        if in_used == 0 && out_used == 0 {
-            // No progress -- decoder needs more input than we have,
-            // or this is end-of-input for a streaming chunk. Stop;
-            // the next chunk will resume.
-            break;
+        if out.len() == out.capacity() {
+            let guess = out.len().max(input.len().saturating_mul(4)).max(1024);
+            out.reserve_exact(guess.min(room));
+        }
+        let (consumed, produced) = (decoder.total_in(), out.len());
+        let status = decoder.decompress_vec(input, out, FlushDecompress::None);
+        let consumed = (decoder.total_in() - consumed) as usize;
+        input.advance(consumed);
+        match status {
+            Err(_) => return Inflated::Corrupt,
+            Ok(Status::StreamEnd) => return Inflated::MemberEnd,
+            Ok(_) if consumed > 0 || out.len() > produced => {}
+            // No progress with room to write: the decoder waits for input.
+            Ok(_) if input.is_empty() => return Inflated::NeedInput,
+            Ok(_) => return Inflated::Corrupt,
         }
     }
+}
 
-    output
+impl DecompressionState {
+    /// Turn retained input into the next bytes to forward.
+    fn advance(&mut self) -> Bytes {
+        let mut out = Vec::new();
+        self.output_full = false;
+        loop {
+            match self.stage {
+                Stage::Header => {
+                    let unread = self.header.bytes.is_empty().then(|| self.input.clone());
+                    match self.header.read(&mut self.input) {
+                        HeaderRead::NeedMore => break,
+                        HeaderRead::Complete => {
+                            self.header = GzipHeader::default();
+                            match self.decoder.as_mut() {
+                                Some(decoder) => decoder.reset(false),
+                                None => self.decoder = Some(Decompress::new(false)),
+                            }
+                            self.stage = Stage::Inflate;
+                        }
+                        // Bytes after a complete member that are not another one.
+                        HeaderRead::Invalid if self.decoder.is_some() => self.stage = Stage::Discard,
+                        HeaderRead::Invalid => {
+                            self.stage = Stage::PassThrough;
+                            let held = std::mem::take(&mut self.header.bytes);
+                            let Some(unread) = unread else {
+                                return Bytes::from(held);
+                            };
+                            self.input = unread;
+                        }
+                    }
+                }
+                Stage::Inflate => {
+                    let decoder = self.decoder.as_mut().expect("a complete header created the decoder");
+                    match inflate(decoder, &mut self.input, &mut out) {
+                        Inflated::NeedInput => break,
+                        Inflated::OutputFull => {
+                            self.output_full = true;
+                            break;
+                        }
+                        Inflated::MemberEnd => self.stage = Stage::Trailer(TRAILER_LEN),
+                        Inflated::Corrupt => self.stage = Stage::Discard,
+                    }
+                }
+                Stage::Trailer(left) => {
+                    // The checksum is not verified: earlier bytes of this
+                    // stream have already been forwarded.
+                    let skipped = left.min(self.input.len());
+                    self.input.advance(skipped);
+                    if skipped < left {
+                        self.stage = Stage::Trailer(left - skipped);
+                        break;
+                    }
+                    self.stage = Stage::Header;
+                }
+                Stage::PassThrough => return std::mem::take(&mut self.input),
+                Stage::Discard => {
+                    self.input = Bytes::new();
+                    break;
+                }
+            }
+        }
+        Bytes::from(out)
+    }
 }
 
 /// Streaming gzip decompression `ChunkHook`. Mutates response chunks
-/// in place: gzip-encoded input is replaced with the decompressed
-/// bytes. Non-gzip bodies are passed through untouched after a
-/// single magic-byte check on the first chunk.
+/// in place: gzip-encoded input is replaced with decompressed bytes.
 pub struct DecompressionHook;
 
 impl DecompressionHook {
@@ -213,88 +293,27 @@ impl ChunkHook for DecompressionHook {
     }
 
     fn on_response_chunk(&self, chunk: &mut Bytes, ctx: &mut ChunkCtx<'_>) {
-        let enabled = ctx.state::<DecompressionConfig>(DecompressionConfig::default).gzip;
-        if !enabled {
+        if !ctx.state::<DecompressionConfig>(DecompressionConfig::default).gzip {
             return;
         }
-
         let state = ctx.state::<DecompressionState>(DecompressionState::default);
-
-        // Once the cumulative decompressed cap is hit, drop everything further:
-        // a compression bomb must not keep inflating host memory or the body.
-        if state.capped {
-            *chunk = Bytes::new();
-            return;
+        let chunk_input = std::mem::take(chunk);
+        if state.input.is_empty() {
+            state.input = chunk_input;
+        } else if !chunk_input.is_empty() {
+            state.input = [std::mem::take(&mut state.input), chunk_input].concat().into();
         }
-
-        if !state.initialized {
-            // Append this chunk to the header buffer and try to parse.
-            state.header_buf.extend_from_slice(chunk);
-            match parse_gzip_header(&state.header_buf) {
-                HeaderParse::NeedMore => {
-                    // Not enough bytes to decide. Hold them back; the
-                    // next chunk will retry. Emit empty so downstream
-                    // doesn't see partial / unclassified bytes.
-                    *chunk = Bytes::new();
-                }
-                HeaderParse::NotGzip | HeaderParse::Malformed => {
-                    // Flush the buffered prefix as-is and mark the
-                    // hook passthrough for the rest of the body.
-                    let buffered = std::mem::take(&mut state.header_buf);
-                    state.is_gzip = false;
-                    state.initialized = true;
-                    *chunk = Bytes::from(buffered);
-                }
-                HeaderParse::Parsed { header_len } => {
-                    // Build the decoder, feed everything past the
-                    // header into it, surface decoded bytes.
-                    let mut decoder = Decompress::new(false);
-                    let buffered = std::mem::take(&mut state.header_buf);
-                    let body = &buffered[header_len..];
-                    let decoded = decompress_chunk(&mut decoder, body);
-                    let (decoded, total, capped) =
-                        cap_decoded(state.total_out, decoded, crate::net::decompress::MAX_DECOMPRESSED_BODY);
-                    state.total_out = total;
-                    state.capped = capped;
-                    state.decoder = Some(decoder);
-                    state.is_gzip = true;
-                    state.initialized = true;
-                    *chunk = Bytes::from(decoded);
-                }
-            }
-            return;
-        }
-
-        if !state.is_gzip {
-            return;
-        }
-        let decoder = state.decoder.as_mut().expect("is_gzip implies decoder initialized");
-        let decoded = decompress_chunk(decoder, chunk);
-        let (decoded, total, capped) =
-            cap_decoded(state.total_out, decoded, crate::net::decompress::MAX_DECOMPRESSED_BODY);
-        state.total_out = total;
-        state.capped = capped;
-        *chunk = Bytes::from(decoded);
+        *chunk = state.advance();
     }
 
-    fn on_response_end(&self, ctx: &mut ChunkCtx<'_>) {
-        let state = ctx.state::<DecompressionState>(DecompressionState::default);
-        // Drop the decoder; mid-stream EOF is structurally fine.
-        // CRC validation against the gzip trailer would be
-        // diagnostically interesting but isn't actionable here --
-        // downstream telemetry already captures the body bytes either
-        // way.
-        state.decoder = None;
-    }
-
+    /// A body that ended inside its first header was never decoded: forward
+    /// the bytes held while waiting for the rest.
     fn take_response_tail(&self, ctx: &mut ChunkCtx<'_>) -> Bytes {
         let state = ctx.state::<DecompressionState>(DecompressionState::default);
-        if state.initialized {
+        if state.decoder.is_some() {
             return Bytes::new();
         }
-        state.initialized = true;
-        state.is_gzip = false;
-        Bytes::from(std::mem::take(&mut state.header_buf))
+        Bytes::from(std::mem::take(&mut state.header.bytes))
     }
 }
 
