@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Allowed MCP tools can be pinned to their approved definition. If the definition changes, the tool is blocked until you approve it again.
+
+- Changed: Environment and credential requests wait seven days instead of two minutes, send one desktop notice, and can be asked again after denial or expiry.
+
+- Changed: A sandbox starts without a shared credential that was revoked or is missing. Sandbox details list the credentials it cannot use.
+
+- Changed: Saving an MCP server with a stored credential is refused, naming the server and field. Such servers could never start. Remove the credential from existing environments before saving them.
+
+- Fixed: Credentials approved for a sandbox survive stop and start.
+
+- Fixed: Promoting a fork keeps the parent environment's credentials, and is refused by name if the fork adds one.
+
 - Added: Capsem keeps host disk space free: the smaller of 5 GB and 5% of the disk. Below that it stops the VM that is growing, records why, and refuses to start VMs until space is back. A persistent VM keeps its files; a temporary VM is deleted, as with any stop.
 
 - Changed: The `disk_reserve_gb`, `disk_reserve_percent` and `disk_check_secs` settings replace `max_disk_gb`, which was never enforced.
