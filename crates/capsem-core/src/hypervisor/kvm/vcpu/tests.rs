@@ -221,13 +221,52 @@ fn pause_collects_vcpu_snapshots() {
     // keeps polling; a one-shot test thread can exit here and race the pause.
     initial_poll_rx.recv().unwrap();
     control.request_pause(Duration::from_secs(1)).unwrap();
-    let snapshots = control.snapshots().unwrap();
+    let snapshots = control.capture(Duration::from_secs(1)).unwrap();
 
     assert_eq!(snapshots.len(), 1);
     assert_eq!(snapshots[0].id, 0);
     control.resume().unwrap();
     control.request_stop();
     handle.join().unwrap();
+}
+
+/// Devices still complete requests after the vCPUs park, and their interrupts
+/// land in the parked vCPU's local APIC. The saved state must include them.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn capture_includes_state_that_changed_after_the_vcpu_parked() {
+    let control = Arc::new(VcpuControl::new(1));
+    let pending = Arc::new(AtomicU32::new(0));
+    let (vcpu, apic) = (Arc::clone(&control), Arc::clone(&pending));
+    let handle = std::thread::spawn(move || {
+        while !vcpu.is_stopped() {
+            let read = || {
+                let mut parked = snapshot(0);
+                parked.regs.rax = u64::from(apic.load(Ordering::SeqCst));
+                Ok(parked)
+            };
+            vcpu.wait_if_paused(0, read).unwrap();
+            std::thread::yield_now();
+        }
+    });
+
+    control.request_pause(Duration::from_secs(5)).unwrap();
+    for interrupt in [1, 2] {
+        pending.store(interrupt, Ordering::SeqCst);
+        let captured = control.capture(Duration::from_secs(5)).unwrap();
+        assert_eq!(captured[0].regs.rax, u64::from(interrupt), "a late interrupt was lost");
+    }
+
+    control.resume().unwrap();
+    control.request_stop();
+    handle.join().unwrap();
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn capture_requires_a_paused_vm() {
+    let error = VcpuControl::new(0).capture(Duration::from_millis(1)).unwrap_err();
+    assert!(error.to_string().contains("requires a paused"), "{error:#}");
 }
 
 #[cfg(target_arch = "x86_64")]

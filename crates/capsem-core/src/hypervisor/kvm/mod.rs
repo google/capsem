@@ -778,28 +778,20 @@ impl VmHandle for KvmHandle {
         }
         self.state.store(VmState::Saving as u8, Ordering::SeqCst);
         #[cfg(target_arch = "x86_64")]
-        let result = self.control.snapshots().and_then(|snapshots| {
+        let result = (|| {
+            for (slot, transport) in &self._mmio_transports {
+                tracing::info!(target: "suspend", op = "kvm_mmio_quiesce", slot, "stage start");
+                transport.quiesce()?;
+                tracing::info!(target: "suspend", op = "kvm_mmio_quiesce", slot, "stage complete");
+            }
+            // Only now is no device left to raise an interrupt.
+            let snapshots = self.control.capture(KVM_PAUSE_TIMEOUT)?;
             tracing::info!(
                 target: "suspend",
                 op = "kvm_vcpu_snapshots",
                 count = snapshots.len(),
                 "stage complete"
             );
-            for (slot, transport) in &self._mmio_transports {
-                tracing::info!(
-                    target: "suspend",
-                    op = "kvm_mmio_quiesce",
-                    slot,
-                    "stage start"
-                );
-                transport.quiesce()?;
-                tracing::info!(
-                    target: "suspend",
-                    op = "kvm_mmio_quiesce",
-                    slot,
-                    "stage complete"
-                );
-            }
             #[cfg(test)]
             let vm_snapshot = if let Some(vm) = self._vm.as_ref() {
                 tracing::info!(target: "suspend", op = "kvm_vm_snapshot", "stage start");
@@ -848,7 +840,7 @@ impl VmHandle for KvmHandle {
                 "stage complete"
             );
             Ok(())
-        });
+        })();
         #[cfg(not(target_arch = "x86_64"))]
         let result = Err(anyhow::anyhow!("KVM save_state is only implemented for x86_64"));
         self.state.store(VmState::Paused as u8, Ordering::SeqCst);
