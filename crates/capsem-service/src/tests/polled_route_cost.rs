@@ -142,10 +142,13 @@ async fn hot_routes_never_open_or_query_a_ledger() {
 
     for _ in 0..8 {
         for (route, first) in routes.iter().zip(&first) {
-            let polled = get(&state, route).await;
+            let mut polled = get(&state, route).await;
             if route.ends_with("/info") || route == "/vms/list" {
                 // Uptime and the like move; the ledger's totals must not.
                 continue;
+            }
+            if let Some(uptime) = first.get("uptime_secs") {
+                polled["uptime_secs"] = uptime.clone();
             }
             assert_eq!(&polled, first, "{route} changed on an idle ledger");
         }
