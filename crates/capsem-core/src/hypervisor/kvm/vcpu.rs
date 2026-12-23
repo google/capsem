@@ -56,7 +56,7 @@ pub(super) struct VcpuControl {
     paused_count: Mutex<u32>,
     threads: Mutex<Vec<Option<VcpuThread>>>,
     #[cfg(target_arch = "x86_64")]
-    snapshots: Mutex<Vec<Option<checkpoint::VcpuSnapshot>>>,
+    captures: Mutex<Option<Vec<Option<checkpoint::VcpuSnapshot>>>>,
     pause_cv: Condvar,
     vcpu_count: u32,
 }
@@ -69,7 +69,7 @@ impl VcpuControl {
             paused_count: Mutex::new(0),
             threads: Mutex::new(vec![None; vcpu_count as usize]),
             #[cfg(target_arch = "x86_64")]
-            snapshots: Mutex::new(vec![None; vcpu_count as usize]),
+            captures: Mutex::new(None),
             pause_cv: Condvar::new(),
             vcpu_count,
         }
@@ -87,18 +87,6 @@ impl VcpuControl {
     }
 
     pub fn request_pause(&self, timeout: Duration) -> Result<()> {
-        #[cfg(target_arch = "x86_64")]
-        let transition = {
-            let mut snapshots = self.snapshots.lock().expect("snapshot mutex poisoned");
-            let transition =
-                self.lifecycle
-                    .compare_exchange(VCPU_RUNNING, VCPU_PAUSING, Ordering::SeqCst, Ordering::SeqCst);
-            if transition.is_ok() {
-                snapshots.fill(None);
-            }
-            transition
-        };
-        #[cfg(not(target_arch = "x86_64"))]
         let transition =
             self.lifecycle
                 .compare_exchange(VCPU_RUNNING, VCPU_PAUSING, Ordering::SeqCst, Ordering::SeqCst);
@@ -187,68 +175,96 @@ impl VcpuControl {
         kicked
     }
 
+    /// Capture every parked vCPU's registers and interrupt controller now.
+    ///
+    /// The caller quiesces the devices first. A device worker still finishing
+    /// a request raises its interrupt into a parked vCPU's local APIC, so a
+    /// capture made when the vCPU parked loses that interrupt for good: the
+    /// restored guest waits forever for a completion already in its ring.
     #[cfg(target_arch = "x86_64")]
-    pub fn snapshots(&self) -> Result<Vec<checkpoint::VcpuSnapshot>> {
-        let snapshots = self.snapshots.lock().expect("snapshot mutex poisoned");
-        let result = snapshots
-            .iter()
+    pub fn capture(&self, timeout: Duration) -> Result<Vec<checkpoint::VcpuSnapshot>> {
+        if self.lifecycle.load(Ordering::SeqCst) != VCPU_PAUSED {
+            bail!("vCPU capture requires a paused KVM VM");
+        }
+        *self.captures.lock().expect("capture mutex poisoned") = Some(vec![None; self.vcpu_count as usize]);
+        // A vCPU between its last check and its wait holds this lock. Passing
+        // through it first means the notification below cannot be missed.
+        drop(self.paused_count.lock().expect("pause mutex poisoned"));
+        self.pause_cv.notify_all();
+        let waited =
+            self.pause_cv
+                .wait_timeout_while(self.paused_count.lock().expect("pause mutex poisoned"), timeout, |_| {
+                    let captures = self.captures.lock().expect("capture mutex poisoned");
+                    captures.iter().flatten().any(Option::is_none)
+                });
+        drop(waited.expect("pause condvar poisoned"));
+        let captures = self.captures.lock().expect("capture mutex poisoned").take();
+        captures
+            .unwrap_or_default()
+            .into_iter()
             .enumerate()
-            .map(|(idx, snapshot)| {
-                snapshot
-                    .clone()
-                    .ok_or_else(|| anyhow::anyhow!("missing KVM vCPU snapshot for vCPU {idx}"))
-            })
-            .collect();
-        drop(snapshots);
-        result
+            .map(|(id, capture)| capture.ok_or_else(|| anyhow::anyhow!("timed out capturing KVM vCPU {id}")))
+            .collect()
+    }
+
+    /// Serve a pending `capture` from the thread that owns this vCPU.
+    #[cfg(target_arch = "x86_64")]
+    fn serve_capture(&self, vcpu_id: u32, snapshot: &impl Fn() -> Result<checkpoint::VcpuSnapshot>) -> Result<()> {
+        let mut captures = self.captures.lock().expect("capture mutex poisoned");
+        let Some(requested) = captures.as_mut() else {
+            return Ok(());
+        };
+        let slot = requested
+            .get_mut(vcpu_id as usize)
+            .ok_or_else(|| anyhow::anyhow!("vCPU id {vcpu_id} outside capture table"))?;
+        if slot.is_none() {
+            let snapshot = snapshot()?;
+            if snapshot.id != vcpu_id {
+                bail!("snapshot vCPU id mismatch: snapshot={}, vcpu={}", snapshot.id, vcpu_id);
+            }
+            *slot = Some(snapshot);
+            self.pause_cv.notify_all();
+        }
+        drop(captures);
+        Ok(())
     }
 
     #[cfg(target_arch = "x86_64")]
     pub(super) fn wait_if_paused(
         &self,
         vcpu_id: u32,
-        snapshot: impl FnOnce() -> Result<checkpoint::VcpuSnapshot>,
+        snapshot: impl Fn() -> Result<checkpoint::VcpuSnapshot>,
     ) -> Result<()> {
-        let lifecycle = self.lifecycle.load(Ordering::SeqCst);
-        if lifecycle != VCPU_PAUSING && lifecycle != VCPU_PAUSED {
-            return Ok(());
-        }
-
-        let snapshot = snapshot()?;
-        if snapshot.id != vcpu_id {
-            bail!("snapshot vCPU id mismatch: snapshot={}, vcpu={}", snapshot.id, vcpu_id);
-        }
-        {
-            let mut snapshots = self.snapshots.lock().expect("snapshot mutex poisoned");
-            let slot = snapshots
-                .get_mut(vcpu_id as usize)
-                .ok_or_else(|| anyhow::anyhow!("vCPU id {vcpu_id} outside snapshot table"))?;
-            *slot = Some(snapshot);
-            drop(snapshots);
-        }
-        self.wait_parked();
-        Ok(())
+        self.park(|| self.serve_capture(vcpu_id, &snapshot))
     }
 
     #[cfg(not(target_arch = "x86_64"))]
     fn wait_if_paused(&self) {
-        let lifecycle = self.lifecycle.load(Ordering::SeqCst);
-        if lifecycle != VCPU_PAUSING && lifecycle != VCPU_PAUSED {
-            return;
-        }
-        self.wait_parked();
+        let _ = self.park(|| Ok(()));
     }
 
-    fn wait_parked(&self) {
+    fn is_pausing(&self) -> bool {
+        matches!(self.lifecycle.load(Ordering::SeqCst), VCPU_PAUSING | VCPU_PAUSED) && !self.is_stopped()
+    }
+
+    fn park(&self, serve: impl Fn() -> Result<()>) -> Result<()> {
+        if !self.is_pausing() {
+            return Ok(());
+        }
         let mut paused = self.paused_count.lock().expect("pause mutex poisoned");
         *paused += 1;
         self.pause_cv.notify_all();
-        while matches!(self.lifecycle.load(Ordering::SeqCst), VCPU_PAUSING | VCPU_PAUSED) && !self.is_stopped() {
-            paused = self.pause_cv.wait(paused).expect("pause condvar poisoned");
+        let mut result = Ok(());
+        while result.is_ok() && self.is_pausing() {
+            result = serve();
+            if result.is_ok() {
+                paused = self.pause_cv.wait(paused).expect("pause condvar poisoned");
+            }
         }
         *paused = paused.saturating_sub(1);
         drop(paused);
         self.pause_cv.notify_all();
+        result
     }
 }
 

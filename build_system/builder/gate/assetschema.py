@@ -29,6 +29,9 @@ class AssetsConfig(Strict):
     #: necessary on purpose: over-hashing costs a rebuild, under-hashing ships
     #: a stale rootfs in a run that stays green.
     identity_roots: tuple[str, ...]
+    #: Top-level `config/gate.toml` tables no asset builder reads. Every other
+    #: table, including one added later, stays part of the identity.
+    identity_ignored_gate_tables: tuple[str, ...]
     #: The identity roots whose change is refused without `--slow`: toolchain,
     #: dependency locks and builder images, where a change is usually an
     #: accident and a rebuild is the most expensive thing the gate does.

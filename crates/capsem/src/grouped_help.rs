@@ -5,12 +5,12 @@ pub(crate) const GROUPED_HELP: &str = "\
 \x1b[36;1;4mSession Commands:\x1b[0m
   \x1b[32;1mcreate\x1b[0m       Create and boot a new session
   \x1b[32;1mshell\x1b[0m        Open the terminal UI over your sessions
-  \x1b[32;1mresume\x1b[0m       Resume a suspended session or attach to a running one
-  \x1b[32;1msuspend\x1b[0m      Suspend a running session to disk
+  \x1b[32;1mresume\x1b[0m       Start a stopped session or attach to a running one
+  \x1b[32;1msuspend\x1b[0m      Disabled in this release; stop and resume instead
   \x1b[32;1mrestart\x1b[0m      Restart a persistent session (reboot)
   \x1b[32;1mexec\x1b[0m         Execute a command in a running session
   \x1b[32;1mrun\x1b[0m          Run a command in a fresh session (destroyed after)
-  \x1b[32;1mlist\x1b[0m         List all sessions (running + suspended persistent)
+  \x1b[32;1mlist\x1b[0m         List all sessions (running + stopped persistent)
   \x1b[32;1minfo\x1b[0m         Show detailed information about a session
   \x1b[32;1mlogs\x1b[0m         Show logs from a session
   \x1b[32;1mdelete\x1b[0m       Delete a session and all its state

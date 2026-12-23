@@ -126,7 +126,8 @@ capsem shell abc123       # find by ID
 
 ### resume
 
-Resume a suspended session or attach to a running one.
+Start a stopped persistent session, or attach to a running one. Files are kept;
+programs start afresh.
 
 ```sh
 capsem resume mybox
@@ -139,7 +140,9 @@ capsem attach mybox       # alias
 
 ### suspend
 
-Suspend a running retained session to disk. Saves RAM and CPU state.
+Warm suspend is disabled pending [#378](https://github.com/google/capsem/issues/378): the command
+reports that and leaves the session running. To free CPU and memory, use **Stop**
+in Capsem or `Alt+T` in the TUI. Files are kept; running programs end.
 
 ```sh
 capsem suspend mybox
@@ -524,11 +527,10 @@ capsem uninstall -y       # skip confirmation
 ```mermaid
 stateDiagram-v2
     [*] --> Running: create / shell / run
-    Running --> Suspended: suspend
-    Suspended --> Running: resume
     Running --> Running: restart
-    Running --> Stopped: stop
-    Suspended --> [*]: delete
+    Running --> Stopped: stop (app or TUI)
+    Stopped --> Running: resume
+    Stopped --> [*]: delete
     Running --> Forked: fork
     Forked --> Running: resume / create --from
 ```
@@ -539,7 +541,7 @@ stateDiagram-v2
 | **Policy** | Built-in defaults, `~/.capsem/settings.toml`, and the corp config, merged per session; corp wins |
 | **Named retained VM** | A VM with a stable name and retained state |
 | **One-shot run** | A disposable VM used by `capsem run` for one command |
-| **Suspended** | RAM + CPU state saved to disk. Resume with `resume` |
+| **Stopped** | A named VM's files are kept; programs start afresh after `resume` |
 | **Forked** | Point-in-time copy. Use as template with `create --from` |
 
 ## MCP tools

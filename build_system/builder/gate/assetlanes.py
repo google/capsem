@@ -50,6 +50,19 @@ def prepare_workspace(config: gate_config.GateConfig) -> None:
     assetstore.materialize(config, assetidentity.lane_identity(config))
 
 
+class SelectLanes(Action, name="select-asset-lanes"):
+    """Point this checkout at the lanes cached for its exact source."""
+
+    def __init__(self, config: gate_config.GateConfig) -> None:
+        self._config = config
+
+    def render(self) -> str:
+        return "select the asset lanes cached for this exact source"
+
+    def perform(self, context: Context) -> None:
+        assetstore.materialize(self._config, assetidentity.lane_identity(self._config))
+
+
 class RequireLaneReceipts(Action, name="require-asset-lane-receipts"):
     """Carry only lane outputs whose exact source and bytes still validate."""
 

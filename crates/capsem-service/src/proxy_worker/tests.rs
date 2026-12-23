@@ -335,33 +335,85 @@ async fn stalled_shutdown_is_killed_and_reaped_within_the_bound() {
 #[tokio::test]
 async fn unexpected_proxy_death_terminates_only_its_matching_vm_generation() {
     let state = crate::tests::make_test_state();
-    let mut owner_a = Command::new("sleep").arg("30").kill_on_drop(true).spawn().unwrap();
-    let mut owner_b = Command::new("sleep").arg("30").kill_on_drop(true).spawn().unwrap();
+    let owner_a = crate::tests::isolated_test_command("sleep")
+        .arg("30")
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let owner_b = crate::tests::isolated_test_command("sleep")
+        .arg("30")
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
     let session_a = state.run_dir.join("sessions/a");
     let session_b = state.run_dir.join("sessions/b");
     std::fs::create_dir_all(&session_a).unwrap();
     std::fs::create_dir_all(&session_b).unwrap();
-    crate::tests::insert_fake_instance_with_session_dir(&state, "a", owner_a.id().unwrap(), session_a);
-    crate::tests::insert_fake_instance_with_session_dir(&state, "b", owner_b.id().unwrap(), session_b);
+    crate::tests::insert_fake_instance_with_session_dir(&state, "a", owner_a.id().unwrap(), session_a.clone());
+    crate::tests::insert_fake_instance_with_session_dir(&state, "b", owner_b.id().unwrap(), session_b.clone());
+    let generation = state.instances.lock().unwrap()["a"].generation;
+    let generation_b = state.instances.lock().unwrap()["b"].generation;
+    let retirement_a = state.retirements.register("a", generation).unwrap();
+    let retirement_b = state.retirements.register("b", generation_b).unwrap();
+    let reaper_a = crate::instance_reaper::spawn_exit_reaper(
+        owner_a,
+        "a".into(),
+        "a".into(),
+        Arc::clone(&state),
+        state.instance_socket_path("a").unwrap(),
+        session_a,
+        retirement_a,
+    );
+    let reaper_b = crate::instance_reaper::spawn_exit_reaper(
+        owner_b,
+        "b".into(),
+        "b".into(),
+        Arc::clone(&state),
+        state.instance_socket_path("b").unwrap(),
+        session_b,
+        retirement_b,
+    );
+    let worker = fake("die_with_policy_pending").await.unwrap();
+    let caller = worker.clone();
+    state.register_proxy_worker("a", generation, worker).unwrap();
+
+    assert!(caller.apply_policy(ACTIVE_POLICY.to_vec()).await.is_err());
+    tokio::time::timeout(Duration::from_secs(2), state.retirements.wait_exit("a", generation))
+        .await
+        .expect("matching VM owner was not terminated")
+        .unwrap();
+    assert!(
+        state.retirements.is_live("b", generation_b).unwrap(),
+        "unrelated VM owner was terminated"
+    );
+
+    let _ = state
+        .retirements
+        .signal("b", generation_b, crate::process_control::Signal::Kill)
+        .await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), reaper_a).await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), reaper_b).await;
+}
+
+#[tokio::test]
+async fn proxy_death_never_signals_a_pid_the_service_does_not_own() {
+    let state = crate::tests::make_test_state();
+    let mut stranger = Command::new("sleep").arg("30").kill_on_drop(true).spawn().unwrap();
+    let session = state.run_dir.join("sessions/a");
+    std::fs::create_dir_all(&session).unwrap();
+    // The instance map still names a pid, but no retirement owns that child.
+    crate::tests::insert_fake_instance_with_session_dir(&state, "a", stranger.id().unwrap(), session);
     let generation = state.instances.lock().unwrap()["a"].generation;
     let worker = fake("die_with_policy_pending").await.unwrap();
     let caller = worker.clone();
     state.register_proxy_worker("a", generation, worker).unwrap();
 
     assert!(caller.apply_policy(ACTIVE_POLICY.to_vec()).await.is_err());
-    let status = tokio::time::timeout(Duration::from_secs(2), owner_a.wait())
-        .await
-        .expect("matching VM owner was not terminated")
-        .unwrap();
-    assert!(!status.success());
+    let exited = tokio::time::timeout(Duration::from_secs(1), stranger.wait()).await;
     assert!(
-        owner_b.try_wait().unwrap().is_none(),
-        "unrelated VM owner was terminated"
+        exited.is_err(),
+        "a process outside the retirement registry was signalled"
     );
-
-    state.evict_instance("a", generation);
-    let generation_b = state.instances.lock().unwrap()["b"].generation;
-    state.evict_instance("b", generation_b);
-    owner_b.start_kill().unwrap();
-    owner_b.wait().await.unwrap();
+    stranger.start_kill().unwrap();
+    stranger.wait().await.unwrap();
 }

@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use super::{validate_settings_toml_contract, validate_stored_setting_contract, SettingValue, SettingsFile};
+use super::{
+    is_setting_corp_locked, validate_settings_toml_contract, validate_stored_setting_contract, SettingValue,
+    SettingsFile,
+};
 
 // ---------------------------------------------------------------------------
 // File I/O
@@ -532,10 +535,10 @@ pub(super) fn batch_update_settings_json_inner(
     // Every corp file locks what it sets, not only the first: an edit an
     // overriding corp value would silently undo is refused instead. An
     // unreadable corp file refuses the edit rather than being skipped.
-    let mut corp_locked = std::collections::HashSet::new();
-    for corp_path in corp_paths {
-        corp_locked.extend(load_settings_file(corp_path)?.settings.into_keys());
-    }
+    let corp_files = corp_paths
+        .iter()
+        .map(|path| load_settings_file(path))
+        .collect::<Result<Vec<_>, _>>()?;
     let defs = setting_definitions();
     let mut setting_changes = HashMap::new();
 
@@ -562,7 +565,7 @@ pub(super) fn batch_update_settings_json_inner(
         };
 
         // An id corp sets is corp's, whatever its namespace.
-        if corp_locked.contains(id) {
+        if corp_files.iter().any(|corp| is_setting_corp_locked(id, corp)) {
             errors.push(format!("corp-locked: {id}"));
             continue;
         }

@@ -482,7 +482,7 @@ def test_runtime_lane_builds_only_a_runtime_the_channel_lacks_and_reuses_nothing
     assert "actions/download-artifact" not in build
 
 
-def test_release_lanes_run_one_reusable_fast_gate_before_builders() -> None:
+def test_release_lanes_run_one_reusable_fast_gate_before_publication() -> None:
     reusable = _workflow("fast-gate.yaml")
     assert "workflow_call:" in reusable
     assert "run: just fast-test" in reusable
@@ -495,13 +495,17 @@ def test_release_lanes_run_one_reusable_fast_gate_before_builders() -> None:
 
     binary = _workflow("release.yaml")
     assert "uses: ./.github/workflows/fast-gate.yaml" in _job_block(binary, "fast-gate")
-    assert "needs: [runtime-preflight, fast-gate]" in _job_block(binary, "preflight")
+    # Beside the builders, in front of everything that deploys or publishes:
+    # tests/citadel/test_release_publication_needs_every_proof.py.
+    assert "needs: runtime-preflight\n" in _job_block(binary, "preflight")
+    for publisher in ("test-binary-pairing", "create-release"):
+        assert "needs: [fast-gate, " in _job_block(binary, publisher)
     assert "Run the complete fast gate" not in _job_block(binary, "test-binary-pairing")
 
     runtime = _workflow("release-assets.yaml")
     assert "uses: ./.github/workflows/fast-gate.yaml" in _job_block(runtime, "fast-gate")
-    build_assets = _job_block(runtime, "build-assets")
-    assert "fast-gate" in build_assets.splitlines()[1]
+    for publisher in ("test-runtime-pairing", "publish-runtime-release"):
+        assert "needs: [fast-gate, " in _job_block(runtime, publisher)
     assert "Run shared static module" not in _job_block(runtime, "test-runtime-pairing")
     assert "Run shared release contracts" not in _job_block(runtime, "test-runtime-pairing")
 

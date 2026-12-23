@@ -326,22 +326,6 @@ impl std::fmt::Debug for CredentialResponseRewrite {
     }
 }
 
-pub fn substitute_brokered_upstream_credentials(
-    domain: &str,
-    ai_provider: Option<ProviderKind>,
-    headers: &mut http::HeaderMap,
-    query: Option<&str>,
-) -> Result<BrokeredUpstreamCredentials, String> {
-    let provider = credential_provider_for_request(domain, ai_provider);
-    validate_credential_slots(provider, headers, query)?;
-    substitute_credentials(headers, query, |reference, _| {
-        if is_http_credential_reference(reference) {
-            return Err("HTTP credential request requires sandbox authorization".into());
-        }
-        resolve_broker_reference(provider, reference)
-    })
-}
-
 pub struct HttpCredentialAuthority<'a> {
     pub store: &'a CredentialStore,
     pub origin: &'a reqwest::Url,
@@ -470,76 +454,6 @@ fn substitute_brokered_query(
     }
 }
 
-fn validate_credential_slots(
-    provider_hint: Option<CredentialProvider>,
-    headers: &http::HeaderMap,
-    query: Option<&str>,
-) -> Result<(), String> {
-    for (name, value) in headers {
-        let text = value
-            .to_str()
-            .map_err(|e| format!("broker reference header is not UTF-8: {e}"))?;
-        if header_broker_reference(text).is_some_and(|reference| !is_http_credential_reference(&reference))
-            && !credential_header_slot(provider_hint, name.as_str())
-        {
-            return Err(format!(
-                "credential broker reference is not in an approved credential slot for {}",
-                name.as_str()
-            ));
-        }
-    }
-    for part in query.unwrap_or_default().split('&') {
-        let Some((name, value)) = part.split_once('=') else {
-            continue;
-        };
-        let decoded = percent_decode(value)?;
-        if is_broker_reference(&decoded)
-            && !is_http_credential_reference(&decoded)
-            && !credential_query_slot(provider_hint, name)
-        {
-            return Err(format!(
-                "credential broker reference is not in an approved credential slot for query parameter {name}"
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn credential_header_slot(provider: Option<CredentialProvider>, name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    match provider {
-        Some(CredentialProvider::Anthropic) => matches!(name.as_str(), "authorization" | "x-api-key"),
-        Some(CredentialProvider::Google) => matches!(name.as_str(), "authorization" | "x-goog-api-key"),
-        Some(CredentialProvider::OpenAi) => matches!(name.as_str(), "authorization" | "api-key"),
-        Some(CredentialProvider::Github) => name == "authorization",
-        Some(CredentialProvider::Mcp) | None => false,
-    }
-}
-
-fn credential_query_slot(provider: Option<CredentialProvider>, name: &str) -> bool {
-    match provider {
-        Some(CredentialProvider::Google) => matches!(name, "key" | "access_token"),
-        Some(CredentialProvider::Github) => name == "access_token",
-        _ => false,
-    }
-}
-
-fn resolve_broker_reference(provider_hint: Option<CredentialProvider>, credential_ref: &str) -> Result<String, String> {
-    // A brokered reference may only be dereferenced to raw plaintext when the
-    // request's destination binds to the credential's owning provider. Without
-    // that binding -- an unknown or attacker-controlled domain, where
-    // `credential_provider_for_request` yields None -- refuse. The previous
-    // all-provider fallback let a guest send any provider's reference to an
-    // arbitrary upstream and have the host hand back the real secret.
-    let Some(provider) = provider_hint else {
-        return Err("credential broker reference has no provider binding for this destination".to_string());
-    };
-    match resolve_broker_reference_for_provider(provider, credential_ref) {
-        Ok(Some(raw)) => Ok(raw),
-        _ => Err("credential broker reference could not be resolved".to_string()),
-    }
-}
-
 fn provider_for_stored_reference(credential_ref: &str) -> Option<CredentialProvider> {
     CredentialProvider::all().iter().copied().find(|provider| {
         resolve_broker_reference_for_provider(*provider, credential_ref)
@@ -605,8 +519,9 @@ pub(crate) fn credential_provider_for_request(
 /// The match is on a label boundary: `api.openai.com` and `API.OPENAI.COM.`
 /// (one trailing dot, the FQDN form) bind, `evil-openai.com`, `xopenai.com`
 /// and `openai.com.evil.example` do not. Provider binding decides whether a
-/// brokered reference is dereferenced into the real key, so this is the one
-/// place a destination is compared against a provider domain.
+/// captured key is attributed to a provider, so this is the one place a
+/// destination is compared against a provider domain. It never decides whether
+/// a reference is resolved: only an approved binding does.
 fn host_is_or_under(domain: &str, suffix: &str) -> bool {
     let domain = domain.to_ascii_lowercase();
     let domain = domain.strip_suffix('.').unwrap_or(&domain);

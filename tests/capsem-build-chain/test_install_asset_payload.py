@@ -1062,7 +1062,7 @@ def test_binary_packages_embed_public_url_but_install_against_serialized_source(
         assert '--manifest-url "$PREACTIVATION_MANIFEST"' in job
         assert "build_system/packaging/shared/install-manifest-request.sh clear" in job
     assert (
-        "needs: [test-native-macos-package, test-native-linux-package, test-binary-pairing]"
+        "needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing]"
     ) in workflow
 
 

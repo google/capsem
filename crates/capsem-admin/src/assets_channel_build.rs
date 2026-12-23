@@ -1,3 +1,5 @@
+use capsem_assets::artifact_url::resolve_release_channel_artifact_url;
+
 use super::*;
 
 pub(super) fn assets_channel_build_command(args: AssetsChannelBuildArgs) -> Result<()> {

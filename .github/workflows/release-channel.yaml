@@ -55,8 +55,6 @@ jobs:
       deployments: write
 
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CHANNEL: ${{ inputs.channel }}
       DIST_DIR: cache/target/release/distribution
 
@@ -150,6 +148,9 @@ jobs:
             --release-site "$RELEASE_SITE_URL"
 
       - name: Require Cloudflare credentials
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::CLOUDFLARE_ACCOUNT_ID secret is required to deploy release.capsem.org"
@@ -162,6 +163,8 @@ jobs:
 
       - name: Verify Cloudflare Pages project
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RELEASE_CHANNEL_PROJECT: release
           ACTIVATE_PRODUCTION: ${{ inputs.activate_production }}
           DEPLOY_BRANCH: ${{ inputs.deploy_branch || 'main' }}
@@ -176,6 +179,9 @@ jobs:
 
       - name: Capture current production deployment
         if: ${{ inputs.activate_production }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           python build_system/scripts/web/cloudflare_pages_rollback.py capture \
             --project release \
@@ -237,6 +243,8 @@ jobs:
         if: ${{ inputs.activate_production && steps.production.outcome == 'success' }}
         continue-on-error: true
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PRODUCTION_DEPLOYMENT_ID: ${{ steps.production.outputs.pages-deployment-id }}
         run: python build_system/scripts/web/cloudflare_pages_rollback.py verify --project release --deployment-id "$PRODUCTION_DEPLOYMENT_ID" --attempts 30 --delay-seconds 2
 
@@ -274,6 +282,9 @@ jobs:
       - name: Restore prior production deployment
         id: rollback
         if: ${{ !cancelled() && steps.recovery.outputs.restore == 'true' }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           python build_system/scripts/web/cloudflare_pages_rollback.py restore \
             --project release \

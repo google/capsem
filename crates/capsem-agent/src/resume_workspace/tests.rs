@@ -5,12 +5,39 @@ fn a_healthy_retained_workspace_is_not_unmounted() {
     let directory = tempfile::tempdir().unwrap();
     rebind_steps(
         |_| panic!("remount would reset a healthy retained VirtioFS connection"),
-        || {
+        |_| {
             enumerate(directory.path())?;
             Ok(1)
         },
     )
     .unwrap();
+}
+
+/// After boot the share is only visible at the workspace path: the init-time
+/// mount point does not exist in the root the agent runs in.
+#[test]
+fn the_retained_probe_reads_the_mount_programs_are_using() {
+    let probed = std::cell::RefCell::new(Vec::new());
+    rebind_steps(
+        |_| panic!("a healthy retained workspace was remounted"),
+        |path| {
+            probed.borrow_mut().push(path.to_path_buf());
+            Ok(1)
+        },
+    )
+    .unwrap();
+    assert_eq!(*probed.borrow(), [Path::new(capsem_proto::GUEST_WORKSPACE)]);
+}
+
+/// An interrupted repair leaves an ordinary directory at the workspace path.
+/// Calling it healthy would send later writes to the system disk.
+#[test]
+fn an_unmounted_workspace_directory_is_not_a_healthy_transport() {
+    let directory = tempfile::tempdir().unwrap();
+    let child = directory.path().join("root");
+    std::fs::create_dir(&child).unwrap();
+    assert!(enumerate_mounted(&child, directory.path()).is_err());
+    enumerate_mounted(Path::new("/proc"), Path::new("/")).unwrap();
 }
 
 #[test]
@@ -94,7 +121,7 @@ fn every_required_rebind_command_failure_prevents_ready_and_later_commands() {
                             Ok(())
                         }
                     },
-                    || {
+                    |_| {
                         if first_probe.replace(false) {
                             Err(io::Error::from_raw_os_error(5))
                         } else {
@@ -122,7 +149,7 @@ fn failed_enumeration_prevents_the_bind_and_ready() {
             count.set(count.get() + 1);
             Ok(())
         },
-        || Err(io::Error::from_raw_os_error(5)),
+        |_| Err(io::Error::from_raw_os_error(5)),
     );
     assert_eq!(result.unwrap_err().raw_os_error(), Some(5));
     assert_eq!(count.get(), 4, "workspace bind followed failed enumeration");
@@ -199,7 +226,7 @@ fn absent_optional_stale_mounts_do_not_hide_required_mount_failures() {
                 Ok(())
             }
         },
-        || {
+        |_| {
             if first_probe.replace(false) {
                 Err(io::Error::from_raw_os_error(5))
             } else {

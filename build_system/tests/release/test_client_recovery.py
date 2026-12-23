@@ -3,19 +3,13 @@
 from copy import deepcopy
 
 import pytest
-from capsem_builder.release.tools.verify_release_recovery_run import verify_client_recovery_run
+from capsem_builder.release.tools.verify_release_recovery_run import (
+    CLIENT_QUALIFIED_JOBS,
+    verify_client_recovery_run,
+)
 
 SOURCE = "a" * 40
-NAMES = [
-    "source-identity", "client-publication-prerequisites",
-    "runtime-preflight / Verify the public runtime graph", "fast-gate / static",
-    "Resolve serialized channel source manifest", "preflight",
-    "build-app-linux (arm64, ubuntu-24.04-arm)", "build-app-linux (x86_64, ubuntu-24.04)",
-    "build-app-macos", "Author binary candidate source manifest", "Complete binary pairing gate",
-    "Install exact candidate macOS package", "Install exact candidate Linux package (arm64)",
-    "Install exact candidate Linux package (x86_64)", "create-release", "assemble-release-channel",
-    "verify-release-candidate", "deploy-release-channel / Publish generated channel", "verify-release-downloads",
-]
+NAMES = list(CLIENT_QUALIFIED_JOBS)
 
 
 def run_record():
@@ -23,6 +17,7 @@ def run_record():
             "workflowName": "Release", "event": "workflow_dispatch", "status": "completed", "conclusion": "failure",
             "jobs": [{"name": name, "conclusion": "success"} for name in NAMES]
                     + [{"name": "publish-client-packages / publish", "conclusion": "failure"},
+                       {"name": "resume-client-packages", "conclusion": "skipped"},
                        {"name": "cleanup-unpublished-version-claim", "conclusion": "skipped"}]}
 
 

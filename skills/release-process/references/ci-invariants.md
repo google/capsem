@@ -1,5 +1,31 @@
 # Release CI Invariants (hard-won lessons)
 
+## Reliability principles
+
+Between October 20 and November 2, 2026, 27 stable release dispatches produced
+one green run, 23 failures and 3 cancellations. They spent about 29 hours
+reaching a first failure. Judge every release-lane change against these rules:
+
+1. **Check outside authority first.** A credential, registry permission or
+   account the release will need is exercised before the build, without
+   publishing. A present secret is not proof of permission. npm refused 0.7.2
+   at minute 151, after the native release was public.
+2. **Reject cheaply before building.** Identity, revision and compatibility
+   checks that need no artifact run before the job that makes one.
+3. **Report every independent failure in one run.** A step is skipped only when
+   it needs the failed step's output. Ordering for a shared resource is not a
+   dependency. Eight failed gates each left 13 to 15 steps unrun.
+4. **Wait for the event, not a duration.** A test waits on readiness or
+   completion; its timeout only bounds a hang. Fix a timing failure as a class,
+   not by raising the one number that failed.
+5. **Retry outside services, never proofs.** Retry a named transport failure
+   from Apple or a registry, with a bound. Never rerun a test or verification
+   until it passes.
+6. **Keep the rehearsal green.** Nightly is the only unattended full run. Its
+   failure is a release blocker the day it happens; it was red for 60 runs.
+7. **Run independent work in parallel, then join strictly.** Speed comes from
+   the graph. Every publishing job still needs every proof, by name.
+
 Reference for /release-process: the Ironbank parity rule and every burned-release lesson. Read before editing any release workflow.
 
 Runtime report compatibility is a boolean decision, including a successful

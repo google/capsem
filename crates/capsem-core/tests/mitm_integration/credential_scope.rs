@@ -6,6 +6,7 @@ use capsem_core::net::proxy_engine::{ProxyCredentials, ProxyEngine, ProxyPolicyS
 use capsem_credentials::{CredentialPersistence, CredentialStore, HttpCredentialBinding, HttpCredentialPlacement};
 use tokio_rustls::TlsAcceptor;
 
+use super::resolved_upstream::{dial_probe, plain_http, resolving};
 use super::*;
 
 struct ApprovedBinding {
@@ -35,23 +36,133 @@ impl ProxyCredentials for ApprovedBinding {
     }
 }
 
-#[tokio::test]
-async fn approved_credential_reaches_only_its_bound_field_over_verified_tls() {
-    const SECRET: &str = "fixture-upstream-material";
-    let domain = HERMETIC_UPSTREAM_DOMAIN;
+const SECRET: &str = "fixture-upstream-material";
+
+/// A proxy whose session approved one credential for `origin`'s
+/// authorization header, and the reference a guest holds for it.
+fn proxy_with_approved_credential(
+    origin: &str,
+    rules: capsem_core::net::policy_config::SecurityRuleSet,
+    network: NetworkMechanics,
+) -> (Arc<MitmProxyConfig>, Arc<DbWriter>, String) {
     let store = CredentialStore::default();
     let record = store
         .register_http(
-            HttpCredentialBinding::new(
-                &format!("https://{domain}"),
-                HttpCredentialPlacement::Header("authorization".into()),
-            )
-            .unwrap(),
+            HttpCredentialBinding::new(origin, HttpCredentialPlacement::Header("authorization".into())).unwrap(),
             SECRET,
             CredentialPersistence::Memory,
         )
         .unwrap();
     let reference = store.http_reference(record.id, &[record.id]).unwrap().unwrap();
+    let (mut config, db) = make_proxy_config_with_mechanics(rules.clone(), network);
+    let config_mut = Arc::get_mut(&mut config).unwrap();
+    config_mut.upstream_tls = Arc::new(make_tls_client_config());
+    let policy = config_mut.engine.policy().clone();
+    let snapshot = policy.snapshot();
+    policy.replace(ProxyPolicySnapshot::new(
+        snapshot.digest().into(),
+        snapshot.network().clone(),
+        rules,
+        BTreeMap::from([(
+            "credential_broker".into(),
+            SecurityPluginConfig {
+                mode: SecurityPluginMode::Rewrite,
+                detection_level: DetectionLevel::Informational,
+                content: Default::default(),
+            },
+        )]),
+        snapshot.model_endpoints().clone(),
+    ));
+    config_mut.engine = Arc::new(ProxyEngine::new(
+        policy,
+        db.clone(),
+        Arc::new(ApprovedBinding {
+            store,
+            binding_id: record.id,
+        }),
+    ));
+    (config, db, reference)
+}
+
+/// The guest reaches the bound host and port, but over plain HTTP. The
+/// secret would cross the network in the clear, so it is never resolved.
+#[tokio::test]
+async fn approved_credential_is_not_resolved_over_plain_http() {
+    let domain = HERMETIC_UPSTREAM_DOMAIN;
+    let (port, dialed) = dial_probe().await;
+    let mut network = NetworkMechanics::new();
+    network.http_upstream_ports = vec![port];
+    let (config, _db, reference) = proxy_with_approved_credential(
+        &format!("https://{domain}:{port}"),
+        security_rules_for_proxy(&[domain], &[], false),
+        network,
+    );
+    let response = plain_http(
+        resolving(config, domain, "127.0.0.1"),
+        format!(
+            "GET /plain HTTP/1.1\r\nHost: {domain}:{port}\r\nAuthorization: Bearer {reference}\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 502"), "{response}");
+    assert!(!response.contains(SECRET), "{response}");
+    assert!(
+        !dialed.await.unwrap(),
+        "a refused credential request reached the upstream"
+    );
+}
+
+/// The guest speaks TLS to the bound origin, and an administrator's override
+/// carries it to the upstream as plain HTTP. The guest's TLS does not make
+/// the upstream leg safe for the secret.
+#[tokio::test]
+async fn approved_credential_is_not_resolved_through_an_http_upstream_override() {
+    let domain = HERMETIC_UPSTREAM_DOMAIN;
+    let (port, dialed) = dial_probe().await;
+    let mut network = NetworkMechanics::new();
+    network.upstream_overrides.insert(
+        format!("{domain}:443"),
+        UpstreamOverride {
+            dial: format!("127.0.0.1:{port}"),
+            protocol: UpstreamOverrideProtocol::Http,
+        },
+    );
+    let (config, _db, reference) = proxy_with_approved_credential(
+        &format!("https://{domain}"),
+        security_rules_for_proxy(&[domain], &[], false),
+        network,
+    );
+    let (proxy, addr) = spawn_proxy(config).await;
+    let tls = TlsConnector::from(Arc::new(make_tls_client_config()))
+        .connect(
+            ServerName::try_from(domain).unwrap(),
+            tokio::net::TcpStream::connect(addr).await.unwrap(),
+        )
+        .await
+        .unwrap();
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(tls)).await.unwrap();
+    tokio::spawn(connection);
+    let request = hyper::Request::builder()
+        .uri("/override")
+        .header("host", domain)
+        .header("authorization", format!("Bearer {reference}"))
+        .body(Full::new(Bytes::new()))
+        .unwrap();
+    let response = sender.send_request(request).await.unwrap();
+    assert_eq!(response.status(), 502);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(!String::from_utf8_lossy(&body).contains(SECRET));
+    drop(sender);
+    proxy.await.unwrap();
+    assert!(
+        !dialed.await.unwrap(),
+        "a refused credential request reached the upstream"
+    );
+}
+
+#[tokio::test]
+async fn approved_credential_reaches_only_its_bound_field_over_verified_tls() {
+    let domain = HERMETIC_UPSTREAM_DOMAIN;
     let ca = Arc::new(CertAuthority::load(CA_KEY, CA_CERT).unwrap());
     let acceptor = TlsAcceptor::from(mitm_proxy::make_server_tls_config(&ca));
     let (upstream_port, upstream) = spawn_fake_upstream(move |socket| {
@@ -74,33 +185,11 @@ async fn approved_credential_reaches_only_its_bound_field_over_verified_tls() {
             protocol: UpstreamOverrideProtocol::Tls,
         },
     );
-    let (mut config, db) = make_proxy_config_with_mechanics(security_rules_for_proxy(&[domain], &[], false), network);
-    let config_mut = Arc::get_mut(&mut config).unwrap();
-    config_mut.upstream_tls = Arc::new(make_tls_client_config());
-    let policy = config_mut.engine.policy().clone();
-    let snapshot = policy.snapshot();
-    policy.replace(ProxyPolicySnapshot::new(
-        snapshot.digest().into(),
-        snapshot.network().clone(),
+    let (config, db, reference) = proxy_with_approved_credential(
+        &format!("https://{domain}"),
         security_rules_for_proxy(&[domain], &[], false),
-        BTreeMap::from([(
-            "credential_broker".into(),
-            SecurityPluginConfig {
-                mode: SecurityPluginMode::Rewrite,
-                detection_level: DetectionLevel::Informational,
-                content: Default::default(),
-            },
-        )]),
-        snapshot.model_endpoints().clone(),
-    ));
-    config_mut.engine = Arc::new(ProxyEngine::new(
-        policy,
-        db.clone(),
-        Arc::new(ApprovedBinding {
-            store,
-            binding_id: record.id,
-        }),
-    ));
+        network,
+    );
     let (proxy, addr) = spawn_proxy(config).await;
     let client = TlsConnector::from(Arc::new(make_tls_client_config()));
     let socket = tokio::net::TcpStream::connect(addr).await.unwrap();

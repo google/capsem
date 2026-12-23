@@ -411,6 +411,44 @@ fn warm_restore_applies_captured_bases_before_restarting_backend() {
     assert!(device.activated);
 }
 
+/// A checkpoint can fail after the backend stopped: a full disk, or a device
+/// whose state cannot be saved. The guest keeps running, so its transport must.
+#[test]
+fn an_abandoned_checkpoint_restarts_the_backend_and_replays_missed_kicks() {
+    let mut device = active_dummy_device();
+    let mut ioctl = RecordingIoctl::new([17, 29]);
+    device.quiesce_with(&mut ioctl).unwrap();
+    ioctl.events.clear();
+
+    device.unquiesce_with(&mut ioctl).unwrap();
+
+    assert_eq!(ioctl.events, [RecordedIoctl::Running(1)]);
+    assert!(device.checkpoint_state.is_none(), "stale vring bases were retained");
+    for kick in &device.kick_fds[..VHOST_VSOCK_BACKEND_QUEUES] {
+        let mut count = 0u64;
+        let read = unsafe { libc::read(kick.as_raw_fd(), (&raw mut count).cast(), 8) };
+        assert_eq!((read, count), (8, 1), "a kick sent while stopped was lost");
+    }
+}
+
+#[test]
+fn a_backend_that_never_stopped_is_not_restarted() {
+    let mut device = active_dummy_device();
+    let mut ioctl = RecordingIoctl::new([0, 0]);
+    device.unquiesce_with(&mut ioctl).unwrap();
+    assert!(ioctl.events.is_empty());
+}
+
+#[test]
+fn a_backend_restart_failure_is_reported() {
+    let mut device = active_dummy_device();
+    device.quiesce_with(&mut RecordingIoctl::new([0, 0])).unwrap();
+    let error = device
+        .unquiesce_with(&mut RecordingIoctl::failing(VHOST_VSOCK_SET_RUNNING))
+        .unwrap_err();
+    assert!(error.to_string().contains("VHOST_VSOCK_SET_RUNNING=1"));
+}
+
 #[test]
 fn warm_restore_emits_transport_reset_through_the_guest_event_queue() {
     let mut device = dummy_device();

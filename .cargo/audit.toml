@@ -13,10 +13,11 @@
 
 [advisories]
 ignore = [
-  # chrono is absent from the product, OCI and Linux desktop Cargo graphs.
-  # serde_with 3.23/3.24 records its disabled optional chrono feature in all
-  # three lockfiles, which lockfile-only scanners cannot distinguish from an
-  # enabled dependency. Recheck this upstream metadata hold by 2026-12-21.
+  # chrono is absent from the product, OCI client and rmcp build graphs. Two
+  # vendored lockfiles record it for disabled optional features (serde_with's
+  # chrono support and oauth2 behind rmcp's auth feature), which lockfile-only
+  # scanners cannot distinguish from an enabled dependency. Recheck this
+  # upstream metadata hold by 2027-01-20.
   "RUSTSEC-2026-0543",
 
 ]

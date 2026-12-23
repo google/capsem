@@ -119,6 +119,10 @@ pub(super) trait VirtioDevice: Send {
     fn quiesce(&mut self) -> Result<()> {
         Ok(())
     }
+    /// Called before the vCPUs of a quiesced VM run again in this process.
+    fn unquiesce(&mut self) -> Result<()> {
+        Ok(())
+    }
     /// Serialize process-local device state after quiescence.
     fn checkpoint_state(&mut self) -> Result<Vec<u8>> {
         Ok(Vec::new())
@@ -352,6 +356,11 @@ impl VirtioMmioTransport {
     pub fn quiesce(&self) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         state.device.quiesce()
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub fn unquiesce(&self) -> Result<()> {
+        self.state.lock().unwrap().device.unquiesce()
     }
 
     #[cfg(target_arch = "x86_64")]

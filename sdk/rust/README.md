@@ -5,11 +5,11 @@ your application.
 
 ## Installation
 
-This example targets Capsem 0.7.1 and Rust 1.91 or later. Until the SDK is
-published on crates.io, add it from the 0.7.1 source revision:
+This example targets Capsem 0.8.0 and Rust 1.91 or later. Until the SDK is
+published on crates.io, add it from the 0.8.0 release tag:
 
 ```sh
-cargo add capsem-sdk --git https://github.com/google/capsem.git --rev 3c17b44f7a4c0457cb4b168df829daf293415c12
+cargo add capsem-sdk --git https://github.com/google/capsem.git --tag v0.8.0
 ```
 
 [Install Capsem](https://docs.capsem.org/getting-started/installation/) and

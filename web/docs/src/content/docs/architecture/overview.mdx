@@ -83,8 +83,8 @@ lease control.
 | Per private network | Switch process, member cables, and network audit records. |
 | Per published connection | Granted host and guest connections passed to the VM's expose relay. |
 
-Named VMs retain their files when stopped. Suspending also saves running VM
-state; forking copies a VM's files into another persistent VM.
+Named VMs retain their files when stopped. Forking copies a VM's
+files into another persistent VM.
 A fork starts programs afresh. The log writer owns ledger access for both live
 and retained VMs.
 

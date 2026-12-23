@@ -282,16 +282,15 @@ pub(super) fn write_checkpoint(
     }
 
     let tmp_path = temp_path_for(path);
-    let write_result = write_checkpoint_inner(&tmp_path, memory, vcpus, vm, mmio_devices);
-    if let Err(err) = write_result {
+    let published = write_checkpoint_inner(&tmp_path, memory, vcpus, vm, mmio_devices).and_then(|()| {
+        std::fs::rename(&tmp_path, path)
+            .with_context(|| format!("rename checkpoint {} -> {}", tmp_path.display(), path.display()))
+    });
+    if published.is_err() {
+        // A file left here would hold guest RAM on disk and fail the retry.
         let _ = std::fs::remove_file(&tmp_path);
-        return Err(err);
     }
-
-    std::fs::rename(&tmp_path, path)
-        .with_context(|| format!("rename checkpoint {} -> {}", tmp_path.display(), path.display()))?;
-
-    Ok(())
+    published
 }
 
 #[cfg(target_arch = "x86_64")]

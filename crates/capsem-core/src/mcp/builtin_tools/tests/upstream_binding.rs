@@ -177,24 +177,133 @@ async fn an_explicit_allow_rule_reaches_loopback_through_the_tool() {
     assert!(extract_tool_text(&resp).contains("Elie"), "{resp:?}");
 }
 
+fn builtin_defaults() -> SecurityRuleSet {
+    SecurityRuleSet::compile_profile(
+        crate::net::policy_config::ProviderRuleProfile::builtin_security_defaults(),
+        crate::net::policy_config::SecurityRuleSource::BuiltinDefault,
+    )
+    .expect("built-in rules compile")
+}
+
+fn literal_url(address: &str) -> String {
+    let host = if address.contains(':') {
+        format!("[{address}]")
+    } else {
+        address.to_owned()
+    };
+    format!("http://{host}:1/")
+}
+
+/// The untouched defaults allow HTTP wherever it goes. That is no reason to
+/// reach an address inside the host's network, whatever form it is written in.
 #[tokio::test]
-async fn the_pinned_client_connects_only_to_the_judged_address() {
-    // `pinned.invalid` never resolves. Pinning it to the fixture's address
-    // is the only way this request can succeed, so success proves the
-    // connection went where the boundary looked and nowhere else.
+async fn built_in_defaults_reach_only_public_addresses() {
+    use crate::net::upstream_address::tests::{NON_PUBLIC, PUBLIC};
+    let defaults = builtin_defaults();
+    for address in NON_PUBLIC {
+        let refused = authorize_upstream(&literal_url(address), "GET", &defaults, &BTreeMap::new()).await;
+        assert!(refused.is_err(), "{address} was authorized: {refused:?}");
+    }
+    for address in PUBLIC {
+        authorize_upstream(&literal_url(address), "GET", &defaults, &BTreeMap::new())
+            .await
+            .unwrap_or_else(|error| panic!("{address}: {error}"));
+    }
+}
+
+/// Without the local-network guard, the catch-all is the only rule that
+/// matches, and it still does not speak for the address.
+#[tokio::test]
+async fn a_default_catch_all_never_authorizes_a_non_public_address() {
+    use crate::net::upstream_address::tests::NON_PUBLIC;
+    let catch_all = rules(
+        r#"
+        [default.http]
+        name = "http"
+        action = "allow"
+        priority = "default"
+        match = 'has(http.host)'
+        "#,
+    );
+    for address in NON_PUBLIC {
+        let refused = authorize_upstream(&literal_url(address), "GET", &catch_all, &BTreeMap::new())
+            .await
+            .expect_err(address);
+        assert!(refused.contains("non-public"), "{address}: {refused}");
+    }
+    let refused = authorize_upstream("http://localhost:1/", "GET", &catch_all, &BTreeMap::new()).await;
+    assert!(refused.unwrap_err().contains("non-public"));
+}
+
+/// The doctor's mock server is a default rule about one exact address, not
+/// a catch-all, and stays reachable.
+#[tokio::test]
+async fn a_default_rule_about_one_address_authorizes_that_address() {
+    let defaults = builtin_defaults();
+    authorize_upstream("http://127.0.0.1:3713/", "GET", &defaults, &BTreeMap::new())
+        .await
+        .expect("the mock server rule names this address");
+}
+
+/// The connection goes to the judged host at the judged addresses. Every
+/// other name, the same one with its root dot included, has no address.
+#[tokio::test]
+async fn a_pinned_client_connects_only_to_the_judged_address() {
     let fixture = spawn_builtin_http_fixture().await;
     let port = fixture.base_url.rsplit(':').next().unwrap().parse::<u16>().unwrap();
-    let client = test_client()
-        .pinned("pinned.invalid", &[SocketAddr::from(([127, 0, 0, 1], port))])
-        .unwrap();
-    let response = client
-        .get(format!("http://pinned.invalid:{port}/about"))
-        .send()
-        .await
-        .expect("pinned connection reaches the fixture");
+    // `pinned.invalid` never resolves, so reaching the fixture through it
+    // proves the connection went where the boundary looked.
+    let decision = BuiltinHttpDecision {
+        domain: "pinned.invalid".into(),
+        url: format!("http://pinned.invalid:{port}/about").parse().unwrap(),
+        addresses: vec![SocketAddr::from(([127, 0, 0, 1], port))],
+        decision: SecurityEnforcementDecision::allow(),
+    };
+    let client = decision.pin(reqwest::Client::builder().no_proxy()).build().unwrap();
+    let response = client.get(decision.url.clone()).send().await.unwrap();
     assert_eq!(response.status().as_u16(), 200);
-    let text = response.text().await.unwrap();
-    assert!(text.contains("Elie"), "{text}");
+    assert!(response.text().await.unwrap().contains("Elie"));
+    for unjudged in ["localhost", "localhost.", "pinned.invalid."] {
+        let result = client.get(format!("http://{unjudged}:{port}/about")).send().await;
+        assert!(result.is_err(), "{unjudged} was resolved again");
+    }
+    assert_eq!(fixture.state.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn a_trailing_dot_is_sent_as_the_host_that_was_judged() {
+    let fixture = spawn_builtin_http_fixture().await;
+    let port = fixture.base_url.rsplit(':').next().unwrap();
+    let allow_localhost = rules(
+        r#"
+        [profiles.rules.allow_localhost]
+        name = "allow_localhost"
+        action = "allow"
+        match = 'http.host == "localhost"'
+        "#,
+    );
+    for (tool, host) in [
+        ("fetch_http", "localhost."),
+        ("grep_http", "LOCALHOST.."),
+        ("http_headers", "localhost."),
+    ] {
+        let resp = call_builtin_tool(
+            tool,
+            &serde_json::json!({ "url": format!("http://{host}:{port}/about"), "pattern": "Elie" }),
+            &test_client(),
+            &allow_localhost,
+            &BTreeMap::new(),
+            Some(serde_json::json!(1)),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(!is_tool_error(&resp), "{tool} {host}: {resp:?}");
+    }
+    let requests = fixture.state.requests();
+    assert_eq!(requests.len(), 3);
+    for request in requests {
+        assert_eq!(request.header("host"), Some(format!("localhost:{port}").as_str()));
+    }
 }
 
 #[tokio::test]

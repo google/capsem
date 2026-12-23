@@ -79,7 +79,9 @@ COMMANDS = {
     "write-release-summary.py": "write_release_summary",
 }
 SUPPORT = {
+    "npm_authority",
     "public_install_smoke",
+    "rehearse_runtime_authoring",
     "release_pairing_baseline",
     "remote_ci_gate",
     "staging_fixture_tunnel",

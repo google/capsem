@@ -1,6 +1,7 @@
 //! An admitted, pinned HTTPS request. No process, Git configuration, redirect,
 //! ambient proxy, credential helper, or authentication header is consulted.
 use super::{advertisement, RepositoryResolutionError as Error};
+use crate::net::{hostname::normalize_url_host, upstream_address::PinnedResolver};
 use reqwest::{Certificate, Url};
 use std::{future::Future, net::SocketAddr, pin::Pin, sync::Arc, time::Duration};
 
@@ -46,6 +47,7 @@ impl RepositoryHttpsResolver {
         {
             return Err(Error::InvalidIntent);
         }
+        normalize_url_host(&mut url).map_err(|_| Error::InvalidIntent)?;
         let path = format!("{}/info/refs", url.path().trim_end_matches('/'));
         url.set_path(&path);
         url.set_query(Some("service=git-upload-pack"));
@@ -75,7 +77,10 @@ impl RepositoryHttpsResolver {
             .timeout(budget)
             .connect_timeout(budget)
             .pool_max_idle_per_host(0)
-            .resolve_to_addrs(url.host_str().ok_or(Error::InvalidIntent)?, &addresses);
+            .dns_resolver(PinnedResolver::new(
+                url.host_str().ok_or(Error::InvalidIntent)?,
+                &addresses,
+            ));
         if let Some(root) = &self.root {
             builder = builder.add_root_certificate(root.clone());
         }

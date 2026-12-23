@@ -39,6 +39,10 @@ from .timing import longest_chain
 __all__ = ["FAILED", "OK", "SKIPPED", "Outcome", "Phase", "Plan"]
 
 
+#: Weakest first. An edge nobody classified blocks like a data edge.
+_STRENGTH = (Requires.ORDER, Requires.UNDECLARED, Requires.EVIDENCE, Requires.ARTIFACT)
+
+
 class Plan:
     """A command's steps, the edges between them, and how they are run."""
 
@@ -67,12 +71,12 @@ class Plan:
         *,
         after: tuple[Step, ...] = (),
         requires: Requires = Requires.UNDECLARED,
+        waits_for: tuple[Step, ...] = (),
     ) -> Step:
         """Register a step, and return it so it can be named as a dependency.
 
-        `requires` says why every edge in `after` exists. One kind per call
-        because a step's dependencies are almost always the same kind, and the
-        rare mixed case can add the odd one out with `edge()`.
+        `requires` says why every edge in `after` exists. `waits_for` names
+        `ORDER` predecessors: their failure does not stop this step.
         """
         if step.label in self._by_label:
             raise GateError(
@@ -84,6 +88,8 @@ class Plan:
         self._after[step.label] = set()
         for earlier in after:
             self.edge(before=earlier, after=step, requires=requires)
+        for earlier in waits_for:
+            self.edge(before=earlier, after=step, requires=Requires.ORDER)
         return step
 
     def phase(self, prefix: str) -> Phase:
@@ -119,7 +125,7 @@ class Plan:
         """
         existing = self._by_label.get(step.label)
         if existing is None:
-            return self.add(step, after=after)
+            return self.add(step, after=after, requires=requires)
         existing_checks = [check.render() for check in existing.carry_checks]
         wanted_checks = [check.render() for check in step.carry_checks]
         if (
@@ -157,12 +163,12 @@ class Plan:
                     "add it before making it a dependency"
                 )
         self._after[after.label].add(before.label)
-        # First declaration wins: a `shared` step gains edges from several
-        # callers, and the one that knows it hands over bytes should not be
-        # overwritten by a later caller that only needs the ordering.
+        # Strongest declaration wins: a `shared` step gains edges from several
+        # callers, and one that only needs the ordering must not relax another
+        # that needs the bytes, whichever of them asked first.
         pair = (before.label, after.label)
-        if self._requires.get(pair, Requires.UNDECLARED) is Requires.UNDECLARED:
-            self._requires[pair] = requires
+        known = self._requires.get(pair, Requires.ORDER)
+        self._requires[pair] = max(known, requires, key=_STRENGTH.index)
 
     # -- inspecting --------------------------------------------------------
 

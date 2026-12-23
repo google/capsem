@@ -626,7 +626,7 @@ def test_the_lane_identity_covers_everything_an_asset_is_built_from() -> None:
         "Cargo.lock",  # exact Rust dependency graph
         "build_system/pyproject.toml",  # Python builder dependency declaration
         "build_system/uv.lock",  # exact Python dependency graph
-        ".cargo",  # cross-target compiler/linker configuration
+        ".cargo/config.toml",  # cross-target compiler/linker configuration
         "rust-toolchain.toml",  # exact Rust compiler and components
     ):
         assert any(root == required or root.startswith(f"{required}/") for root in covered), (

@@ -31,6 +31,8 @@ pub use engine::*;
 mod event_id;
 pub use event_id::SecurityEventId;
 mod forensics;
+mod ip;
+pub use ip::IpSecurityEvent;
 mod mcp_event;
 pub use mcp_event::{McpErrorSecurityEvent, McpRequestSecurityEvent, McpResponseSecurityEvent, McpSecurityEvent};
 pub mod network;
@@ -1264,23 +1266,6 @@ impl ProcessSecurityEvent {
             "audit.valid" => Some(PolicySubjectValue::Bool(self.command.is_some())),
             "name" => borrowed_string(self.name.as_deref()),
             "command" => borrowed_string(self.command.as_deref()),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-pub struct IpSecurityEvent {
-    pub value: Option<String>,
-    pub version: Option<String>,
-}
-
-impl IpSecurityEvent {
-    fn get(&self, field: &str) -> Option<PolicySubjectValue<'_>> {
-        match field {
-            "valid" => Some(PolicySubjectValue::Bool(true)),
-            "value" => borrowed_string(self.value.as_deref()),
-            "version" => borrowed_string(self.version.as_deref()),
             _ => None,
         }
     }

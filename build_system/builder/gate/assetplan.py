@@ -15,9 +15,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from . import assetdependencies, assetreceipt, hostbuild, hostpackage, initrd
-from .actions import Call
-from .assetlanes import RequireLaneReceipts, SealPackedReceipts, lane_assets
+from . import assetdependencies, assetreceipt, crossexec, hostbuild, hostpackage, initrd
+from .actions import Action, Call
+from .assetlanes import RequireLaneReceipts, SealPackedReceipts, SelectLanes, lane_assets
 from .assets import AssetGate
 from .command import GateCommand
 from .execution import Kind, Needs, Speed, step
@@ -31,6 +31,7 @@ from .imagebases import (
 )
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
 from .plan import Plan
+from .testmodules import InWorkspace
 
 #: One reason per phase of the asset gate. Hoisted so the plan below reads as
 #: a plan rather than as four paragraphs of justification.
@@ -53,67 +54,14 @@ def fragment(plan, config, *, after: tuple = ()):
     """
     phase = plan.phase("assets")
     exclusive = (config.exclusive("docker_daemon"),)
-    shared = (config.shared("docker_daemon"),)
-    rust_builders = required_rust_builder_names(config)
-
-    ready = phase.add(
-        step(
-            "preflight",
-            Prefetch(rust_names=rust_builders, asset_tools=True),
-            Call(
-                "run container preflight, check capacity, and retain only isolated lane caches",
-                lambda ctx: AssetGate(ctx.runner).preflight(),
-                justification=_because(
-                    OpaqueKind.RUNTIME_DERIVED,
-                    PREFLIGHT,
-                    Effect.PROCESS,
-                    Effect.FILESYSTEM,
-                ),
-            ),
-            MaterializeRustBuilders(rust_builders),
-            MaterializeAssetTools(),
-            contends=exclusive,
-            carry_checks=(RequireRustBuilders(rust_builders), RequireAssetTools()),
-            kind=Kind.PACKAGE,
-            needs=frozenset({Needs.DOCKER, Needs.DISK}),
-            speed=Speed.SLOW,
+    preflight = Call(
+        "run container preflight, check capacity, and retain only isolated lane caches",
+        lambda ctx: AssetGate(ctx.runner).preflight(),
+        justification=_because(
+            OpaqueKind.RUNTIME_DERIVED, PREFLIGHT, Effect.PROCESS, Effect.FILESYSTEM
         ),
-        after=after,
     )
-    dependencies = phase.add(
-        assetdependencies.dependency_step(
-            config,
-            config.architectures,
-            config.imagebuild.lane_templates,
-        ),
-        after=(ready,),
-    )
-    lanes = tuple(
-        phase.add(
-            step(
-                f"build.{name}",
-                Call(
-                    f"build the runtime assets for {name}",
-                    _lane(name),
-                    justification=_because(
-                        OpaqueKind.DOMAIN_TRANSACTION,
-                        LANE,
-                        Effect.PROCESS,
-                        Effect.FILESYSTEM,
-                    ),
-                ),
-                contends=shared,
-                carry_checks=(
-                    RequireLaneReceipts(config, (config.arch(name),)),
-                ),
-                kind=Kind.PACKAGE,
-                needs=frozenset({Needs.DOCKER, Needs.DISK}),
-                speed=Speed.SLOW,
-            ),
-            after=(dependencies,),
-        )
-        for name in config.architectures
-    )
+    lanes = _lanes(phase, config, tuple(config.architectures), preflight, after=after)
     swept = phase.add(
         step(
             "sweep",
@@ -185,6 +133,51 @@ def fragment(plan, config, *, after: tuple = ()):
     )
 
 
+def _lanes(phase, config, names: tuple[str, ...], *preflight: Action, after: tuple = ()):
+    """The named architectures' build lanes, behind the inputs they share."""
+    rust_builders = required_rust_builder_names(config, names)
+    ready = phase.add(
+        step(
+            "preflight",
+            Prefetch(names, rust_names=rust_builders, asset_tools=True),
+            *preflight,
+            MaterializeRustBuilders(rust_builders),
+            MaterializeAssetTools(),
+            contends=(config.exclusive("docker_daemon"),),
+            carry_checks=(RequireRustBuilders(rust_builders), RequireAssetTools()),
+            kind=Kind.PACKAGE,
+            needs=frozenset({Needs.DOCKER, Needs.DISK}),
+            speed=Speed.SLOW,
+        ),
+        after=after,
+    )
+    dependencies = phase.add(
+        assetdependencies.dependency_step(config, names, config.imagebuild.lane_templates),
+        after=(ready,),
+    )
+    return tuple(
+        phase.add(
+            step(
+                f"build.{name}",
+                Call(
+                    f"build the runtime assets for {name}",
+                    _lane(name),
+                    justification=_because(
+                        OpaqueKind.DOMAIN_TRANSACTION, LANE, Effect.PROCESS, Effect.FILESYSTEM
+                    ),
+                ),
+                contends=(config.shared("docker_daemon"),),
+                carry_checks=(RequireLaneReceipts(config, (config.arch(name),)),),
+                kind=Kind.PACKAGE,
+                needs=frozenset({Needs.DOCKER, Needs.DISK}),
+                speed=Speed.SLOW,
+            ),
+            after=(dependencies,),
+        )
+        for name in names
+    )
+
+
 def _lane(arch_name: str):
     def perform(context) -> None:
         AssetGate(context.runner).lane(arch_name)
@@ -200,4 +193,57 @@ class AssetsCommand(
     def plan(self) -> Plan:
         plan = Plan(self.name)
         fragment(plan, self._config)
+        return plan
+
+
+class AssetLaneCommand(
+    InWorkspace,
+    GateCommand,
+    name="asset-lane",
+    help="build one architecture's lane natively, or require one that was handed over",
+):
+    """One lane of `assets`, on a machine that runs its architecture natively.
+
+    The other architecture's rootfs builds under emulation, three times slower
+    than on its own hardware. What crosses between the machines is the lane's
+    own receipt: `--require` recomputes the source identity and every output
+    digest here, and the complete gate then reuses exactly that lane.
+    """
+
+    outside_egress = True
+
+    @classmethod
+    def add_arguments(cls, parser) -> None:
+        parser.add_argument("arch")
+        parser.add_argument(
+            "--require",
+            action="store_true",
+            help="build nothing; fail unless a valid lane for this exact source is present",
+        )
+
+    def plan(self) -> Plan:
+        plan = Plan(self.name)
+        config = self._config
+        arch = config.arch(self._args.arch)
+        phase = plan.phase("assets")
+        if self._args.require:
+            phase.add(
+                step(
+                    f"require.{arch.name}",
+                    SelectLanes(config),
+                    RequireLaneReceipts(config, (arch,), stages=assetreceipt.BUILD_STAGES),
+                    kind=Kind.STATIC_TEST,
+                    needs=frozenset({Needs.DISK}),
+                    speed=Speed.FAST,
+                )
+            )
+            return plan
+        prepare = Call(
+            "check capacity and retain only isolated lane caches",
+            lambda ctx: AssetGate(ctx.runner).prepare(),
+            justification=_because(
+                OpaqueKind.RUNTIME_DERIVED, PREFLIGHT, Effect.PROCESS, Effect.FILESYSTEM
+            ),
+        )
+        _lanes(phase, config, (arch.name,), crossexec.Require((arch.name,)), prepare)
         return plan

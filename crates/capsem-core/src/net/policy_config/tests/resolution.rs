@@ -490,6 +490,31 @@ fn is_setting_corp_locked_test() {
     assert!(!is_setting_corp_locked(SETTING_GITLAB_ALLOW, &corp));
 }
 
+/// A toggle and the domains it covers are one decision: corp setting either
+/// value of the toggle locks both, and a user list has no effect to report.
+#[test]
+fn a_corp_toggle_locks_its_domains() {
+    let domains = "repository.providers.github.domains";
+    let user = file_with(vec![(domains, SettingValue::Text("unused.example".into()))]);
+    let find = |corp: &SettingsFile| {
+        resolve_settings(&user, corp)
+            .into_iter()
+            .find(|setting| setting.id == domains)
+            .unwrap()
+    };
+    for allow in [true, false] {
+        let corp = file_with(vec![(SETTING_GITHUB_ALLOW, SettingValue::Bool(allow))]);
+        assert!(is_setting_corp_locked(domains, &corp));
+        let setting = find(&corp);
+        assert!(setting.corp_locked);
+        assert_eq!(setting.source, PolicySource::Default);
+        assert_eq!(setting.effective_value, setting.default_value);
+    }
+    let other = file_with(vec![(SETTING_GITLAB_ALLOW, SettingValue::Bool(false))]);
+    assert!(!is_setting_corp_locked(domains, &other));
+    assert_eq!(find(&other).source, PolicySource::User);
+}
+
 // -----------------------------------------------------------------------
 // G: enabled_by (4)
 // -----------------------------------------------------------------------

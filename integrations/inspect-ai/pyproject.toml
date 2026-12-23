@@ -10,7 +10,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11.5"
 dependencies = [
-    "capsem>=0.7.1",
+    "capsem>=0.8.0",
     "inspect-ai>=0.3.263",
     # Inspect's HTML parsing must not resolve vulnerable Soup Sieve 2.x.
     "soupsieve>=4.0",

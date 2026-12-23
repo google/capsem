@@ -258,4 +258,5 @@ def verify_step(*extra: Action) -> Step:
         kind=Kind.STATIC_TEST,
         needs=frozenset({Needs.DISK}),
         speed=Speed.FAST,
+        certifies=True,
     )

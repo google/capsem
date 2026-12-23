@@ -30,6 +30,13 @@ or attributes. Notification IDs use attribute assignment and exact DOM lookup,
 never HTML interpolation or CSS selector construction; icon lookup stays
 within the notification. Action identity and close callbacks are retained.
 
+`patches/refuse-open-url.patch` refuses the server's `open-url` packet and
+stops advertising the capability. Upstream opens the guest's URL in a new host
+browser window, or places it as a link in a notification when popups are
+blocked. The image starts Xpra with `--open-url=no`, but the server runs in the
+guest, so the client is what has to refuse. Applications open links through
+Capsem's browser helper, which validates the URL and names the VM asking.
+
 Normal reconnect still resets connection state and retains the original
 upstream transport, parser, geometry and window behavior. No codec, color,
 security policy or guest application setting changes here.

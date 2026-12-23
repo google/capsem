@@ -557,7 +557,7 @@ jobs:
   # Install e2e: Docker-based install layout + systemd tests (Linux)
   # ---------------------------------------------------------------------------
   test-install:
-    needs: [scope, fast-gate]
+    needs: [scope, fast-gate, install-assets]
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
     # Both source-built Linux installer architectures share this runner.
@@ -633,13 +633,34 @@ jobs:
         with:
           token: ${{ github.token }}
 
-      # Resolve the exact host builder before the cross-architecture VM builds.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: install-asset-lane-*
+          path: cache/asset-lanes
+          merge-multiple: true
+
+      # Recomputes the source identity and every digest here. A lane that does
+      # not match fails now instead of being rebuilt under emulation for hours.
+      - name: Require both native asset lanes for this exact source
+        run: |
+          set -euo pipefail
+          chmod -R go-w .
+          mkdir -p cache/target/vm-assets
+          for arch in arm64 x86_64; do
+            tar -C cache/target/vm-assets -xpf "cache/asset-lanes/asset-lane-$arch.tar"
+            uv run --project build_system --frozen capsem-gate asset-lane "$arch" --require
+          done
+          rm -r cache/asset-lanes
+
+      # Resolve the exact host builder before the packages build in it.
       - name: Prepare the exact Linux host builder
         run: uv run --project build_system --frozen capsem-gate host-image --slow
 
-      # Only repository-owned runs can publish test metadata to the release preview.
+      # Pull request code never runs beside the Pages token: this runner has
+      # executed the branch's build scripts by now. A pull request proves the
+      # same installer against the local fixture instead.
       - name: Build the exact install candidate
-        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ github.repository == 'google/capsem' && github.event_name != 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CC_x86_64_unknown_linux_musl: musl-gcc
@@ -648,7 +669,7 @@ jobs:
 
       - name: Publish the install test metadata
         id: install_preview
-        if: ${{ github.repository == 'google/capsem' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ github.repository == 'google/capsem' && github.event_name != 'pull_request' }}
         uses: ./.github/actions/release-pairing-preview
         with:
           source-commit: ${{ github.sha }}
@@ -686,11 +707,67 @@ jobs:
           retention-days: 7
           if-no-files-found: ${{ steps.install_e2e.outcome == 'failure' && 'error' || 'warn' }}
 
-  test-native-images:
+  install-assets:
+    # Building needs no proof about the source, so this runs beside the fast
+    # gate. The other architecture's rootfs took 89 minutes under emulation.
+    needs: scope
+    if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - *qualification_checkout
+      - *qualification_just
+      - *qualification_uv
+      - *qualification_rust
+      - *qualification_rust_cache
+      - *qualification_pnpm
+      - *qualification_node
+      - *qualification_select_tools
+      - *qualification_prebuilt_tools
+      - *qualification_host_bootstrap
+      - *qualification_linux_sandbox
+      - *qualification_dependencies
+      - *qualification_private_images
+
+      - name: Build this architecture's lane on its own hardware
+        env:
+          ASSET_ARCH: ${{ matrix.arch }}
+          GITHUB_TOKEN: ${{ github.token }}
+        # File modes are part of the source identity, and a checkout takes them
+        # from the runner image's umask.
+        run: |
+          chmod -R go-w .
+          uv run --project build_system --frozen capsem-gate asset-lane "$ASSET_ARCH" --slow
+
+      # The receipt covers modes and links, which an artifact upload drops.
+      - name: Pack the lane with its receipt
+        env:
+          ASSET_ARCH: ${{ matrix.arch }}
+        run: tar -C cache/target/vm-assets -cf "cache/asset-lane-$ASSET_ARCH.tar" generations
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: install-asset-lane-${{ matrix.arch }}
+          path: cache/asset-lane-${{ matrix.arch }}.tar
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+
+  test-kingslanding:
     needs: [scope, fast-gate]
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
-    # Keeps the original base and all six images on one runner during verification.
+    # Shares nothing with the image job but its setup. On one runner the second
+    # waited ninety minutes for the first.
     timeout-minutes: 360
     steps:
       - *qualification_checkout
@@ -716,6 +793,39 @@ jobs:
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: uv run --project build_system --frozen capsem-gate test-kingslanding --slow
+
+      - name: Upload container acceptance evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: kingslanding-evidence-${{ github.run_attempt }}
+          path: |
+            cache/target/gate-runs/
+            cache/target/tests/evidence/
+          retention-days: 7
+          if-no-files-found: warn
+
+  test-native-images:
+    needs: [scope, fast-gate]
+    if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+    runs-on: ubuntu-24.04
+    # Keeps the original base and all six images on one runner during verification.
+    timeout-minutes: 360
+    steps:
+      - *qualification_checkout
+      - *qualification_just
+      - *qualification_uv
+      - *qualification_rust
+      - *qualification_rust_cache
+      - *qualification_pnpm
+      - *qualification_node
+      - *qualification_select_tools
+      - *qualification_prebuilt_tools
+      - *qualification_host_bootstrap
+      - *qualification_linux_sandbox
+      - *qualification_vm_devices
+      - *qualification_dependencies
+      - *qualification_private_images
 
       # One original native subject at a time. The same finite handoff owner
       # retains source/base and both copies until official action return and
@@ -1273,7 +1383,7 @@ jobs:
   # ---------------------------------------------------------------------------
   pr-gate:
     runs-on: ubuntu-latest
-    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, test-kingslanding, install-assets, docs-build, site-build, release-site-build]
     if: ${{ always() }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -1287,6 +1397,8 @@ jobs:
           TEST_MACOS_RESULT: ${{ needs.test.result }}
           TEST_INSTALL_RESULT: ${{ needs.test-install.result }}
           TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}
+          TEST_KINGSLANDING_RESULT: ${{ needs.test-kingslanding.result }}
+          INSTALL_ASSETS_RESULT: ${{ needs.install-assets.result }}
           DOCS_BUILD_RESULT: ${{ needs.docs-build.result }}
           SITE_BUILD_RESULT: ${{ needs.site-build.result }}
           RELEASE_SITE_BUILD_RESULT: ${{ needs.release-site-build.result }}
@@ -1294,6 +1406,8 @@ jobs:
           TEST_MACOS_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test') }}
           TEST_INSTALL_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           TEST_NATIVE_IMAGES_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+          TEST_KINGSLANDING_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+          INSTALL_ASSETS_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           DOCS_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'docs-build') }}
           SITE_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'site-build') }}
           RELEASE_SITE_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'release-site-build') }}

@@ -35,7 +35,7 @@
 "crates/capsem-core/src/hypervisor/kvm/virtio_fs/ops_meta.rs" = "0f7d15c1f44dffde8a3f6f2369877d3e5950a7cabef0ae99445bf3e1c8845969"
 "crates/capsem-core/src/hypervisor/kvm/virtio_mmio.rs" = "f9797a518c8d6273151bc775f9a176a72f3b0a62e09cd4cd4fb636477b58627b"
 "crates/capsem-core/src/hypervisor/kvm/virtio_vsock.rs" = "aca9188c7c4e56c0e15e8e4e420ed829cfe60306d0d64e4db67007e833f28bf5"
-"crates/capsem-core/src/hypervisor/kvm/virtio_vsock/lifecycle.rs" = "83c7ec268765e594bebe53715a3d148a37e0cd9ad3dd9bb58f1d15a4eaba093b"
+"crates/capsem-core/src/hypervisor/kvm/virtio_vsock/lifecycle.rs" = "17cbfdd024a0461db853abf616e0f9275d88b13540126dbe98dadad754043f32"
 
 [domain_abi.manifest]
 "crates/capsem-agent/Cargo.toml" = "b398a0923373865e5a92490a2a42837c6ee6f95271ade61f08f0442d44dc7f8a"

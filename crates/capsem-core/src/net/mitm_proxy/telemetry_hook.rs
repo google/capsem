@@ -537,13 +537,7 @@ fn security_event_from_net_event(event: &NetEvent) -> SecurityEvent {
         port: Some(event.port.to_string()),
     });
     if let Ok(ip) = event.domain.parse::<std::net::IpAddr>() {
-        security_event = security_event.with_ip(IpSecurityEvent {
-            value: Some(event.domain.clone()),
-            version: Some(match ip {
-                std::net::IpAddr::V4(_) => "4".to_string(),
-                std::net::IpAddr::V6(_) => "6".to_string(),
-            }),
-        });
+        security_event = security_event.with_ip(IpSecurityEvent::new(ip));
     }
     // The request was already enforced; its rule rows record that outcome.
     if event.decision == Decision::Denied {

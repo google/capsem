@@ -4,7 +4,7 @@
 //! place that judges or records a host must see the spelling the resolver
 //! acts on, or a rule on the canonical name is evaded by any other one.
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 
 /// The host identity policy, dial, telemetry and the leaf cache all share:
 /// lowercase, without DNS-root trailing dots, and with an IPv4 address in
@@ -17,6 +17,35 @@ pub fn normalize_host(host: &str) -> String {
         Some(address) => address.to_string(),
         None => host,
     }
+}
+
+/// The host of a URL as policy and telemetry see it: normalized, and an IP
+/// literal without its URL brackets. `http://[::1]/` used to reach the rules
+/// as `http.host == "[::1]"` with no `ip` event, so a rule written against
+/// `127.0.0.1` was blind to the same loopback spelled in IPv6.
+pub fn url_host(url: &reqwest::Url) -> Option<(String, Option<IpAddr>)> {
+    let raw = url.host_str()?;
+    let unbracketed = raw
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(raw);
+    if let Ok(ip) = unbracketed.parse::<IpAddr>() {
+        return Some((ip.to_string(), Some(ip)));
+    }
+    let host = normalize_host(raw);
+    (!host.is_empty()).then_some((host, None))
+}
+
+/// Spell the URL's host the way policy judges it, so the request that leaves
+/// names the host that was judged. A URL that kept its DNS-root dot was
+/// judged and pinned as one name and dialed as another.
+pub fn normalize_url_host(url: &mut reqwest::Url) -> Result<(), String> {
+    let (host, ip) = url_host(url).ok_or("URL has no host")?;
+    if ip.is_none() && url.host_str() != Some(&host) {
+        url.set_host(Some(&host))
+            .map_err(|error| format!("invalid URL host: {error}"))?;
+    }
+    Ok(())
 }
 
 /// An IPv4 address in any spelling `inet_aton(3)` accepts, which is what

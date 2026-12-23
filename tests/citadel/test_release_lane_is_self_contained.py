@@ -26,59 +26,9 @@ from pathlib import Path
 
 import pytest
 from capsem_builder.gate import config as gate_config
-from capsem_builder.gate.qualification import from_environment
-from helpers.gate import built_command
+from helpers.release_plans import STAGED, binary_release_plan, runtime_release_plan
 
 ROOT = Path(__file__).resolve().parents[2]
-
-#: A staged workspace that is not, and cannot be confused with, the checkout.
-STAGED = Path("/staged-release-workspace")
-
-
-def _release_plan():
-    """The binary lane's plan, as a release workflow would build it."""
-    config = gate_config.load(ROOT)
-    settings = config.modules
-    qualification = from_environment(
-        config,
-        {
-            settings.release_input_dir: str(STAGED / "cache/target/candidate-runtime-inputs"),
-            settings.release_package: str(STAGED / "release-test-package/capsem.deb"),
-            settings.release_bin_dir: str(STAGED / "cache/target/cargo/debug"),
-        },
-    )
-    command = built_command(
-        ROOT,
-        "qualify-binaries",
-        (("workspace_root", STAGED),),
-        qualification,
-    )
-    return config, command._describe()
-
-
-def _runtime_release_plan(*, activation_ready: str):
-    """The runtime lane in the same private-prefix shape CI executes."""
-    config = gate_config.load(ROOT)
-    settings = config.modules
-    qualification = from_environment(
-        config,
-        {
-            settings.release_input_dir: str(STAGED / "cache/target/candidate-runtime-inputs"),
-            settings.release_package: str(STAGED / "release-test-package/capsem.deb"),
-            settings.release_bin_dir: str(STAGED / "cache/target/cargo/debug"),
-            settings.release_runtime: "1",
-        },
-    )
-    return built_command(
-        ROOT,
-        "qualify-assets",
-        (
-            ("input_dir", STAGED / "cache/target/candidate-runtime-inputs"),
-            ("workspace_root", STAGED),
-            ("activation_ready", activation_ready),
-        ),
-        qualification,
-    )._describe()
 
 
 def _rendered(plan) -> list[tuple[str, str]]:
@@ -94,11 +44,11 @@ def test_every_release_qualification_owns_one_source_boundary() -> None:
     been built and installed. The runtime lane uses the same prefix machinery,
     so both of its branches carry the same invariant before either can regress.
     """
-    _, binary = _release_plan()
+    _, binary = binary_release_plan()
     plans = {
         "binaries": binary,
-        "active runtime": _runtime_release_plan(activation_ready="true"),
-        "deferred runtime": _runtime_release_plan(activation_ready="false"),
+        "active runtime": runtime_release_plan(activation_ready="true"),
+        "deferred runtime": runtime_release_plan(activation_ready="false"),
     }
 
     for name, plan in plans.items():
@@ -114,7 +64,7 @@ def test_no_step_reads_a_staged_input_from_the_checkout() -> None:
     run legitimately writes its own scratch under `cache/target/`, and a guard that
     could not tell those apart would have to be switched off.
     """
-    config, plan = _release_plan()
+    config, plan = binary_release_plan()
     functional = config.functional
     staged_inputs = {
         "assets": ROOT / functional.assets_dir,
@@ -143,7 +93,7 @@ def test_every_suite_is_told_which_content_to_prove() -> None:
     happens to hold. In a prefix that is nothing, which is how this surfaced;
     on a developer machine it is the last local build, which is worse.
     """
-    config, plan = _release_plan()
+    config, plan = binary_release_plan()
     content = config.environment.content(assets="A")
     variables = tuple(content)
 
@@ -197,7 +147,7 @@ def test_a_lane_that_compiles_rust_is_given_its_crates() -> None:
     plan compiles `capsem-core` -- in a lane that otherwise compiles nothing
     and cannot reach crates.io.
     """
-    _, plan = _release_plan()
+    _, plan = binary_release_plan()
     compiles = [
         label
         for label, rendered in _rendered(plan)
@@ -219,7 +169,7 @@ def test_what_a_suite_needs_is_built_before_it_runs() -> None:
     or the generated mock after the suite that reads them is the same failure
     as not having it, and reads as present in a step list.
     """
-    _, plan = _release_plan()
+    _, plan = binary_release_plan()
     labels = list(plan.labels)
 
     def first(predicate) -> int:

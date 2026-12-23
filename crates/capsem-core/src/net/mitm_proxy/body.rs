@@ -15,10 +15,11 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
+use std::task::{ready, Context, Poll};
 
 use hyper::body::Bytes;
 
+use super::decompression_hook;
 use super::hooks::{ConnMeta, HookState};
 use super::pipeline::Pipeline;
 
@@ -206,69 +207,64 @@ where
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
         let this = &mut *self;
-        if this.pending_frame.is_some() {
-            if this.poll_response_end(cx).is_pending() {
-                return Poll::Pending;
-            }
-            return Poll::Ready(Some(Ok(this.pending_frame.take().expect("pending frame checked"))));
-        }
-        match Pin::new(&mut this.inner).poll_frame(cx) {
-            Poll::Ready(Some(Ok(frame))) => {
-                let frame = if this.pipeline.has_chunk_hooks() {
-                    if let Some(data) = frame.data_ref() {
-                        // We have to detach the bytes to mutate them
-                        // through ChunkHook, then rebuild a frame.
-                        // hyper::body::Frame::data_ref returns &Self::Data;
-                        // for Bytes that's just a clone of the Arc-backed
-                        // buffer, so this is cheap.
-                        let mut chunk: Bytes = data.clone();
+        if !this.end_dispatched {
+            // Input the decompressor retained comes before anything the
+            // upstream has yet to send, including its trailers and its end.
+            let next = if decompression_hook::has_pending_output(&this.state) {
+                Some(Ok(hyper::body::Frame::data(Bytes::new())))
+            } else {
+                ready!(Pin::new(&mut this.inner).poll_frame(cx))
+            };
+            let (frame, last) = match next {
+                Some(Err(error)) => return Poll::Ready(Some(Err(error))),
+                Some(Ok(frame)) if !this.pipeline.has_chunk_hooks() => return Poll::Ready(Some(Ok(frame))),
+                Some(Ok(frame)) => match frame.into_data() {
+                    Ok(mut chunk) => {
                         this.pipeline.dispatch_response_chunk(
                             &mut chunk,
                             &mut this.state,
                             &this.conn,
                             this.trace_id.as_deref(),
                         );
-                        hyper::body::Frame::data(chunk)
-                    } else if let Ok(mut trailers) = frame.into_trailers() {
+                        // A fixed-length HTTP consumer can treat the final data
+                        // frame as completion without polling the body for a
+                        // subsequent `None`. Hold that frame until response-end
+                        // work is accepted so command-level DB flush barriers
+                        // cannot race Drop cleanup.
+                        let last = !decompression_hook::has_pending_output(&this.state) && this.inner.is_end_stream();
+                        (Some(hyper::body::Frame::data(chunk)), last)
+                    }
+                    Err(frame) => {
+                        let Ok(mut trailers) = frame.into_trailers() else {
+                            unreachable!("HTTP body frames contain data or trailers")
+                        };
                         if let Some(rewrites) = this
                             .state
                             .peek::<super::credential_rewriter_hook::CredentialResponseRewrites>()
                         {
                             super::credential_rewriter_hook::sanitize_response_headers(&mut trailers, &rewrites.0);
                         }
-                        hyper::body::Frame::trailers(trailers)
-                    } else {
-                        unreachable!("HTTP body frames contain data or trailers")
+                        (Some(hyper::body::Frame::trailers(trailers)), true)
                     }
-                } else {
-                    frame
-                };
-                // A fixed-length HTTP consumer can treat the final data frame
-                // as completion without polling the body for a subsequent
-                // `None`. Hold that frame until response-end work is accepted
-                // so command-level DB flush barriers cannot race Drop cleanup.
-                if this.pipeline.has_chunk_hooks() && this.inner.is_end_stream() {
-                    this.dispatch_response_end();
-                    if this.poll_response_end(cx).is_pending() {
-                        this.pending_frame = Some(frame);
-                        return Poll::Pending;
-                    }
-                }
-                Poll::Ready(Some(Ok(frame)))
+                },
+                None => (None, true),
+            };
+            if !last {
+                return Poll::Ready(frame.map(Ok));
             }
-            Poll::Ready(Some(Err(e))) => Poll::Ready(Some(Err(e))),
-            Poll::Ready(None) => {
-                this.dispatch_response_end();
-                if this.poll_response_end(cx).is_pending() {
-                    return Poll::Pending;
-                }
-                if let Some(tail) = this.end_tail.take().filter(|tail| !tail.is_empty()) {
-                    return Poll::Ready(Some(Ok(hyper::body::Frame::data(tail))));
-                }
-                Poll::Ready(None)
-            }
-            Poll::Pending => Poll::Pending,
+            this.dispatch_response_end();
+            this.pending_frame = frame;
         }
+        ready!(this.poll_response_end(cx));
+        // The tail follows the last data frame and precedes trailers, which
+        // end the message.
+        if this.pending_frame.as_ref().is_some_and(hyper::body::Frame::is_data) {
+            return Poll::Ready(this.pending_frame.take().map(Ok));
+        }
+        if let Some(tail) = this.end_tail.take().filter(|tail| !tail.is_empty()) {
+            return Poll::Ready(Some(Ok(hyper::body::Frame::data(tail))));
+        }
+        Poll::Ready(this.pending_frame.take().map(Ok))
     }
 
     fn is_end_stream(&self) -> bool {

@@ -427,6 +427,12 @@ impl BlobCache {
         self.prune_keeping(directory, None)
     }
 
+    /// Reclaim what no receipt names once it is older than the policy age, and
+    /// anything, least recently used first, while the cache is over capacity.
+    ///
+    /// A receipt is a complete image a saved environment starts from, possibly
+    /// offline, so idleness alone never takes one of its blobs. Receipts are
+    /// written once and not touched by use: they go when their last blob does.
     fn prune_keeping(&self, directory: &ContainedDir, keep: Option<(u64, u64)>) -> Result<()> {
         let root = ContainedDir::open_root(&self.root)?;
         let expected = root.walk(&self.policy.entry_root)?.metadata()?;
@@ -443,30 +449,30 @@ impl BlobCache {
         } else {
             used
         };
+        let mut images = Vec::new();
+        for entry in &entries {
+            let name = entry.name.to_string_lossy();
+            let key = name
+                .strip_prefix("receipt-")
+                .and_then(|key| super::CacheKey::parse(key).ok());
+            if let Some(Ok(Some(receipt))) = key.map(|key| receipts::read(directory, &key)) {
+                images.push((entry.name.clone(), removal::names(self, &receipt)?));
+            }
+        }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_secs();
         for entry in entries {
             if keep == Some((entry.identity.dev, entry.identity.ino)) {
                 continue;
             }
-            let stale = now.saturating_sub(entry.mtime_secs) > self.policy.maximum_age_hours * 3600;
             let name = entry.name.to_string_lossy();
-            let partial = name.starts_with(".partial-");
-            let receipt = name
-                .strip_prefix("receipt-")
-                .and_then(|key| super::CacheKey::parse(key).ok());
             let identity = name.strip_prefix("immutable-").unwrap_or(&name);
-            let owned = partial
-                || receipt.is_some()
-                || (matches!(identity.len(), 64 | 129)
-                    && identity
-                        .split('-')
-                        .all(|part| digest_hex(&format!("sha256:{part}")).is_ok()));
-            if entry.kind == EntryKind::File && owned && (stale || used > target || partial) {
-                if let Some(key) = &receipt {
-                    if !matches!(receipts::read(directory, key), Ok(Some(_))) {
-                        continue;
-                    }
-                }
+            let abandoned = name.starts_with(".partial-") || inventory::is_superseded_blob_identity(identity);
+            if entry.kind != EntryKind::File || !(abandoned || inventory::is_owned_blob_identity(identity)) {
+                continue;
+            }
+            let expired = now.saturating_sub(entry.mtime_secs) > self.policy.maximum_age_hours * 3600
+                && !images.iter().any(|(_, blobs)| blobs.contains_key(name.as_ref()));
+            if abandoned || expired || used > target {
                 if self.policy.protect_hardlinks
                     && directory
                         .open_file(&entry.name, ContainedOpenOptions::read_only())?
@@ -477,8 +483,17 @@ impl BlobCache {
                     continue;
                 }
                 directory.remove_non_directory(&entry.name)?;
-                tracing::debug!(entry = %name, allocated_bytes = entry.allocated, stale, "pruned OCI cache entry");
+                tracing::debug!(entry = %name, allocated_bytes = entry.allocated, expired, "pruned OCI cache entry");
                 used = used.saturating_sub(entry.allocated);
+            }
+        }
+        for (receipt, blobs) in images {
+            let mut remaining = false;
+            for blob in blobs.keys() {
+                remaining |= directory.entry_kind(blob.as_ref())?.is_some();
+            }
+            if !remaining {
+                directory.remove_non_directory(&receipt)?;
             }
         }
         self.check_capacity(&root)

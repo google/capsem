@@ -349,7 +349,16 @@ impl InodeTable {
         })
     }
 
-    pub(crate) fn restore(root_path: &Path, snapshot: &InodeTableSnapshot) -> Result<Self> {
+    /// Rebuild the table from `snapshot`. An inode in `handle_inodes` must still
+    /// be the same host file. Any other inode names a path, as it did before the
+    /// checkpoint, so a host edit that replaced the file is simply seen. One
+    /// whose file is gone or changed type is forgotten, as `checkpoint` omits
+    /// one unlinked earlier.
+    pub(crate) fn restore(
+        root_path: &Path,
+        snapshot: &InodeTableSnapshot,
+        handle_inodes: &HashSet<u64>,
+    ) -> Result<Self> {
         ensure!(
             !snapshot.entries.is_empty() && snapshot.entries.len() <= MAX_CHECKPOINT_INODES,
             "invalid VirtioFS inode checkpoint count: {}",
@@ -373,15 +382,23 @@ impl InodeTable {
             );
             let host_path = restore_path(&root_canonical, &entry.relative_path)
                 .with_context(|| format!("restore VirtioFS inode {}", entry.ino))?;
-            let metadata = std::fs::symlink_metadata(&host_path)
-                .with_context(|| format!("restored VirtioFS inode {} is missing", entry.ino))?;
-            ensure!(
-                metadata.dev() == entry.device
-                    && metadata.ino() == entry.host_inode
-                    && (metadata.mode() & HOST_FILE_TYPE_MASK) == entry.file_type,
-                "restored VirtioFS inode {} identity changed",
-                entry.ino
-            );
+            let required = entry.ino == 1 || handle_inodes.contains(&entry.ino);
+            let metadata = match std::fs::symlink_metadata(&host_path) {
+                Ok(metadata) => Some(metadata),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && !required => None,
+                Err(error) => {
+                    return Err(error).with_context(|| format!("restored VirtioFS inode {} is missing", entry.ino));
+                }
+            };
+            max_ino = max_ino.max(entry.ino);
+            let same_type = |metadata: &std::fs::Metadata| (metadata.mode() & HOST_FILE_TYPE_MASK) == entry.file_type;
+            let same_file =
+                |metadata: &std::fs::Metadata| metadata.dev() == entry.device && metadata.ino() == entry.host_inode;
+            if !metadata.is_some_and(|metadata| same_type(&metadata) && (!required || same_file(&metadata))) {
+                ensure!(!required, "restored VirtioFS inode {} identity changed", entry.ino);
+                tracing::debug!(inode = entry.ino, path = %host_path.display(), "forgetting removed VirtioFS inode");
+                continue;
+            }
             ensure!(
                 !table.by_path.contains_key(host_path.as_path()),
                 "VirtioFS inode checkpoint contains duplicate path: {}",
@@ -391,7 +408,6 @@ impl InodeTable {
                 bail!("VirtioFS inode checkpoint contains duplicate inode {}", entry.ino);
             }
             table.insert(entry.ino, host_path.into(), entry.refcount);
-            max_ino = max_ino.max(entry.ino);
         }
         let root = table
             .entries

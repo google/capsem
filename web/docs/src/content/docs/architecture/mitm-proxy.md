@@ -61,6 +61,16 @@ fails explicitly; it is never reported as a successful benchmark request.
 The current limits are product defaults embedded in the binaries and are not
 yet user-configurable.
 
+Policy judges model and MCP exchanges, and any body under content inspection,
+as complete bodies. All requests of a VM share one memory budget for them,
+counted in bytes rather than requests: 128 MiB, plus one request that may
+finish beyond it so that growing bodies never block each other. Slow model
+turns therefore run side by side. A model response may take as long as the
+provider keeps sending and fails after five silent minutes; other complete
+bodies must arrive within 60 seconds. Bodies that are only forwarded are not
+collected: gzip is decoded in pieces of at most 64 KiB, as fast as the guest
+reads them.
+
 Use the official `mitm-load` curve to test one VM through the full supported
 client range. Use `mitm-scale` to keep the per-VM work fixed while increasing
 the number of independent VMs. The scale collector reports aggregate RPS,

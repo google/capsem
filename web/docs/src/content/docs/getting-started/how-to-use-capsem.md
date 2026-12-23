@@ -69,7 +69,7 @@ lets you inspect files, logs, and activity.
 
 Use **Stop** in Capsem or `Alt+T` in the TUI to free a persistent session's CPU
 and memory. Files and setup survive; running programs restart. Warm suspend is
-disabled in 0.7.1 pending [#378](https://github.com/google/capsem/issues/378).
+disabled pending [#378](https://github.com/google/capsem/issues/378).
 When you return, start the session and open its terminal:
 
 ```sh

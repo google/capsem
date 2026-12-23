@@ -360,6 +360,7 @@ fn security_event_cel_exposes_all_first_party_roots() {
         r#"ip.valid == "true""#,
         r#"ip.value == "127.0.0.1""#,
         r#"ip.version == "4""#,
+        r#"ip.public == "false""#,
         r#"tcp.valid == "true""#,
         r#"tcp.port == "11434""#,
         r#"udp.valid == "true""#,

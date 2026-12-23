@@ -20,10 +20,10 @@ Shipping artifact on macOS is a **`.pkg`** (productbuild), not a `.dmg`. Flow:
 1. `cargo tauri build --bundles app --skip-stapling` -- builds `.app` only (Tauri skips stapling the inner app; we staple the outer `.pkg`).
 2. `build_system/packaging/macos/build-pkg.sh` -- productbuilds `Capsem-$VERSION.pkg` with the `.app` + companion binaries + `manifest.json`. Heavy VM assets are downloaded on first use by the postinstall.
 3. `xcrun notarytool submit ... --wait --timeout 30m` -- synchronous.
-4. `xcrun stapler staple` + `xcrun stapler validate`.
+4. `validate_apple_ticket --staple`: `xcrun stapler staple`, then `xcrun stapler validate`.
 
-The separate ticket validation uses the release-owned `validate_apple_ticket`
-module. Apple accepted and stapled packages whose following CloudKit lookup
+Both use the release-owned `validate_apple_ticket` module, because both look
+the ticket up in CloudKit. Apple accepted and stapled packages whose following CloudKit lookup
 lost its connection (`NSURLErrorDomain -1005`, exit 68). Only that exact
 transport failure retries, with finite config-owned attempts, delays and
 per-attempt deadlines. Invalid/missing tickets, other exits and timeouts fail;

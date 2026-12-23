@@ -10,5 +10,5 @@
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
-ignoreUntil = 2026-12-21T00:00:00Z
-reason = "chrono is absent from Capsem, the vendored OCI client, patched rmcp and Linux desktop dependency graphs: all timestamp owners use jiff and cargo tree -i chrono is empty. Their lockfiles retain chrono only because serde_with 3.23/3.24 records its disabled optional chrono feature alongside active jiff support. OSV scans lock metadata without Cargo feature reachability. Recheck serde_with and the four exact graphs by 2026-12-21; remove this hold when serde_with drops the optional chrono feature."
+ignoreUntil = 2027-01-20T00:00:00Z
+reason = "chrono is absent from the Capsem, vendored OCI client and patched rmcp build graphs: all timestamp owners use jiff and cargo tree -i chrono is empty for each. Two vendored lockfiles still record it for disabled optional features: serde_with (rechecked 2026-12-23, still true in 3.25.0) in the OCI client, and oauth2 5.0.0 behind rmcp's auth feature, which Capsem does not enable. OSV scans lock metadata without Cargo feature reachability, and chrono has no maintained release. Recheck serde_with, oauth2 and the three graphs by 2027-01-20; remove this hold when neither lockfile records chrono."

@@ -6,7 +6,7 @@ description: How do I use an OpenAI client with Ollama through Capsem and block 
 Send an OpenAI client's requests through `capsem proxy` to check model
 responses before they reach your application. This guide uses Ollama on your
 computer and a rule that blocks responses containing `London` while allowing
-`Paris`. No VM is created. You need Capsem 0.7.1 running, Ollama, and a local
+`Paris`. No VM is created. You need Capsem 0.8.0 running, Ollama, and a local
 model; the example was tested with `gemma4:latest`.
 
 ## Start Ollama
