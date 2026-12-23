@@ -22,6 +22,7 @@ import copy
 import datetime
 import json
 import re
+import sys
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -133,9 +134,10 @@ def _version_outputs(
                 }] for leg in legs if "inventory" in leg
             },
         }
-    orphans = sorted(set(platforms) - set(indexes))
-    if orphans:
-        raise CatalogError(f"platform records without an index: {', '.join(orphans)}")
+    # An image whose index was not published failed this run. It adds no
+    # version, so its last good catalog entry stands beside the others' new ones.
+    for name in sorted(set(platforms) - set(indexes)):
+        print(f"{name}: no index this run; its catalog entry is unchanged", file=sys.stderr)
     return found, software
 
 

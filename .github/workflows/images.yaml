@@ -155,7 +155,8 @@ jobs:
       contents: read
       packages: write
     strategy:
-      fail-fast: true
+      # One image must not hold back another.
+      fail-fast: false
       matrix:
         image: [dev, codex-cli, claude-code, agy, claude-desktop, antigravity-desktop]
         arch: [arm64, amd64]
@@ -354,6 +355,9 @@ jobs:
   image:
     name: ${{ matrix.image }} index
     needs: image-arch
+    # Runs even when some image failed: index.sh refuses an image without both
+    # architectures' records, so only that image's leg fails.
+    if: ${{ !cancelled() && needs.image-arch.result != 'skipped' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -362,7 +366,7 @@ jobs:
       attestations: write
       artifact-metadata: write
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         image: [dev, codex-cli, claude-code, agy, claude-desktop, antigravity-desktop]
     env:
@@ -402,7 +406,7 @@ jobs:
   catalog:
     name: Catalog
     needs: image
-    if: ${{ always() && (inputs.catalog_only || needs.image.result == 'success') }}
+    if: ${{ !cancelled() && (inputs.catalog_only || contains(fromJSON('["success", "failure"]'), needs.image.result)) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -439,7 +443,7 @@ jobs:
       - name: Verify GHCR and catalog coverage
         env:
           GH_TOKEN: ${{ github.token }}
-        run: uv run --project build_system --frozen python -m images.ci.registry_catalog --catalog catalog/catalog.json --registry "$REGISTRY"
+        run: uv run --project build_system --frozen python -m images.ci.registry_catalog --catalog catalog/catalog.json --registry "$REGISTRY" --records records
       - name: Publish the catalog
         if: steps.merge.outputs.changed == 'true'
         working-directory: catalog

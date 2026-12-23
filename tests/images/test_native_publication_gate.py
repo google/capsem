@@ -41,7 +41,13 @@ def test_original_root_is_qualified_before_evidence_or_activation():
     assert steps[attach]["working-directory"] == "${{ runner.temp }}/rootfs"
     assert jobs["image"]["needs"] == "image-arch"
     assert jobs["catalog"]["needs"] == "image"
-    assert "needs.image.result == 'success'" in jobs["catalog"]["if"]
+    # A failed image does not stop the others, and a skipped or cancelled run
+    # publishes nothing.
+    for job in ("image-arch", "image"):
+        assert jobs[job]["strategy"]["fail-fast"] is False
+    assert jobs["image"]["if"] == "${{ !cancelled() && needs.image-arch.result != 'skipped' }}"
+    assert "!cancelled()" in jobs["catalog"]["if"]
+    assert "'[\"success\", \"failure\"]'" in jobs["catalog"]["if"]
     assert not jobs["image"].get("continue-on-error", False)
 
 

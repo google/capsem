@@ -2,6 +2,9 @@
 # Create one official image's multi-architecture index from its platform
 # records, and record the index for the catalog.
 #
+# Both architectures must have a record: when one leg failed, publishing the
+# other alone would advertise an image half the users cannot run.
+#
 # Every architecture of an image either rebuilt or skipped, because each leg
 # asks the same question of the same key. Mixed answers, or legs that disagree
 # on the key, mean the records do not describe one build, and nothing is
@@ -17,7 +20,8 @@ out="${4:?missing index record path}"
 
 legs="$(jq -s --arg image "$image" \
     'map(select(.kind == "platform" and .image == $image))
-     | if length == 0 then error("no platform records for \($image)") else . end' \
+     | if (map(.arch) | sort) != ["amd64", "arm64"]
+       then error("\($image) needs one record per architecture, got \(map(.arch))") else . end' \
     "$records"/*.json)"
 built="$(printf '%s' "$legs" | jq -r \
     'map(.built) | unique | if length == 1 then .[0] else error("some architectures rebuilt, some did not") end')"

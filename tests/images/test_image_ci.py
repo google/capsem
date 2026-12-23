@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -238,7 +239,7 @@ def test_version_metadata_preserves_exact_published_labels() -> None:
 
 
 @pytest.mark.parametrize(
-    "defect", ["missing obom", "bad erofs", "mixed built", "mixed key", "orphan", "mixed version", "bad version"]
+    "defect", ["missing obom", "bad erofs", "mixed built", "mixed key", "mixed version", "bad version"]
 )
 def test_records_that_do_not_describe_one_build_are_refused(defect: str) -> None:
     records = _records()
@@ -251,14 +252,64 @@ def test_records_that_do_not_describe_one_build_are_refused(defect: str) -> None
         records[1]["built"] = False
     elif defect == "mixed key":
         records[1]["key"] = "k2"
-    elif defect == "orphan":
-        records.pop()
     elif defect == "mixed version":
         records[0]["version"] = "1.4.2"
     else:
         records[0]["version"] = records[1]["version"] = "1.4.2-01"
     with pytest.raises(catalog.CatalogError):
         catalog.versions(records, REGISTRY)
+
+
+@pytest.mark.parametrize(
+    ("arch", "outcome", "published"),
+    [
+        ("arm64", "not run", True),
+        ("arm64", "failed", False),
+        ("arm64", None, False),
+        ("amd64", "not run", False),
+        ("amd64", None, False),
+    ],
+)
+def test_only_arm64_enters_the_catalog_without_a_vm_boot(
+    arch: str, outcome: str | None, published: bool
+) -> None:
+    records = _records()
+    (leg,) = [record for record in records if record.get("arch") == arch]
+    leg["vm_qualification"] = outcome
+    if published:
+        assert "dev" in catalog.versions(records, REGISTRY)
+    else:
+        with pytest.raises(catalog.CatalogError, match=f"{arch} has no passing VM qualification"):
+            catalog.versions(records, REGISTRY)
+
+
+def test_a_failed_image_keeps_its_last_good_entry_while_others_publish() -> None:
+    first, _ = _merge(None, catalog.versions(_records(), REGISTRY))
+    good = {**copy.deepcopy(first["entries"]["dev"]["versions"][0]), "image": f"{REGISTRY}/desktop@{ARM}"}
+    first["entries"]["desktop"] = {"description": "A desktop.", "versions": [good]}
+    # The desktop's arm64 leg failed: one platform record and no index.
+    failed = {**_records()[1], "image": "desktop"}
+    rebuilt = _records()
+    rebuilt[-1]["digest"] = "sha256:" + "4" * 64
+    second, changed = _merge(first, catalog.versions([*rebuilt, failed], REGISTRY))
+    assert changed
+    assert len(second["entries"]["dev"]["versions"]) == 2
+    assert second["entries"]["desktop"]["versions"] == [good]
+
+
+def test_an_index_needs_a_record_from_both_architectures(tmp_path: Path) -> None:
+    records = tmp_path / "records"
+    records.mkdir()
+    legs = _records(built=False)[:2]
+    arguments = ["sh", str(SCRIPTS / "index.sh"), f"{REGISTRY}/dev", "dev", str(records), str(tmp_path / "index.json")]
+    (records / "amd64.json").write_text(json.dumps(legs[1]))
+    alone = subprocess.run(arguments, capture_output=True, text=True, timeout=30, check=False)
+    assert alone.returncode != 0
+    assert "one record per architecture" in alone.stderr
+    (records / "arm64.json").write_text(json.dumps(legs[0]))
+    both = subprocess.run(arguments, capture_output=True, text=True, timeout=30, check=False)
+    assert both.returncode == 0, both.stderr
+    assert json.loads((tmp_path / "index.json").read_text())["built"] is False
 
 
 def test_the_first_catalog_holds_the_new_version() -> None:
