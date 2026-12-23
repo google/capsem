@@ -180,7 +180,6 @@ def main() -> int:
     parser.parse_args()
 
     service = ServiceInstance()
-    client = service.client()
     mock_proc = None
     vm_ids: list[str] = []
     logical_cpus = os.cpu_count() or 1
@@ -197,6 +196,7 @@ def main() -> int:
         corp_path.write_text(mitm_fixture_corp_toml(ready), encoding="utf-8")
         os.environ["CAPSEM_CORP_CONFIG"] = str(corp_path)
         service.start()
+        client = service.client()
 
         for vm_count in SETTINGS.vm_counts:
             for vm_id in reversed(vm_ids):

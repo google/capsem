@@ -273,3 +273,21 @@ def test_a_real_cargo_profile_directory_in_a_worktree_is_named_not_overwritten(t
     with pytest.raises(GateError, match="real directory"):
         cargotarget.CheckoutBuildRoot(config, _ActingRunner(config.root)).acquire()
     assert (stale / "old").exists()
+
+
+def test_no_collector_asks_for_a_client_before_it_starts_the_service() -> None:
+    """The client waits for the gateway the service starts, so the order is fatal.
+
+    Every guest dimension once asked first and failed before it measured
+    anything, and only running a benchmark showed it.
+    """
+    checked = 0
+    for path in sorted((PROJECT_ROOT / "benchmarks" / "collectors").iterdir()):
+        source = path.read_text(encoding="utf-8")
+        body = source.partition("def main(")[2]
+        if "service.client()" not in body:
+            continue
+        checked += 1
+        started = body.find("service.start()")
+        assert 0 <= started < body.index("service.client()"), path.name
+    assert checked, "the scan found no service-backed collector"

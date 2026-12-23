@@ -102,7 +102,6 @@ def main() -> int:
     service = ServiceInstance()
     mock_proc = None
     service_log = ""
-    client = service.client()
     try:
         if mode == "mitm-load":
             from helpers.mock_server import start_mock_server
@@ -122,6 +121,7 @@ def main() -> int:
             )
             apply_protocol_defaults()
         service.start()
+        client = service.client()
         print(f"provisioning {name}", file=sys.stderr)
         created = client.post(
             "/vms/create",
