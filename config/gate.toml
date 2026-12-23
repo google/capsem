@@ -3319,6 +3319,7 @@ slowest_steps = 10
 internal = { "/vms/{id}/preserve-failure" = "CLI-only doctor failure preservation mutates and stops a one-shot VM over the local service UDS", "/networks/private/resolve" = "VM owners ask the service what a private name or pool address is, for their VM's networks only, over the local service UDS; never a gateway route", "/internal/gateway/status" = "The gateway reads one combined VM, asset, and update snapshot over its brokered service channel; this route is never exposed on TCP", "/internal/vms/{id}/metrics" = "An authenticated VM owner submits its OTLP metrics to the service over the local UDS for host export; the gateway must never expose this ingestion route", "/internal/vms/{id}/exposures/{exposure_id}/preview-session" = "The authenticated gateway asks the service for owner-scoped bootstrap material over the local service UDS", "/internal/vms/{id}/exposures/{exposure_id}/preview-bootstrap" = "The authenticated gateway exchanges a single-use browser bootstrap token over the local service UDS", "/internal/vms/{id}/exposures/{exposure_id}/preview-admission" = "The authenticated gateway asks the service and VM owner to admit one browser descriptor over the local service UDS" }
 measured = [
     "/agent-access",
+    "/agent-access/list",
     "/agent-access/{id}",
     "/vms/managed/{request_id}/close",
     "/vms/managed/{request_id}/claim",
@@ -3348,6 +3349,7 @@ measured = [
     "/requests/list",
     "/requests/{id}/info",
     "/requests/{id}/resolve",
+    "/requests/{id}/status",
     "/vms/{id}/readiness",
     "/vms/{id}/credential-grants",
     "/vms/{id}/bodies/{event_id}",

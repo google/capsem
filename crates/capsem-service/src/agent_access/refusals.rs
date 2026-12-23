@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::{AppError, ServiceState};
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Reason {
     ForeignPeer,
@@ -104,11 +104,21 @@ pub(crate) async fn record_execution(
     actor: CallerActor,
     route: &'static str,
 ) -> Result<(), AppError> {
+    record_ended(state, actor, "POST", route).await
+}
+
+/// A handler or late scope check refused a request the route table admitted.
+pub(crate) async fn record_ended(
+    state: &ServiceState,
+    actor: CallerActor,
+    method: &'static str,
+    route: &'static str,
+) -> Result<(), AppError> {
     record_detail(
         state,
         Some(actor),
         Detail {
-            method: Some("POST"),
+            method: Some(method),
             route: Some(route),
             reason: Reason::ScopeRequired,
         },

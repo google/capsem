@@ -13,7 +13,7 @@ pub(crate) async fn handle_resume(
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> Result<Json<ProvisionResponse>, AppError> {
-    actor.require_operator()?;
+    actor.require_vm_manager(&id)?;
     // Empty legacy requests may carry an older client's automatic content
     // type. A supplied body is always strict JSON matching data, never code.
     let request = if body.is_empty() {

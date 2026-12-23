@@ -160,13 +160,11 @@ impl ServiceState {
     }
 
     pub(crate) async fn record_host_session_created(&self, id: &str, detail: HostSessionDetail) -> anyhow::Result<()> {
-        self.record_host_event(host_session_event(
-            HostEventKind::SessionCreated,
-            id,
-            unix_millis(),
-            &detail,
-        ))
-        .await
+        let mut event = host_session_event(HostEventKind::SessionCreated, id, unix_millis(), &detail);
+        if let Some(access) = self.caller_authority.agents.launcher(id) {
+            event.actor = format!("agent:{access}");
+        }
+        self.record_host_event(event).await
     }
 
     /// Record a session's end, with the counters its own ledger holds when

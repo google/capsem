@@ -642,9 +642,6 @@ json = { count = 10, reason = "http" }
 [sources."crates/capsem-service/src/sandbox_info.rs"]
 json = { count = 1, reason = "http" }
 
-[sources."crates/capsem-service/src/service_peer.rs"]
-json = { count = 2, reason = "http" }
-
 [sources."crates/capsem-service/src/session_cleanup.rs"]
 json = { count = 2, reason = "http" }
 
@@ -923,6 +920,12 @@ json = { count = 1, reason = "config" }
 
 [sources."sdk/rust/src/operations/generated/create_agent_access.rs"]
 json = { count = 2, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/list_agent_access.rs"]
+json = { count = 1, reason = "http" }
+
+[sources."sdk/rust/src/operations/generated/get_request_status.rs"]
+json = { count = 1, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/revoke_agent_access.rs"]
 json = { count = 1, reason = "http" }

@@ -25,7 +25,7 @@ async fn vm_list_stays_lightweight_and_info_reads_file_activity_through_db_owner
     .unwrap();
     insert_fake_instance_with_session_dir(&state, "list-hot-vm", 4242, session_dir);
 
-    let list: ListResponse = decode_response_json(handle_list(State(Arc::clone(&state))).await).await;
+    let list: ListResponse = decode_response_json(handle_list(operator_actor(), State(Arc::clone(&state))).await).await;
     let listed = list
         .sandboxes
         .iter()
@@ -385,7 +385,7 @@ async fn list_reports_totals_for_a_stopped_persistent_vm_and_none_without_a_ledg
     std::fs::create_dir_all(&unbooted_dir).unwrap();
     insert_fake_instance_with_session_dir(&state, "unbooted-vm", std::process::id(), unbooted_dir);
 
-    let list: ListResponse = decode_response_json(handle_list(State(Arc::clone(&state))).await).await;
+    let list: ListResponse = decode_response_json(handle_list(operator_actor(), State(Arc::clone(&state))).await).await;
     let stopped = list
         .sandboxes
         .iter()
