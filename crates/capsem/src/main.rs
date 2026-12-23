@@ -161,8 +161,7 @@ enum SessionCommands {
     },
     /// Disabled in this release; stop and resume instead
     ///
-    /// Warm suspend is turned off, so this reports an error and leaves the
-    /// session running. A stopped persistent session keeps its files.
+    /// Reports an error and leaves the session running.
     Suspend {
         /// Name or ID of the session
         #[arg(value_name = "SESSION")]

@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Long model turns no longer fail with HTTP 502 after 60 seconds. A model response fails only after five minutes without data, and slow turns no longer block other model requests (#417, #418).
+
+- Fixed: Audio uploads, generated audio and other binary bodies on model endpoints pass through the proxy unchanged.
+
+- Fixed: Compressed responses with several gzip members, or larger than 256 MiB once decoded, are no longer cut short without an error.
+
+- Security: The proxy bounds the host memory it uses to decode gzip responses and to read token usage from streamed model responses.
+
+- Security: One rule decides which network addresses are public, for both IPv4 and IPv6, and the proxy connects only to the address it checked.
+
+- Security: Credentials are no longer substituted by destination domain. Only an approved reference is resolved, at its exact origin and field.
+
+- Security: Settings decided by the corporate configuration can no longer be widened with user domains.
+
+- Security: The built-in MCP web tools extract and search large or deeply nested pages in bounded memory.
+
+- Fixed: The workspace is no longer unmounted and remounted under running programs when a session's control connection is re-established.
+
+- Fixed: Command help and guides say that warm suspend is disabled (#378). Stopping a persistent VM keeps its files and ends its programs.
+
+- Changed: `just test` and release qualification report every independent failure in one run.
+
+- Fixed: Release recovery works again. It required two jobs that no longer exist, so it refused every run.
+
+- Fixed: Audit and test-budget edits no longer rebuild VM assets (#385).
+
 - Fixed: SDK and agent guides install the matching 0.8.0 packages. They named 0.7.0 packages that do not accept the documented options.
 
 - Changed: The Inspect extension requires the Capsem 0.8.0 Python SDK or newer.
