@@ -123,10 +123,10 @@ def test_nonagent_does_not_require_an_invented_credential_contract(tmp_path, mon
     assert candidate.declared_capabilities("desktop") == frozenset({"surface"})
 
 
-def test_shipped_agy_wrapper_declares_the_actual_exec_identity():
+def test_shipped_agy_declares_the_actual_exec_identity():
     manifest = candidate.declared("agy")
     assert manifest["expect"]["turn"][0] == "agy"
-    assert candidate.agent_process_name(manifest["expect"]) == "agy-real"
+    assert candidate.agent_process_name(manifest["expect"]) == "agy"
     with pytest.raises(KeyError):
         candidate.agent_process_name({"turn": ["original-agent"]})
 

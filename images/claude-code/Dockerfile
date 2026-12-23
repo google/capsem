@@ -18,6 +18,12 @@ RUN set -eu; \
 USER capsem
 ENV DISABLE_AUTOUPDATER=1
 RUN claude --version | grep -F "$CLAUDE_VERSION"
+# The Capsem sandbox is the protection, so Claude runs commands without asking,
+# and can change or delete anything in the shared workspace. These are ordinary
+# user settings: a user's own edit, or a mode given at startup, wins.
+COPY --chown=capsem:capsem settings.json /home/capsem/.claude/settings.json
+RUN mkdir -p /home/capsem/.claude/skills \
+    && ln -s /usr/local/share/capsem/skills/capsem-sandbox /home/capsem/.claude/skills/capsem-sandbox
 # Capsem's MCP tools, at the name the session's proxy answers on the host. A
 # container cannot reach the in-guest vsock relay; plain HTTP is enough
 # because the connection ends at the VM's own proxy, never on a network.

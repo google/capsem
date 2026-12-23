@@ -37,9 +37,9 @@ pytestmark = [
 
 AGENTS = {
     "dev": (["sh", "-c", "id -u && gcc --version && node --version && ollama --version"], "1000"),
-    "codex-cli": (["codex", "--version"], "codex-cli 0.147.0"),
-    "claude-code": (["claude", "--version"], "2.1.229"),
-    "agy": (["agy-real", "--version"], "1.1.3"),
+    "codex-cli": (["codex", "--version"], f"codex-cli {_pinned('codex-cli', 'CODEX_VERSION')}"),
+    "claude-code": (["claude", "--version"], _pinned("claude-code", "CLAUDE_VERSION")),
+    "agy": (["agy", "--version"], _pinned("agy", "AGY_VERSION")),
     "claude-desktop": (["dpkg-query", "-W", "claude-desktop"], "1.22209.0"),
     "antigravity-desktop": (["dpkg-query", "-W", "antigravity"], "2.26.0"),
 }

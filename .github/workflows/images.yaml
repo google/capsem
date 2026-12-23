@@ -169,7 +169,7 @@ jobs:
           - image: claude-code
             agent_version: claude --version
           - image: agy
-            agent_version: agy-real --version
+            agent_version: agy --version
           - image: claude-desktop
             agent_version: dpkg-query -W claude-desktop xpra-server
           - image: antigravity-desktop

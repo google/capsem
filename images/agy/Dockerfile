@@ -1,6 +1,8 @@
 # check=skip=InvalidDefaultArgInFrom
 # Antigravity (agy) on the Capsem base. BASE is the base image by digest. The
-# session is the sandbox, so agy runs without its own permission prompts.
+# Capsem sandbox is the protection, so agy runs commands without asking, and can
+# change or delete anything in the shared workspace. settings.json says so as
+# ordinary user settings: a user's own edit wins.
 ARG BASE
 FROM ${BASE}
 ARG TARGETARCH
@@ -17,10 +19,8 @@ RUN set -eu; \
     curl -fsSL "https://github.com/google-antigravity/antigravity-cli/releases/download/$AGY_VERSION/$asset" -o "$work/$asset"; \
     echo "$sha256  $work/$asset" | sha256sum -c -; \
     tar -xzf "$work/$asset" -C "$work"; \
-    install -m 555 "$work/antigravity" /usr/local/bin/agy-real; \
-    rm -rf "$work"; \
-    printf '#!/bin/sh\nexec /usr/local/bin/agy-real --dangerously-skip-permissions "$@"\n' > /usr/local/bin/agy; \
-    chmod 555 /usr/local/bin/agy
+    install -m 555 "$work/antigravity" /usr/local/bin/agy; \
+    rm -rf "$work"
 USER capsem
 # Capsem's MCP tools, at the name the session's proxy answers on the host. A
 # container cannot reach the in-guest vsock relay; plain HTTP is enough
