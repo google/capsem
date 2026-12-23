@@ -4,11 +4,12 @@
 capabilities = ["agent", "ollama", "toolchain", "user_installs"]
 
 # One non-interactive turn with the shipped binary and config. Capsem routes
-# api.openai.com to the hermetic mock; the key is a test credential.
+# api.openai.com to the hermetic mock; the key is a test credential,
+# in the one variable `codex exec` reads (OPENAI_API_KEY needs `codex login`).
 [expect]
 turn = ["codex", "exec", "--skip-git-repo-check"]
 process_name = "codex"
-credential_env = "OPENAI_API_KEY"
+credential_env = "CODEX_API_KEY"
 provider = "openai"
 path = "/v1/responses"
 response_transport = "websocket"

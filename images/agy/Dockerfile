@@ -6,13 +6,13 @@
 ARG BASE
 FROM ${BASE}
 ARG TARGETARCH
-ARG AGY_VERSION=1.1.3
+ARG AGY_VERSION=1.6.3
 LABEL org.capsem.software.version="${AGY_VERSION}"
 USER root
 RUN set -eu; \
     case "$TARGETARCH" in \
-        arm64) asset=agy_cli_linux_arm64.tar.gz sha256=453f9c5530877ab6369e2536e576cfab2bbbcb45923a9bc776678142538e419d ;; \
-        amd64) asset=agy_cli_linux_x64.tar.gz sha256=7a7239a69b65d3cf3af7e75f27b2ff4e9cce696a7b9a9e5c37c695f1c74eec34 ;; \
+        arm64) asset=agy_cli_linux_arm64.tar.gz sha256=5706f8bdf8214035790e93fd4c334a330c139fe1b1812ec56eb41c0d322e6fac ;; \
+        amd64) asset=agy_cli_linux_x64.tar.gz sha256=1896de6a1430d1d3d2441dacba76750fa1c525186acb7bdba4fd1a17d727417d ;; \
         *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     work="$(mktemp -d)"; \

@@ -9,9 +9,9 @@ arch="${1:?usage: install-tools.sh <arm64|amd64>}"
 
 NODE_VERSION=24.24.0
 UV_VERSION=0.12.3
-OLLAMA_VERSION=0.32.9
-CLAUDE_VERSION=2.1.229
-AGY_VERSION=1.1.3
+OLLAMA_VERSION=0.40.25
+CLAUDE_VERSION=2.1.352
+AGY_VERSION=1.6.3
 
 case "$arch" in
     arm64)
@@ -22,9 +22,9 @@ case "$arch" in
         ollama_asset="ollama-linux-arm64.tar.zst"
         ollama_sha256=cdc2e8b70f6550fc42979eafc2dc1b8d1d2ed9343f430660696bb0a81027c373
         claude_platform=linux-arm64
-        claude_sha256=ba53130acbda3ddb00b3dd5641f11733867f5d837a258b7e6ccef4927cc1a509
+        claude_sha256=c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588
         agy_asset=agy_cli_linux_arm64.tar.gz
-        agy_sha256=453f9c5530877ab6369e2536e576cfab2bbbcb45923a9bc776678142538e419d
+        agy_sha256=5706f8bdf8214035790e93fd4c334a330c139fe1b1812ec56eb41c0d322e6fac
         ;;
     amd64)
         node_asset="node-v$NODE_VERSION-linux-x64.tar.xz"
@@ -34,9 +34,9 @@ case "$arch" in
         ollama_asset="ollama-linux-amd64.tar.zst"
         ollama_sha256=48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99
         claude_platform=linux-x64
-        claude_sha256=200338139a3df04a9ad22233837d1fb53fb6dffa21cd82e47559bfaa115acc1b
+        claude_sha256=8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa
         agy_asset=agy_cli_linux_x64.tar.gz
-        agy_sha256=7a7239a69b65d3cf3af7e75f27b2ff4e9cce696a7b9a9e5c37c695f1c74eec34
+        agy_sha256=1896de6a1430d1d3d2441dacba76750fa1c525186acb7bdba4fd1a17d727417d
         ;;
     *)
         echo "unsupported architecture: $arch" >&2

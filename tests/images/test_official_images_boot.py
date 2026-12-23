@@ -10,6 +10,7 @@ unprivileged user.
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -34,6 +35,13 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not LAYOUTS, reason="image CI only: set CAPSEM_OFFICIAL_IMAGE_LAYOUTS"),
 ]
+
+def _pinned(name, argument):
+    """The version the image's own recipe pins, so a bump edits one line."""
+    recipe = Path(__file__).resolve().parents[2] / "images" / name / "Dockerfile"
+    (version,) = re.findall(rf"^ARG {argument}=(\S+)$", recipe.read_text(), re.MULTILINE)
+    return version
+
 
 AGENTS = {
     "dev": (["sh", "-c", "id -u && gcc --version && node --version && ollama --version"], "1000"),

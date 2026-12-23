@@ -3,7 +3,7 @@
 # group or supplies startup configuration, which comes from the OCI config.
 capabilities = ["agent", "ollama", "toolchain", "user_installs"]
 
-# Existing synthetic consumer-session fixture; no API-key support in CLI1.1.3.
+# Existing synthetic consumer-session fixture; the CLI signs in with OAuth only.
 # The shipped MCP configuration remains unchanged.
 [expect]
 turn = ["agy", "--model", "Gemini 3.5 Flash (Medium)", "--print-timeout", "90s", "-p"]
