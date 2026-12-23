@@ -242,3 +242,55 @@ fn contained_target_rejects_symlink_escaping_the_share() {
     std::fs::write(&inside, b"ok").unwrap();
     assert!(table.contained_target(&inside).is_some());
 }
+
+/// The host may edit the workspace while the session is suspended. A name the
+/// guest only had cached follows its path, as it does while the guest runs; it
+/// must not cost the session.
+#[test]
+fn restore_follows_host_edits_to_cached_names() {
+    let dir = temp_share("restore-host-edits");
+    std::fs::create_dir_all(dir.join("moved/child")).unwrap();
+    for name in ["kept", "replaced", "retyped", "removed", "held"] {
+        std::fs::write(dir.join(name), b"before").unwrap();
+    }
+    let mut table = InodeTable::new(&dir).unwrap();
+    let [kept, replaced, retyped, removed, held, moved] = ["kept", "replaced", "retyped", "removed", "held", "moved"]
+        .map(|name| table.lookup(1, name.as_bytes()).unwrap());
+    let child = table.lookup(moved, b"child").unwrap();
+    let handles = HashSet::from([held]);
+    let snapshot = table.checkpoint(&handles).unwrap();
+
+    std::fs::write(dir.join("editor-temporary"), b"after").unwrap();
+    std::fs::rename(dir.join("editor-temporary"), dir.join("replaced")).unwrap();
+    std::fs::remove_file(dir.join("removed")).unwrap();
+    std::fs::remove_file(dir.join("retyped")).unwrap();
+    std::fs::create_dir(dir.join("retyped")).unwrap();
+    std::fs::rename(dir.join("moved"), dir.join("elsewhere")).unwrap();
+
+    let mut restored = InodeTable::restore(&dir, &snapshot, &handles).unwrap();
+    for retained in [kept, replaced, held] {
+        assert!(restored.get(retained).is_some(), "inode {retained} was lost");
+    }
+    for forgotten in [retyped, removed, moved, child] {
+        assert!(restored.get(forgotten).is_none(), "stale inode {forgotten} survived");
+    }
+    let fresh = restored.lookup(1, b"retyped").unwrap();
+    assert!(fresh >= snapshot.next_ino, "a directory reused file inode {fresh}");
+}
+
+#[test]
+fn restore_refuses_a_changed_name_the_guest_holds_open() {
+    let dir = temp_share("restore-held-edit");
+    std::fs::write(dir.join("held"), b"before").unwrap();
+    let mut table = InodeTable::new(&dir).unwrap();
+    let handles = HashSet::from([table.lookup(1, b"held").unwrap()]);
+    let snapshot = table.checkpoint(&handles).unwrap();
+    std::fs::remove_file(dir.join("held")).unwrap();
+    let error = InodeTable::restore(&dir, &snapshot, &handles).err().unwrap();
+    assert!(error.to_string().contains("is missing"), "{error:#}");
+    std::fs::write(dir.join("held"), b"after").unwrap();
+    std::fs::rename(dir.join("held"), dir.join("aside")).unwrap();
+    std::fs::write(dir.join("held"), b"again").unwrap();
+    let error = InodeTable::restore(&dir, &snapshot, &handles).err().unwrap();
+    assert!(error.to_string().contains("identity changed"), "{error:#}");
+}

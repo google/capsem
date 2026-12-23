@@ -104,7 +104,7 @@ capsem delete mybox       # destroy permanently
 
 Use **Stop** in Capsem or `Alt+T` in the TUI to release a session's CPU and
 memory. Persistent files survive; programs start afresh when you return.
-Warm suspend is disabled in 0.7.1 while [#378](https://github.com/google/capsem/issues/378)
+Warm suspend is disabled while [#378](https://github.com/google/capsem/issues/378)
 is unresolved.
 
 See the [CLI Reference](/usage/cli/) for the full command list.

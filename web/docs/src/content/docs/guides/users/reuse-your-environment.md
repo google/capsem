@@ -200,8 +200,8 @@ the VM from your computer's terminal:
 capsem delete <VM-ID>
 ```
 
-An unnamed VM cannot be suspended. Closing its terminal leaves it running;
-deleting it removes its files.
+Closing an unnamed VM's terminal leaves it running. Stopping or deleting it
+removes its files.
 
 For a quick check that should clean up after itself, `capsem run` creates a VM,
 executes a command, and deletes the VM when that command finishes. This
@@ -235,14 +235,14 @@ capsem persist <VM-ID> saved-work
 ```
 
 Replace `<VM-ID>` with its ID from `capsem list`. The new name makes it
-persistent; you can now use `saved-work` for suspension and resumption.
+persistent; you can now stop `saved-work` and resume it later.
 
-## Pause and return
+## Stop and return
 
-Once a named VM contains your tools and files:
+Once a named VM contains your tools and files, stop it with **Stop** in Capsem or
+**Alt + T** in the TUI. Its files are kept, but running programs end. To return:
 
 ```sh
-capsem suspend my-work
 capsem resume my-work
 capsem shell my-work
 ```
