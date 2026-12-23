@@ -38,6 +38,24 @@ fn filesystem_capacity_is_internally_consistent() {
 }
 
 #[test]
+fn filesystem_capacity_agrees_with_df() {
+    let root = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new("df")
+        .args(["-Pk"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let kib: u64 = text
+        .lines()
+        .nth(1)
+        .and_then(|row| row.split_whitespace().nth(1))
+        .and_then(|size| size.parse().ok())
+        .unwrap_or_else(|| panic!("unexpected df output: {text}"));
+    assert_eq!(filesystem_space(root.path()).unwrap().total_bytes / 1024, kib);
+}
+
+#[test]
 fn private_directory_is_created_owner_only() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("private");

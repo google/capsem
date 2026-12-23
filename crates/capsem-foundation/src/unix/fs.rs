@@ -34,12 +34,22 @@ pub struct FilesystemSpace {
 /// Read filesystem capacity without exposing platform `statvfs` types.
 pub fn filesystem_space(path: &Path) -> io::Result<FilesystemSpace> {
     let stat = nix::sys::statvfs::statvfs(path).map_err(super::errno::io)?;
-    let block_size = stat.block_size();
-    Ok(FilesystemSpace {
-        total_bytes: bytes_for_blocks(stat.blocks(), block_size),
-        free_bytes: bytes_for_blocks(stat.blocks_free(), block_size),
-        available_bytes: bytes_for_blocks(stat.blocks_available(), block_size),
-    })
+    Ok(space_from_blocks(
+        stat.fragment_size(),
+        stat.blocks(),
+        stat.blocks_free(),
+        stat.blocks_available(),
+    ))
+}
+
+/// `statvfs` counts blocks in fragments. Its block size is only the preferred
+/// I/O size, which macOS reports as 1 MiB on a volume of 4 KiB fragments.
+fn space_from_blocks<T: Into<u64>>(fragment_size: u64, total: T, free: T, available: T) -> FilesystemSpace {
+    FilesystemSpace {
+        total_bytes: bytes_for_blocks(total, fragment_size),
+        free_bytes: bytes_for_blocks(free, fragment_size),
+        available_bytes: bytes_for_blocks(available, fragment_size),
+    }
 }
 
 fn bytes_for_blocks<T: Into<u64>>(blocks: T, block_size: u64) -> u64 {
