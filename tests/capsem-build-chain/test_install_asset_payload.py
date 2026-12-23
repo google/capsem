@@ -1640,7 +1640,7 @@ def test_macos_install_gate_consumes_native_full_probe_evidence() -> None:
         == "build_system/scripts/build/check-macos-native-glowup.py"
     )
     assert "validate_macos_glowup" in proof
-    assert "boots_a_guest" in proof
+    assert "--skip-install" in proof
 
     if "glowup.macos-package" in order:
         assert _at(order, "glowup.macos-package") < _at(order, "glowup.install")
