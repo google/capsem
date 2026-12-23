@@ -94,6 +94,14 @@ jobs:
           key: runtime-release-selection
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
       - run: uv sync --project build_system --frozen
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: build_system/release_site/pnpm-lock.yaml
 
       - name: Select exact public-before manifest
         id: public-before
@@ -140,6 +148,20 @@ jobs:
             --channel "$RELEASE_CHANNEL" \
             --runtime-revision "$RUNTIME_REVISION" \
             --json-output cache/target/runtime-release-delta/delta.json
+
+      # The images take half an hour. What the author job refuses about this
+      # revision, this source and the public mirrors is known now.
+      - name: Rehearse authoring this release before building it
+        if: ${{ steps.runtime-delta.outputs.release_needed == 'true' }}
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          FUNCTIONAL_READY: "false"
+          PUBLICATION_IDENTITY: ${{ steps.selection.outputs.publication_identity }}
+          RUNTIME_REVISION: ${{ steps.selection.outputs.runtime_revision }}
+        run: |
+          (cd build_system/release_site && pnpm install --frozen-lockfile)
+          uv run --project build_system --frozen python \
+            -m capsem_builder.release.tools.rehearse_runtime_authoring
 
       - name: Project inactive first-channel public-before state
         if: ${{ steps.public-before.outputs.bootstrap == 'true' }}

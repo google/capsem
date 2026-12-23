@@ -66,6 +66,17 @@ jobs:
           test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"
           test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
           git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main
+      # The publication two hours from now is bound to both. They are decided.
+      - name: Require the version and its tag to name this source
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          test "$RELEASE_TAG" = "v$version"
+          if [[ "$PUBLISH" == "true" ]]; then
+            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$SOURCE_COMMIT"
+          fi
 
   client-publication-prerequisites:
     needs: source-identity
