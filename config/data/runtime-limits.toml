@@ -157,6 +157,8 @@ max_mcp_tool_overrides = 1024
 max_package_registries = 64
 max_configuration_entries = 256
 max_configuration_text_bytes = 16384
+# How long an environment or credential request waits for a person: seven days.
+max_request_seconds = 604800
 
 # OCI catalog documents are bounded before decoding. Entry and metadata caps
 # also bound deterministic discovery/search and preset expansion. Skills are

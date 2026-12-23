@@ -1,4 +1,4 @@
-import {SecurityAskStatus, type SecurityAskDecision, type SecurityAskListResponse} from '@capsem/sdk';
+import {RequestState, SecurityAskStatus, type RequestSummary, type SecurityAskDecision, type SecurityAskListResponse} from '@capsem/sdk';
 
 export function approvalKey(list: SecurityAskListResponse, askId: string): string {
   return JSON.stringify([list.vm_id, list.generation, askId]);
@@ -131,5 +131,15 @@ export class ApprovalNotices {
       if(this.seen.size>4096)this.seen.delete(this.seen.values().next().value!);
     }
     return fresh;
+  }
+  /** Environment and credential requests waiting for their first notice. */
+  observeRequests(requests:RequestSummary[],now=Date.now()):RequestSummary[] {
+    return requests.filter(request=>{
+      const key=`request:${request.request_id}`;
+      if(request.decision!==RequestState.PENDING || request.expires_at_unix_ms<=now || this.seen.has(key))return false;
+      this.seen.add(key);
+      if(this.seen.size>4096)this.seen.delete(this.seen.values().next().value!);
+      return true;
+    });
   }
 }

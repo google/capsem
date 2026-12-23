@@ -34,6 +34,7 @@ fn environment_limits_are_generated_from_the_canonical_authority() {
         ("PACKAGE_REGISTRIES", 64),
         ("CONFIGURATION_ENTRIES", 256),
         ("CONFIGURATION_TEXT_BYTES", 16384),
+        ("REQUEST_SECONDS", 604800),
     ] {
         assert!(
             rendered.contains(&format!("pub const ENVIRONMENT_MAX_{name}: usize = {value};")),
@@ -67,6 +68,7 @@ fn invalid_environment_limits_fail_before_publication() {
         "max_package_registries",
         "max_configuration_entries",
         "max_configuration_text_bytes",
+        "max_request_seconds",
     ] {
         for value in [
             toml::Value::Integer(0),

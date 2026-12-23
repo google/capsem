@@ -158,6 +158,17 @@ impl EnvironmentMutationCoordinator {
         self.revisions.mutation_view(self.read_request(id).await?).await
     }
 
+    /// Read a request, first recording a review deadline that has passed.
+    pub async fn observe_request(&self, id: String) -> Result<EnvironmentMutationResponse, EnvironmentMutationError> {
+        let lock = self
+            .revisions
+            .lock_for(&format!("request:{id}"))
+            .map_err(EnvironmentMutationError::Publication)?;
+        let _guard = lock.lock().await;
+        let record = self.read_request(id).await?;
+        self.reconcile_view(record, "system").await
+    }
+
     /// Dropping the HTTP response or this job cannot cancel accepted work.
     /// The source capability is selected by the host, never deserialized.
     pub fn submit<R>(
@@ -755,7 +766,7 @@ impl EnvironmentMutationCoordinator {
     }
 }
 fn expiry(at: i64) -> Result<i64, EnvironmentMutationError> {
-    i64::try_from(capsem_proto::APPROVAL_TIMEOUT_SECONDS)
+    i64::try_from(capsem_proto::ENVIRONMENT_MAX_REQUEST_SECONDS)
         .ok()
         .and_then(|seconds| seconds.checked_mul(1000))
         .and_then(|duration| at.checked_add(duration))

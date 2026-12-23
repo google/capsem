@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {SecurityAskStatus, SecurityAskDecision, type SecurityAskListResponse} from '@capsem/sdk';
+import {RequestState, type RequestSummary, SecurityAskStatus, SecurityAskDecision, type SecurityAskListResponse} from '@capsem/sdk';
 import {ApprovalQueue, ApprovalNotices, ApprovalRefresh, approvalKey} from '../models/security-asks';
 import {render} from 'svelte/server';
 import Panel from '../components/shell/ApprovalPanel.svelte';
@@ -115,6 +115,17 @@ it('announces a pending request once per VM and generation and skips expired rec
   expect(notices.observe(response,100)).toEqual([]);
   expect(notices.observe({...response,generation:'new'},100)).toEqual(['ask-a']);
   expect(notices.observe({...response,vm_id:'other'},10001)).toEqual([]);
+});
+
+it('announces each waiting environment or credential request once',()=>{
+  const waiting={request_id:'request-a',decision:RequestState.PENDING,expires_at_unix_ms:10000} as RequestSummary;
+  const notices=new ApprovalNotices();
+  expect(notices.observeRequests([waiting],100)).toEqual([waiting]);
+  expect(notices.observeRequests([waiting],100)).toEqual([]);
+  const next={...waiting,request_id:'request-b'};
+  expect(notices.observeRequests([waiting,next],100)).toEqual([next]);
+  expect(notices.observeRequests([{...waiting,request_id:'late'}],10000)).toEqual([]);
+  expect(notices.observeRequests([{...waiting,request_id:'done',decision:RequestState.DENIED}],100)).toEqual([]);
 });
 
 it('renders escaped bounded action facts, explicit decisions and resolved states',()=>{

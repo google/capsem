@@ -7,10 +7,11 @@
   import X from 'phosphor-svelte/lib/X';
   import { getEnvironmentRequest, injectCredential, resolveEnvironmentRequest } from '../../api';
 
-  let { requests, names, changed, onclose, onresolved }: {
+  let { requests, names, changed, focus, onclose, onresolved }: {
     requests: RequestSummary[];
     names: Map<string, string | null | undefined>;
     changed: { id: string } | null;
+    focus: { id: string } | null;
     onclose: () => void;
     onresolved: () => Promise<void>;
   } = $props();
@@ -87,6 +88,13 @@
     });
   });
 
+  $effect(() => {
+    const target = focus;
+    if (target) untrack(() => {
+      if (target.id !== selected && phase !== 'resolving') void select(target.id);
+    });
+  });
+
   async function decide(decision: RequestDecision) {
     const current = detail;
     if (!current || phase || !reason.trim() || !pending) return;
@@ -126,7 +134,7 @@
 
   onMount(() => {
     dialog.showModal();
-    if (requests.length === 1) void select(requests[0].request_id);
+    if (!focus && requests.length === 1) void select(requests[0].request_id);
     return () => { readEpoch++; };
   });
 </script>

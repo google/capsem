@@ -6,16 +6,36 @@ use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 use uuid::Uuid;
 
-const MAX_LIFETIME_MS: u64 = capsem_proto::APPROVAL_TIMEOUT_SECONDS as u64 * 1000;
+/// No notice stays on screen longer than a live security ask can wait.
+const MAX_DISPLAY_MS: u64 = capsem_proto::APPROVAL_TIMEOUT_SECONDS as u64 * 1000;
+const MAX_REQUEST_LIFETIME_MS: u64 = capsem_proto::ENVIRONMENT_MAX_REQUEST_SECONDS as u64 * 1000;
+/// Bounded separately for asks and requests, so week-long requests waiting
+/// for review cannot use up the notices of live asks.
 const MAX_SEEN_NOTICES: usize = 128;
 const REVIEW_EVENT: &str = "capsem-approval-review";
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalTarget {
-    vm_id: Uuid,
-    generation: Uuid,
-    ask_id: String,
+#[serde(untagged, rename_all_fields = "camelCase")]
+enum ApprovalTarget {
+    /// A live security ask in one VM generation.
+    Ask {
+        vm_id: Uuid,
+        generation: Uuid,
+        ask_id: String,
+    },
+    /// A durable environment or credential request.
+    Request { request_id: Uuid },
+}
+
+impl ApprovalTarget {
+    fn max_lifetime_ms(&self) -> Option<u64> {
+        match self {
+            Self::Ask { ask_id, .. } => (ask_id.len() == 12
+                && ask_id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+            .then_some(MAX_DISPLAY_MS),
+            Self::Request { request_id } => (!request_id.is_nil()).then_some(MAX_REQUEST_LIFETIME_MS),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -29,23 +49,31 @@ pub(crate) struct ApprovalNotice {
 pub(crate) struct SeenNotices(Mutex<HashMap<ApprovalTarget, u64>>);
 
 impl SeenNotices {
+    /// Admit one notice per target and return how long to show it.
     fn admit(&self, notice: &ApprovalNotice, now: u64) -> Option<Duration> {
-        let ask_id = &notice.target.ask_id;
-        if ask_id.len() != 12 || !ask_id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
-            return None;
-        }
-        let lifetime = notice.expires_at_unix_ms.checked_sub(now)?.min(MAX_LIFETIME_MS);
+        let target = &notice.target;
+        let lifetime = notice
+            .expires_at_unix_ms
+            .checked_sub(now)?
+            .min(target.max_lifetime_ms()?);
         if lifetime == 0 {
             return None;
         }
         let mut seen = self.0.lock().ok()?;
         seen.retain(|_, expires| *expires > now);
-        if seen.contains_key(&notice.target) || seen.len() >= MAX_SEEN_NOTICES {
+        let kind = std::mem::discriminant(target);
+        if seen.contains_key(target)
+            || seen
+                .keys()
+                .filter(|other| std::mem::discriminant(*other) == kind)
+                .count()
+                >= MAX_SEEN_NOTICES
+        {
             return None;
         }
-        seen.insert(notice.target.clone(), now + lifetime);
+        seen.insert(target.clone(), now + lifetime);
         drop(seen);
-        Some(Duration::from_millis(lifetime))
+        Some(Duration::from_millis(lifetime.min(MAX_DISPLAY_MS)))
     }
 }
 
@@ -84,7 +112,7 @@ fn notification(lifetime: Duration) -> notify_rust::Notification {
     notification
         .appname("Capsem")
         .summary("Capsem approval requested")
-        .body("Open Capsem to review a waiting operation.")
+        .body("Open Capsem to review a waiting request.")
         .action("review", "Review")
         .timeout(notify_rust::Timeout::Milliseconds(lifetime.as_millis() as u32));
     notification

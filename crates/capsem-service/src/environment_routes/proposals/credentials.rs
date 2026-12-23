@@ -1,6 +1,7 @@
 //! A scoped credential request uses the same review as an environment fork.
 use super::*;
 use crate::credential_routes::reservations::{self, PendingCredential};
+use capsem_api::requests::{RequestApplicationState, RequestState};
 use capsem_api::{
     CredentialAccessRequest, CredentialAccessResponse, CredentialHttpBinding, CredentialInventoryResponse,
     HttpCredentialPlacement,
@@ -98,15 +99,19 @@ async fn request_access_owned(
         None => reservations::track_registered(&state, &owner, &metadata)?,
     };
     let mut review_id = review.review_id.lock().await;
+    let mut finished = None;
     if let Some(review_id) = review_id.as_ref() {
         let request = coordinator(&state)
-            .request_status(review_id.clone())
+            .observe_request(review_id.clone())
             .await
             .map_err(mutation_error)?;
         actor.check_session(&state, &owner, AgentOperation::Propose)?;
-        return Ok(Json(CredentialAccessResponse::Review {
-            request: Box::new(request),
-        }));
+        if !ended_without_access(&request) {
+            return Ok(Json(CredentialAccessResponse::Review {
+                request: Box::new(request),
+            }));
+        }
+        finished = Some(uuid::Uuid::parse_str(review_id).map_err(unavailable)?);
     }
 
     let base = bound_base(&state, &owner).map_err(mutation_error)?;
@@ -149,7 +154,7 @@ async fn request_access_owned(
         HttpCredentialPlacement::Query(ref name) => ("query parameter", name),
     };
     let request = EnvironmentChangeRequest {
-        request_id: credential_request_id(access, generation, base_id, binding_id).to_string(),
+        request_id: credential_request_id(access, generation, base_id, binding_id, finished).to_string(),
         base_revision_id: base.revision_id,
         specification,
         reason: format!("Grant credential for {} at {kind} {name}", metadata.origin),
@@ -232,10 +237,27 @@ async fn select(
     }
 }
 
-fn credential_request_id(access: uuid::Uuid, owner: uuid::Uuid, base: uuid::Uuid, binding: uuid::Uuid) -> uuid::Uuid {
+/// A review that can no longer grant anything, so asking again needs a new one.
+fn ended_without_access(request: &EnvironmentMutationResponse) -> bool {
+    match request.decision {
+        RequestState::Pending => false,
+        RequestState::Approved => request.application == RequestApplicationState::Failed,
+        RequestState::Denied | RequestState::Cancelled | RequestState::Expired | RequestState::Stale => true,
+    }
+}
+
+/// Retries of one request share its identity; `finished` names the ended
+/// review a fresh request follows.
+fn credential_request_id(
+    access: uuid::Uuid,
+    owner: uuid::Uuid,
+    base: uuid::Uuid,
+    binding: uuid::Uuid,
+    finished: Option<uuid::Uuid>,
+) -> uuid::Uuid {
     let mut hasher = capsem_crypto::blake3::Hasher::new();
     hasher.update(b"capsem credential access request v1");
-    for component in [access, owner, base, binding] {
+    for component in [access, owner, base, binding].into_iter().chain(finished) {
         hasher.update(component.as_bytes());
     }
     let mut bytes = [0; 16];

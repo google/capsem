@@ -34,7 +34,11 @@ Add the binding ID to a saved environment or request it for one running sandbox
 with `capsem_request_credential`. The tool also accepts an HTTPS origin and
 placement when the agent has no binding ID. The operator can enter the credential
 in the same review or supply it through a VM login using the reserved `binding_id`.
-Repeated calls return the same review or the approved reference. Operators can
+Repeated calls return the same review or the approved reference. A review waits
+up to seven days. After it is denied or expires, the next call starts a new one.
+Approval belongs to the requesting sandbox and lasts across its stops and starts.
+Other sandboxes and VM forks need their own approval. A sandbox's
+`environment.unavailable_credentials` names the secrets it cannot use. Operators can
 rotate material without changing the reference or revoke it to stop subsequent use.
 
 The operator can find registered binding IDs, origins, and placements at

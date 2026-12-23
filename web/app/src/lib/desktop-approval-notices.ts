@@ -7,19 +7,22 @@ export type ApprovalTarget = {
   askId: string;
 };
 
+/** A durable environment or credential request waiting for its review. */
+export type RequestTarget = { requestId: string };
+
 function hasDesktopBridge() {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-export function showDesktopApprovalNotice(target: ApprovalTarget, expiresAtUnixMs: number): void {
+export function showDesktopApprovalNotice(target: ApprovalTarget | RequestTarget, expiresAtUnixMs: number): void {
   if (!hasDesktopBridge()) return;
   void invoke('show_approval_notice', { notice: { target, expiresAtUnixMs } }).catch(() => {});
 }
 
-export function onDesktopApprovalReview(review: (target: ApprovalTarget) => void): () => void {
+export function onDesktopApprovalReview(review: (target: ApprovalTarget | RequestTarget) => void): () => void {
   if (!hasDesktopBridge()) return () => {};
   let listening = true;
-  const registered = listen<ApprovalTarget>('capsem-approval-review', event => {
+  const registered = listen<ApprovalTarget | RequestTarget>('capsem-approval-review', event => {
     if (listening) review(event.payload);
   }).catch(() => undefined);
   return () => {

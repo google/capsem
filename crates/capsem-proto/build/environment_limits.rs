@@ -23,6 +23,8 @@ pub fn render(config: &toml::Value) -> String {
         ("max_package_registries", 64),
         ("max_configuration_entries", 256),
         ("max_configuration_text_bytes", 16384),
+        // Browser timers hold less than 25 days.
+        ("max_request_seconds", 1814400),
     ];
     let section = config
         .get("environment")

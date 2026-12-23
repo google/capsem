@@ -3,7 +3,7 @@
   import { SecurityAskStatus, type RequestSummary, type SecurityAskDecision } from '@capsem/sdk';
   import { listEnvironmentRequests, listSecurityAsks, onApprovalQueueChanged, onEnvironmentRequestsChanged, resolveSecurityAsk } from '../../api';
   import { ApiError } from '../../gateway-sdk';
-  import { onDesktopApprovalReview, showDesktopApprovalNotice, type ApprovalTarget } from '../../desktop-approval-notices';
+  import { onDesktopApprovalReview, showDesktopApprovalNotice, type ApprovalTarget, type RequestTarget } from '../../desktop-approval-notices';
   import { vmStore } from '../../stores/vms.svelte';
   import { watchVisibleRefresh } from '../../models/visible-refresh';
   import { ApprovalQueue, ApprovalNotices, ApprovalRefresh, type ApprovalState } from '../../models/security-asks';
@@ -18,6 +18,7 @@
   let environmentRequests = $state<RequestSummary[]>([]);
   let environmentOpen = $state(false);
   let environmentChange = $state<{ id: string } | null>(null);
+  let environmentFocus = $state<{ id: string } | null>(null);
   let environmentEpoch = 0;
   let desktopReviewEpoch = 0;
   const notices = new ApprovalNotices();
@@ -39,13 +40,23 @@
     notice = null;
     void queue.load(vmId);
   }
-  function openEnvironment() {
+  function openEnvironment(id: string | null = null) {
     close();
+    environmentFocus = id ? { id } : null;
     environmentOpen = true;
   }
 
-  async function reviewFromDesktop(target: ApprovalTarget) {
+  async function reviewFromDesktop(target: ApprovalTarget | RequestTarget) {
     const epoch = ++desktopReviewEpoch;
+    if ('requestId' in target) {
+      await refreshEnvironment();
+      // A request decided or expired since its notice has nothing left to review.
+      if (epoch === desktopReviewEpoch && environmentRequests.some(request => request.request_id === target.requestId
+        && request.expires_at_unix_ms > Date.now())) {
+        openEnvironment(target.requestId);
+      }
+      return;
+    }
     try {
       const list = await listSecurityAsks(target.vmId);
       if (epoch !== desktopReviewEpoch || list.generation !== target.generation) return;
@@ -62,7 +73,11 @@
     const epoch = ++environmentEpoch;
     try {
       const listed = await listEnvironmentRequests();
-      if (epoch === environmentEpoch) environmentRequests = listed;
+      if (epoch !== environmentEpoch) return;
+      environmentRequests = listed;
+      for (const request of notices.observeRequests(listed)) {
+        showDesktopApprovalNotice({ requestId: request.request_id }, request.expires_at_unix_ms);
+      }
     } catch {
       // Keep the last confirmed queue while the service reconnects.
     }
@@ -167,7 +182,7 @@
       {#if count>0 || activeVm}<span class="font-medium text-primary">{count} pending {count===1?'approval':'approvals'}</span>{/if}
       {#each pending as [id] (id)}<button type="button" class="rounded-md px-2 py-1 text-primary hover:bg-muted-hover" onclick={()=>open(id)}>Review {names.get(id)??id}</button>{/each}
       {#if environmentRequests.length>0}
-        <button type="button" class="rounded-md px-2 py-1 text-primary hover:bg-muted-hover" onclick={openEnvironment}>
+        <button type="button" class="rounded-md px-2 py-1 text-primary hover:bg-muted-hover" onclick={() => openEnvironment()}>
           Review environment changes ({environmentRequests.length})
         </button>
       {/if}
@@ -182,5 +197,5 @@
 {#if activeVm}<ApprovalPanel state={view} vmName={activeName} {focusAsk} onclose={close} onretry={()=>{if(activeVm)void queue.load(activeVm);}} ondecide={decide}/>{/if}
 {#if environmentOpen}
   <EnvironmentApprovalPanel requests={environmentRequests} {names}
-    changed={environmentChange} onclose={() => environmentOpen = false} onresolved={refreshEnvironment} />
+    changed={environmentChange} focus={environmentFocus} onclose={() => environmentOpen = false} onresolved={refreshEnvironment} />
 {/if}
