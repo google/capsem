@@ -347,3 +347,4 @@ async fn the_ledger_names_the_grant_that_launched_a_vm() {
     assert_eq!(actor("by-operator"), "service");
 }
 
+mod proposals;
