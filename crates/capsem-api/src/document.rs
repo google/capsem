@@ -20,6 +20,10 @@ pub fn openapi() -> OpenApi {
         .description(Some("Restart a managed hypervisor with no active or starting VMs. The gateway rotates its bearer token; obtain fresh credentials and reconnect explicitly. Never replay this mutation."));
     doc.add("/restart", HttpMethod::Post, restart);
     doc.post::<CreateAgentAccessRequest, CreateAgentAccessResponse>("/agent-access", "createAgentAccess");
+    let access = doc
+        .operation::<AgentAccessListResponse>("/agent-access/list", "listAgentAccess")
+        .description(Some("List live delegated access. A delegated caller sees only its own operations, environments and expiry. Capabilities are never returned."));
+    doc.add("/agent-access/list", HttpMethod::Get, access);
     let revoke = doc.operation::<VmActionResponse>("/agent-access/{id}", "revokeAgentAccess");
     doc.add("/agent-access/{id}", HttpMethod::Delete, revoke);
     let environments = doc
@@ -143,6 +147,10 @@ pub fn openapi() -> OpenApi {
         })));
     doc.add("/requests/list", HttpMethod::Get, requests);
     doc.get::<requests::RequestDetailResponse>("/requests/{id}/info", "getRequestInfo");
+    let status = doc
+        .operation::<EnvironmentMutationResponse>("/requests/{id}/status", "getRequestStatus")
+        .description(Some("Read the outcome of one environment request without its review content. A delegated caller can read only requests it made."));
+    doc.add("/requests/{id}/status", HttpMethod::Get, status);
     doc.post::<RequestResolveRequest, EnvironmentMutationResponse>("/requests/{id}/resolve", "resolveRequest");
     doc.get::<ListResponse>("/vms/list", "listVms");
     doc.post::<ProvisionRequest, ProvisionResponse>("/vms/create", "createVm");

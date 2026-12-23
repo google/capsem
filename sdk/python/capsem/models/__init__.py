@@ -1,33 +1,33 @@
 """Generated from Capsem OpenAPI. Do not edit."""
 
-from ._part000 import AgentAccessScope, AgentAccessSummary, AgentOperation, AgentSessionScope
-from ._part001 import ArchivedEventBody, AssetFileState, AssetFileStatus, AssetManifestStatus
-from ._part002 import AssetStatus, AuditEvent, AuditHistoryDetails, AuthorizationTransaction
-from ._part003 import AuthorizeGoogleRequest, AuthorizeGoogleResponse, BodyEncoding
-from ._part004 import BrowserAcknowledgeRequest, BrowserAcknowledgeResponse, BrowserRequest
-from ._part005 import CapabilitySummary, CapturedContent, CapturedPayload, CaptureStatus
-from ._part006 import CatalogAvailability, CatalogCompatibility, CatalogEntryMetadata
-from ._part007 import CatalogEntryStatus, CatalogInfo, CatalogKind, CatalogRefreshError
-from ._part008 import CatalogRuleKind, CatalogRuleParameter, CatalogRuleParameterBoolean
-from ._part009 import CatalogRuleParameterChoice, CatalogRuleParameterInteger
-from ._part010 import CatalogRuleParameterText, CatalogSnapshot, CatalogSourceOrigin, CatalogStatus
-from ._part011 import ConnectionListResponse, ConnectionProvider, ConnectionState, ConnectionSummary
-from ._part012 import ContainerSpec, ContainerState, ContainerStatusResponse, ContainerSurface
-from ._part013 import ContainerSurfaceKind, CostCoverage, CreateAgentAccessRequest
-from ._part014 import CreateAgentAccessResponse, CreateNetworkRequest, CreateProxyRequest
-from ._part015 import CreateProxyResponse, CreateSessionGrantRequest, CredentialAccessRequest
-from ._part016 import CredentialAccessResponse, CredentialAccessResponseGranted
-from ._part017 import CredentialAccessResponseReview, CredentialBindingMetadata
-from ._part018 import CredentialBindingResponse, CredentialErrorCode, CredentialEvent
-from ._part019 import CredentialEventType, CredentialHttpBinding, CredentialInjectRequest
-from ._part020 import CredentialInjectResponse, CredentialInventoryResponse, CredentialLoginRequest
-from ._part021 import CredentialLoginStarted, CredentialLoginStatus, CredentialLoginStatusFailed
-from ._part022 import CredentialLoginStatusPending, CredentialLoginStatusRegistered
-from ._part023 import CredentialOutcome, CredentialRotateRequest, CredentialStorage, DetectionLevel
-from ._part024 import DisconnectResponse, DnsEvent, EnrollmentKind, EnvironmentAccessRule
-from ._part025 import EnvironmentApplyIntent, EnvironmentApplyPreviewRequest
-from ._part026 import EnvironmentApplyPreviewResponse, EnvironmentApplyRequest
-from ._part027 import EnvironmentApplyResponse, EnvironmentApplyTarget
+from ._part000 import AgentAccessListResponse, AgentAccessScope, AgentAccessSummary, AgentOperation
+from ._part001 import AgentSessionScope, ArchivedEventBody, AssetFileState, AssetFileStatus
+from ._part002 import AssetManifestStatus, AssetStatus, AuditEvent, AuditHistoryDetails
+from ._part003 import AuthorizationTransaction, AuthorizeGoogleRequest, AuthorizeGoogleResponse
+from ._part004 import BodyEncoding, BrowserAcknowledgeRequest, BrowserAcknowledgeResponse
+from ._part005 import BrowserRequest, CapabilitySummary, CapturedContent, CaptureStatus
+from ._part006 import CapturedPayload, CatalogAvailability, CatalogCompatibility
+from ._part007 import CatalogEntryMetadata, CatalogEntryStatus, CatalogInfo, CatalogKind
+from ._part008 import CatalogRefreshError, CatalogRuleKind, CatalogRuleParameter
+from ._part009 import CatalogRuleParameterBoolean, CatalogRuleParameterChoice
+from ._part010 import CatalogRuleParameterInteger, CatalogRuleParameterText, CatalogSnapshot
+from ._part011 import CatalogSourceOrigin, CatalogStatus, ConnectionListResponse, ConnectionProvider
+from ._part012 import ConnectionState, ConnectionSummary, ContainerSpec, ContainerState
+from ._part013 import ContainerStatusResponse, ContainerSurface, ContainerSurfaceKind, CostCoverage
+from ._part014 import CreateAgentAccessRequest, CreateAgentAccessResponse, CreateNetworkRequest
+from ._part015 import CreateProxyRequest, CreateProxyResponse, CreateSessionGrantRequest
+from ._part016 import CredentialAccessRequest, CredentialAccessResponse
+from ._part017 import CredentialAccessResponseGranted, CredentialAccessResponseReview
+from ._part018 import CredentialBindingMetadata, CredentialBindingResponse, CredentialErrorCode
+from ._part019 import CredentialEvent, CredentialEventType, CredentialHttpBinding
+from ._part020 import CredentialInjectRequest, CredentialInjectResponse, CredentialInventoryResponse
+from ._part021 import CredentialLoginRequest, CredentialLoginStarted, CredentialLoginStatus
+from ._part022 import CredentialLoginStatusFailed, CredentialLoginStatusPending
+from ._part023 import CredentialLoginStatusRegistered, CredentialOutcome, CredentialRotateRequest
+from ._part024 import CredentialStorage, DetectionLevel, DisconnectResponse, DnsEvent
+from ._part025 import EnrollmentKind, EnvironmentAccessRule, EnvironmentApplyIntent
+from ._part026 import EnvironmentApplyPreviewRequest, EnvironmentApplyPreviewResponse
+from ._part027 import EnvironmentApplyRequest, EnvironmentApplyResponse, EnvironmentApplyTarget
 from ._part028 import EnvironmentApplyTargetPreview, EnvironmentArchiveAction
 from ._part029 import EnvironmentArchiveRequest, EnvironmentCapabilityDecision
 from ._part030 import EnvironmentCatalogExpectation, EnvironmentCatalogPin
@@ -182,15 +182,15 @@ from ._part160 import VmStartRequest, VmStatsDetailResponse, VmStatsSummaryRespo
 from ._part161 import VmStatusResponse, VmSummary, Widget
 
 __all__ = [
-    'AgentAccessScope', 'AgentAccessSummary', 'AgentOperation', 'AgentSessionScope', 'ArchivedEventBody', 'AssetFileState',
-    'AssetFileStatus', 'AssetManifestStatus', 'AssetStatus', 'AuditEvent', 'AuditHistoryDetails', 'AuthorizationTransaction',
-    'AuthorizeGoogleRequest', 'AuthorizeGoogleResponse', 'BodyEncoding', 'BrowserAcknowledgeRequest',
-    'BrowserAcknowledgeResponse', 'BrowserRequest', 'CapabilitySummary', 'CaptureStatus', 'CapturedContent', 'CapturedPayload',
-    'CatalogAvailability', 'CatalogCompatibility', 'CatalogEntryMetadata', 'CatalogEntryStatus', 'CatalogInfo', 'CatalogKind',
-    'CatalogRefreshError', 'CatalogRuleKind', 'CatalogRuleParameter', 'CatalogRuleParameterBoolean',
-    'CatalogRuleParameterChoice', 'CatalogRuleParameterInteger', 'CatalogRuleParameterText', 'CatalogSnapshot',
-    'CatalogSourceOrigin', 'CatalogStatus', 'ConnectionListResponse', 'ConnectionProvider', 'ConnectionState',
-    'ConnectionSummary', 'ContainerSpec', 'ContainerState', 'ContainerStatusResponse', 'ContainerSurface',
+    'AgentAccessListResponse', 'AgentAccessScope', 'AgentAccessSummary', 'AgentOperation', 'AgentSessionScope',
+    'ArchivedEventBody', 'AssetFileState', 'AssetFileStatus', 'AssetManifestStatus', 'AssetStatus', 'AuditEvent',
+    'AuditHistoryDetails', 'AuthorizationTransaction', 'AuthorizeGoogleRequest', 'AuthorizeGoogleResponse', 'BodyEncoding',
+    'BrowserAcknowledgeRequest', 'BrowserAcknowledgeResponse', 'BrowserRequest', 'CapabilitySummary', 'CaptureStatus',
+    'CapturedContent', 'CapturedPayload', 'CatalogAvailability', 'CatalogCompatibility', 'CatalogEntryMetadata',
+    'CatalogEntryStatus', 'CatalogInfo', 'CatalogKind', 'CatalogRefreshError', 'CatalogRuleKind', 'CatalogRuleParameter',
+    'CatalogRuleParameterBoolean', 'CatalogRuleParameterChoice', 'CatalogRuleParameterInteger', 'CatalogRuleParameterText',
+    'CatalogSnapshot', 'CatalogSourceOrigin', 'CatalogStatus', 'ConnectionListResponse', 'ConnectionProvider',
+    'ConnectionState', 'ConnectionSummary', 'ContainerSpec', 'ContainerState', 'ContainerStatusResponse', 'ContainerSurface',
     'ContainerSurfaceKind', 'CostCoverage', 'CreateAgentAccessRequest', 'CreateAgentAccessResponse', 'CreateNetworkRequest',
     'CreateProxyRequest', 'CreateProxyResponse', 'CreateSessionGrantRequest', 'CredentialAccessRequest',
     'CredentialAccessResponse', 'CredentialAccessResponseGranted', 'CredentialAccessResponseReview',

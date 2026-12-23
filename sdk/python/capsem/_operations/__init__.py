@@ -64,6 +64,7 @@ from .get_network import get_network as get_network
 from .get_network_logs import get_network_logs as get_network_logs
 from .get_panics import get_panics as get_panics
 from .get_request_info import get_request_info as get_request_info
+from .get_request_status import get_request_status as get_request_status
 from .get_triage import get_triage as get_triage
 from .get_update_status import get_update_status as get_update_status
 from .get_vm_container import get_vm_container as get_vm_container
@@ -79,6 +80,7 @@ from .get_vm_status import get_vm_status as get_vm_status
 from .get_vm_timeline import get_vm_timeline as get_vm_timeline
 from .heartbeat_proxy import heartbeat_proxy as heartbeat_proxy
 from .inject_credential import inject_credential as inject_credential
+from .list_agent_access import list_agent_access as list_agent_access
 from .list_catalog_mcps import list_catalog_mcps as list_catalog_mcps
 from .list_catalog_rules import list_catalog_rules as list_catalog_rules
 from .list_catalog_skills import list_catalog_skills as list_catalog_skills

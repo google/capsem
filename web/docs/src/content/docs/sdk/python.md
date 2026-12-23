@@ -502,6 +502,13 @@ class VmNotFoundError(HttpError, LookupError):
         ...
 ```
 
+## models.AgentAccessListResponse
+
+```python
+class AgentAccessListResponse(Model):
+    access: list[AgentAccessSummary]
+```
+
 ## models.AgentAccessScope
 
 ```python
