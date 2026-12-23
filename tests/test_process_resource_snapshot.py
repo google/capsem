@@ -72,6 +72,25 @@ def test_denied_basic_accounting_is_not_a_zero_observation(monkeypatch):
         process_tree_snapshot(cast(psutil.Process, process))
 
 
+@pytest.mark.parametrize(
+    ("status", "counted"), [(psutil.STATUS_ZOMBIE, True), (psutil.STATUS_RUNNING, False)]
+)
+def test_only_an_exited_process_may_refuse_its_descriptors(monkeypatch, status, counted):
+    process = Process()
+
+    def denied():
+        raise psutil.AccessDenied()
+
+    monkeypatch.setattr(process, "num_fds", denied)
+    monkeypatch.setattr(process, "status", lambda: status, raising=False)
+    if not counted:
+        with pytest.raises(psutil.AccessDenied):
+            process_tree_snapshot(cast(psutil.Process, process))
+        return
+    (usage,) = process_tree_snapshot(cast(psutil.Process, process)).processes.values()
+    assert usage.fds == 0
+
+
 def test_empty_observations_are_not_reported_as_zero_resource_usage():
     sampler = ProcessTreeSampler(None)
     sampler.observe(TreeSnapshot({}))

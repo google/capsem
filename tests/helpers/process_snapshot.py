@@ -112,6 +112,21 @@ def _linux_rss_breakdown(pid: int) -> tuple[int, int, int] | None:
     return values["RssAnon"], values["RssFile"], values["RssShmem"]
 
 
+def _open_fds(process: psutil.Process) -> int:
+    """Count open descriptors; an exited process waiting to be reaped has none.
+
+    Linux refuses to list a zombie's descriptors, which reads like a denied
+    live process. On a host without a graphical session the tray exits at once
+    and stays in the service's tree until the service ends.
+    """
+    try:
+        return process.num_fds()
+    except psutil.AccessDenied:
+        if process.status() == psutil.STATUS_ZOMBIE:
+            return 0
+        raise
+
+
 def process_tree_snapshot(root: psutil.Process, *, maximum: int | None = None) -> TreeSnapshot:
     """Keep readable CPU/RSS/FD data when extended memory is unavailable.
 
@@ -159,7 +174,7 @@ def process_tree_snapshot(root: psutil.Process, *, maximum: int | None = None) -
                         rss_bytes=memory.rss,
                         pss_bytes=getattr(memory, "pss", None),
                         uss_bytes=getattr(memory, "uss", None),
-                        fds=process.num_fds(),
+                        fds=_open_fds(process),
                         rss_anon_bytes=None if rss_breakdown is None else rss_breakdown[0],
                         rss_file_bytes=None if rss_breakdown is None else rss_breakdown[1],
                         rss_shmem_bytes=None if rss_breakdown is None else rss_breakdown[2],
