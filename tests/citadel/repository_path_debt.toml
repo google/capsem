@@ -61,7 +61,6 @@ version = 1
 "config/cache.toml" = "02cb9aea3d11ce7197100c75b7048f8f66fecd8920d58be70ccf4e4bd8f396cc"
 "config/gate.toml" = "04f75c3b19fdb8254e1f4fc90d670957265b0c41f82d1867f231767dac58609f"
 "crates/capsem-admin/src/assets_channel_render.rs" = "a4bdf0d84b93083883bdb67a431f3a9ef28a26a6d5940b643e093a9e67a41881"
-"crates/capsem-admin/src/config_checks.rs" = "8ef7d72155eb053bc67da1073f77f81210acfd5439301b59f8abf22afee3cbb3"
 "crates/capsem-admin/src/main.rs" = "1bc0eb33308d06481fe5ba4cfaae5ef01569b123183981a64ff6f60dd98d348d"
 "crates/capsem-admin/src/tests.rs" = "e125287b7a60c20e2ba0c4bcc39c572bbbd7d5ac2cf5d682f0823224b35aa6b0"
 "crates/capsem-admin/src/tests/channel_build.rs" = "b1f1023c836a6f56971a4ee693610aee6eac491ce34bcc038973e463e0b3c6f3"
