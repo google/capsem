@@ -391,7 +391,7 @@ def test_typed_network_modes_render_their_exact_docker_vocabulary(tmp_path: Path
 
     assert runner.commands[0].argv == (
         "docker",
-        "build",
+        "build", "--load",
         "-t",
         "sealed-build",
         "-f",

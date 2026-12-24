@@ -53,8 +53,12 @@ class ImageOperations:
         timeout_seconds: float | None = None,
     ) -> None:
         """Build an image. The context streams from the CLI, so it does not
-        have to be visible inside the Lima VM the way a bind mount does."""
-        argv = ["docker", "build", "-t", tag, "-f", dockerfile]
+        have to be visible inside the Lima VM the way a bind mount does.
+
+        `--load` because every caller goes on to use the tag. A builder with
+        its own store, which `BUILDX_BUILDER` selects in hosted CI, succeeds
+        without it and leaves the daemon no such image."""
+        argv = ["docker", "build", "--load", "-t", tag, "-f", dockerfile]
         if platform is not None:
             argv += ["--platform", platform]
         argv += ["--network", require_build_network(network)]

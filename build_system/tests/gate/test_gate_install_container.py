@@ -365,7 +365,7 @@ def test_the_image_is_always_rebuilt_then_smoked(tmp_path: Path) -> None:
     installimage.prepare(runner)
 
     runner.assert_order(
-        r"docker build -t capsem-install-test",
+        r"docker build --load -t capsem-install-test",
         r"docker run --rm",
     )
     assert not runner.ran(r"--no-cache")
