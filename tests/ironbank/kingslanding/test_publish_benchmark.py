@@ -21,6 +21,7 @@ from time import monotonic, sleep
 import pytest
 from capsem_builder.gate.config import for_root
 from helpers.benchmark_output import benchmark_output_dir
+from helpers.benchmark_ratchet import HostClass, measuring_host
 from helpers.constants import ASSETS_DIR, BIN_DIR, PROJECT_ROOT
 
 from tests.fixtures.oci.registry import registry
@@ -46,6 +47,8 @@ MATRIX = [
 MATRIX.append(("latency", 1))
 IN_CONTAINER = 'nsenter -t "$(cat /var/tmp/capsem-container/workload.pid)" -n'
 BENCH = str(BIN_DIR / "capsem-bench-rs")
+#: What a hosted runner cannot promise about itself.
+RENTED = {"load", "governor"}
 
 
 def benchmark_evidence(prefix: str) -> Path:
@@ -59,8 +62,13 @@ def benchmark_evidence(prefix: str) -> Path:
 
 
 def qualify_benchmark_host(output: Path) -> None:
-    """Observe a fit host before measuring; only transient load may settle."""
+    """Observe a fit host before measuring; only transient load may settle.
+
+    A rented CI runner is shared and sets its own clock, so there the samples
+    are still taken, with what the doctor objected to kept beside them.
+    """
     settings = for_root(PROJECT_ROOT).benchmark.run
+    hosted = measuring_host(PROJECT_ROOT) is HostClass.HOSTED
     started = monotonic()
     deadline = started + settings.fitness_timeout_secs
     while True:
@@ -89,11 +97,14 @@ def qualify_benchmark_host(output: Path) -> None:
             assert not fitness["objections"], fitness
             return
         remaining = deadline - monotonic()
-        if (
-            remaining <= 0
-            or not fitness["objections"]
-            or any(row["what"] != "load" for row in fitness["objections"])
-        ):
+        what = {row["what"] for row in fitness["objections"]}
+        if hosted:
+            what -= RENTED
+            if fitness["objections"] and not what:
+                if remaining <= 0 or all(row["what"] != "load" for row in fitness["objections"]):
+                    return
+                what = {"load"}
+        if remaining <= 0 or what != {"load"}:
             raise AssertionError(doctor.stdout.decode() + doctor.stderr.decode())
         sleep(min(settings.fitness_poll_interval_secs, remaining))
 
