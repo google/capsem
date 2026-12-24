@@ -364,6 +364,9 @@ def docker_build(
             [
                 runtime,
                 "build",
+                # A builder with its own store, as hosted image jobs select,
+                # succeeds without this and leaves the daemon no image.
+                "--load",
                 "--platform",
                 platform,
                 "--network",

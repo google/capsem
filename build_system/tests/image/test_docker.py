@@ -880,6 +880,7 @@ class TestDockerBuild:
         cmd = mock_run.call_args[0][0]
         assert cmd[0] == "docker"
         assert "build" in cmd
+        assert "--load" in cmd, "a builder with its own store would keep the image"
         assert "--platform" in cmd
         assert "linux/arm64" in cmd
         assert "-t" in cmd

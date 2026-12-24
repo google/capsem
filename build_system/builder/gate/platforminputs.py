@@ -68,6 +68,7 @@ def commands(config: GateConfig) -> tuple[tuple[str, ...], ...]:
             (
                 "docker",
                 "build",
+                "--load",
                 "--platform",
                 arch.docker_platform,
                 "--network",
