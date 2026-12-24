@@ -38,6 +38,7 @@ async fn applied_skills_require_a_boot_receipt_and_block_revoked_files_and_new_b
         revision_id: boot.revision_id.clone(),
     };
     let session = directory.path().join("prepared");
+    std::fs::create_dir(&session).unwrap();
     let prepare = || {
         let selection = reference.clone();
         let session = session.clone();

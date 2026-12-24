@@ -147,14 +147,15 @@ async fn reload_refreshed_owners(
         let instances = state.instances.lock().unwrap();
         published
             .into_iter()
+            // A VM that stopped since it was listed has nothing to reload,
+            // whether or not its policy was written before it went.
+            .filter(|(id, _)| instances.contains_key(id))
             .filter_map(|(id, result)| match result {
                 Err(error) => {
                     failures.push(format!("{id}: {error}"));
                     None
                 }
-                // A VM that stopped since it was listed has nothing to reload.
-                Ok(target) if instances.contains_key(&id) => Some(target),
-                Ok(_) => None,
+                Ok(target) => Some(target),
             })
             .collect::<Vec<_>>()
     };
@@ -162,6 +163,7 @@ async fn reload_refreshed_owners(
         apply_to_owner(state, owner, policy, mutation)
             .await
             .err()
+            .filter(|_| state.instances.lock().unwrap().contains_key(owner.id()))
             .map(|error| format!("{}: {error}", owner.id()))
     }))
     .await;
@@ -171,12 +173,21 @@ async fn reload_refreshed_owners(
 
 /// Serialize once, compile the exact bytes for the host broker, and retain the
 /// identical bytes for the confined owner. Both workload input models use this rail.
+///
+/// The session directory must exist. An edit can reach a VM while its session
+/// is being deleted, and creating the path again would leave a dead session's
+/// directory behind for good.
 pub(crate) fn publish_active_policy(
     session_dir: &StdPath,
     active_policy: &ActivePolicyFile,
 ) -> Result<PublishedActivePolicy> {
     let active_policy_dir = session_dir.join(ACTIVE_POLICY_DIR);
-    std::fs::create_dir_all(&active_policy_dir).with_context(|| format!("create {}", active_policy_dir.display()))?;
+    match std::fs::create_dir(&active_policy_dir) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(error).with_context(|| format!("create {}", active_policy_dir.display()));
+        }
+        _ => {}
+    }
     let active_policy_path = active_policy_dir.join(ACTIVE_POLICY_FILE);
     let serialized = toml::to_string_pretty(active_policy).context("serialize active policy")?;
     let exact: ActivePolicyFile = toml::from_str(&serialized).context("parse serialized active policy")?;

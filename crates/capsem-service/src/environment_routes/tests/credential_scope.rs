@@ -176,6 +176,7 @@ async fn an_approved_change_keeps_credentials_for_its_sandbox_across_restarts_on
             state
                 .off_worker(move |state| {
                     let directory = state.run_dir.join(&session);
+                    std::fs::create_dir_all(&directory).unwrap();
                     state.prepare_environment_policy(&session, &directory, Some(&fork))
                 })
                 .await

@@ -61,6 +61,7 @@ async fn launch_policy_uses_pinned_rule_content_and_current_catalog_admission() 
         capsem_api::environments::EnvironmentRuleSource::Catalog
     );
     assert!(selected.editable_key.is_none());
+    std::fs::create_dir(directory.path().join("launch")).unwrap();
     let compile = || {
         let reference = reference.clone();
         let session = directory.path().join("launch");

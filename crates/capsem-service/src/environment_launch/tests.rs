@@ -109,6 +109,7 @@ async fn generation_policy_materializes_bound_history_without_ambient_user_rules
         .await
         .unwrap();
     let session = directory.path().join("session");
+    std::fs::create_dir(&session).unwrap();
     let prepared = {
         let state = state.clone();
         let session = session.clone();
