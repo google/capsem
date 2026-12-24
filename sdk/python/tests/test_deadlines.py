@@ -64,8 +64,8 @@ def test_create_outlives_the_default_deadline_like_exec(monkeypatch: pytest.Monk
 
 def test_ordinary_calls_keep_the_default_deadline() -> None:
     async def run() -> None:
-        async with gateway() as (url, state), VM(url, "token", id="vm-0", timeout=0.05) as vm:
-            state.delays["/vms/vm-0/info"] = 0.3
+        async with gateway() as (url, state), VM(url, "token", id="vm-0", timeout=0.5) as vm:
+            state.delays["/vms/vm-0/info"] = 1.0
             with pytest.raises(TimeoutError):
                 await vm.info()
             assert len(state.requests) == 1

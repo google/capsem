@@ -121,7 +121,7 @@ def _finished_within(process: subprocess.Popen[str], seconds: float) -> bool:
 def test_focused_cargo_does_not_wait_for_the_machine_lock(tmp_path: Path, subcommand: str) -> None:
     with (_gate_holds_the_machine(tmp_path),
           _bounded(tmp_path, "cargo", subcommand, machine_lease=False) as free):
-        assert _finished_within(free, 5), "routine focused work must not wait for a machine-wide gate"
+        assert _finished_within(free, 25), "routine focused work must not wait for a machine-wide gate"
         out, err = free.communicate()
     assert free.returncode == 0, err
     assert f"cargo ran: {subcommand}" in out

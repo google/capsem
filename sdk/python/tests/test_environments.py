@@ -186,7 +186,7 @@ def test_request_facade_preserves_review_inputs_and_correlates_identity():
 @pytest.mark.parametrize("is_change", [False, True])
 def test_environment_mutations_preserve_explicit_deadline_and_cancellation(is_change):
     async def run():
-        async with gateway(response=PENDING, response_delay=0.15) as (url, received), Hypervisor(url, "gateway-token", timeout=0.03) as hv:
+        async with gateway(response=PENDING, response_delay=1.0) as (url, received), Hypervisor(url, "gateway-token", timeout=0.5) as hv:
             async def invoke(timeout: float | None = None):
                 if is_change:
                     changed = models.EnvironmentChangeRequest.model_validate({
@@ -197,9 +197,9 @@ def test_environment_mutations_preserve_explicit_deadline_and_cancellation(is_ch
                 return await hv.environments.create(request(), request_timeout=timeout)
             assert (await invoke()).request_id == REQUEST
             with pytest.raises(TimeoutError):
-                await invoke(0.03)
+                await invoke(0.5)
             with pytest.raises(TimeoutError):
-                async with asyncio.timeout(0.03):
+                async with asyncio.timeout(0.5):
                     await invoke()
             path = f"/environments/{ENVIRONMENT}/changes" if is_change else "/environments/create"
             assert [received_path for _, received_path, _ in received] == [path] * 3

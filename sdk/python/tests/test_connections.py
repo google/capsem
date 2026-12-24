@@ -140,9 +140,9 @@ def test_unknown_credential_error_envelopes_preserve_http_error(body):
 def test_caller_deadline_also_bounds_name_resolution():
     async def run():
         response = {"sandboxes": [{**record("SandboxInfo"), "name": "named", "id": SESSION}]}
-        async with gateway(response=response, response_delay=0.1) as (url, received), Hypervisor(url, "gateway-token") as hv:
+        async with gateway(response=response, response_delay=1.0) as (url, received), Hypervisor(url, "gateway-token") as hv:
             with pytest.raises(TimeoutError):
-                await hv.vm(name="named").credential_grants.list(request_timeout=0.02)
+                await hv.vm(name="named").credential_grants.list(request_timeout=0.5)
             assert [(method, path) for method, path, _ in received] == [("GET", "/vms/list")]
     asyncio.run(run())
 
