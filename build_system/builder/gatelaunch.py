@@ -244,7 +244,7 @@ def contained_environment(root: Path | None = None) -> dict[str, str]:
         CARGO_TARGET: str(_policy_stage(source, authority, "cargo")),
         CARGO_INCREMENTAL: "1" if toolchain["cargo_incremental"] else "0",
         SCCACHE_DIR: str(rust / cache["stages"]["rust-sccache"]["entry_root"]),
-        SCCACHE_CACHE_SIZE: f"{cache['stages']['rust-sccache']['max_size_bytes'] // 1024**3}G",
+        SCCACHE_CACHE_SIZE: f"{cache['stages']['rust-sccache']['warm_size_bytes'] // 1024**3}G",
         SCCACHE_BASEDIRS: str(source),
         SCCACHE_CLIENT_SIDE: "1" if toolchain["compiler_cache_client_side"] else "0",
         SCCACHE_IDLE_TIMEOUT: str(toolchain["compiler_cache_idle_timeout_seconds"]),

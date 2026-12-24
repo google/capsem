@@ -37,6 +37,7 @@ def test_cold_compiler_cache_socket_parent_exists_before_launch(tmp_path: Path) 
         "sccache binds its configured Unix socket before initializing its cache; "
         "cold bounded Cargo diagnostics must create the policy-owned parent first"
     )
+    assert environment["SCCACHE_CACHE_SIZE"] == "8G", "direct and gate builds must trim one store alike"
     assert not socket.is_relative_to(environment["SCCACHE_DIR"]), "sccache evicts what its directory holds"
 
 

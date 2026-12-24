@@ -55,8 +55,11 @@ def test_environment_selects_uv_generation_and_shared_pnpm_store(monkeypatch) ->
     compiler = cachetooling.compiler_environment(CONFIG)
     assert compiler[CONFIG.environment.rustc_wrapper] == "sccache"
     assert compiler[CONFIG.environment.sccache_dir] == str(ROOT / "cache/tools/rust/sccache/objects")
-    sccache_max_gib = CACHE_POLICY.stages["rust-sccache"].max_size_bytes // 1024**3
-    assert compiler[CONFIG.environment.sccache_cache_size] == f"{sccache_max_gib}G"
+    sccache = CACHE_POLICY.stages["rust-sccache"]
+    assert compiler[CONFIG.environment.sccache_cache_size] == f"{sccache.warm_size_bytes // 1024**3}G"
+    assert sccache.warm_size_bytes < sccache.max_size_bytes, (
+        "a full store in use cannot be pruned; at the maximum its disk blocks fail every gate"
+    )
     assert compiler[CONFIG.environment.sccache_base_dirs] == str(ROOT)
     assert compiler[CONFIG.environment.sccache_client_side] == "1"
     assert compiler[CONFIG.environment.sccache_idle_timeout] == "0"

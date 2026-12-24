@@ -276,7 +276,9 @@ sccache treats every file under `SCCACHE_DIR` as its own and evicts the oldest
 once the store is full. `cache.lock` used to live there: a full cache deleted
 it, nested builds locked a new file, believed they were the last user, and
 stopped the server under a running gate. Objects live in the stage's
-`entry_root`; keep locks and sockets outside it.
+`entry_root`; keep locks and sockets outside it. sccache's own limit is the
+stage's warm size, not its maximum: a running gate's store cannot be pruned, so
+one allowed to fill the maximum fails enforcement on block rounding alone.
 
 The bounded wrapper recognizes Cargo, rustc and sccache through configured
 wrappers. An opaque Python or shell build driver uses `--compiler-cache` for

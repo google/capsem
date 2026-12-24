@@ -413,6 +413,8 @@ path = "tools/rust/sccache"
 # sccache evicts the oldest files of its whole directory once full. It gets this
 # subdirectory, so the lock and socket beside it are never its to delete.
 entry_root = "objects"
+# sccache trims itself to the warm size. A store in use cannot be pruned, so the
+# maximum needs room for the disk blocks and directories sccache does not count.
 warm_size_bytes = 8589934592 # 8 GiB
 max_size_bytes = 12884901888 # 12 GiB
 prune_strategy = "lru"

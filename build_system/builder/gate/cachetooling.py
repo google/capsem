@@ -97,7 +97,7 @@ def compiler_environment(config: GateConfig) -> dict[str, str]:
         **incremental,
         config.environment.rustc_wrapper: command,
         config.environment.sccache_dir: str(paths.stage("rust-sccache") / stage.entry_root),
-        config.environment.sccache_cache_size: f"{stage.max_size_bytes // 1024**3}G",
+        config.environment.sccache_cache_size: f"{stage.warm_size_bytes // 1024**3}G",
         config.environment.sccache_base_dirs: str(config.root),
         config.environment.sccache_client_side: (
             "1" if config.toolchain.compiler_cache_client_side else "0"
