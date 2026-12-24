@@ -96,3 +96,31 @@ def test_a_failed_image_does_not_hold_back_the_others(tmp_path):
     (tmp_path / 'a.json').write_text('{"kind": "index", "image": "agy"}')
     (tmp_path / 'b.json').write_text('{"kind": "platform", "image": "dev"}')
     assert audit.unpublished(tmp_path) == set(audit.descriptions()) - {'agy'}
+
+
+def test_the_inventory_asks_for_each_image_and_only_not_found_means_absent(monkeypatch):
+    from images.ci import registry_catalog as audit
+
+    asked = []
+
+    def answer(refusal):
+        def run(*argv):
+            asked.append(argv[-1])
+            if argv[-1].endswith('gone'):
+                raise RuntimeError(refusal)
+            return {}
+        return run
+
+    monkeypatch.setattr(audit, '_json', answer('gh: Package not found. (HTTP 404)'))
+    assert audit.repositories(REGISTRY, {'app', 'gone'}) == {'app'}
+    assert sorted(asked) == [f'/orgs/google/packages/container/capsem%2F{name}' for name in ('app', 'gone')]
+    monkeypatch.setattr(audit, '_json', answer('gh: Invalid argument. (HTTP 400)'))
+    with pytest.raises(RuntimeError, match='HTTP 400'):
+        audit.repositories(REGISTRY, {'app', 'gone'})
+
+
+def test_a_refused_registry_call_says_why():
+    from images.ci import registry_catalog as audit
+
+    with pytest.raises(RuntimeError, match='the reason'):
+        audit._json('sh', '-c', 'echo the reason >&2; exit 1')

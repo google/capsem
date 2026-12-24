@@ -5,6 +5,7 @@ import argparse
 import functools
 import json
 import subprocess
+import urllib.parse
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from pathlib import Path
@@ -54,17 +55,35 @@ def coverage_errors(document, repositories, published, expected, failed=frozense
 
 
 def _json(*argv):
-    result = subprocess.run(argv, check=True, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise RuntimeError(f'{" ".join(argv)} failed: {result.stderr.strip() or result.stdout.strip()}')
     return json.loads(result.stdout)
 
 
-def repositories(registry: str) -> set[str]:
+def repositories(registry: str, names: AbstractSet[str]) -> set[str]:
+    """Which of `names` exist in GHCR.
+
+    Each is looked up on its own: GitHub refuses to list an organization's
+    packages for a workflow token (HTTP 400). Only the images workflow writes
+    here, from a matrix the citadel holds equal to the source images, so a
+    repository outside `names` can only be a retired image.
+    """
     host, owner, prefix = registry.split('/', 2)
     if host != 'ghcr.io':
         raise ValueError('this audit inventories GHCR through the GitHub Packages API')
-    pages = _json('gh', 'api', '--paginate', '--slurp', f'/orgs/{owner}/packages?package_type=container&per_page=100')
-    return {package['name'][len(prefix) + 1:] for page in pages for package in page
-            if package['name'].startswith(prefix + '/')} - INFRASTRUCTURE
+    return {name for name in names if _package_exists(owner, f'{prefix}/{name}')}
+
+
+def _package_exists(owner: str, package: str) -> bool:
+    path = f'/orgs/{owner}/packages/container/{urllib.parse.quote(package, safe="")}'
+    try:
+        _json('gh', 'api', path)
+    except RuntimeError as error:
+        if '(HTTP 404)' in str(error):
+            return False
+        raise
+    return True
 
 
 @functools.cache
@@ -96,7 +115,8 @@ def unpublished(records: Path) -> set[str]:
 
 
 def audit(document: Mapping, registry: str, failed: AbstractSet[str] = frozenset()) -> list[str]:
-    inventory = repositories(registry)
+    expected = set(descriptions())
+    inventory = repositories(registry, expected | set(document['entries']))
     published = {}
     for entry in document['entries'].values():
         for version in entry['versions']:
@@ -104,7 +124,7 @@ def audit(document: Mapping, registry: str, failed: AbstractSet[str] = frozenset
             if not reference.startswith(registry + '/') or '@sha256:' not in reference:
                 raise ValueError(f'catalog reference is not pinned in {registry}: {reference}')
             published[reference] = platforms(reference)
-    return coverage_errors(document, inventory, published, set(descriptions()), failed)
+    return coverage_errors(document, inventory, published, expected, failed)
 
 
 def main():
