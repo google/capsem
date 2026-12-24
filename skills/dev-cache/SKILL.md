@@ -272,6 +272,12 @@ only the last gate/bounded compiler user stops it. Kernel lock release lets the
 next reaper collect a server abandoned by a killed owner, without process-age
 guesses. Do not manage its daemon in shell.
 
+sccache treats every file under `SCCACHE_DIR` as its own and evicts the oldest
+once the store is full. `cache.lock` used to live there: a full cache deleted
+it, nested builds locked a new file, believed they were the last user, and
+stopped the server under a running gate. Objects live in the stage's
+`entry_root`; keep locks and sockets outside it.
+
 The bounded wrapper recognizes Cargo, rustc and sccache through configured
 wrappers. An opaque Python or shell build driver uses `--compiler-cache` for
 shared cache lifetime without a machine lease; `--machine-lease` includes it

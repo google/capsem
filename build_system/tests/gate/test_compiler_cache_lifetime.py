@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import subprocess
 import sys
@@ -160,6 +161,48 @@ def test_cache_acquisition_starts_one_server_and_last_release_stops_it(
         for proc in _serving(socket):
             with contextlib.suppress(psutil.Error):
                 proc.kill()
+
+
+def test_a_full_cache_does_not_evict_the_lock_that_keeps_its_server(
+    short: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """sccache evicts the oldest file in its directory, which was once our lock.
+
+    The next user then locked a new file, looked alone, and stopped the server
+    a running gate still held.
+    """
+    monkeypatch.setenv(load_policy(ROOT).authority_environment, str(short))
+    paths = cachelayout.cache_paths(CONFIG)
+    stage = paths.policy.stages["rust-sccache"]
+    locks = [paths.stage("rust-sccache") / lock for lock in stage.mutation_locks]
+    for lock in locks:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.touch()
+        os.utime(lock, (0, 0))
+    owner = CompilerCache(CONFIG, Runner(ROOT))
+    environment = owner.environment()
+    environment[CONFIG.environment.sccache_cache_size] = "20K"
+    socket = Path(environment[SOCKET_ENV])
+    rustc = shutil.which("rustc")
+    assert rustc is not None
+    try:
+        owner.acquire()
+        (server,) = _serving(socket)
+        for index in range(12):
+            source = short / f"unit{index}.rs"
+            source.write_text(f"pub static S: [u8; 4000] = [{index}; 4000];\n")
+            subprocess.run(
+                [PROGRAM, rustc, "--crate-name", f"unit{index}", "--crate-type", "lib",
+                 "--emit=link,metadata,dep-info", "--out-dir", str(short), str(source)],
+                env={**os.environ, **environment}, check=True, timeout=30,
+            )
+        stored = [path for path in Path(environment[CONFIG.environment.sccache_dir]).rglob("*") if path.is_file()]
+        assert 0 < len(stored) < 12, "the store never filled, so nothing was evicted"
+        with exclusive_paths(locks) as idle:
+            assert not idle, "a full compiler cache deleted its owner's lock"
+        assert server.is_running()
+    finally:
+        owner.release()
 
 
 def test_simultaneous_cold_users_share_one_server(

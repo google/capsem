@@ -43,14 +43,14 @@ class CacheUse(BaseModel):
     observed_bytes: Annotated[StrictInt, Field(ge=0)] | None = None
 
 
-def _populated(path: Path, ignored_names: tuple[str, ...]) -> bool:
+def _populated(path: Path) -> bool:
     if path.is_symlink():
         return False
     if path.is_file():
         return path.stat().st_size > 0
     if not path.is_dir():
         return False
-    return any(child.name not in ignored_names for child in path.iterdir())
+    return any(path.iterdir())
 
 
 def record_use(
@@ -62,14 +62,13 @@ def record_use(
     scope: ReuseScope,
     observed_bytes: int | None = None,
     probe: Path | None = None,
-    ignored_names: tuple[str, ...] = (),
 ) -> CacheUse:
     """Record pre-run cache temperature without recursively measuring the stage."""
     stage = paths.stage(stage_id)
     subject = stage if probe is None else probe.absolute()
     if subject != stage and stage not in subject.parents:
         raise ValueError(f"cache telemetry probe {subject} is outside stage {stage}")
-    warm = observed_bytes > 0 if observed_bytes is not None else _populated(subject, ignored_names)
+    warm = observed_bytes > 0 if observed_bytes is not None else _populated(subject)
     event = CacheUse(
         timestamp_ns=time.time_ns(),
         stage_id=stage_id,

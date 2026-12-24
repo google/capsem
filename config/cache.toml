@@ -410,6 +410,9 @@ maximum_age_hours = 720
 description = "Compiler object cache shared across Cargo targets and worktrees."
 scope = "disk"
 path = "tools/rust/sccache"
+# sccache evicts the oldest files of its whole directory once full. It gets this
+# subdirectory, so the lock and socket beside it are never its to delete.
+entry_root = "objects"
 warm_size_bytes = 8589934592 # 8 GiB
 max_size_bytes = 12884901888 # 12 GiB
 prune_strategy = "lru"

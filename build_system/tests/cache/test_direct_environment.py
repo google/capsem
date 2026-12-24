@@ -37,7 +37,7 @@ def test_cold_compiler_cache_socket_parent_exists_before_launch(tmp_path: Path) 
         "sccache binds its configured Unix socket before initializing its cache; "
         "cold bounded Cargo diagnostics must create the policy-owned parent first"
     )
-    assert socket.parent == Path(environment["SCCACHE_DIR"])
+    assert not socket.is_relative_to(environment["SCCACHE_DIR"]), "sccache evicts what its directory holds"
 
 
 def test_bounded_pytest_leaves_no_cache_beside_source(tmp_path: Path) -> None:

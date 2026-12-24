@@ -62,31 +62,3 @@ def test_keyed_probe_does_not_mistake_another_generation_for_a_hit(tmp_path: Pat
     )
 
     assert observed.temperature is CacheTemperature.COLD
-
-
-def test_shared_pool_ignores_runtime_socket_when_deciding_warmth(tmp_path: Path) -> None:
-    cache = paths(tmp_path)
-    stage = cache.stage("python-uv")
-    stage.mkdir(parents=True)
-    stage.joinpath("cache.sock").touch()
-
-    cold = record_use(
-        cache,
-        "python-uv",
-        tool="compiler",
-        key="source",
-        scope=ReuseScope.SHARED,
-        ignored_names=("cache.sock",),
-    )
-    stage.joinpath("object").write_bytes(b"compiled")
-    warm = record_use(
-        cache,
-        "python-uv",
-        tool="compiler",
-        key="source",
-        scope=ReuseScope.SHARED,
-        ignored_names=("cache.sock",),
-    )
-
-    assert cold.temperature is CacheTemperature.COLD
-    assert warm.temperature is CacheTemperature.WARM

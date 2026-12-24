@@ -73,7 +73,7 @@ def environment(config: GateConfig, *, key: str, source_root: Path | None = None
         tool=config.toolchain.compiler_cache_command,
         key=key,
         scope=ReuseScope.SHARED,
-        ignored_names=(config.toolchain.compiler_cache_socket_name,),
+        probe=paths.stage("rust-sccache") / paths.policy.stages["rust-sccache"].entry_root,
     )
     return {
         **python.variables(),
@@ -96,7 +96,7 @@ def compiler_environment(config: GateConfig) -> dict[str, str]:
     return {
         **incremental,
         config.environment.rustc_wrapper: command,
-        config.environment.sccache_dir: str(paths.stage("rust-sccache")),
+        config.environment.sccache_dir: str(paths.stage("rust-sccache") / stage.entry_root),
         config.environment.sccache_cache_size: f"{stage.max_size_bytes // 1024**3}G",
         config.environment.sccache_base_dirs: str(config.root),
         config.environment.sccache_client_side: (

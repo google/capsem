@@ -22,7 +22,7 @@ CACHE_POLICY = load_policy(ROOT)
 def test_environment_selects_uv_generation_and_shared_pnpm_store(monkeypatch) -> None:
     monkeypatch.setenv(CACHE_POLICY.authority_environment, str(ROOT))
     monkeypatch.setattr(cachetooling.shutil, "which", lambda _: "/usr/bin/sccache")
-    observed: list[tuple[str, ReuseScope, Path | None, tuple[str, ...]]] = []
+    observed: list[tuple[str, ReuseScope, Path | None]] = []
 
     def observe(
         _paths: CachePaths,
@@ -33,10 +33,9 @@ def test_environment_selects_uv_generation_and_shared_pnpm_store(monkeypatch) ->
         scope: ReuseScope,
         observed_bytes: int | None = None,
         probe: Path | None = None,
-        ignored_names: tuple[str, ...] = (),
     ) -> None:
         del tool, key, observed_bytes
-        observed.append((stage_id, scope, probe, ignored_names))
+        observed.append((stage_id, scope, probe))
 
     monkeypatch.setattr(cachetooling, "record_use", observe)
 
@@ -55,7 +54,7 @@ def test_environment_selects_uv_generation_and_shared_pnpm_store(monkeypatch) ->
     assert f"--basetemp={test_tmp / 'pytest'}" in environment[cachetooling.PYTEST_ADDOPTS]
     compiler = cachetooling.compiler_environment(CONFIG)
     assert compiler[CONFIG.environment.rustc_wrapper] == "sccache"
-    assert compiler[CONFIG.environment.sccache_dir] == str(ROOT / "cache/tools/rust/sccache")
+    assert compiler[CONFIG.environment.sccache_dir] == str(ROOT / "cache/tools/rust/sccache/objects")
     sccache_max_gib = CACHE_POLICY.stages["rust-sccache"].max_size_bytes // 1024**3
     assert compiler[CONFIG.environment.sccache_cache_size] == f"{sccache_max_gib}G"
     assert compiler[CONFIG.environment.sccache_base_dirs] == str(ROOT)
@@ -64,7 +63,7 @@ def test_environment_selects_uv_generation_and_shared_pnpm_store(monkeypatch) ->
     assert compiler[CONFIG.environment.sccache_server_uds] == str(
         ROOT / "cache/tools/rust/sccache/sccache.sock"
     )
-    by_stage = {stage_id: (scope, probe, ignored) for stage_id, scope, probe, ignored in observed}
+    by_stage = {stage_id: (scope, probe) for stage_id, scope, probe in observed}
     assert [stage_id for stage_id, *_ in observed] == [
         "python-uv",
         "python-ruff",
@@ -85,7 +84,7 @@ def test_environment_selects_uv_generation_and_shared_pnpm_store(monkeypatch) ->
     assert pytest_probe.parent == ROOT / "cache/tools/python/pytest"
     assert by_stage["node-pnpm"][0] is ReuseScope.SHARED
     assert by_stage["rust-sccache"][0] is ReuseScope.SHARED
-    assert by_stage["rust-sccache"][2] == ("sccache.sock",)
+    assert by_stage["rust-sccache"][1] == ROOT / "cache/tools/rust/sccache/objects"
 
 
 def test_missing_compiler_cache_keeps_cargo_on_its_first_bootstrap(monkeypatch, tmp_path) -> None:
