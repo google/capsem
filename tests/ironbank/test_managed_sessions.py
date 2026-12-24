@@ -168,9 +168,6 @@ def test_native_managed_lease_expiry_retires_without_client_close() -> None:
     service = ServiceInstance()
     request_id = str(uuid.uuid4())
     capability = secrets.token_hex(32)
-    (service.home_dir / "settings.toml").write_text(
-        "[managed_sessions]\nlease_seconds = 6\nrenew_after_seconds = 1\n"
-    )
     try:
         service.start()
         client = gateway(service)
@@ -178,7 +175,7 @@ def test_native_managed_lease_expiry_retires_without_client_close() -> None:
             "cpus": 4, "ram_mb": 12288,
             "managed": {"request_id": request_id, "ownership_token": capability},
         }, timeout=90)
-        assert status == 200 and created["ownership"]["lease_seconds"] == 6, created
+        assert status == 200 and created["ownership"]["lease_seconds"] == 300, created
         session_id = created["id"]
         session_dir = vm_session_dir(service.tmp_dir, client, session_id)
         # Wait for actual builtin catalog initialization before inventorying
@@ -189,6 +186,13 @@ def test_native_managed_lease_expiry_retires_without_client_close() -> None:
         assert ready["owner_generation"] == refreshed["owner_generation"], ready
         assert any(tool["namespaced_name"] == "local__echo" for tool in ready["tools"]), ready
         native = session_children(service)
+        # The lease also covers creation, so a lease short enough to wait out
+        # cannot be set before a busy host has booted the VM. Shorten it now.
+        (service.home_dir / "settings.toml").write_text(
+            "[managed_sessions]\nlease_seconds = 6\nrenew_after_seconds = 1\n"
+        )
+        status, reloaded = client.call_json("POST", "/corp/reload", {})
+        assert status == 200 and reloaded["success"] is True, reloaded
         # No renew or close: public claim observes terminal state without reviving it.
         deadline = time.monotonic() + 15
         while session_dir.exists() and time.monotonic() < deadline:
