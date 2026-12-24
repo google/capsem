@@ -37,7 +37,7 @@ fn an_unmounted_workspace_directory_is_not_a_healthy_transport() {
     let child = directory.path().join("root");
     std::fs::create_dir(&child).unwrap();
     assert!(enumerate_mounted(&child, directory.path()).is_err());
-    enumerate_mounted(Path::new("/proc"), Path::new("/")).unwrap();
+    enumerate_mounted(Path::new("/dev"), Path::new("/")).unwrap();
 }
 
 #[test]
