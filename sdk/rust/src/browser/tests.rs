@@ -119,12 +119,22 @@ fn callback_admission_checks_method_host_path_and_single_matching_state() {
     assert!(!format!("{plan:?}").contains("synthetic-state"));
 }
 
+/// A loopback port nothing else will be given before the test binds it. One from
+/// the ephemeral range can go to any other test's outgoing connection first.
 fn free_port() -> u16 {
-    capsem_foundation::unix::tcp::bind_loopback(std::net::Ipv4Addr::LOCALHOST.into())
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    loop {
+        let step = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        assert!(step < 10_000, "no free loopback port");
+        // Each test is its own process, so neighbours start 16 ports apart.
+        let port = 20_000 + ((std::process::id().wrapping_mul(16).wrapping_add(step)) % 10_000) as u16;
+        if TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+            && TcpListener::bind((Ipv6Addr::LOCALHOST, port)).is_ok()
+        {
+            return port;
+        }
+    }
 }
 
 async fn gateway(preview_url: &str, callback_port: u16) -> (crate::test_gateway::Server, VM) {

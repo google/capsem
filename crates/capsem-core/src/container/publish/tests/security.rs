@@ -447,12 +447,22 @@ async fn lifecycle_rows(engine: &NetworkSecurity, path: &std::path::Path) -> Str
         .unwrap()
 }
 
+/// A loopback port nothing else will be given before the test binds it. One from
+/// the ephemeral range can go to any other test's outgoing connection first.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    loop {
+        let step = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        assert!(step < 10_000, "no free loopback port");
+        // Each test is its own process, so neighbours start 16 ports apart.
+        let port = 20_000 + ((std::process::id().wrapping_mul(16).wrapping_add(step)) % 10_000) as u16;
+        if TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+            && TcpListener::bind((Ipv6Addr::LOCALHOST, port)).is_ok()
+        {
+            return port;
+        }
+    }
 }
 
 const BLOCK_REDIS: &str = "[profiles.rules.no_redis]\nname = \"no_redis\"\naction = \"block\"\n\
