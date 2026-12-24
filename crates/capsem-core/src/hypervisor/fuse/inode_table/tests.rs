@@ -332,12 +332,11 @@ fn restore_refuses_a_changed_name_the_guest_holds_open() {
     let mut table = InodeTable::new(&dir).unwrap();
     let handles = HashSet::from([table.lookup(1, b"held").unwrap()]);
     let snapshot = table.checkpoint(&handles).unwrap();
-    std::fs::remove_file(dir.join("held")).unwrap();
+    // Moved, not deleted: a disk may give a deleted file's number to the next one.
+    std::fs::rename(dir.join("held"), dir.join("aside")).unwrap();
     let error = InodeTable::restore(&dir, &snapshot, &handles).err().unwrap();
     assert!(error.to_string().contains("is missing"), "{error:#}");
     std::fs::write(dir.join("held"), b"after").unwrap();
-    std::fs::rename(dir.join("held"), dir.join("aside")).unwrap();
-    std::fs::write(dir.join("held"), b"again").unwrap();
     let error = InodeTable::restore(&dir, &snapshot, &handles).err().unwrap();
     assert!(error.to_string().contains("identity changed"), "{error:#}");
 }
