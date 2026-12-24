@@ -1,6 +1,7 @@
 """Compare PID1 with the command and interpreter the candidate image declares."""
 
 import shlex
+import time
 
 from helpers.image_session import workload_exec
 
@@ -67,10 +68,22 @@ def command_matches(command, resolved, header, actual, package=None):
     return actual == [*prefix, resolved, *command[1:]]
 
 
+def startup_arguments(client, vm_id, wait_seconds=10):
+    """PID1's arguments. Linux shows none for the instant a program replaces
+    itself with another, as an npm launcher does right after a resume."""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        result = workload_exec(client, vm_id, "tr '\\0' '\\n' < /proc/1/cmdline")
+        assert result.get("exit_code") == 0, result
+        actual = result["stdout_text"].splitlines()
+        if actual or time.monotonic() >= deadline:
+            assert actual, "PID1 never showed a command"
+            return actual
+        time.sleep(0.2)
+
+
 def assert_image_command(client, vm_id, candidate):
-    result = workload_exec(client, vm_id, "tr '\\0' '\\n' < /proc/1/cmdline")
-    assert result.get("exit_code") == 0, result
-    actual = result["stdout_text"].splitlines()
+    actual = startup_arguments(client, vm_id)
     if candidate.command and actual == candidate.command:
         return
     assert candidate.command, "the candidate must declare its own startup command"

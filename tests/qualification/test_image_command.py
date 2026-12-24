@@ -166,3 +166,21 @@ def test_gui_delegation_preserves_missing_and_changed_configured_arguments():
             "#!/bin/sh\n",
             ["dbus-run-session", "--", "/usr/local/bin/capsem-gui", *arguments],
         )
+
+
+def test_a_program_that_is_replacing_itself_is_read_again(monkeypatch):
+    outputs = ["", "codex\n"]
+    monkeypatch.setattr(
+        image_command, "workload_exec",
+        lambda *_: {"exit_code": 0, "stdout_text": outputs.pop(0)},
+    )
+    image_command.assert_image_command("client", "owned-vm", SimpleNamespace(command=["codex"]))
+    assert outputs == []
+
+
+def test_a_command_that_never_appears_fails(monkeypatch):
+    monkeypatch.setattr(
+        image_command, "workload_exec", lambda *_: {"exit_code": 0, "stdout_text": ""},
+    )
+    with pytest.raises(AssertionError, match="never showed a command"):
+        image_command.startup_arguments("client", "owned-vm", wait_seconds=0)
