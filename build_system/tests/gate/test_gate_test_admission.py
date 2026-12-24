@@ -10,6 +10,7 @@ import pytest
 from capsem_builder.cache.gitmodels import GitImpact
 from capsem_builder.cache.models import AdmissionEventKind
 from capsem_builder.gate import cli, testadmission
+from capsem_builder.gate.assetcondition import AssetRecovery
 from capsem_builder.gate.candidate import CandidateCommand
 from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.proc import Runner
@@ -21,8 +22,10 @@ COMMIT = SourceCommit("a" * 40)
 
 
 @pytest.fixture(autouse=True)
-def isolate_attempt_history(monkeypatch) -> None:
+def isolate_host_state(monkeypatch) -> None:
+    """Neither this host's run history nor the age of its VM images is under test."""
     monkeypatch.setattr(testadmission.qualificationjournal, "latest_attempt", lambda _: None)
+    monkeypatch.setattr(AssetRecovery, "require_permission", lambda _: None)
 
 
 def arguments(**overrides: object) -> argparse.Namespace:
