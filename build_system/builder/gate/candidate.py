@@ -34,12 +34,14 @@ import sys
 
 from . import candidateplan, host, sandbox, testadmission
 from . import config as gate_config
+from .assetcondition import AssetRecovery
 from .command import GateCommand
 from .errors import GateError
 from .gateresources import Resource, gate_resources
 from .plan import Plan
 from .proc import Runner
 from .qualificationevidence import QualificationPolicy
+from .rebuildpermission import ExpensiveRebuildRefused
 from .sourcecommit import SourceCommit, optional_source_commit
 
 
@@ -201,6 +203,14 @@ class CandidateCommand(
         return getattr(self._args, "source_commit", None)
 
     def admit(self, commit: SourceCommit | None) -> None:
+        # The asset step asks this too, but it is twenty-five minutes in.
+        if not self._runner.observing:
+            try:
+                AssetRecovery(
+                    self._config, self._config.host_arch(), self.rebuild_permission
+                ).require_permission()
+            except ExpensiveRebuildRefused as refused:
+                raise GateError(str(refused)) from None
         testadmission.admit(self, commit)
 
     def completed(self, commit: SourceCommit | None) -> None:

@@ -213,6 +213,12 @@ class AssetRecovery:
             self._announced = True
         context.runner.note(decision.reason)
 
+    def require_permission(self) -> None:
+        """Stop a run that would need `--slow` and did not ask for it."""
+        refusal = self.decision().refusal
+        if refusal is not None:
+            raise ExpensiveRebuildRefused(refusal)
+
     def when(self, action: Action) -> WhenHostAssetsStale:
         return WhenHostAssetsStale(self, action)
 
@@ -251,10 +257,8 @@ class WhenHostAssetsStale(Action, name="when-host-assets-stale"):
 
     def perform(self, context: Context) -> None:
         self._recovery.announce(context)
-        decision = self._recovery.decision()
-        if decision.refusal is not None:
-            raise ExpensiveRebuildRefused(decision.refusal)
-        if decision.needed:
+        self._recovery.require_permission()
+        if self._recovery.needed():
             self._action.perform(context)
 
 

@@ -16,11 +16,14 @@ from capsem_builder.gate import (
     bench,
     guestcommands,
     imagebuild,
+    testadmission,
 )
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.actions import Action
 from capsem_builder.gate.assetcondition import AssetRecovery
+from capsem_builder.gate.candidate import CandidateCommand
 from capsem_builder.gate.context import Context
+from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.plan import Plan
 from capsem_builder.gate.rebuildpermission import ExpensiveRebuildRefused, RebuildPermission
 from helpers.gate import RecordingJournal, RecordingRunner
@@ -243,6 +246,32 @@ def test_stale_inputs_are_refused_unless_the_run_said_slow(tmp_path: Path) -> No
     assert "config/docker/image/kernel/defconfig.arm64" in message
     assert "--slow" in message
     assert any("refusing" in note for note in runner.notes), runner.notes
+
+
+def test_the_complete_gate_refuses_before_it_admits_the_run(tmp_path: Path, monkeypatch) -> None:
+    """The refusal once came from the first asset step, 25 minutes into a run
+    that had already counted as the commit's one attempt."""
+    config = _warm_checkout(tmp_path)
+    _change_kernel_defconfig(config)
+    admitted: list[object] = []
+
+    class Working(RecordingRunner):
+        observing = False
+
+    monkeypatch.setattr(testadmission, "admit", lambda _command, commit: admitted.append(commit))
+
+    def command(*, slow: bool) -> CandidateCommand:
+        subject = CandidateCommand.__new__(CandidateCommand)
+        subject._config = config
+        subject._runner = Working(tmp_path)
+        subject._args = argparse.Namespace(slow=slow)
+        return subject
+
+    with pytest.raises(GateError, match=r"defconfig\.arm64"):
+        command(slow=False).admit(None)
+    assert admitted == []
+    command(slow=True).admit(None)
+    assert admitted == [None]
 
 
 def test_source_only_changes_rebuild_without_slow(tmp_path: Path) -> None:
