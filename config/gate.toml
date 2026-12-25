@@ -2832,6 +2832,9 @@ default_bin_dir = "cache/target/cargo/debug"
 # See the note above `rehearsal_glowup_work_dir` and #280.
 fetch_script = "build_system/scripts/release/fetch-release-artifacts.py"
 before_dir = "cache/target/release/staging/public-before"
+# The oldest release this one installs over. An earlier predecessor must refuse
+# the update unharmed; the release proves that, then the clean install.
+oldest_upgradable = "0.8.0"
 input_cache = "cache/target/release/staging/input-cache"
 
 # How a release lane's qualification is divided between runners. Every proof
@@ -3212,6 +3215,10 @@ max_undeclared = 0
 # of them are composed into one run. `generate-settings.sh` ran three times in
 # a single candidate plan, seventy-five seconds each, for the same file in the
 # same prefix.
+[[boundary.repeated_actions]]
+subject = "pinned_image.py reference_image prepare"
+reason = "A release divides its proofs between machines, so the installed proof declares the image it boots. On one machine the second call only verifies the cached layout."
+
 [[boundary.repeated_actions]]
 subject = "codesign --sign - --entitlements"
 platforms = ["Darwin"]

@@ -1478,6 +1478,14 @@ installed CLI also refreshes a corporate manifest in
 an isolated home and must refuse a public channel switch and a different
 manifest source while retaining the exact corporate manifest.
 
+`oldest_upgradable` in `config/gate.toml` names the oldest release this one
+installs over. For an earlier predecessor the replay proves the refusal instead
+of an upgrade: the predecessor fetches the candidate, its package refuses with
+the printed instruction, the predecessor's package, manifest and runtime are
+unchanged and its service healthy, and `capsem uninstall` followed by an install
+succeeds. The candidate is then proved from a fresh install. Raise the value
+only in a release that deliberately drops upgrades.
+
 An empty first-party bootstrap source is not a successful installed state and
 MUST NOT be inserted into this transition list merely to manufacture an upgrade.
 The first activated runtime of a channel is proved as a fresh candidate

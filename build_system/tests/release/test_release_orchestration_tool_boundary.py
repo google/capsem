@@ -43,6 +43,7 @@ EXISTING_TOOLS = {
     "prove_deb_platform_support",
     "prove_release_runtime_assets",
     "release_channel_author",
+    "release_clean_break",
     "release_cohort",
     "release_first_release",
     "release_fixture_server",

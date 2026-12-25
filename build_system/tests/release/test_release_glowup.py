@@ -1465,21 +1465,8 @@ def test_exact_release_transport_changes_only_urls_and_reuses_exact_bytes(
         module.verify_exact_release_preview(publisher, f"{url}?query=1")
 
 
-@pytest.mark.parametrize(
-    "fail_call",
-    (
-        pytest.param(None, id="success"),
-        pytest.param(2, id="failure"),
-    ),
-)
-@pytest.mark.parametrize("preview", [False, True])
-def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    fail_call: int | None,
-    preview: bool,
-) -> None:
-    module = _load_local_glowup()
+def _installed_pairing(module, tmp_path: Path, *, preview: bool):
+    """One exact upgrade pairing and the transport that serves it."""
     before_package = tmp_path / "Capsem_1.5.99_amd64.deb"
     after_package = tmp_path / "Capsem_1.5.100_amd64.deb"
     before_package.write_bytes(b"before exact deb")
@@ -1596,6 +1583,28 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
             current_manifest_url=f"{origin}/candidate/assets/nightly/manifest.json",
             channel_catalog_url=f"{origin}/candidate/channels.json",
         )
+    return pairing, transport
+
+
+@pytest.mark.parametrize(
+    "fail_call",
+    (
+        pytest.param(None, id="success"),
+        pytest.param(2, id="failure"),
+    ),
+)
+@pytest.mark.parametrize("preview", [False, True])
+def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_call: int | None,
+    preview: bool,
+) -> None:
+    module = _load_local_glowup()
+    pairing, transport = _installed_pairing(module, tmp_path, preview=preview)
+    before_manifest, after_manifest = pairing.before_manifest, pairing.after_manifest
+    current_manifest = transport.current_manifest
+    origin = f"https://{staging_fixture_tunnel.PREVIEW_HOST}/qualification/test-fixture"
     calls: list[list[str]] = []
 
     def capture(command: list[str], **_kwargs) -> None:
@@ -1726,6 +1735,59 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
     assert evidence.preserved_installed.name == "rejection-preserved-installed.json"
     assert evidence.preserved_doctor.name == "rejection-preserved-doctor.json"
     assert evidence.preserved_winterfell.name == "rejection-preserved-winterfell.json"
+
+
+def test_a_release_that_does_not_upgrade_proves_the_refusal_then_a_clean_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0.8.0 refuses 0.7.2's data, and its release still demanded the upgrade."""
+    module = _load_local_glowup()
+    pairing, transport = _installed_pairing(module, tmp_path, preview=True)
+    monkeypatch.setattr(module.clean_break, "refuses_upgrade_from", lambda *_: True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    audit = tmp_path / ".capsem/logs/update.log"
+    audit.parent.mkdir(parents=True)
+    digest = hashlib.sha256(transport.after_manifest.read_bytes()).hexdigest()
+    scripts: list[str] = []
+
+    def capture(command: list[str], **_kwargs) -> None:
+        scripts.append(command[-1])
+        if "refused-install.log" in command[-1]:
+            rows = (
+                {"event": "release_candidate_fetched", "candidate_manifest_sha256": digest},
+                {"event": "binary_update_failed", "old_version": "1.5.99", "new_version": "1.5.100"},
+            )
+            audit.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    monkeypatch.setattr(module, "run", capture)
+    monkeypatch.setattr(
+        module.installed_probe, "prove_installed_manifest_digest_rejection", lambda **_: {}
+    )
+    evidence = module.run_exact_installed_glowup(
+        pairing=pairing,
+        transport=transport,
+        install_script_url="http://127.0.0.1:8765/install.sh",
+        release_base_url="http://127.0.0.1:8765",
+        evidence_dir=tmp_path / "evidence",
+        source_commit=module.SourceCommit("b" * 40),
+    )
+
+    predecessor, repoint, refused, reinstall, fresh = scripts[:5]
+    for script in (predecessor, refused, reinstall, fresh):
+        subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+    assert transport.before_manifest_url in predecessor
+    assert "probe_installed_transition predecessor" in predecessor
+    assert repoint == module._preview_polling_source(transport.current_manifest_url)
+    assert "helpers.installed_apply_probe request " in refused
+    assert "\"$CAPSEM_BIN\" uninstall --yes" in reinstall
+    assert transport.current_manifest_url in fresh
+    assert "probe_installed_transition fresh-install" in fresh
+    assert "disable-automatic" not in fresh
+    assert "observe_update_transition tampered_artifact rejected" in scripts[6]
+    assert not any("probe_installed_transition candidate-after" in script for script in scripts)
+    assert evidence.fresh_uses_after is True
+    assert evidence.predecessor_refusal is not None
+    assert evidence.predecessor_refusal["old_version"] == "1.5.99"
 
 
 def test_first_runtime_glowup_never_installs_empty_authoring_state(

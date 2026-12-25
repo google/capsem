@@ -27,6 +27,7 @@ from capsem_builder.gate.releaseauthoring import author_native_candidate
 from capsem_builder.gate.sourcecommit import SourceCommit
 
 from ... import crypto as hashlib
+from . import release_clean_break as clean_break
 from . import release_installed_apply as installed_apply
 from . import release_installed_probe as installed_probe
 from . import repository_root
@@ -125,6 +126,7 @@ class ExactInstalledGlowupEvidence:
     channel_roundtrip: tuple[dict[str, object], ...] = ()
     corporate_channel_lock: Path | None = None
     manifest_digest_rejection: dict[str, str] | None = None
+    predecessor_refusal: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -596,6 +598,8 @@ def exact_glowup_report(
         )
     if exact_evidence.manifest_digest_rejection is not None:
         adapter_evidence["manifest_digest_rejection"] = exact_evidence.manifest_digest_rejection
+    if exact_evidence.predecessor_refusal is not None:
+        adapter_evidence["predecessor_refusal"] = exact_evidence.predecessor_refusal
     report["adapter_evidence"] = adapter_evidence
     return report
 
@@ -1664,40 +1668,34 @@ def _run_exact_installed_glowup(
     if before_artifact is not None and before_artifact.architecture != after_artifact.architecture:
         raise SystemExit("exact installed transition cannot change package architecture")
 
-    first_activation = activates_first_runtime(
-        transition=pairing.transition, before_manifest_bytes=pairing.before_manifest.read_bytes()
-    )
-    if first_activation:
-        if transport.preview is None:
-            promote_exact_candidate_transport(transport)
-        fresh_artifact, fresh_package = after_artifact, pairing.after_package
-    elif before_artifact is None or pairing.before_package is None:
-        raise SystemExit("an upgrade transition cannot boot an absent public-before package")
-    else:
-        fresh_artifact, fresh_package = before_artifact, pairing.before_package
     evidence_dir.mkdir(parents=True, exist_ok=True)
     probe_functions = installed_probe.exact_installed_probe_shell(evidence_dir)
-    fresh_transition = evidence_dir / "fresh-install-transition.json"
-    fresh_manifest = transport.after_manifest if first_activation else transport.before_manifest
-    fresh_channel = pairing.channel if first_activation else pairing.baseline_channel
-    fresh_manifest_url = (
-        transport.current_manifest_url if first_activation else transport.before_manifest_url
-    )
-    fresh_catalog_url = (
-        f"{transport.preview}/baseline/channels.json"
-        if transport.preview is not None and not first_activation
-        else transport.channel_catalog_url
-    )
     automatic_state = evidence_dir / "candidate-automatic-state.json"
     disable_automatic = (
-        ""
-        if first_activation
-        else (
-            installed_apply.shell(PROJECT_ROOT, "disable-automatic", automatic_state)
-            + "\nsystemctl --user restart capsem.service\nwait_for_service"
-        )
+        installed_apply.shell(PROJECT_ROOT, "disable-automatic", automatic_state)
+        + "\nsystemctl --user restart capsem.service\nwait_for_service"
     )
-    fresh_script = f"""
+
+    def install_script(label: str, *, candidate: bool) -> str:
+        """Install one side of the pairing from nothing and probe it."""
+        artifact, package = (
+            (after_artifact, pairing.after_package)
+            if candidate
+            else (before_artifact, pairing.before_package)
+        )
+        if artifact is None or package is None:
+            raise SystemExit("an upgrade transition cannot boot an absent public-before package")
+        manifest = transport.after_manifest if candidate else transport.before_manifest
+        channel = pairing.channel if candidate else pairing.baseline_channel
+        manifest_url = (
+            transport.current_manifest_url if candidate else transport.before_manifest_url
+        )
+        catalog_url = (
+            f"{transport.preview}/baseline/channels.json"
+            if transport.preview is not None and not candidate
+            else transport.channel_catalog_url
+        )
+        return f"""
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 {probe_functions}
@@ -1709,38 +1707,92 @@ install -d -m 0700 "$HOME/.config/systemd/user/capsem.service.d"
 printf '[Service]\\nUMask=0077\\n' > "$HOME/.config/systemd/user/capsem.service.d/release-qualification.conf"
 systemctl --user daemon-reload
 curl -fsSL {shlex.quote(install_script_url)} | \
-  CAPSEM_CHANNEL={shlex.quote(fresh_channel)} \
+  CAPSEM_CHANNEL={shlex.quote(channel)} \
   CAPSEM_RELEASE_BASE_URL={shlex.quote(release_base_url)} \
-  CAPSEM_MANIFEST_URL={shlex.quote(fresh_manifest_url)} sh
+  CAPSEM_MANIFEST_URL={shlex.quote(manifest_url)} sh
 CAPSEM_HOME="$HOME/.capsem" CAPSEM_RUN_DIR="$HOME/.capsem/run" \
-  CAPSEM_RELEASE_CHANNELS_URL={shlex.quote(fresh_catalog_url)} \
-  "$HOME/.capsem/bin/capsem" update --assets --channel {shlex.quote(fresh_channel)}
+  CAPSEM_RELEASE_CHANNELS_URL={shlex.quote(catalog_url)} \
+  "$HOME/.capsem/bin/capsem" update --assets --channel {shlex.quote(channel)}
 observe_update_transition fresh_install activated \
-  {shlex.quote(fresh_manifest_url)} \
-  {shlex.quote(file_sha256(fresh_manifest))} 0 \
-  {shlex.quote(str(fresh_transition))}
+  {shlex.quote(manifest_url)} \
+  {shlex.quote(file_sha256(manifest))} 0 \
+  {shlex.quote(str(evidence_dir / f"{label}-transition.json"))}
 systemctl --user set-environment \
   CAPSEM_AUTOMATIC_UPDATE_INITIAL_DELAY_SECS=2 \
   CAPSEM_AUTOMATIC_UPDATE_POLL_SECS=2
 systemctl --user restart capsem.service
-probe_installed_transition fresh-install \
-  {shlex.quote(fresh_manifest_url)} \
-  {shlex.quote(fresh_channel)} \
-  {shlex.quote(fresh_artifact.version)} \
-  {shlex.quote(str(fresh_package))} \
-  {shlex.quote(fresh_artifact.platform)} \
-  {shlex.quote(fresh_artifact.architecture.value)}
-{disable_automatic}
+probe_installed_transition {label} \
+  {shlex.quote(manifest_url)} \
+  {shlex.quote(channel)} \
+  {shlex.quote(artifact.version)} \
+  {shlex.quote(str(package))} \
+  {shlex.quote(artifact.platform)} \
+  {shlex.quote(artifact.architecture.value)}
+{"" if candidate else disable_automatic}
 """
-    run(["bash", "-lc", fresh_script])
+
+    candidate_marker = evidence_dir / "candidate-after-audit-line"
+
+    def expose_candidate() -> None:
+        """Mark the audit, then let the installation see the candidate."""
+        record_update_audit_marker(candidate_marker)
+        if transport.preview is None:
+            promote_exact_candidate_transport(transport)
+        elif pairing.baseline_channel == pairing.channel:
+            # A preview snapshot is immutable: the candidate is another URL, so
+            # Apply only sees it once the installation polls that one.
+            run(["bash", "-lc", _preview_polling_source(transport.current_manifest_url)])
+
+    request_apply = installed_apply.request_shell(
+        PROJECT_ROOT,
+        evidence_dir,
+        source=transport.current_manifest_url,
+        digest=file_sha256(transport.after_manifest),
+        source_commit=str(source_commit),
+    )
+    #: The candidate is installed from nothing: there is no predecessor, or
+    #: there is one it is declared not to install over.
+    first_activation = activates_first_runtime(
+        transition=pairing.transition, before_manifest_bytes=pairing.before_manifest.read_bytes()
+    )
+    predecessor_refusal = None
+    if first_activation:
+        if transport.preview is None:
+            promote_exact_candidate_transport(transport)
+    elif before_artifact is not None and clean_break.refuses_upgrade_from(
+        PROJECT_ROOT, before_artifact.version
+    ):
+        if pairing.baseline_channel != pairing.channel:
+            raise SystemExit("a channel cannot switch from a release it does not install over")
+        run(["bash", "-lc", install_script("predecessor", candidate=False)])
+        expose_candidate()
+        predecessor_refusal = clean_break.prove(
+            run,
+            probes=probe_functions,
+            apply=request_apply,
+            marker=candidate_marker,
+            digest=file_sha256(transport.after_manifest),
+            before=clean_break.Release(
+                before_artifact.version,
+                before_artifact.path,
+                transport.before_manifest,
+                transport.before_manifest_url,
+            ),
+            after=clean_break.Release(
+                after_artifact.version,
+                after_artifact.path,
+                transport.after_manifest,
+                transport.current_manifest_url,
+            ),
+        )
+        first_activation = True
+    fresh_transition = evidence_dir / "fresh-install-transition.json"
+    run(["bash", "-lc", install_script("fresh-install", candidate=first_activation)])
 
     candidate_transition = evidence_dir / "candidate-after-transition.json"
     channel_roundtrip: tuple[dict[str, object], ...] = ()
     if not first_activation:
-        candidate_marker = evidence_dir / "candidate-after-audit-line"
-        record_update_audit_marker(candidate_marker)
-        if transport.preview is None:
-            promote_exact_candidate_transport(transport)
+        expose_candidate()
         switch = explicit_channel_switch_args(pairing.transition, pairing.channel)
         switch_command = ""
         if switch:
@@ -1750,23 +1802,11 @@ probe_installed_transition fresh-install \
                 '"$HOME/.capsem/bin/capsem" '
                 + " ".join(shlex.quote(argument) for argument in switch)
             )
-        apply_command = (
-            ""
-            if switch_command
-            else installed_apply.request_shell(
-                PROJECT_ROOT,
-                evidence_dir,
-                source=transport.current_manifest_url,
-                digest=file_sha256(transport.after_manifest),
-                source_commit=str(source_commit),
-            )
-        )
-        repointed = ""
+        apply_command = "" if switch_command else request_apply
         if transport.preview is not None and apply_command:
-            # A preview snapshot is immutable: the candidate is another URL, so
-            # Apply only sees it once the installation polls that one.
-            run(["bash", "-lc", _preview_polling_source(transport.current_manifest_url)])
-            repointed = "systemctl --user start capsem.service\nwait_for_service"
+            apply_command = (
+                f"systemctl --user start capsem.service\nwait_for_service\n{apply_command}"
+            )
         restore_automatic = installed_apply.shell(
             PROJECT_ROOT, "restore-automatic", automatic_state, "--state", str(automatic_state)
         )
@@ -1775,7 +1815,6 @@ set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 {probe_functions}
 {switch_command}
-{repointed}
 {apply_command}
 observe_update_transition {shlex.quote(pairing.transition.value)} activated \
   {shlex.quote(transport.current_manifest_url)} \
@@ -1973,6 +2012,7 @@ probe_installed_transition rejection-preserved \
         channel_roundtrip=channel_roundtrip,
         corporate_channel_lock=corporate_channel_lock,
         manifest_digest_rejection=manifest_digest_rejection,
+        predecessor_refusal=predecessor_refusal,
     )
 
 
