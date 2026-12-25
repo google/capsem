@@ -68,7 +68,9 @@ def _regular(root: Path, relative: str, maximum: int, *, unshared: bool = True) 
     if not stat.S_ISREG(metadata.st_mode) or (unshared and metadata.st_nlink != 1):
         raise ValueError(f"preinstall resource requires an unshared regular file: {path}")
     if not 0 < metadata.st_size <= maximum:
-        raise ValueError(f"preinstall resource exceeds its byte budget: {path}")
+        raise ValueError(
+            f"preinstall resource exceeds its byte budget: {path} is {metadata.st_size} bytes, limit {maximum}"
+        )
     with path.open("rb") as source:
         data = source.read(maximum + 1)
     if not 0 < len(data) <= maximum:

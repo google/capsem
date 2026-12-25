@@ -709,11 +709,12 @@ container_output_contents = "/package-output/."
 # Product admission budgets; NOT universal dpkg format/support ceilings.
 # S341 proved an 11.59 MB control tar on dpkg 1.22.6. Actual target and minimum
 # supported runtime qualification still owns executable and tool acceptance.
+# The stripped, signed 0.8.0 ledger is 13.4 MB on macOS and 11.3 MB on Linux.
 [package.preinstall_resource]
-max_binary_bytes = 12582912
-max_encoded_bytes = 17825792
-max_script_bytes = 18874368
-max_control_bytes = 19922944
+max_binary_bytes = 16777216
+max_encoded_bytes = 23068672
+max_script_bytes = 24117248
+max_control_bytes = 25165824
 timeout_seconds = 15
 terminate_grace_seconds = 2
 
