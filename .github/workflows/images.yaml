@@ -143,7 +143,7 @@ jobs:
             docker buildx imagetools create --tag "$REGISTRY/base:$key" \
               "$REGISTRY/base:$key-arm64" "$REGISTRY/base:$key-amd64"
           fi
-          digest="$(oras manifest fetch --descriptor "$REGISTRY/base:$key" | jq -r .digest)"
+          digest="$(sh images/ci/digest.sh "$REGISTRY/base:$key")"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   image-arch:
@@ -288,7 +288,7 @@ jobs:
         run: |
           docker tag capsem-image:local "$REGISTRY/$IMAGE:$KEY-$ARCH"
           docker push "$REGISTRY/$IMAGE:$KEY-$ARCH"
-          digest="$(oras manifest fetch --descriptor "$REGISTRY/$IMAGE:$KEY-$ARCH" | jq -r .digest)"
+          digest="$(sh images/ci/digest.sh "$REGISTRY/$IMAGE:$KEY-$ARCH")"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Inventory and pack the rootfs
         if: steps.published.outputs.build == 'true'
@@ -456,10 +456,10 @@ jobs:
         if: steps.merge.outputs.changed == 'true'
         working-directory: catalog
         run: |
-          immutable="$REGISTRY/catalog:$CHANNEL-$GITHUB_RUN_ID"
+          immutable="$REGISTRY/catalog:$CHANNEL-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           exists="$(sh ../images/ci/published.sh "$immutable")"
           if [ "$exists" = true ]; then
-            echo "$immutable is already published; a run's catalog is never rewritten" >&2
+            echo "$immutable is already published; an attempt's catalog is never rewritten" >&2
             exit 1
           fi
           oras push --artifact-type application/vnd.capsem.catalog.v1+json \

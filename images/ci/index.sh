@@ -33,7 +33,7 @@ if [ "$built" = true ]; then
     # shellcheck disable=SC2046 # one argument per digest, and digests hold no spaces
     docker buildx imagetools create --tag "$repository:$key" \
         $(printf '%s' "$legs" | jq -r --arg repository "$repository" '.[] | "\($repository)@\(.digest)"')
-    digest="$(oras manifest fetch --descriptor "$repository:$key" | jq -r .digest)"
+    digest="$(sh "$(dirname "$0")/digest.sh" "$repository:$key")"
 fi
 
 jq -n --arg image "$image" --arg key "$key" --argjson built "$built" --arg digest "$digest" \
