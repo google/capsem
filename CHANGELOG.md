@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The Linux installer refreshes the package lists first. On a machine with old lists it failed with `404 Not Found` for system libraries.
+
 - Changed: Breaking: 0.8.0 does not install over data from earlier versions. The installer changes nothing and says what to do: copy out your files, run `capsem uninstall`, which deletes every sandbox and setting, then install again.
 
 - Changed: The official images carry Claude Code 2.1.352, Codex 0.180.0 and agy 1.6.3. They run commands without asking, from settings you can change, and can change or delete anything in the shared workspace. They no longer update themselves.

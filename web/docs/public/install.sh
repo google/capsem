@@ -400,6 +400,12 @@ install_linux() {
     verify_package "$DEB_PATH" "$_package_name" "$_expected_bytes" "$_expected_sha256"
 
     echo "Installing .deb package (may prompt for sudo password)..."
+    # A machine that has not refreshed its package lists lately asks for library
+    # versions the archive no longer serves, and every fetch is a 404. One broken
+    # third-party source must not stop the install: apt decides that below.
+    if ! sudo apt-get update; then
+        echo "Warning: could not refresh every package list; trying the install anyway." >&2
+    fi
     stop_existing_capsem
     prepare_install_manifest
     sudo apt install -y "$DEB_PATH"

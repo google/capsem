@@ -521,7 +521,10 @@ esac
     assert list(temp_dir.iterdir()) == []
 
 
-def test_linux_curl_pipe_entrypoint_installs_verified_deb_end_to_end(tmp_path: Path) -> None:
+@pytest.mark.parametrize("refresh_status", (0, 100))
+def test_linux_curl_pipe_entrypoint_installs_verified_deb_end_to_end(
+    tmp_path: Path, refresh_status: int
+) -> None:
     """Linux CI's public path must download, verify, and apt-install the selected deb."""
     bin_dir = tmp_path / "bin"
     temp_dir = tmp_path / "tmp"
@@ -566,8 +569,12 @@ esac
         "sudo": """#!/bin/sh
 case "$1" in
     /usr/bin/install|rm) exit 0 ;;
+    apt-get)
+        printf '%s\n' "$*" >> "$INSTALLER_LOG"
+        exit "$REFRESH_STATUS"
+        ;;
     apt)
-        printf '%s\n' "$*" > "$INSTALLER_LOG"
+        printf '%s\n' "$*" >> "$INSTALLER_LOG"
         test "$2" = 'install'
         test "$3" = '-y'
         test -f "$4"
@@ -586,6 +593,7 @@ esac
         {
             "FAKE_MANIFEST": str(manifest),
             "INSTALLER_LOG": str(installer_log),
+            "REFRESH_STATUS": str(refresh_status),
             "PATH": f"{bin_dir}:/usr/bin:/bin:/usr/sbin",
             "TMPDIR": str(temp_dir),
         }
@@ -602,7 +610,10 @@ esac
     assert result.returncode == 0, result.stderr
     assert "Installing Capsem 1.5.0 from stable..." in result.stdout
     assert "Verified Capsem_1.5.0_amd64.deb" in result.stdout
-    installer_args = installer_log.read_text(encoding="utf-8").strip().split()
+    refresh, install = installer_log.read_text(encoding="utf-8").splitlines()
+    assert refresh == "apt-get update"
+    assert ("could not refresh every package list" in result.stderr) is (refresh_status != 0)
+    installer_args = install.split()
     assert installer_args[:3] == ["apt", "install", "-y"]
     assert installer_args[3].endswith("/capsem.deb")
     assert not Path(installer_args[3]).exists()
