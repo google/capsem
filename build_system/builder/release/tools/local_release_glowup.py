@@ -1761,6 +1761,12 @@ probe_installed_transition fresh-install \
                 source_commit=str(source_commit),
             )
         )
+        repointed = ""
+        if transport.preview is not None and apply_command:
+            # A preview snapshot is immutable: the candidate is another URL, so
+            # Apply only sees it once the installation polls that one.
+            run(["bash", "-lc", _preview_polling_source(transport.current_manifest_url)])
+            repointed = "systemctl --user start capsem.service\nwait_for_service"
         restore_automatic = installed_apply.shell(
             PROJECT_ROOT, "restore-automatic", automatic_state, "--state", str(automatic_state)
         )
@@ -1769,6 +1775,7 @@ set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 {probe_functions}
 {switch_command}
+{repointed}
 {apply_command}
 observe_update_transition {shlex.quote(pairing.transition.value)} activated \
   {shlex.quote(transport.current_manifest_url)} \

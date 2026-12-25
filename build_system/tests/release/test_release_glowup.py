@@ -1636,14 +1636,19 @@ def test_exact_installed_glowup_uses_service_poll_and_probes_each_state(
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
         assert f"{origin}/baseline/channels.json" in scripts[0]
         assert transport.before_manifest_url in scripts[0]
-        assert transport.current_manifest_url in scripts[1]
-        assert f"{origin}/integrity-rejection/assets/nightly/manifest.json" in scripts[3]
-        assert "observe_update_transition tampered_artifact rejected" in scripts[4]
-        assert transport.current_manifest_url in scripts[5]
-        assert f"{origin}/compatibility-rejection/assets/nightly/manifest.json" in scripts[6]
-        assert "observe_update_transition incompatible_runtime rejected" in scripts[7]
-        assert transport.current_manifest_url in scripts[8]
-        assert "probe_installed_transition rejection-preserved" in scripts[9]
+        # Baseline and candidate are two immutable URLs. An installation left on
+        # the first one answers Apply with "nothing newer" and never upgrades.
+        assert scripts[1] == module._preview_polling_source(transport.current_manifest_url)
+        upgrade = scripts[2]
+        resumed = upgrade.index("systemctl --user start capsem.service\nwait_for_service")
+        assert resumed < upgrade.index("helpers.installed_apply_probe request ")
+        assert f"{origin}/integrity-rejection/assets/nightly/manifest.json" in scripts[4]
+        assert "observe_update_transition tampered_artifact rejected" in scripts[5]
+        assert transport.current_manifest_url in scripts[6]
+        assert f"{origin}/compatibility-rejection/assets/nightly/manifest.json" in scripts[7]
+        assert "observe_update_transition incompatible_runtime rejected" in scripts[8]
+        assert transport.current_manifest_url in scripts[9]
+        assert "probe_installed_transition rejection-preserved" in scripts[10]
         assert current_manifest.read_bytes() == before_manifest.read_bytes()
         assert evidence.manifest_digest_rejection == {"verdict": "rejected"}
         assert len(digest_rejections) == 1
