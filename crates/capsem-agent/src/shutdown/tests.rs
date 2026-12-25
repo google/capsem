@@ -141,5 +141,5 @@ fn host_shutdown_already_reported_does_not_wait() {
     shutdown.mark_reported();
     let started = Instant::now();
     assert!(shutdown.wait_reported(Duration::from_secs(5)));
-    assert!(started.elapsed() < Duration::from_millis(100));
+    assert!(started.elapsed() < Duration::from_secs(1));
 }

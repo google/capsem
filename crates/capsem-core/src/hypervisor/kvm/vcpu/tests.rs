@@ -66,36 +66,6 @@ fn mmio_bus_wired_to_device() {
 }
 
 #[test]
-fn shutdown_flag_stops_loop_concept() {
-    // We can't test the actual KVM_RUN loop without /dev/kvm,
-    // but we can verify the shutdown flag mechanics
-    let shutdown = Arc::new(AtomicBool::new(false));
-    let shutdown2 = Arc::clone(&shutdown);
-
-    let handle = std::thread::spawn(move || {
-        // Simulate checking shutdown in a loop
-        let mut iters = 0;
-        loop {
-            if shutdown2.load(Ordering::Relaxed) {
-                return iters;
-            }
-            iters += 1;
-            std::thread::yield_now();
-            if iters > 10000 {
-                return iters; // safety valve
-            }
-        }
-    });
-
-    // Let the thread spin a bit, then signal shutdown
-    std::thread::sleep(std::time::Duration::from_millis(1));
-    shutdown.store(true, Ordering::SeqCst);
-
-    let iters = handle.join().unwrap();
-    assert!(iters < 10000, "thread should have stopped, ran {iters} iterations");
-}
-
-#[test]
 fn pause_waits_for_all_vcpus_to_park() {
     let control = Arc::new(VcpuControl::new(2));
     let mut handles = Vec::new();

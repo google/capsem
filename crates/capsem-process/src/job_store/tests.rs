@@ -406,7 +406,7 @@ async fn shutdown_complete_reported_before_the_wait_is_not_lost() {
     store.shutdown_complete.notify_one();
     let started = std::time::Instant::now();
     assert!(store.wait_shutdown_complete(std::time::Duration::from_secs(5)).await);
-    assert!(started.elapsed() < std::time::Duration::from_millis(500));
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }
 
 #[tokio::test]

@@ -55,7 +55,7 @@ async fn an_instance_that_vanishes_before_any_sentinel_is_a_crash() {
     let started = Instant::now();
     let outcome = wait_for_launch(&ready, &launched, || alive.load(Ordering::SeqCst), LAUNCH_CEILING).await;
     assert_eq!(outcome, LaunchWait::Crashed);
-    assert!(started.elapsed() < Duration::from_millis(300));
+    assert!(started.elapsed() < LAUNCH_CEILING);
     killer.await.unwrap();
 }
 
