@@ -144,7 +144,7 @@ def test_default_command_user_and_workdir_survive_hardening(launcher):
     assert "/data" in {mount["destination"] for mount in config["mounts"]}
 
 
-def test_the_workload_is_marked_running_by_runc_once_it_started(launcher, tmp_path):
+def test_the_workload_is_marked_running_by_runc_once_it_started(launcher, tmp_path, monkeypatch):
     """The service reports `running` from the stage's marker, and an exec into
     the workload needs runc to call it running. The launcher prepares the
     bundle before `runc run` creates anything, so the marker comes from runc's
@@ -161,15 +161,17 @@ def test_the_workload_is_marked_running_by_runc_once_it_started(launcher, tmp_pa
     ]
     stage = tmp_path / "stage"
     stage.mkdir()
-    launcher.workload_started(stage)
+    monkeypatch.setattr(launcher, "RUNTIME", tmp_path)
+    launcher.workload_started(stage, 4321)
     assert (stage / "running").read_text() == "1\n"
 
 
 def test_a_launch_starts_from_no_markers_and_reports_a_workload_that_never_started(
-    launcher, tmp_path
+    launcher, tmp_path, monkeypatch
 ):
     stage = tmp_path / "stage"
     stage.mkdir()
+    monkeypatch.setattr(launcher, "RUNTIME", tmp_path)
     # What the last launch of a named session left behind.
     (stage / "running").write_text("1\n")
     (stage / "failed").write_text("1\n")
@@ -182,7 +184,7 @@ def test_a_launch_starts_from_no_markers_and_reports_a_workload_that_never_start
 
     # A workload that ran and then ended is not a failed start: it exited.
     launcher.clear_launch_markers(stage)
-    launcher.workload_started(stage)
+    launcher.workload_started(stage, 4321)
     launcher.launch_ended(stage, 0)
     assert not (stage / "failed").exists()
     assert (stage / "exited").read_text() == "0\n"
@@ -790,7 +792,7 @@ def test_run_selects_its_root_and_releases_overlay_before_published_lower(
         def __init__(self, argv):
             assert argv[argv.index("--bundle") + 1] == str(runtime / "bundle")
             events.append("workload")
-            launcher.workload_started(stage)
+            launcher.workload_started(stage, 4321)
 
         def wait(self, timeout=None):
             if fail and timeout is None:

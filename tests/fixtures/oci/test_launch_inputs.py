@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import sys
 from pathlib import Path
@@ -55,7 +56,18 @@ def test_poststart_hook_writes_runtime_markers_outside_the_controller(launcher, 
     workspace = tmp_path / "workspace"
     stage = workspace / launcher.STAGE
     stage.mkdir(parents=True)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    monkeypatch.setattr(launcher, "RUNTIME", runtime)
     monkeypatch.setattr(launcher, "VM_WORKSPACE", str(workspace))
     monkeypatch.setattr(sys, "argv", [str(SOURCE), "--started"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"pid": 1}'))
+    with pytest.raises(ValueError, match="invalid workload pid"):
+        launcher.main()
+    assert not (stage / "running").exists()
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"pid": 4321}'))
     launcher.main()
     assert (stage / "running").read_text() == "1\n"
+    # runc's own pid file comes after this hook, and `running` promises it.
+    assert (runtime / "workload.pid").read_text() == "4321"

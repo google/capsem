@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Changed: Saving an MCP server with a stored credential is refused, naming the server and field. Such servers could never start. Remove the credential from existing environments before saving them.
 
+- Fixed: A published port works as soon as its sandbox reports running. A connection in the first moments could fail.
+
 - Fixed: Changing settings while a sandbox is being deleted no longer leaves its folder behind or reports an error.
 
 - Fixed: Credentials approved for a sandbox survive stop and start.

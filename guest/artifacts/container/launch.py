@@ -403,17 +403,31 @@ def _launcher_hook(argument):
     }
 
 
+def hook_pid(state):
+    """The workload's pid, from the OCI state runc gives every hook."""
+    pid = int(json.load(state)["pid"])
+    if pid <= 1:
+        raise ValueError("invalid workload pid")
+    return pid
+
+
 def startup_mark(stage):
     """Private, best-effort clock observations; never workload or secret data."""
     with contextlib.suppress(OSError), (RUNTIME / "startup-timing.jsonl").open("a") as output:
         output.write(json.dumps({"stage": stage, "monotonic_s": time.monotonic()}) + "\n")
 
 
-def workload_started(stage):
+def workload_started(stage, pid):
     """Mark the workload running: runc's poststart hook, once its process
     started. The service reads this marker, so `running` -- and a create
-    that waited for it -- means an exec can enter the workload."""
+    that waited for it -- means an exec can enter the workload.
+
+    runc writes its own `--pid-file` only after this hook returns, and port
+    forwarding reads that file, so the pid it was given is recorded first."""
     startup_mark("workload_started")
+    staging = RUNTIME / "workload.pid.started"
+    staging.write_text(str(pid))
+    staging.replace(RUNTIME / "workload.pid")
     (stage / RUNNING).write_text("1\n")
 
 
@@ -1384,12 +1398,9 @@ def attach(bundle_of=workload_bundle, run=subprocess.run, sleep=time.sleep, cons
 
 def main():
     if sys.argv[1:] == ["--network-ready"]:
-        pid = int(json.load(sys.stdin)["pid"])
-        if pid <= 1:
-            raise ValueError("invalid container network namespace pid")
-        network_ready(pid)
+        network_ready(hook_pid(sys.stdin))
     elif sys.argv[1:] == ["--started"]:
-        workload_started(Path(VM_WORKSPACE) / STAGE)
+        workload_started(Path(VM_WORKSPACE) / STAGE, hook_pid(sys.stdin))
     elif len(sys.argv) == 3 and sys.argv[1] == "--exec":
         exec_workload(sys.argv[2])
     elif sys.argv[1:] == ["--mcp-stdio"]:
