@@ -54,6 +54,7 @@ from helpers.route_health_budget import (
 )
 from helpers.service import ServiceInstance, exec_output_text, vm_name, wait_exec_ready
 from helpers.service_gateway import ServiceGateway
+from helpers.spans import overlapping_span_count
 
 from tests.ironbank.test_stats_detail_contract import (
     SESSION_ID as SEEDED_SESSION_ID,
@@ -111,7 +112,7 @@ class RouteTiming:
 class ConcurrentRouteWriteBenchmark:
     timing: RouteTiming
     writer_results: list[dict[str, str]]
-    writes_completed_during_reads: int
+    writes_in_flight_during_reads: int
     final_default_action: str
     final_revision_id: str
 
@@ -725,14 +726,15 @@ def run_concurrent_route_read_write_benchmark(
         path = f"/environments/{environment_id}"
         writer_started = threading.Event()
         writer_results: list[dict[str, str]] = []
-        completed_at: list[float] = []
+        write_spans: list[tuple[float, float]] = []
 
         def write_revisions(client: PersistentJsonClient) -> None:
             revision_id = initial_revision
             actions = ("allow", "ask", "block") * mutation_repeats
-            writer_started.set()
             for index, action in enumerate(actions):
                 request_id = str(uuid.uuid4())
+                write_start = time.perf_counter()
+                writer_started.set()
                 receipt = client.post(path + "/changes", {
                     "request_id": request_id, "base_revision_id": revision_id,
                     "specification": specification(action), "reason": "Review environment MCP policy for the benchmark",
@@ -743,7 +745,7 @@ def run_concurrent_route_read_write_benchmark(
                 assert committed != revision_id, receipt
                 writer_results.append({"action": action, "request_id": request_id,
                                        "revision_id": committed, "previous_revision_id": revision_id})
-                completed_at.append(time.perf_counter())
+                write_spans.append((write_start, time.perf_counter()))
                 revision_id = committed
                 if index < len(actions) - 1:
                     time.sleep(0.002)
@@ -767,8 +769,8 @@ def run_concurrent_route_read_write_benchmark(
 
             writer.result(timeout=30)
 
-        overlapping_writes = sum(read_start <= completed <= read_end for completed in completed_at)
-        assert overlapping_writes > 0, "no environment revision was committed during the stats reads"
+        overlapping_writes = overlapping_span_count(write_spans, read_start, read_end)
+        assert overlapping_writes > 0, "no environment revision write was in flight during the stats reads"
         current = fast_gateway_client.get(path + "/info")["document"]
         history = fast_gateway_client.get(path + f"/revisions/list?limit={len(writer_results) + 1}")
         assert history["next_cursor"] is None
@@ -781,7 +783,7 @@ def run_concurrent_route_read_write_benchmark(
         return ConcurrentRouteWriteBenchmark(
             timing=timing,
             writer_results=writer_results,
-            writes_completed_during_reads=overlapping_writes,
+            writes_in_flight_during_reads=overlapping_writes,
             final_default_action=current["specification"]["mcps"]["permissions"]["local"]["default"],
             final_revision_id=current["identity"]["revision_id"],
         )
@@ -810,7 +812,7 @@ def test_concurrent_route_reads_while_writes_are_active() -> None:
     result = run_concurrent_route_read_write_benchmark(samples=160, mutation_repeats=8)
     assert len(result.writer_results) == 24
     assert {row["action"] for row in result.writer_results} == {"allow", "ask", "block"}
-    assert result.writes_completed_during_reads > 0
+    assert result.writes_in_flight_during_reads > 0
     # This overlaps 160 `/stats` reads with 24 real policy mutation writes. Gate
     # the tail on p99, matching the route-latency benchmark contract, so one
     # scheduler outlier does not fail a run whose p95 and CPU prove the route

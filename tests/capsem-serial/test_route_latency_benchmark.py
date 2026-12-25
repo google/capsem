@@ -72,7 +72,7 @@ def test_route_read_write_contention_benchmark() -> None:
             "route": "/environments/{id}/changes",
             "transport": "authenticated_gateway_tcp",
             "writes": len(actions),
-            "writes_completed_during_reads": result.writes_completed_during_reads,
+            "writes_in_flight_during_reads": result.writes_in_flight_during_reads,
             "actions": actions,
             "unique_actions": sorted(set(actions)),
             "final_default_action": result.final_default_action,
@@ -93,7 +93,7 @@ def test_route_read_write_contention_benchmark() -> None:
     }
 
     assert actions == ["allow", "ask", "block"] * 8
-    assert result.writes_completed_during_reads > 0
+    assert result.writes_in_flight_during_reads > 0
     assert result.final_default_action == actions[-1]
     assert result.final_revision_id == result.writer_results[-1]["revision_id"]
     assert summary["samples"] == 160

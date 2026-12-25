@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from helpers.benchmark_ratchet import HeadroomGuard, assert_has_headroom
 from helpers.route_health_budget import concurrent_stats_budget, scaled_hot_route_budget
+from helpers.spans import overlapping_span_count
 from pydantic import ValidationError
 
 
@@ -101,3 +102,12 @@ def test_route_ceiling_scales_cpu_but_not_latency() -> None:
     assert budget.p99_ms == 8.0
     assert budget.cpu_s == 0.30
 
+
+def test_a_write_that_outlasts_every_read_still_counts_as_contention() -> None:
+    # The hosted runner that burned a 0.8.0 release: 66 ms of reads inside one
+    # write whose flush took 400 ms. No write finished during the reads.
+    assert overlapping_span_count([(0.0, 0.41), (0.412, 0.65)], 0.002, 0.068) == 1
+
+
+def test_writes_outside_the_read_window_are_not_contention() -> None:
+    assert overlapping_span_count([(0.0, 0.1), (0.5, 0.6)], 0.2, 0.4) == 0
