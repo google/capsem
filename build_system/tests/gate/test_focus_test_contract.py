@@ -151,7 +151,8 @@ def test_install_focus_produces_the_complete_cohort_before_packaging(monkeypatch
     config = gate_config.load(ROOT)
     expected = original(RuntimeContent, config)
     assert selected == [expected]
-    assert plan.after_of("glowup.content") == {"artifacts.build-chain", "platform-inputs"}
+    prerequisites = {"artifacts.build-chain", "platform-inputs", "glowup.reference-image"}
+    assert plan.after_of("glowup.content") == prerequisites
     assert str(expected.root) in "\n".join(plan.step_named("glowup.content").render())
     waves = [{step.label for step in wave} for wave in plan.order()]
     for arch in config.architectures:

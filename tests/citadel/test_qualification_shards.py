@@ -18,7 +18,7 @@ import pytest
 import yaml
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.errors import GateError
-from capsem_builder.gate.qualificationshards import require_partition, select
+from capsem_builder.gate.qualificationshards import _needed, require_partition, select
 from capsem_builder.gate.resume import ancestors
 from helpers.release_plans import binary_release_plan, runtime_release_plan
 
@@ -83,6 +83,29 @@ def test_a_shard_keeps_the_order_of_the_whole(lane) -> None:
             assert ancestors(part, label) == ancestors(whole, label) & set(part.labels), label
             for before in part.after_of(label) & whole.after_of(label):
                 assert part.requires_of(before, label) is whole.requires_of(before, label)
+
+
+def test_every_shard_that_boots_the_reference_image_stages_it_first(lane) -> None:
+    """The installed shard borrowed another shard's image and burned a release.
+
+    The undivided plan staged the image for its VM suites, so every local run
+    passed. On its own runner the installed proof found an empty mount.
+    """
+    _, _, build = lane
+    functional = gate_config.load(ROOT).functional
+    variable = functional.reference_image.layout_variable
+    booted = set()
+    for shard in SHARDS:
+        part = build(shard)
+        commands = _commands(part)
+        for label, lines in commands.items():
+            if label.startswith("glowup.package") or any(f"{variable}=" in line for line in lines):
+                booted.add(shard)
+                consumed = _needed(part, (label,)) - {label}
+                assert any(
+                    "reference_image" in line and "prepare" in line for before in consumed for line in commands[before]
+                ), f"{shard}: {label} boots the reference image and nothing it consumes stages it"
+    assert "installed" in booted
 
 
 def test_a_division_that_drops_or_repeats_a_proof_is_refused(lane) -> None:

@@ -44,12 +44,10 @@ class GlowupModule(
 
     def plan(self) -> Plan:
         plan = Plan(self.name)
-        # The installed proof boots the reference image (`just test` stages it in prefetch).
-        ready = plan.phase("glowup").add(referenceimage.prepare(self._config))
         if self.qualification.pulled:
-            glowup(plan, self._config, qualification=self.qualification, after=(ready,))
+            glowup(plan, self._config, qualification=self.qualification)
         else:
-            built = module_artifacts.artifacts(plan, self._config, qualification=self.qualification, after=(ready,))
+            built = module_artifacts.artifacts(plan, self._config, qualification=self.qualification)
             runtime = None
             if host.on_macos():  # the managed-restart proof runs the signed host binaries
                 runtime = runtimeprepare.prepare(plan, self._config, guest=False, after=(built,)).ready
@@ -78,7 +76,10 @@ def glowup(
     """
     phase = plan.phase("glowup")
     platforms = plan.shared(platforminputs.prepare_step(config))
-    after = (*after, platforms)
+    # Declared here, not borrowed from the functional suites' prefetch: a
+    # release shard keeps only what its own proofs consume.
+    image = phase.add(referenceimage.prepare(config), waits_for=waits_for)
+    after = (*after, platforms, image)
     if qualification.pulled:
         content = staged or RuntimeContent.standalone(config)
         native = managedrestart.fragment(plan, config, after=after, content=content, waits_for=waits_for)
