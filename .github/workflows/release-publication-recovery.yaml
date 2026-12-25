@@ -135,10 +135,20 @@ jobs:
             --expected-version "${RELEASE_TAG#v}" \
             --work-dir /tmp/candidate-packages
 
+      - name: Serve the candidate channel over public HTTPS
+        id: candidate
+        uses: ./.github/actions/candidate-channel-preview
+        with:
+          dist-dir: cache/target/release/distribution
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Prove install.sh selects recovered candidate Linux package
+        env:
+          CANDIDATE_ORIGIN: ${{ steps.candidate.outputs.origin }}
         run: >
           build_system/scripts/release/prove-candidate-installer.sh cache/target/release/distribution
-          "$RELEASE_CHANNEL" "${RELEASE_TAG#v}"
+          "$CANDIDATE_ORIGIN" "$RELEASE_CHANNEL" "${RELEASE_TAG#v}"
 
       - name: Persist recovered source manifest on immutable release
         env:

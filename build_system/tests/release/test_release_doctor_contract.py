@@ -910,6 +910,39 @@ def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifyi
     assert verify["run"].index("verify_exact_release_preview(site / update_route") < verify["run"].index("outputs.write(")
 
 
+def test_the_candidate_installer_is_proved_from_a_public_https_preview(tmp_path: Path) -> None:
+    """A released binary refuses a release list served over plain HTTP, so this
+    step, which runs after the GitHub release is public, could only fail."""
+    action_path = ".github/actions/candidate-channel-preview"
+    script = "build_system/scripts/release/prove-candidate-installer.sh"
+    for workflow, job, dist in (
+        ("release.yaml", "verify-release-candidate", "candidate-release"),
+        ("release-publication-recovery.yaml", "recover-release-channel", "cache/target/release/distribution"),
+    ):
+        steps = yaml.safe_load(_workflow_text(workflow))["jobs"][job]["steps"]
+        serve = next(step for step in steps if step.get("uses") == f"./{action_path}")
+        prove = next(step for step in steps if script in step.get("run", ""))
+        assert steps.index(serve) < steps.index(prove)
+        assert serve["with"]["dist-dir"] == dist
+        assert prove["env"] == {"CANDIDATE_ORIGIN": f"${{{{ steps.{serve['id']}.outputs.origin }}}}"}
+        assert f'{script} {dist} "$CANDIDATE_ORIGIN" "$RELEASE_CHANNEL"' in prove["run"]
+
+    action = yaml.safe_load((PROJECT_ROOT / action_path / "action.yaml").read_text())
+    branch, deploy = action["runs"]["steps"]
+    assert "--project release --preview-branch" in branch["run"]
+    assert "--branch=capsem-candidate-" in deploy["with"]["command"]
+
+    manifest = tmp_path / "assets" / "stable" / "manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("{}")
+    refused = subprocess.run(
+        ["bash", str(PROJECT_ROOT / script), str(tmp_path), "http://127.0.0.1:8765", "stable", "0.8.0"],
+        capture_output=True, text=True, check=False,
+    )
+    assert refused.returncode == 2
+    assert "must be public HTTPS" in refused.stderr
+
+
 def test_asset_channel_deploy_consumes_generated_dist_artifact() -> None:
     workflow = _workflow_text("release-channel.yaml")
 

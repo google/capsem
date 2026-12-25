@@ -1,28 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (($# != 3)); then
-  echo "usage: $0 <candidate-dist> <channel> <expected-version>" >&2
+if (($# != 4)); then
+  echo "usage: $0 <candidate-dist> <https-origin> <channel> <expected-version>" >&2
   exit 2
 fi
 
 candidate_dist=$1
-channel=$2
-expected_version=$3
+origin=${2%/}
+channel=$3
+expected_version=$4
 manifest="$candidate_dist/assets/$channel/manifest.json"
 test -s "$manifest"
+# A released binary takes its release list only over HTTPS, from a host whose
+# certificate is publicly trusted, so a server on this machine proves nothing.
+case "$origin" in
+  https://*) ;;
+  *)
+    echo "candidate origin must be public HTTPS: $origin" >&2
+    exit 2
+    ;;
+esac
 
-python3 -m http.server 8765 --directory "$candidate_dist" >/tmp/candidate-http.log 2>&1 &
-server_pid=$!
-trap 'kill "$server_pid" 2>/dev/null || true; cat /tmp/candidate-http.log' EXIT
-for _ in $(seq 1 20); do
-  if curl -fsSL "http://127.0.0.1:8765/assets/$channel/manifest.json" >/dev/null; then
+candidate_manifest="$origin/assets/$channel/manifest.json"
+served=$(mktemp)
+trap 'rm -f "$served"' EXIT
+# A new preview takes a moment to reach every edge.
+for attempt in $(seq 1 30); do
+  if curl -fsS "$candidate_manifest" -o "$served" && cmp "$manifest" "$served"; then
     break
   fi
-  sleep 0.25
+  if ((attempt == 30)); then
+    echo "candidate origin does not serve the exact manifest: $candidate_manifest" >&2
+    exit 1
+  fi
+  sleep 2
 done
-candidate_manifest="http://127.0.0.1:8765/assets/$channel/manifest.json"
-docker run --rm --network host \
+docker run --rm \
   -e CAPSEM_MANIFEST_URL="$candidate_manifest" \
   -e CAPSEM_CHANNEL="$channel" \
   -e EXPECTED_VERSION="$expected_version" \

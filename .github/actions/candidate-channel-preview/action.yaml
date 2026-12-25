@@ -1,0 +1,39 @@
+name: Publish release candidate channel preview
+description: Serve a complete unreleased channel over public HTTPS, which released binaries require.
+
+inputs:
+  dist-dir:
+    description: Complete generated channel distribution.
+    required: true
+  account-id:
+    description: Cloudflare Pages account for the release project.
+    required: true
+  api-token:
+    description: Existing Cloudflare Pages token for the release project.
+    required: true
+outputs:
+  origin:
+    description: Immutable HTTPS origin serving the distribution.
+    value: ${{ steps.deploy.outputs.deployment-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Verify the candidate branch is a Pages preview
+      shell: bash
+      env:
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+      run: |
+        python3 build_system/scripts/web/check-cloudflare-pages-project.py \
+          --project release --preview-branch "capsem-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        mkdir -p "$RUNNER_TEMP/candidate-wrangler"
+
+    - name: Deploy the candidate channel to the preview branch
+      id: deploy
+      uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd
+      with:
+        apiToken: ${{ inputs.api-token }}
+        accountId: ${{ inputs.account-id }}
+        workingDirectory: ${{ runner.temp }}/candidate-wrangler
+        command: pages deploy ${{ github.workspace }}/${{ inputs.dist-dir }} --project-name=release --branch=capsem-candidate-${{ github.run_id }}-${{ github.run_attempt }}
