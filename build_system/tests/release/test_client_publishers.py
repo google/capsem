@@ -1,6 +1,8 @@
 """Only the exact native release may publish its dependency-ordered clients."""
 
+from email.message import Message
 from pathlib import Path
+from urllib.error import HTTPError
 
 import pytest
 from capsem_builder.gate.config import load
@@ -140,6 +142,8 @@ def test_an_accepted_upload_is_awaited_through_slow_registry_processing(
 
     def inspect(_package: Package) -> dict[Path, str]:
         ready = ready_after is not None and clock >= ready_after
+        if not ready and clock >= 300:
+            raise HTTPError("https://registry.npmjs.org/sdk.tgz", 404, "listed before its archive", Message(), None)
         return {package.archives[0]: "public"} if ready else {}
 
     monkeypatch.setattr(client_publishers.time, "monotonic", lambda: clock)
@@ -152,3 +156,14 @@ def test_an_accepted_upload_is_awaited_through_slow_registry_processing(
     else:
         client_publishers._await_public(package)
         assert clock == ready_after
+
+
+def test_a_registry_error_other_than_not_yet_available_stops_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    package = Package("npm", "@capsem/sdk", "0.8.0", "sdk/typescript", (Path("sdk.tgz"),))
+
+    def inspect(_package: Package) -> dict[Path, str]:
+        raise HTTPError("https://registry.npmjs.org/sdk.tgz", 403, "forbidden", Message(), None)
+
+    monkeypatch.setattr(client_publishers, "inspect", inspect)
+    with pytest.raises(HTTPError, match="403"):
+        client_publishers._await_public(package)

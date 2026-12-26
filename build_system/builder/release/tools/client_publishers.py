@@ -11,6 +11,7 @@ import time
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.error import HTTPError
 
 from ...gate.config import GateConfig, load
 from .client_package_archives import Package, collect
@@ -96,7 +97,14 @@ def _upload(config: GateConfig, package: Package, missing: list[Path], environme
 def _await_public(package: Package) -> None:
     deadline = time.monotonic() + PUBLIC_WAIT_SECONDS
     while True:
-        if set(inspect(package)) == set(package.archives):
+        # npm can list a version moments before its archive downloads.
+        try:
+            visible = set(inspect(package))
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            visible = set()
+        if visible == set(package.archives):
             return
         if time.monotonic() >= deadline:
             raise ValueError(f"registry did not expose all verified package bytes: {package.name}")
