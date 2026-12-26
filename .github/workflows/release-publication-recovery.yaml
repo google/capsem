@@ -32,10 +32,7 @@ concurrency:
   group: capsem-release-${{ inputs.channel }}
   cancel-in-progress: false
 
-permissions:
-  actions: read
-  contents: write
-  deployments: write
+permissions: {}
 
 env:
   SOURCE_COMMIT: ${{ inputs.source_commit }}
@@ -46,17 +43,27 @@ env:
 jobs:
   deploy-qualified-channel:
     if: ${{ inputs.deployment_only }}
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
     uses: ./.github/workflows/release-channel.yaml
     with:
       channel: ${{ inputs.channel }}
       dist_artifact: binary-channel-preview
       artifact_run_id: ${{ inputs.failed_run_id }}
       source_commit: ${{ inputs.source_commit }}
-    secrets: inherit
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   recover-release-channel:
     if: ${{ !inputs.deployment_only }}
     runs-on: ubuntu-24.04
+    # Attaches the recovered source manifest to the existing release.
+    permissions:
+      actions: read
+      contents: write
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
@@ -171,16 +178,24 @@ jobs:
 
   deploy-release-channel:
     needs: [recover-release-channel]
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
     uses: ./.github/workflows/release-channel.yaml
     with:
       channel: ${{ inputs.channel }}
       dist_artifact: binary-channel-preview
       source_commit: ${{ github.sha }}
-    secrets: inherit
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   verify-release-downloads:
     needs: [deploy-release-channel]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
