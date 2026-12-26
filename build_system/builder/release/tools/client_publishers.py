@@ -18,6 +18,10 @@ from .client_registry import inspect
 from .npm_authority import package_names, require_npm_authority
 
 CREDENTIALS = ("PYPI_TOKEN",)
+# npm accepts an upload, then processes it before anyone can read it. In 0.8.0
+# that took longer than two minutes, after the version was already immutable.
+# Two npm packages at this bound still fit the publishing job's 60 minutes.
+PUBLIC_WAIT_SECONDS = 20 * 60
 
 
 def require_credentials(environment: Mapping[str, str]) -> None:
@@ -90,13 +94,13 @@ def _upload(config: GateConfig, package: Package, missing: list[Path], environme
 
 
 def _await_public(package: Package) -> None:
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + PUBLIC_WAIT_SECONDS
     while True:
         if set(inspect(package)) == set(package.archives):
             return
         if time.monotonic() >= deadline:
             raise ValueError(f"registry did not expose all verified package bytes: {package.name}")
-        time.sleep(2)
+        time.sleep(5)
 
 
 def publish(config: GateConfig, packages: tuple[Package, ...], environment: Mapping[str, str]) -> None:

@@ -125,3 +125,30 @@ def test_trusted_npm_upload_does_not_read_legacy_registry_credential_files(tmp_p
 
     monkeypatch.setattr(client_publishers, "_run", run)
     client_publishers._upload(load(Path(__file__).resolve().parents[3]), package, list(package.archives), environment)
+
+
+@pytest.mark.parametrize("ready_after", [600, None])
+def test_an_accepted_upload_is_awaited_through_slow_registry_processing(
+    monkeypatch: pytest.MonkeyPatch, ready_after: int | None
+) -> None:
+    package = Package("npm", "@capsem/sdk", "0.8.0", "sdk/typescript", (Path("sdk.tgz"),))
+    clock = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal clock
+        clock += seconds
+
+    def inspect(_package: Package) -> dict[Path, str]:
+        ready = ready_after is not None and clock >= ready_after
+        return {package.archives[0]: "public"} if ready else {}
+
+    monkeypatch.setattr(client_publishers.time, "monotonic", lambda: clock)
+    monkeypatch.setattr(client_publishers.time, "sleep", sleep)
+    monkeypatch.setattr(client_publishers, "inspect", inspect)
+    if ready_after is None:
+        with pytest.raises(ValueError, match="did not expose"):
+            client_publishers._await_public(package)
+        assert clock < 30 * 60
+    else:
+        client_publishers._await_public(package)
+        assert clock == ready_after
