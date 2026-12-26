@@ -1,5 +1,8 @@
 """SDK publication inherits the exact native release authority and quality gates."""
 
+import os
+import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
 
@@ -116,3 +119,14 @@ def test_publication_guard_rejects_independent_or_unqualified_routes(mutation: s
     with pytest.raises(AssertionError):
         _require_publication_contract(native, client)
         _require_prerequisites(native)
+
+
+def test_the_public_consumer_proof_can_load_its_fixtures_when_run_directly() -> None:
+    """The release job runs the script by path, after publication is irreversible."""
+    code = "import sys; sys.path[0] = 'tests'; import client_registry_acceptance, helpers.service"
+    environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=ROOT, env=environment,
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, f"{RATIONALE}\n{result.stderr}"

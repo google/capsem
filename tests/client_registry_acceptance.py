@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 from capsem_builder.gate.config import load
 from capsem_builder.release.tools.client_consumers import verify
+
+# The release job runs this file directly, so nothing else puts the repository
+# root, which the service fixtures import from, on the path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def main() -> None:
