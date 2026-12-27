@@ -120,9 +120,11 @@ def test_a_killed_bounded_owner_does_not_protect_its_server_forever(
         child = None
         try:
             deadline = time.monotonic() + 10
-            while not ready.exists() and owner.poll() is None and time.monotonic() < deadline:
+            # The file exists before its text does, so wait for the text.
+            while owner.poll() is None and time.monotonic() < deadline:
+                if ready.exists() and ready.read_text():
+                    break
                 time.sleep(0.01)
-            assert ready.exists()
             child = psutil.Process(int(ready.read_text()))
             owner.kill()
             owner.wait(timeout=5)

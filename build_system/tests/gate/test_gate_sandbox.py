@@ -997,7 +997,10 @@ def test_cancelling_the_outer_runner_reaps_the_bubblewrap_session(tmp_path: Path
 
         def cancel_when_started() -> None:
             deadline = time.monotonic() + 2
-            while not pid_file.is_file() and time.monotonic() < deadline:
+            # The file exists before its text does, so wait for the text.
+            while time.monotonic() < deadline:
+                if pid_file.is_file() and pid_file.read_text():
+                    break
                 time.sleep(0.01)
             flag.set()
 
