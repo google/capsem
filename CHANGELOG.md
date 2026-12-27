@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Updated field-offset to 0.3.8 in the Linux app. Its author withdrew the older versions for a memory-safety bug.
+
 - Changed: On Linux, working with many small files in the shared workspace is faster. In our test, checking a file took a third of the time, and opening and reading one less than half. A file edited on the host can take a few milliseconds to look changed inside a sandbox.
 
 - Fixed: On Linux, a sandbox reads several uncached files at once instead of one at a time. Parallel reads of data the host has not cached were about 10 times faster in our test. A slow `fsync` no longer holds up other disk requests.

@@ -2460,10 +2460,9 @@
   ]
  },
  "field-offset": {
-  "build_script": true,
+  "build_script": false,
   "dependencies": [
-   "memoffset",
-   "rustc_version"
+   "memoffset"
   ]
  },
  "filedescriptor": {

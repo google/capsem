@@ -1,2 +1,2 @@
-sha256 = "efdf896b154315f0c0eca536ace8fe8558926f5f58e321a59275914b0b5abb3c"
-reason = "Drop io-uring. The virtio-blk path that used it could never run under the VM process sandbox, and a thread pool replaces it."
+sha256 = "0b9e26df5bbcbd8333adcad288f1154935984c20366e9b660a586573a294fb4b"
+reason = "Move field-offset, used by GTK, to 0.3.8. The older versions were withdrawn for a memory-safety bug."
