@@ -174,6 +174,7 @@ BOUNDARY_FILES = frozenset(
         "build_system/tests/release/test_channel_source_credentials.py",
         "build_system/tests/release/test_client_consumers.py",
         "build_system/tests/release/test_release_clean_break.py",
+        "build_system/tests/release/test_scheduled_run_alert.py",
         "build_system/tests/release/test_client_recovery.py",
         "build_system/tests/release/test_client_package_archives.py",
         "build_system/tests/release/test_client_publishers.py",
@@ -228,7 +229,8 @@ BOUNDARY_FILES = frozenset(
 def _tracked_paths() -> frozenset[str]:
     return frozenset(
         subprocess.run(
-            ("git", "ls-files"),
+            # New files too, so a missing entry fails before the commit, not after.
+            ("git", "ls-files", "--cached", "--others", "--exclude-standard"),
             cwd=REPOSITORY_ROOT,
             check=True,
             capture_output=True,
