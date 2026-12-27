@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import repository_root
+from .nightly_proof import require_passing_nightly
 from .release_version_tag import (
     discard_claimed_version,
     ensure_version_tag,
@@ -418,6 +419,10 @@ def precheck_release_binaries(channel: str, source_commit: str, runner: RunComma
     _validate_start(runner, channel, source_commit)
     version = _project_version()
     _validate_version_cohort(version)
+    # Only a new version waits for the nightly. One that is already claimed or
+    # public must be able to finish, whatever happened to the nightly since.
+    if channel == "stable" and remote_version_target(runner, f"v{version}") is None:
+        require_passing_nightly(runner, source_commit)
 
 
 def release_binaries(channel: str, source_commit: str, runner: RunCommand) -> tuple[str, str]:

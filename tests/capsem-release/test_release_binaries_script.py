@@ -180,7 +180,24 @@ def test_binary_precheck_does_not_require_release_notes(
     (tmp_path / "LATEST_RELEASE.md").unlink()
     monkeypatch.setattr(RELEASE, "ROOT", tmp_path)
 
-    RELEASE.precheck_release_binaries("stable", SOURCE, FakeRunner())
+    RELEASE.precheck_release_binaries("stable", SOURCE, FakeRunner(version_target=SOURCE))
+
+
+@pytest.mark.parametrize(
+    ("channel", "version_target", "asked"),
+    [("stable", None, True), ("stable", SOURCE, False), ("stable", "f" * 40, False), ("nightly", None, False)],
+)
+def test_only_a_new_stable_version_waits_for_the_nightly(
+    channel: str, version_target: str | None, asked: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _prepared_tree(tmp_path)
+    monkeypatch.setattr(RELEASE, "ROOT", tmp_path)
+    sources: list[str] = []
+    monkeypatch.setattr(RELEASE, "require_passing_nightly", lambda _runner, source: sources.append(source))
+
+    RELEASE.precheck_release_binaries(channel, SOURCE, FakeRunner(version_target=version_target))
+
+    assert sources == ([SOURCE] if asked else [])
 
 
 def test_existing_version_from_another_source_is_nightly_proof_only(

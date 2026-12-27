@@ -81,6 +81,7 @@ COMMANDS = {
     "write-release-summary.py": "write_release_summary",
 }
 SUPPORT = {
+    "nightly_proof",
     "npm_authority",
     "public_install_smoke",
     "rehearse_runtime_authoring",

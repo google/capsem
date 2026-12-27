@@ -178,6 +178,7 @@ BOUNDARY_FILES = frozenset(
         "build_system/tests/release/test_client_recovery.py",
         "build_system/tests/release/test_client_package_archives.py",
         "build_system/tests/release/test_client_publishers.py",
+        "build_system/tests/release/test_nightly_proof.py",
         "build_system/tests/release/test_npm_authority.py",
         "build_system/tests/release/test_client_registry.py",
         "build_system/tests/release/test_rehearsal_registry.py",

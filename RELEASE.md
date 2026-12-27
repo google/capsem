@@ -1290,6 +1290,10 @@ The trigger MUST select:
 - One full source commit already on `main`.
 - Any required release metadata.
 
+A new stable version MUST NOT start unless the newest finished nightly on
+`main` passed within the last 48 hours, on a commit the release contains. A
+version already claimed or public MAY finish regardless.
+
 Stable MUST use the same reusable binary, package, compatibility, glow-up,
 manifest, distribution, and deploy modules as nightly. It MAY have stricter
 approval requirements, but MUST NOT use duplicated build or test logic.
