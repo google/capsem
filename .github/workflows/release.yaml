@@ -1099,6 +1099,7 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
           ref: ${{ inputs.source_commit }}
+          fetch-depth: 0  # the notes credit contributors since the previous version
 
       # Download the exact platform artifacts that passed their install gates.
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c

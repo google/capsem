@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from capsem_builder.release.tools import write_release_notes as notes
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -55,16 +56,41 @@ def test_the_workflow_calls_this_script() -> None:
     assert "Qualified source:" not in workflow, "the heredoc is still there"
 
 
+def _history(root: Path) -> str:
+    """A maintainer's repository with outside work before and after v1.0.0."""
+    def git(*argv: str, name: str = "Elie Bursztein", email: str = "github@elie.net") -> None:
+        subprocess.run(
+            ["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "-c", "commit.gpgsign=false",
+             "-c", "tag.gpgsign=false", *argv], cwd=root, check=True, capture_output=True,
+        )
+
+    def commit(message: str, **author: str) -> None:
+        git("commit", "--allow-empty", "-m", message, **author)
+
+    root.mkdir()
+    git("init", "-q")
+    commit("feat: earlier\n\nFrom #1 by @before.")
+    git("tag", "v1.0.0")
+    commit("fix: adapted\n\nFrom #12 by @adapted, with a test added.")
+    commit("fix: reported\n\nReported in #13 by @grace. Based on #14 by @grace.")
+    commit("fix: kept author", name="Kept", email="123+kept@users.noreply.github.com")
+    commit("fix: no login", name="Named Person", email="person@example.com")
+    commit("chore: ours")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
 def test_launcher_forwards_the_output_argument(tmp_path: Path) -> None:
     output = tmp_path / "release-notes.md"
+    commit = _history(tmp_path / "repo")
     result = subprocess.run(
-        [sys.executable, "-I", "build_system/scripts/release/write-release-notes.py", str(output)],
-        cwd=PROJECT_ROOT,
+        [sys.executable, "-I", str(PROJECT_ROOT / "build_system/scripts/release/write-release-notes.py"), str(output)],
+        cwd=tmp_path / "repo",
         env={
             **os.environ,
-            "SOURCE_COMMIT": COMMIT,
             "GITHUB_REPOSITORY": FIELDS["repository"],
             "ASSET_MANIFEST_URL": FIELDS["manifest_url"],
+            "SOURCE_COMMIT": commit,
+            "RELEASE_TAG": "v1.1.0",
         },
         text=True,
         capture_output=True,
@@ -72,4 +98,22 @@ def test_launcher_forwards_the_output_argument(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert output.read_text(encoding="utf-8") == notes.render(**FIELDS)
+    body = output.read_text(encoding="utf-8")
+    assert f"Qualified source: `{commit}`." in body
+    assert (
+        "- @adapted (#12)\n- @grace (#13, #14)\n- @kept\n- Named Person\n" in body
+    ), "every outside contributor since the previous version is thanked"
+    assert "@before" not in body
+
+
+def test_missing_history_refuses_instead_of_forgetting_people(tmp_path: Path) -> None:
+    _history(tmp_path / "repo")
+    with pytest.raises(SystemExit, match="fetch the full history"):
+        notes.contributors(tmp_path / "repo", "HEAD", "v1.0.0")
+
+
+def test_the_notes_job_fetches_the_history_it_credits() -> None:
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github/workflows/release.yaml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["create-release"]["steps"]
+    checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["fetch-depth"] == 0

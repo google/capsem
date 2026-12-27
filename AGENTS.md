@@ -502,6 +502,10 @@ How to spend effort and the shared machine. Each one is a mistake that already h
    `refactor`, `perf`, `test`, `docs`, `chore`, `style`, `security`, `merge`.
 4. Author: Elie Bursztein <github@elie.net>
 5. No `Co-Authored-By` trailers
+6. Credit outside work, whole or in part: keep the contributor as author, or
+   write `From #<PR> by @<login>` in the body. For a report or a design, write
+   `Reported in #<issue> by @<login>`. The release notes thank people from these
+   lines, so a missing line means a missing thank you.
 
 ## Logging
 
