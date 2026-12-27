@@ -22,6 +22,7 @@ Leak detection strategy (xdist-safe):
 
 import json
 import os
+import socketserver
 import sys
 import threading
 import time
@@ -35,6 +36,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from capsem_builder.gate import config as gate_config
 from helpers.constants import ASSETS_DIR as _SELECTED_ASSETS_DIR
+
+_report_server_error = socketserver.BaseServer.handle_error
+
+
+def _ignore_client_disconnects(self, request, client_address) -> None:
+    """A client that hangs up on a fixture server is not an error to print.
+
+    The traceback goes to the worker's stderr from a background thread, so it
+    lands in whichever unrelated test is capturing stderr at that moment.
+    """
+    if not isinstance(sys.exc_info()[1], ConnectionError):
+        _report_server_error(self, request, client_address)
+
+
+socketserver.BaseServer.handle_error = _ignore_client_disconnects
 
 _PROJECT_ROOT = Path(__file__).parent.parent
 _GATE_CONFIG = gate_config.load(_PROJECT_ROOT)
