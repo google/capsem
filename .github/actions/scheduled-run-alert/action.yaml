@@ -1,0 +1,34 @@
+name: Alert on a scheduled run
+description: Keep one open issue while a scheduled workflow is failing, and close it on the first success.
+inputs:
+  title:
+    description: Exact title of the tracking issue.
+    required: true
+  outcome:
+    description: The job status, from the job context.
+    required: true
+  token:
+    description: Token with issues write.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ALERT_TITLE: ${{ inputs.title }}
+        OUTCOME: ${{ inputs.outcome }}
+      run: |
+        set -euo pipefail
+        run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 500 --json number,title \
+          --jq "[.[] | select(.title == env.ALERT_TITLE) | .number][0] // empty")
+        if [[ "$OUTCOME" == success ]]; then
+          if [[ -n "$number" ]]; then
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Passing again: $run_url"
+          fi
+        elif [[ -z "$number" ]]; then
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$ALERT_TITLE" \
+            --body "First failing run: $run_url. This issue closes itself when the run passes."
+        fi

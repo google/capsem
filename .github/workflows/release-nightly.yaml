@@ -12,6 +12,7 @@ concurrency:
 permissions:
   actions: write
   contents: write
+  issues: write
 
 # Spec 13.2: freeze `github.sha`, invoke the public runtime asset command,
 # then the binary command. One job keeps that SHA frozen across both lanes.
@@ -75,3 +76,11 @@ jobs:
           uv run --project build_system --frozen python build_system/scripts/release/nightly_release_scheduler.py \
             --channel nightly \
             --source-commit "${{ github.sha }}"
+
+      - name: Alert while this schedule is failing
+        if: ${{ always() && github.event_name == 'schedule' }}
+        uses: ./.github/actions/scheduled-run-alert
+        with:
+          title: The nightly release rehearsal is failing
+          outcome: ${{ job.status }}
+          token: ${{ github.token }}

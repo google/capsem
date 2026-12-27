@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   audit:
@@ -40,3 +41,11 @@ jobs:
 
       - name: Strict RustSec audit (runs only after OSV is clean)
         run: uv run --project build_system --frozen python build_system/scripts/audit/check-cargo-audit.py
+
+      - name: Alert while this schedule is failing
+        if: ${{ always() && github.event_name == 'schedule' }}
+        uses: ./.github/actions/scheduled-run-alert
+        with:
+          title: The daily security audit is failing
+          outcome: ${{ job.status }}
+          token: ${{ github.token }}
