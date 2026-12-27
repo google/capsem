@@ -1085,8 +1085,59 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  # A published client version can never be replaced, and the publisher runs
+  # only after the native release is public. Run it, and the final client test,
+  # against a server on this runner first: on every nightly, and before any
+  # stable release publishes anything. It holds no registry credential.
+  rehearse-client-publication:
+    needs: [fast-gate, build-app-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.source_commit }}
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
+        with:
+          toolchain: 1.97.1
+      - uses: ./.github/actions/rust-cache
+        with:
+          key: client-publication
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Materialize locked publication dependencies
+        run: |
+          uv sync --project build_system --frozen
+          cargo fetch --locked
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: client-packages
+          path: cache/target
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: release-linux-x86_64
+          path: cache/target/release/staging/client-native/
+      - name: Extract the candidate native service for the rehearsed SDK consumers
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=(cache/target/release/staging/client-native/*.deb)
+          test "${#packages[@]}" -eq 1
+          dpkg-deb -x "${packages[0]}" cache/target/release/staging/client-native/extracted
+      - name: Publish the client cohort to a local registry and use it
+        run: >
+          uv run --project build_system --frozen python tests/client_registry_acceptance.py
+          --binary-dir cache/target/release/staging/client-native/extracted/usr/bin
+          --rehearse-source "$SOURCE_COMMIT"
+
   create-release:
-    needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing]
+    needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing, rehearse-client-publication]
     if: ${{ inputs.publish == true }}
     runs-on: ubuntu-latest
     # The release and its assets; provenance and SBOM attestations.

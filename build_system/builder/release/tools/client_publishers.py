@@ -12,10 +12,11 @@ import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 from ...gate.config import GateConfig, load
 from .client_package_archives import Package, collect
-from .client_registry import inspect
+from .client_registry import PUBLIC, Registries, inspect
 from .npm_authority import package_names, require_npm_authority
 
 CREDENTIALS = ("PYPI_TOKEN",)
@@ -66,40 +67,46 @@ def _run(config: GateConfig, argv: list[str], environment: Mapping[str, str]) ->
     subprocess.run(argv, cwd=config.root, env=dict(environment), check=True)
 
 
-def _upload(config: GateConfig, package: Package, missing: list[Path], environment: Mapping[str, str]) -> None:
+def _upload(
+    config: GateConfig, package: Package, missing: list[Path], environment: Mapping[str, str],
+    registries: Registries = PUBLIC,
+) -> None:
     child = _read_only_environment(environment)
     if package.registry == "pypi":
         child["UV_PUBLISH_TOKEN"] = environment["PYPI_TOKEN"]
-        _run(config, ["uv", "publish", "--publish-url", "https://upload.pypi.org/legacy/",
+        _run(config, ["uv", "publish", "--publish-url", registries.pypi_upload,
                       "--trusted-publishing", "never", *map(str, missing)], child)
     elif package.registry == "npm":
         # npm uses the workflow's short-lived OIDC authority, never a registry
         # token. whoami cannot validate trusted-publisher permission.
-        if environment.get("GITHUB_ACTIONS") != "true" or any(
+        # A rehearsal server knows no identity and must leave no public
+        # provenance record, so it is the one destination without either.
+        if not registries.rehearsal and (environment.get("GITHUB_ACTIONS") != "true" or any(
             not environment.get(key, "").strip()
             for key in ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-        ):
+        )):
             raise ValueError("npm publication requires GitHub Actions OIDC authority")
         # setup-node's legacy .npmrc and ambient npm configuration cannot
         # supply registry credentials or override this OIDC-only publication.
         with tempfile.TemporaryDirectory(prefix="capsem-npm-publisher-") as directory:
             for kind in ("USER", "GLOBAL"):
                 path = Path(directory) / f"{kind.lower()}.npmrc"
-                path.write_text("")
+                path.write_text(f"//{urlsplit(registries.npm).netloc}/:_authToken=rehearsal\n" if registries.rehearsal else "")
                 child[f"NPM_CONFIG_{kind}CONFIG"] = str(path)
             _run(config, ["npm", "publish", str(package.archives[0]), "--access", "public",
-                          "--registry=https://registry.npmjs.org", "--ignore-scripts", "--provenance",
+                          f"--registry={registries.npm}", "--ignore-scripts",
+                          *([] if registries.rehearsal else ["--provenance"]),
                           "--tag", "latest"], child)
     else:
         raise ValueError(f"registry publication is disabled: {package.registry}")
 
 
-def _await_public(package: Package) -> None:
+def _await_public(package: Package, registries: Registries = PUBLIC) -> None:
     deadline = time.monotonic() + PUBLIC_WAIT_SECONDS
     while True:
         # npm can list a version moments before its archive downloads.
         try:
-            visible = set(inspect(package))
+            visible = set(inspect(package, registries))
         except HTTPError as error:
             if error.code != 404:
                 raise
@@ -111,7 +118,10 @@ def _await_public(package: Package) -> None:
         time.sleep(5)
 
 
-def publish(config: GateConfig, packages: tuple[Package, ...], environment: Mapping[str, str]) -> None:
+def publish(
+    config: GateConfig, packages: tuple[Package, ...], environment: Mapping[str, str],
+    registries: Registries = PUBLIC,
+) -> None:
     require_credentials(environment)
     # Cargo remains locally qualified; registry publication is deferred in
     # https://github.com/google/capsem/issues/382 until its CI setup is ready.
@@ -119,13 +129,13 @@ def publish(config: GateConfig, packages: tuple[Package, ...], environment: Mapp
     validate_order(packages)
     # All immutable conflicts are checked before the first upload. A failure
     # resumes only exact existing bytes; there is no skip-existing escape hatch.
-    existing = {package: inspect(package) for package in packages}
+    existing = {package: inspect(package, registries) for package in packages}
     for package in packages:
         missing = [archive for archive in package.archives if archive not in existing[package]]
         if missing:
-            _upload(config, package, missing, environment)
-        _await_public(package)
-        print(f"Public verified: {package.registry} {package.name} {package.version}", flush=True)
+            _upload(config, package, missing, environment, registries)
+        _await_public(package, registries)
+        print(f"{'Rehearsed' if registries.rehearsal else 'Public verified'}: {package.registry} {package.name} {package.version}", flush=True)
 
 
 def main() -> None:

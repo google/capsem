@@ -130,3 +130,35 @@ def test_the_public_consumer_proof_can_load_its_fixtures_when_run_directly() -> 
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, f"{RATIONALE}\n{result.stderr}"
+
+
+def _require_rehearsal(native: dict) -> None:
+    jobs = native["jobs"]
+    job = jobs["rehearse-client-publication"]
+    # No condition: nightlies rehearse, and stable rehearses before it publishes.
+    assert "if" not in job, RATIONALE
+    assert "rehearse-client-publication" in jobs["create-release"]["needs"], RATIONALE
+    assert job["permissions"] == {"contents": "read", "actions": "read"}, RATIONALE
+    assert "secrets." not in yaml.safe_dump(job), RATIONALE
+    assert any("--rehearse-source" in step.get("run", "") for step in job["steps"]), RATIONALE
+
+
+@pytest.mark.parametrize("mutation", [None, "optional", "after", "identity", "secret", "real"])
+def test_nothing_is_published_before_client_publication_was_rehearsed(mutation: str | None) -> None:
+    native = deepcopy(_workflows()[0])
+    job = native["jobs"]["rehearse-client-publication"]
+    if mutation is None:
+        _require_rehearsal(native)
+        return
+    if mutation == "optional":
+        job["if"] = "${{ inputs.publish == false }}"
+    elif mutation == "after":
+        native["jobs"]["create-release"]["needs"].remove("rehearse-client-publication")
+    elif mutation == "identity":
+        job["permissions"]["id-token"] = "write"
+    elif mutation == "secret":
+        job["steps"][-1]["env"] = {"PYPI_TOKEN": "${{ secrets.PYPI_TOKEN }}"}
+    else:
+        job["steps"][-1]["run"] = "python tests/client_registry_acceptance.py"
+    with pytest.raises(AssertionError):
+        _require_rehearsal(native)

@@ -22,6 +22,7 @@ EXISTING_TOOLS = {
     "client_publishers",
     "client_registry",
     "client_recovery",
+    "rehearsal_registry",
     "fetch_channel_source_manifest",
     "fetch_release_artifacts",
     "finalize_binary_staging_fixtures",

@@ -140,7 +140,7 @@ def test_an_accepted_upload_is_awaited_through_slow_registry_processing(
         nonlocal clock
         clock += seconds
 
-    def inspect(_package: Package) -> dict[Path, str]:
+    def inspect(_package: Package, *_registries: object) -> dict[Path, str]:
         ready = ready_after is not None and clock >= ready_after
         if not ready and clock >= 300:
             raise HTTPError("https://registry.npmjs.org/sdk.tgz", 404, "listed before its archive", Message(), None)
@@ -161,7 +161,7 @@ def test_an_accepted_upload_is_awaited_through_slow_registry_processing(
 def test_a_registry_error_other_than_not_yet_available_stops_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     package = Package("npm", "@capsem/sdk", "0.8.0", "sdk/typescript", (Path("sdk.tgz"),))
 
-    def inspect(_package: Package) -> dict[Path, str]:
+    def inspect(_package: Package, *_registries: object) -> dict[Path, str]:
         raise HTTPError("https://registry.npmjs.org/sdk.tgz", 403, "forbidden", Message(), None)
 
     monkeypatch.setattr(client_publishers, "inspect", inspect)

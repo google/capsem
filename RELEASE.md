@@ -1264,6 +1264,9 @@ Each run MUST:
 - Never create or move a `v*` tag, which names the one stable release of that
   version. The binary lane runs the same package, native-install, functional,
   Winterfell, IronBank, and glow-up proof with publication disabled.
+- Publish the client packages to a registry on the runner with the real
+  publisher, then install and use them with the real final client test. Stable
+  does the same before it publishes anything.
 - Start a new rehearsal every night, even when `main` has not changed.
 - Leave new dependency advisories to the daily security audit in the binary
   lane. The runtime lane publishes, so an advisory still stops it.
