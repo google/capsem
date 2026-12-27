@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Updated zbus to 6.9.0. A malformed desktop message could cut the Linux app off from the desktop message bus (RUSTSEC-2026-0724).
+
 - Fixed: The Linux installer refreshes the package lists first. On a machine with old lists it failed with `404 Not Found` for system libraries.
 
 - Changed: Breaking: 0.8.0 does not install over data from earlier versions. The installer changes nothing and says what to do: copy out your files, run `capsem uninstall`, which deletes every sandbox and setting, then install again.

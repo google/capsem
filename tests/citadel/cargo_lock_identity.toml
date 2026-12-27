@@ -1,2 +1,2 @@
-sha256 = "64cf56219571f26e6e12db4d86986d112c9fc983bbd097919604517f6a3334a5"
-reason = "Move the Linux app and tray to GTK 0.19 and glib 0.22 with Tauri 2.13 to eliminate RUSTSEC-2024-0429 and the unmaintained proc-macro-error dependency."
+sha256 = "7a457a8bf462b65a9ed613c0ddd49435ce1d70152931f996d4f86c1692045ece"
+reason = "Move zbus to 6.9.0, which fixes RUSTSEC-2026-0724 in the shipped Linux app. It brings libc 0.2.192 and the zocket helper crate."
