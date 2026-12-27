@@ -6,7 +6,6 @@
 //! writable disk is write-back and must offer flush: without it Linux assumes
 //! write-through and a guest `fsync` succeeds before the data is durable.
 
-use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::MetadataExt;
@@ -17,7 +16,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure, Context, Result};
 use capsem_telemetry::virtio_blk as metric;
-use io_uring::{opcode, types, IoUring};
 
 use super::memory::GuestMemoryRef;
 use super::virtio_mmio::{QueueConfig, VirtioDevice};
@@ -27,11 +25,10 @@ mod control;
 mod discard;
 mod fd_util;
 mod lifecycle;
+mod pool;
 
-use fd_util::{
-    create_epoll_fd, create_eventfd, drain_eventfd, dup_owned_fd, epoll_add, epoll_wait_tokens, read_eventfd,
-    signal_irq, write_eventfd,
-};
+use fd_util::{dup_owned_fd, read_eventfd, signal_irq, write_eventfd};
+use pool::{BlockPool, PoolRequest};
 
 /// Virtio block device ID.
 const VIRTIO_ID_BLOCK: u32 = 2;
@@ -351,29 +348,9 @@ impl VirtioBlockDevice {
         sector: u64,
         data_descs: &[(u64, u32)],
     ) -> u8 {
-        let offset = match sector.checked_mul(SECTOR_SIZE) {
-            Some(o) => o,
-            None => {
-                log_block_ioerr("read", sector, 0, "sector_overflow", None);
-                return VIRTIO_BLK_S_IOERR;
-            }
-        };
-
-        let total_len: u64 = data_descs.iter().map(|&(_, l)| u64::from(l)).sum();
-        if offset
-            .checked_add(total_len)
-            .is_none_or(|end| end > capacity_sectors * SECTOR_SIZE)
-        {
-            log_block_ioerr("read", sector, total_len, "out_of_bounds", None);
-            return VIRTIO_BLK_S_IOERR;
-        }
-
-        let iovecs = match Self::guest_iovecs(mem, data_descs) {
-            Some(iovecs) => iovecs,
-            None => {
-                log_block_ioerr("read", sector, total_len, "guest_memory", None);
-                return VIRTIO_BLK_S_IOERR;
-            }
+        let (offset, total_len, iovecs) = match Self::prepare_rw("read", mem, capacity_sectors, sector, data_descs) {
+            Ok(prepared) => prepared,
+            Err(status) => return status,
         };
         match Self::preadv_all(file.as_raw_fd(), &iovecs, offset, total_len) {
             Ok(()) => VIRTIO_BLK_S_OK,
@@ -382,6 +359,31 @@ impl VirtioBlockDevice {
                 VIRTIO_BLK_S_IOERR
             }
         }
+    }
+
+    /// Answer a read without waiting for the disk: it is invalid, or the host
+    /// page cache holds all of it. `None` means only a blocking read can tell.
+    fn process_cached_read(
+        file: &std::fs::File,
+        mem: &GuestMemoryRef,
+        capacity_sectors: u64,
+        sector: u64,
+        data_descs: &[(u64, u32)],
+    ) -> Option<u8> {
+        let (offset, total_len, iovecs) = match Self::prepare_rw("read", mem, capacity_sectors, sector, data_descs) {
+            Ok(prepared) => prepared,
+            Err(status) => return Some(status),
+        };
+        let read = unsafe {
+            libc::preadv2(
+                file.as_raw_fd(),
+                iovecs.as_ptr(),
+                iovecs.len() as libc::c_int,
+                offset as libc::off_t,
+                libc::RWF_NOWAIT,
+            )
+        };
+        (u64::try_from(read) == Ok(total_len)).then_some(VIRTIO_BLK_S_OK)
     }
 
     /// Process a write request: guest memory -> file.
@@ -399,29 +401,9 @@ impl VirtioBlockDevice {
             return VIRTIO_BLK_S_IOERR;
         }
 
-        let offset = match sector.checked_mul(SECTOR_SIZE) {
-            Some(o) => o,
-            None => {
-                log_block_ioerr("write", sector, 0, "sector_overflow", None);
-                return VIRTIO_BLK_S_IOERR;
-            }
-        };
-
-        let total_len: u64 = data_descs.iter().map(|&(_, l)| u64::from(l)).sum();
-        if offset
-            .checked_add(total_len)
-            .is_none_or(|end| end > capacity_sectors * SECTOR_SIZE)
-        {
-            log_block_ioerr("write", sector, total_len, "out_of_bounds", None);
-            return VIRTIO_BLK_S_IOERR;
-        }
-
-        let iovecs = match Self::guest_iovecs(mem, data_descs) {
-            Some(iovecs) => iovecs,
-            None => {
-                log_block_ioerr("write", sector, total_len, "guest_memory", None);
-                return VIRTIO_BLK_S_IOERR;
-            }
+        let (offset, total_len, iovecs) = match Self::prepare_rw("write", mem, capacity_sectors, sector, data_descs) {
+            Ok(prepared) => prepared,
+            Err(status) => return status,
         };
         match Self::pwritev_all(file.as_raw_fd(), &iovecs, offset, total_len) {
             Ok(()) => VIRTIO_BLK_S_OK,
@@ -447,21 +429,29 @@ impl VirtioBlockDevice {
         Some(iovecs)
     }
 
-    fn prepare_rw_iovecs(
+    /// Check a read or write against the disk and guest memory.
+    fn prepare_rw(
+        operation: &'static str,
         mem: &GuestMemoryRef,
         capacity_sectors: u64,
         sector: u64,
         data_descs: &[(u64, u32)],
     ) -> Result<(u64, u64, Vec<libc::iovec>), u8> {
-        let offset = sector.checked_mul(SECTOR_SIZE).ok_or(VIRTIO_BLK_S_IOERR)?;
         let total_len: u64 = data_descs.iter().map(|&(_, l)| u64::from(l)).sum();
+        let refuse = |reason| {
+            log_block_ioerr(operation, sector, total_len, reason, None);
+            VIRTIO_BLK_S_IOERR
+        };
+        let offset = sector
+            .checked_mul(SECTOR_SIZE)
+            .ok_or_else(|| refuse("sector_overflow"))?;
         if offset
             .checked_add(total_len)
             .is_none_or(|end| end > capacity_sectors * SECTOR_SIZE)
         {
-            return Err(VIRTIO_BLK_S_IOERR);
+            return Err(refuse("out_of_bounds"));
         }
-        let iovecs = Self::guest_iovecs(mem, data_descs).ok_or(VIRTIO_BLK_S_IOERR)?;
+        let iovecs = Self::guest_iovecs(mem, data_descs).ok_or_else(|| refuse("guest_memory"))?;
         Ok((offset, total_len, iovecs))
     }
 
@@ -606,10 +596,12 @@ impl VirtioBlockDevice {
         device_id: &[u8; VIRTIO_BLK_ID_LEN],
         mem: &GuestMemoryRef,
         queue: &mut VirtQueue,
+        mut pool: Option<&mut BlockPool>,
     ) -> QueueProcessResult {
         let drain_started = Instant::now();
         let mut processed = 0u32;
-        let mut used_entries = 0u32;
+        let mut submitted = 0u32;
+        let mut used_entries = pool.as_deref_mut().map_or(0, |pool| pool.reap(queue));
         let mut read_ops = 0u32;
         let mut write_ops = 0u32;
         let mut bytes_read = 0u64;
@@ -686,17 +678,52 @@ impl VirtioBlockDevice {
                 .sum::<u64>()
                 .min(u64::from(u32::MAX)) as u32;
 
+            let request = PoolRequest {
+                head: chain.head,
+                type_,
+                total_data,
+                status_addr: status_desc.addr,
+                started: Instant::now(),
+            };
             let status = match type_ {
-                VIRTIO_BLK_T_IN => timed_request(type_, total_data, || {
-                    Self::process_read(file, mem, capacity_sectors, sector, &data_descs)
-                }),
+                VIRTIO_BLK_T_IN => {
+                    let cached = match pool {
+                        Some(_) => Self::process_cached_read(file, mem, capacity_sectors, sector, &data_descs),
+                        None => None,
+                    };
+                    if let Some(status) = cached {
+                        emit_request_metrics(type_, total_data, status, request.started.elapsed());
+                        status
+                    } else if let Some(pool) = pool_with_room(&mut pool) {
+                        pool.submit(request, move |file, mem| {
+                            Self::process_read(file, mem, capacity_sectors, sector, &data_descs)
+                        });
+                        submitted += 1;
+                        read_ops += 1;
+                        continue;
+                    } else {
+                        timed_request(type_, total_data, || {
+                            Self::process_read(file, mem, capacity_sectors, sector, &data_descs)
+                        })
+                    }
+                }
                 VIRTIO_BLK_T_OUT => timed_request(type_, total_data, || {
                     Self::process_write(file, mem, read_only, capacity_sectors, sector, &data_descs)
                 }),
                 VIRTIO_BLK_T_GET_ID => {
                     timed_request(type_, total_data, || Self::process_get_id(mem, device_id, &data_descs))
                 }
-                VIRTIO_BLK_T_FLUSH => timed_request(type_, total_data, || Self::process_flush(file, read_only)),
+                // A flush covers the writes the guest saw complete. Those are
+                // in the host page cache already, so it needs no ordering
+                // against the requests around it.
+                VIRTIO_BLK_T_FLUSH => {
+                    if let Some(pool) = pool_with_room(&mut pool) {
+                        pool.submit(request, move |file, _| Self::process_flush(file, read_only));
+                        submitted += 1;
+                        continue;
+                    }
+                    timed_request(type_, total_data, || Self::process_flush(file, read_only))
+                }
                 VIRTIO_BLK_T_DISCARD => timed_request(type_, total_data, || {
                     Self::process_discard(file, mem, read_only, capacity_sectors, &data_descs)
                 }),
@@ -730,16 +757,11 @@ impl VirtioBlockDevice {
 
             Self::write_status(mem, status_desc.addr, status);
 
-            let used_len = if status == VIRTIO_BLK_S_OK && type_ == VIRTIO_BLK_T_IN {
-                total_data.saturating_add(1)
-            } else {
-                1
-            };
-            queue.push_used_deferred(chain.head, used_len);
+            queue.push_used_deferred(chain.head, used_len(type_, status, total_data));
             used_entries += 1;
         }
 
-        if processed > 0 {
+        if used_entries > 0 {
             queue.flush_used();
         }
 
@@ -747,7 +769,7 @@ impl VirtioBlockDevice {
         let drain_duration = drain_started.elapsed();
         QueueProcessResult {
             processed,
-            submitted: 0,
+            submitted,
             used_entries,
             should_interrupt,
             read_ops,
@@ -756,205 +778,6 @@ impl VirtioBlockDevice {
             bytes_written,
             drain_duration,
         }
-    }
-
-    fn process_queue_uring(
-        file: &mut std::fs::File,
-        read_only: bool,
-        capacity_sectors: u64,
-        device_id: &[u8; VIRTIO_BLK_ID_LEN],
-        mem: &GuestMemoryRef,
-        queue: &mut VirtQueue,
-        uring: &mut BlockIoUring,
-    ) -> QueueProcessResult {
-        let drain_started = Instant::now();
-        let mut result = QueueProcessResult::new(drain_started);
-        while let Some(chain) = queue.pop_or_enable_notification() {
-            let descs = &chain.descriptors;
-            result.processed += 1;
-
-            if descs.len() < 2 {
-                tracing::warn!(
-                    event_name = "virtio.blk.request_malformed",
-                    head = chain.head,
-                    descriptors = descs.len(),
-                    "virtio-blk descriptor chain too short"
-                );
-                queue.push_used_deferred(chain.head, 0);
-                result.used_entries += 1;
-                continue;
-            }
-
-            let header_desc = &descs[0];
-            if header_desc.is_write_only() {
-                tracing::warn!(
-                    event_name = "virtio.blk.request_malformed",
-                    head = chain.head,
-                    descriptors = descs.len(),
-                    "virtio-blk request header descriptor was write-only"
-                );
-                queue.push_used_deferred(chain.head, 0);
-                result.used_entries += 1;
-                continue;
-            }
-
-            let (type_, sector) = match Self::parse_header(mem, header_desc.addr, header_desc.len) {
-                Some(h) => h,
-                None => {
-                    tracing::warn!(
-                        event_name = "virtio.blk.request_malformed",
-                        head = chain.head,
-                        header_addr = format_args!("{:#x}", header_desc.addr),
-                        header_len = header_desc.len,
-                        "virtio-blk request header could not be parsed"
-                    );
-                    queue.push_used_deferred(chain.head, 0);
-                    result.used_entries += 1;
-                    continue;
-                }
-            };
-
-            let status_desc = &descs[descs.len() - 1];
-            if !status_desc.is_write_only() || status_desc.len < 1 {
-                tracing::warn!(
-                    event_name = "virtio.blk.request_malformed",
-                    head = chain.head,
-                    status_addr = format_args!("{:#x}", status_desc.addr),
-                    status_len = status_desc.len,
-                    status_write_only = status_desc.is_write_only(),
-                    "virtio-blk status descriptor was invalid"
-                );
-                queue.push_used_deferred(chain.head, 0);
-                result.used_entries += 1;
-                continue;
-            }
-
-            let data_descs: Vec<(u64, u32)> = descs[1..descs.len() - 1].iter().map(|d| (d.addr, d.len)).collect();
-            // Sum guest-declared lengths in u64 then saturate to u32: a chain
-            // can declare more than u32::MAX total, which overflows (panics in
-            // debug) if summed directly as u32. A valid request is far under the
-            // cap; the saturated value only ever bounds a request that fails
-            // validation anyway.
-            let total_data: u32 = data_descs
-                .iter()
-                .map(|&(_, l)| u64::from(l))
-                .sum::<u64>()
-                .min(u64::from(u32::MAX)) as u32;
-
-            match type_ {
-                VIRTIO_BLK_T_IN | VIRTIO_BLK_T_OUT => {
-                    if type_ == VIRTIO_BLK_T_OUT && read_only {
-                        timed_request(type_, total_data, || VIRTIO_BLK_S_IOERR);
-                        Self::write_status(mem, status_desc.addr, VIRTIO_BLK_S_IOERR);
-                        queue.push_used_deferred(chain.head, 1);
-                        result.used_entries += 1;
-                        result.write_ops += 1;
-                        continue;
-                    }
-
-                    let (offset, _total_len, iovecs) =
-                        match Self::prepare_rw_iovecs(mem, capacity_sectors, sector, &data_descs) {
-                            Ok(prepared) => prepared,
-                            Err(status) => {
-                                timed_request(type_, total_data, || status);
-                                Self::write_status(mem, status_desc.addr, status);
-                                queue.push_used_deferred(chain.head, 1);
-                                result.used_entries += 1;
-                                if type_ == VIRTIO_BLK_T_IN {
-                                    result.read_ops += 1;
-                                } else {
-                                    result.write_ops += 1;
-                                }
-                                continue;
-                            }
-                        };
-
-                    if uring
-                        .submit_rw(chain.head, type_, total_data, status_desc.addr, offset, iovecs)
-                        .is_ok()
-                    {
-                        result.submitted += 1;
-                        if type_ == VIRTIO_BLK_T_IN {
-                            result.read_ops += 1;
-                        } else {
-                            result.write_ops += 1;
-                        }
-                        continue;
-                    }
-
-                    ::metrics::counter!(
-                        metric::ASYNC_FALLBACKS_TOTAL,
-                        "operation" => request_operation_label(type_),
-                    )
-                    .increment(1);
-                    let status = if type_ == VIRTIO_BLK_T_IN {
-                        timed_request(type_, total_data, || {
-                            Self::process_read(file, mem, capacity_sectors, sector, &data_descs)
-                        })
-                    } else {
-                        timed_request(type_, total_data, || {
-                            Self::process_write(file, mem, read_only, capacity_sectors, sector, &data_descs)
-                        })
-                    };
-                    Self::write_status(mem, status_desc.addr, status);
-                    let used_len = if status == VIRTIO_BLK_S_OK && type_ == VIRTIO_BLK_T_IN {
-                        total_data.saturating_add(1)
-                    } else {
-                        1
-                    };
-                    queue.push_used_deferred(chain.head, used_len);
-                    result.used_entries += 1;
-                    if type_ == VIRTIO_BLK_T_IN {
-                        result.read_ops += 1;
-                        if status == VIRTIO_BLK_S_OK {
-                            result.bytes_read += u64::from(total_data);
-                        }
-                    } else {
-                        result.write_ops += 1;
-                        if status == VIRTIO_BLK_S_OK {
-                            result.bytes_written += u64::from(total_data);
-                        }
-                    }
-                }
-                VIRTIO_BLK_T_GET_ID => {
-                    let status = timed_request(type_, total_data, || Self::process_get_id(mem, device_id, &data_descs));
-                    Self::write_status(mem, status_desc.addr, status);
-                    queue.push_used_deferred(chain.head, 1);
-                    result.used_entries += 1;
-                }
-                // A flush covers the writes the guest saw complete. Those are
-                // already in the host page cache, so writes still in flight on
-                // the ring do not have to be waited for.
-                VIRTIO_BLK_T_FLUSH => {
-                    let status = timed_request(type_, total_data, || Self::process_flush(file, read_only));
-                    Self::write_status(mem, status_desc.addr, status);
-                    queue.push_used_deferred(chain.head, 1);
-                    result.used_entries += 1;
-                }
-                VIRTIO_BLK_T_DISCARD => {
-                    let status = timed_request(type_, total_data, || {
-                        Self::process_discard(file, mem, read_only, capacity_sectors, &data_descs)
-                    });
-                    Self::write_status(mem, status_desc.addr, status);
-                    queue.push_used_deferred(chain.head, 1);
-                    result.used_entries += 1;
-                }
-                _ => {
-                    let status = timed_request(type_, total_data, || VIRTIO_BLK_S_UNSUPP);
-                    Self::write_status(mem, status_desc.addr, status);
-                    queue.push_used_deferred(chain.head, 1);
-                    result.used_entries += 1;
-                }
-            }
-        }
-
-        if result.used_entries > 0 {
-            queue.flush_used();
-        }
-
-        result.should_interrupt = queue.prepare_kick();
-        result.drain_duration = drain_started.elapsed();
-        result
     }
 }
 
@@ -970,218 +793,18 @@ struct QueueProcessResult {
     drain_duration: Duration,
 }
 
-impl QueueProcessResult {
-    fn new(drain_started: Instant) -> Self {
-        Self {
-            processed: 0,
-            submitted: 0,
-            used_entries: 0,
-            should_interrupt: false,
-            read_ops: 0,
-            write_ops: 0,
-            bytes_read: 0,
-            bytes_written: 0,
-            drain_duration: drain_started.elapsed(),
-        }
-    }
+fn pool_with_room<'a>(pool: &'a mut Option<&mut BlockPool>) -> Option<&'a mut BlockPool> {
+    let pool = pool.as_deref_mut()?;
+    pool.has_room().then_some(pool)
 }
 
-struct PendingBlockRequest {
-    head: u16,
-    type_: u32,
-    total_data: u32,
-    status_addr: u64,
-    iovecs: Vec<libc::iovec>,
-    started: Instant,
-}
-
-struct BlockIoUring {
-    ring: IoUring,
-    completion_fd: OwnedFd,
-    pending: HashMap<u64, PendingBlockRequest>,
-    next_user_data: u64,
-    file_fd: RawFd,
-}
-
-impl BlockIoUring {
-    fn new(file_fd: RawFd) -> std::io::Result<Self> {
-        let completion_fd = create_eventfd(libc::EFD_CLOEXEC | libc::EFD_NONBLOCK)?;
-        let ring = IoUring::new(u32::from(QUEUE_SIZE))?;
-        ring.submitter().register_eventfd(completion_fd.as_raw_fd())?;
-        Ok(Self {
-            ring,
-            completion_fd,
-            pending: HashMap::new(),
-            next_user_data: 1,
-            file_fd,
-        })
+/// Bytes the device wrote for the guest: the data of a good read, and status.
+fn used_len(type_: u32, status: u8, total_data: u32) -> u32 {
+    if status == VIRTIO_BLK_S_OK && type_ == VIRTIO_BLK_T_IN {
+        total_data.saturating_add(1)
+    } else {
+        1
     }
-
-    fn completion_fd(&self) -> RawFd {
-        self.completion_fd.as_raw_fd()
-    }
-
-    fn pending_len(&self) -> usize {
-        self.pending.len()
-    }
-
-    fn submit_rw(
-        &mut self,
-        head: u16,
-        type_: u32,
-        total_data: u32,
-        status_addr: u64,
-        offset: u64,
-        iovecs: Vec<libc::iovec>,
-    ) -> std::io::Result<()> {
-        let user_data = self.next_user_data;
-        self.next_user_data = self.next_user_data.wrapping_add(1).max(1);
-        let iovec_ptr = iovecs.as_ptr();
-        let iovec_len = iovecs.len() as u32;
-        let entry = match type_ {
-            VIRTIO_BLK_T_IN => opcode::Readv::new(types::Fd(self.file_fd), iovec_ptr, iovec_len)
-                .offset(offset)
-                .build()
-                .user_data(user_data),
-            VIRTIO_BLK_T_OUT => opcode::Writev::new(types::Fd(self.file_fd), iovec_ptr, iovec_len)
-                .offset(offset)
-                .build()
-                .user_data(user_data),
-            _ => unreachable!("only read/write requests are submitted to io_uring"),
-        };
-        self.pending.insert(
-            user_data,
-            PendingBlockRequest {
-                head,
-                type_,
-                total_data,
-                status_addr,
-                iovecs,
-                started: Instant::now(),
-            },
-        );
-
-        let push_result = unsafe { self.ring.submission().push(&entry) };
-        if push_result.is_err() {
-            self.pending.remove(&user_data);
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::WouldBlock,
-                "io_uring submission queue full",
-            ));
-        }
-        loop {
-            match self.ring.submit() {
-                Ok(_) => break,
-                Err(error) if error.raw_os_error() == Some(libc::EINTR) => continue,
-                Err(error) => {
-                    tracing::warn!(
-                        event_name = "virtio.blk.io_uring_submit_failed",
-                        %error,
-                        operation = request_operation_label(type_),
-                        "virtio-blk io_uring submit failed after queueing SQE"
-                    );
-                    break;
-                }
-            }
-        }
-        ::metrics::counter!(
-            metric::ASYNC_SUBMISSIONS_TOTAL,
-            "operation" => request_operation_label(type_),
-        )
-        .increment(1);
-        ::metrics::histogram!(metric::ASYNC_IN_FLIGHT, "backend" => "io_uring").record(self.pending.len() as f64);
-        Ok(())
-    }
-
-    fn reap_completions(&mut self, mem: &GuestMemoryRef, queue: &mut VirtQueue) -> CompletionResult {
-        let mut result = CompletionResult::default();
-        let completions: Vec<_> = self
-            .ring
-            .completion()
-            .map(|cqe| (cqe.user_data(), cqe.result()))
-            .collect();
-        for (user_data, io_result) in completions {
-            let Some(request) = self.pending.remove(&user_data) else {
-                tracing::warn!(
-                    event_name = "virtio.blk.io_uring_unknown_completion",
-                    user_data,
-                    io_result,
-                    "virtio-blk io_uring completion had no pending request"
-                );
-                continue;
-            };
-            let status = if io_result >= 0 && io_result as u32 == request.total_data {
-                VIRTIO_BLK_S_OK
-            } else {
-                VIRTIO_BLK_S_IOERR
-            };
-            emit_request_metrics(request.type_, request.total_data, status, request.started.elapsed());
-            ::metrics::counter!(
-                metric::ASYNC_COMPLETIONS_TOTAL,
-                "operation" => request_operation_label(request.type_),
-                "status" => request_status_label(status),
-            )
-            .increment(1);
-            VirtioBlockDevice::write_status(mem, request.status_addr, status);
-            let used_len = if status == VIRTIO_BLK_S_OK && request.type_ == VIRTIO_BLK_T_IN {
-                request.total_data.saturating_add(1)
-            } else {
-                1
-            };
-            queue.push_used_deferred(request.head, used_len);
-            result.completed += 1;
-            result.used_entries += 1;
-            match request.type_ {
-                VIRTIO_BLK_T_IN => {
-                    result.read_ops += 1;
-                    if status == VIRTIO_BLK_S_OK {
-                        result.bytes_read += u64::from(request.total_data);
-                    }
-                }
-                VIRTIO_BLK_T_OUT => {
-                    result.write_ops += 1;
-                    if status == VIRTIO_BLK_S_OK {
-                        result.bytes_written += u64::from(request.total_data);
-                    }
-                }
-                _ => {}
-            }
-        }
-        if result.used_entries > 0 {
-            queue.flush_used();
-            result.should_interrupt = queue.prepare_kick();
-            ::metrics::counter!(metric::USED_ENTRIES_TOTAL, "backend" => "io_uring")
-                .increment(u64::from(result.used_entries));
-            if result.should_interrupt {
-                ::metrics::counter!(
-                    metric::INTERRUPTS_TOTAL,
-                    "backend" => "io_uring",
-                    "decision" => "raised",
-                )
-                .increment(1);
-            } else {
-                ::metrics::counter!(
-                    metric::INTERRUPTS_TOTAL,
-                    "backend" => "io_uring",
-                    "decision" => "suppressed",
-                )
-                .increment(1);
-            }
-        }
-        ::metrics::histogram!(metric::ASYNC_IN_FLIGHT, "backend" => "io_uring").record(self.pending.len() as f64);
-        result
-    }
-}
-
-#[derive(Default)]
-struct CompletionResult {
-    completed: u32,
-    used_entries: u32,
-    should_interrupt: bool,
-    read_ops: u32,
-    write_ops: u32,
-    bytes_read: u64,
-    bytes_written: u64,
 }
 
 fn describe_metrics_once() {
@@ -1360,6 +983,7 @@ impl VirtioDevice for VirtioBlockDevice {
             &self.device_id,
             mem,
             &mut queue,
+            None,
         );
         emit_queue_drain_metrics("mmio", &result);
 
@@ -1483,36 +1107,20 @@ struct BlockWorker {
     interrupt_status: Arc<AtomicU32>,
 }
 
-fn block_worker_loop(worker: BlockWorker) {
-    if !should_use_io_uring(worker.read_only) {
-        block_worker_loop_sync(worker);
-        return;
-    }
-
-    match BlockIoUring::new(worker.file.as_raw_fd()) {
-        Ok(uring) => block_worker_loop_uring(worker, uring),
+fn block_worker_loop(mut worker: BlockWorker) {
+    let mut pool = match BlockPool::new(&worker.file, &worker.mem, worker.notify_fd.as_raw_fd()) {
+        Ok(pool) => Some(pool),
         Err(error) => {
             tracing::warn!(
-                event_name = "virtio.blk.io_uring_disabled",
+                event_name = "virtio.blk.pool_disabled",
                 %error,
-                "virtio-blk io_uring backend unavailable; using synchronous worker"
+                "virtio-blk disk threads unavailable; serving one request at a time"
             );
-            block_worker_loop_sync(worker);
+            None
         }
-    }
-}
-
-fn should_use_io_uring(read_only: bool) -> bool {
-    // The first measured io_uring slice improved scratch sequential reads but
-    // regressed read-only rootfs and AI CLI startup. Keep rootfs on the
-    // synchronous vectored path until a rootfs-specific async tune proves out.
-    //
-    // The writable-device gate recovered rootfs but still regressed disk
-    // sequential reads, so io_uring remains opt-in while the backend matures.
-    !read_only && std::env::var_os("CAPSEM_KVM_BLK_IO_URING").is_some()
-}
-
-fn block_worker_loop_sync(mut worker: BlockWorker) {
+    };
+    let mut stop = false;
+    let mut drain_replies = Vec::new();
     loop {
         let notify_count = match read_eventfd(worker.notify_fd.as_raw_fd()) {
             Ok(count) => count,
@@ -1527,8 +1135,6 @@ fn block_worker_loop_sync(mut worker: BlockWorker) {
         };
         emit_queue_notification_metric("ioeventfd", notify_count);
 
-        let mut stop = false;
-        let mut drain_replies = Vec::new();
         while let Ok(command) = worker.rx.try_recv() {
             match command {
                 BlockWorkerCommand::Drain(done) => drain_replies.push(done),
@@ -1543,19 +1149,18 @@ fn block_worker_loop_sync(mut worker: BlockWorker) {
             &worker.device_id,
             &worker.mem,
             &mut worker.queue,
+            pool.as_mut(),
         );
         emit_queue_drain_metrics("ioeventfd", &result);
         if result.should_interrupt {
             signal_irq(worker.irq_fd, &worker.interrupt_status);
-        }
-        for done in drain_replies {
-            let _ = done.send(());
         }
         tracing::trace!(
             event_name = "virtio.blk.queue_drain",
             backend = "ioeventfd",
             notify_count,
             processed = result.processed,
+            submitted = result.submitted,
             used_entries = result.used_entries,
             should_interrupt = result.should_interrupt,
             read_ops = result.read_ops,
@@ -1566,131 +1171,9 @@ fn block_worker_loop_sync(mut worker: BlockWorker) {
             "virtio-blk ioeventfd worker drained queue notification"
         );
 
-        if stop {
-            return;
-        }
-    }
-}
-
-const EPOLL_TOKEN_NOTIFY: u64 = 1;
-const EPOLL_TOKEN_COMPLETION: u64 = 2;
-
-fn block_worker_loop_uring(mut worker: BlockWorker, mut uring: BlockIoUring) {
-    let epoll_fd = match create_epoll_fd() {
-        Ok(fd) => fd,
-        Err(error) => {
-            tracing::warn!(
-                event_name = "virtio.blk.io_uring_epoll_failed",
-                %error,
-                "virtio-blk io_uring worker could not create epoll fd"
-            );
-            return;
-        }
-    };
-    if let Err(error) = epoll_add(epoll_fd.as_raw_fd(), worker.notify_fd.as_raw_fd(), EPOLL_TOKEN_NOTIFY)
-        .and_then(|_| epoll_add(epoll_fd.as_raw_fd(), uring.completion_fd(), EPOLL_TOKEN_COMPLETION))
-    {
-        tracing::warn!(
-            event_name = "virtio.blk.io_uring_epoll_failed",
-            %error,
-            "virtio-blk io_uring worker could not register eventfds"
-        );
-        return;
-    }
-
-    let mut stop = false;
-    let mut drain_replies = Vec::new();
-    loop {
-        let events = match epoll_wait_tokens(epoll_fd.as_raw_fd()) {
-            Ok(events) => events,
-            Err(error) => {
-                tracing::warn!(
-                    event_name = "virtio.blk.io_uring_epoll_failed",
-                    %error,
-                    "virtio-blk io_uring epoll wait failed"
-                );
-                return;
-            }
-        };
-
-        for token in events {
-            match token {
-                EPOLL_TOKEN_NOTIFY => {
-                    let notify_count = match read_eventfd(worker.notify_fd.as_raw_fd()) {
-                        Ok(count) => count,
-                        Err(error) => {
-                            tracing::warn!(
-                                event_name = "virtio.blk.ioeventfd_read_failed",
-                                %error,
-                                "virtio-blk io_uring worker failed to read notify eventfd"
-                            );
-                            return;
-                        }
-                    };
-                    emit_queue_notification_metric("io_uring", notify_count);
-
-                    while let Ok(command) = worker.rx.try_recv() {
-                        match command {
-                            BlockWorkerCommand::Drain(done) => drain_replies.push(done),
-                            BlockWorkerCommand::Stop => stop = true,
-                        }
-                    }
-
-                    let result = VirtioBlockDevice::process_queue_uring(
-                        &mut worker.file,
-                        worker.read_only,
-                        worker.capacity_sectors,
-                        &worker.device_id,
-                        &worker.mem,
-                        &mut worker.queue,
-                        &mut uring,
-                    );
-                    emit_queue_drain_metrics("io_uring", &result);
-                    if result.should_interrupt {
-                        signal_irq(worker.irq_fd, &worker.interrupt_status);
-                    }
-                    tracing::trace!(
-                        event_name = "virtio.blk.queue_drain",
-                        backend = "io_uring",
-                        notify_count,
-                        processed = result.processed,
-                        submitted = result.submitted,
-                        used_entries = result.used_entries,
-                        in_flight = uring.pending_len(),
-                        should_interrupt = result.should_interrupt,
-                        read_ops = result.read_ops,
-                        write_ops = result.write_ops,
-                        bytes_read = result.bytes_read,
-                        bytes_written = result.bytes_written,
-                        duration_ms = duration_ms(result.drain_duration),
-                        "virtio-blk io_uring worker drained queue notification"
-                    );
-                }
-                EPOLL_TOKEN_COMPLETION => {
-                    let _ = drain_eventfd(uring.completion_fd());
-                    let completion = uring.reap_completions(&worker.mem, &mut worker.queue);
-                    if completion.should_interrupt {
-                        signal_irq(worker.irq_fd, &worker.interrupt_status);
-                    }
-                    tracing::trace!(
-                        event_name = "virtio.blk.async_completions",
-                        backend = "io_uring",
-                        completed = completion.completed,
-                        used_entries = completion.used_entries,
-                        in_flight = uring.pending_len(),
-                        should_interrupt = completion.should_interrupt,
-                        read_ops = completion.read_ops,
-                        write_ops = completion.write_ops,
-                        bytes_read = completion.bytes_read,
-                        bytes_written = completion.bytes_written,
-                        "virtio-blk io_uring completions reaped"
-                    );
-                }
-                _ => {}
-            }
-        }
-
-        if uring.pending_len() == 0 {
+        // A drained or stopped disk has answered everything it accepted. Each
+        // request still out wakes this loop again when it finishes.
+        if pool.as_ref().is_none_or(|pool| pool.in_flight() == 0) {
             for done in drain_replies.drain(..) {
                 let _ = done.send(());
             }

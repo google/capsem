@@ -1,2 +1,2 @@
-sha256 = "7a457a8bf462b65a9ed613c0ddd49435ce1d70152931f996d4f86c1692045ece"
-reason = "Move zbus to 6.9.0, which fixes RUSTSEC-2026-0724 in the shipped Linux app. It brings libc 0.2.192 and the zocket helper crate."
+sha256 = "efdf896b154315f0c0eca536ace8fe8558926f5f58e321a59275914b0b5abb3c"
+reason = "Drop io-uring. The virtio-blk path that used it could never run under the VM process sandbox, and a thread pool replaces it."

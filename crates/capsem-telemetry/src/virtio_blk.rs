@@ -1,5 +1,5 @@
-//! KVM virtio-blk device metrics, labelled by `backend` (sync worker,
-//! ioeventfd or io_uring).
+//! KVM virtio-blk device metrics, labelled by `backend` (mmio
+//! or ioeventfd).
 
 use metrics::Unit;
 
@@ -17,14 +17,13 @@ pub const QUEUE_DRAIN_DURATION_MS: &str = "virtio.blk.queue_drain_duration_ms";
 pub const QUIESCE_DRAIN_DURATION_MS: &str = "virtio.blk.quiesce_drain_duration_ms";
 pub const ASYNC_SUBMISSIONS_TOTAL: &str = "virtio.blk.async_submissions_total";
 pub const ASYNC_COMPLETIONS_TOTAL: &str = "virtio.blk.async_completions_total";
-pub const ASYNC_FALLBACKS_TOTAL: &str = "virtio.blk.async_fallbacks_total";
 pub const ASYNC_IN_FLIGHT: &str = "virtio.blk.async_in_flight";
 
 pub const SPECS: &[MetricSpec] = &[
     MetricSpec::counter(
         QUEUE_NOTIFICATIONS_TOTAL,
         Unit::Count,
-        "Virtio block queue notifications observed by backend.",
+        "Virtio block worker wakes by backend: guest notifications and finished disk-thread requests.",
     ),
     MetricSpec::counter(
         QUEUE_DRAINS_TOTAL,
@@ -74,21 +73,16 @@ pub const SPECS: &[MetricSpec] = &[
     MetricSpec::counter(
         ASYNC_SUBMISSIONS_TOTAL,
         Unit::Count,
-        "Virtio block io_uring submissions by operation.",
+        "Virtio block requests handed to a disk thread, by operation.",
     ),
     MetricSpec::counter(
         ASYNC_COMPLETIONS_TOTAL,
         Unit::Count,
-        "Virtio block io_uring completions by operation and completion status.",
-    ),
-    MetricSpec::counter(
-        ASYNC_FALLBACKS_TOTAL,
-        Unit::Count,
-        "Virtio block requests handled by synchronous fallback from the async path.",
+        "Virtio block requests a disk thread finished, by operation and completion status.",
     ),
     MetricSpec::histogram(
         ASYNC_IN_FLIGHT,
         Unit::Count,
-        "Virtio block io_uring in-flight request depth after submit/completion.",
+        "Virtio block requests on disk threads, sampled at each hand-off.",
     ),
 ];

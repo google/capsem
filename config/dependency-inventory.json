@@ -929,7 +929,6 @@
    "humantime",
    "hyper",
    "hyper-util",
-   "io-uring",
    "libc",
    "metrics",
    "metrics-util",
@@ -3472,19 +3471,6 @@
    "proc-macro2",
    "quote",
    "syn"
-  ]
- },
- "io-uring": {
-  "build_script": true,
-  "dependencies": [
-   "anyhow",
-   "bindgen",
-   "bitflags",
-   "cfg-if",
-   "libc",
-   "sc",
-   "slab",
-   "socket2"
   ]
  },
  "ipnet": {

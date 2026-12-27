@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 mod checkpoint;
 mod control;
 mod discard;
+mod pool;
 
 // -----------------------------------------------------------------------
 // Helpers
@@ -449,72 +450,6 @@ fn block_read_records_queue_and_request_metrics() {
     assert!(histogram_present(metric::QUEUE_DRAIN_DURATION_MS));
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn block_io_uring_records_async_metrics() {
-    use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
-
-    let recorder = DebuggingRecorder::new();
-    let snapshotter: Snapshotter = recorder.snapshotter();
-    let _guard = ::metrics::set_default_local_recorder(&recorder);
-
-    let data = vec![0xA5u8; 512];
-    let path = temp_disk_with_data("read-uring-metrics.img", &data);
-    let mut h = TestHarness::new(&path, true);
-    let mut file = h.dev.file.try_clone().unwrap();
-    let Ok(mut uring) = BlockIoUring::new(file.as_raw_fd()) else {
-        return;
-    };
-    let mut queue = h.dev.queue.take().unwrap();
-    let mem = h.dev.mem.as_ref().unwrap().clone();
-
-    h.setup_request(VIRTIO_BLK_T_IN, 0, 512, true);
-    let result = VirtioBlockDevice::process_queue_uring(
-        &mut file,
-        true,
-        h.dev.capacity_sectors,
-        &h.dev.device_id,
-        &mem,
-        &mut queue,
-        &mut uring,
-    );
-    assert_eq!(result.processed, 1);
-    assert_eq!(result.submitted, 1);
-    assert_eq!(result.used_entries, 0);
-
-    uring.ring.submit_and_wait(1).unwrap();
-    let completion = uring.reap_completions(&mem, &mut queue);
-    assert_eq!(completion.completed, 1);
-    assert_eq!(completion.used_entries, 1);
-
-    let data_offset = DATA_AREA_OFFSET + REQ_HEADER_SIZE as u64;
-    assert_eq!(h.read_bytes(data_offset, 512), data);
-    assert_eq!(h.read_status(data_offset + 512), VIRTIO_BLK_S_OK);
-
-    let snap = snapshotter.snapshot().into_vec();
-    let counter_total = |name: &str| -> u64 {
-        snap.iter()
-            .filter_map(|(key, _, _, value)| match (key.key().name(), value) {
-                (recorded, DebugValue::Counter(count)) if recorded == name => Some(*count),
-                _ => None,
-            })
-            .sum()
-    };
-    let histogram_present = |name: &str| -> bool {
-        snap.iter()
-            .any(|(key, _, _, value)| key.key().name() == name && matches!(value, DebugValue::Histogram(_)))
-    };
-
-    assert_eq!(counter_total(metric::ASYNC_SUBMISSIONS_TOTAL), 1);
-    assert_eq!(counter_total(metric::ASYNC_COMPLETIONS_TOTAL), 1);
-    assert_eq!(counter_total(metric::USED_ENTRIES_TOTAL), 1);
-    assert_eq!(counter_total(metric::INTERRUPTS_TOTAL), 1);
-    assert_eq!(counter_total(metric::REQUESTS_TOTAL), 1);
-    assert_eq!(counter_total(metric::REQUEST_BYTES_TOTAL), 512);
-    assert!(histogram_present(metric::ASYNC_IN_FLIGHT));
-    assert!(histogram_present(metric::REQUEST_DURATION_MS));
-}
-
 #[test]
 fn block_read_multiple_sectors() {
     let mut data = vec![0u8; 1024]; // 2 sectors
@@ -836,26 +771,6 @@ fn block_async_quiesce_drains_pending_queue() {
     assert_eq!(h.read_status(data_offset + 512), VIRTIO_BLK_S_OK);
     assert_eq!(std::fs::read(&path).unwrap(), pattern);
     assert_eq!(h.interrupt_status.unwrap().load(Ordering::SeqCst), 1);
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn block_io_uring_gate_keeps_read_only_rootfs_on_sync_path() {
-    std::env::remove_var("CAPSEM_KVM_BLK_IO_URING");
-    assert!(
-        !should_use_io_uring(true),
-        "read-only rootfs should stay on the synchronous vectored path"
-    );
-    assert!(
-        !should_use_io_uring(false),
-        "io_uring should stay default-off until benchmarks prove a default gate"
-    );
-    std::env::set_var("CAPSEM_KVM_BLK_IO_URING", "1");
-    assert!(
-        should_use_io_uring(false),
-        "writable scratch disks remain eligible for opt-in io_uring experiments"
-    );
-    std::env::remove_var("CAPSEM_KVM_BLK_IO_URING");
 }
 
 // -----------------------------------------------------------------------
