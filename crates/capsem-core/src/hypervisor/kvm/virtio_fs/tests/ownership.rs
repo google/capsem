@@ -177,8 +177,7 @@ fn attributes_keep_stable_vm_ownership_across_callers() {
     let payload = std::mem::size_of::<FuseOutHeader>();
     let entry: FuseEntryOut = fuse::read_struct(&lookup_response[payload..]).unwrap();
     assert_eq!((entry.attr.uid, entry.attr.gid), (0, 0));
-    assert_eq!(entry.attr_valid, 0);
-    assert_eq!(entry.attr_valid_nsec, 0);
+    assert_eq!((entry.attr_valid, entry.attr_valid_nsec), (0, fuse::ATTR_CACHE_NANOS));
 
     let mut getattr_header = make_header(FUSE_GETATTR, entry.nodeid, 12);
     getattr_header.uid = 2000;
@@ -186,6 +185,5 @@ fn attributes_keep_stable_vm_ownership_across_callers() {
     let getattr_response = proc.handle_request(&build_request(&getattr_header, &[]));
     let attr: FuseAttrOut = fuse::read_struct(&getattr_response[payload..]).unwrap();
     assert_eq!((attr.attr.uid, attr.attr.gid), (0, 0));
-    assert_eq!(attr.attr_valid, 0);
-    assert_eq!(attr.attr_valid_nsec, 0);
+    assert_eq!((attr.attr_valid, attr.attr_valid_nsec), (0, fuse::ATTR_CACHE_NANOS));
 }

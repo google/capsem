@@ -18,8 +18,13 @@ pub use protocol::*;
 
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
-/// Host-side edits must remain visible without a separate invalidation channel.
-pub const ATTR_CACHE_SECONDS: u64 = 0;
+/// How long the guest may reuse a file's size, times and mode.
+///
+/// There is no channel to tell the guest about a host-side edit, so this is how
+/// long one can stay unseen. The guest rounds it up to its clock tick, a few
+/// milliseconds: enough for one `stat` or open-and-read to use the attributes
+/// its own LOOKUP just returned, instead of asking for them again.
+pub const ATTR_CACHE_NANOS: u32 = 1_000_000;
 
 // ---------------------------------------------------------------------------
 // Struct serialization helpers

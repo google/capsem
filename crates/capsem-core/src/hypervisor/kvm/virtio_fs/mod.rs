@@ -142,7 +142,10 @@ impl FuseProcessor {
             FUSE_READDIR => self.do_readdir(&header, body),
             FUSE_RELEASEDIR => self.do_releasedir(&header, body),
             FUSE_STATFS => self.do_statfs(&header),
-            FUSE_FLUSH => self.do_flush(&header, body),
+            // The guest sends one of these per close. Writes are already in the
+            // host page cache, so there is nothing to do; ENOSYS tells the
+            // guest so, and it stops asking.
+            FUSE_FLUSH => fuse::error_response(header.unique, -libc::ENOSYS),
             FUSE_FSYNC => self.do_fsync(&header, body),
             FUSE_FSYNCDIR => self.do_fsyncdir(&header, body),
             FUSE_FORGET => {

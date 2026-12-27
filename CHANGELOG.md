@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: On Linux, working with many small files in the shared workspace is faster. In our test, checking a file took a third of the time, and opening and reading one less than half. A file edited on the host can take a few milliseconds to look changed inside a sandbox.
+
 - Fixed: On Linux, a sandbox reads several uncached files at once instead of one at a time. Parallel reads of data the host has not cached were about 10 times faster in our test. A slow `fsync` no longer holds up other disk requests.
 
 - Fixed: On Linux, `fsync` in a sandbox waits until the data is on the host disk. It returned early, so a host crash could lose files the sandbox was told were saved. Programs that call `fsync` often run slower.

@@ -283,9 +283,9 @@ impl FuseProcessor {
             nodeid: ino,
             generation: 0,
             entry_valid: 1,
-            attr_valid: fuse::ATTR_CACHE_SECONDS,
+            attr_valid: 0,
             entry_valid_nsec: 0,
-            attr_valid_nsec: 0,
+            attr_valid_nsec: fuse::ATTR_CACHE_NANOS,
             attr: fuse::metadata_to_fuse_attr(ino, meta, header),
         };
         let open_out = FuseOpenOut {
@@ -296,21 +296,6 @@ impl FuseProcessor {
         let mut body = fuse::as_bytes(&entry).to_vec();
         body.extend_from_slice(fuse::as_bytes(&open_out));
         fuse::success_response(header.unique, &body)
-    }
-
-    pub(super) fn do_flush(&mut self, header: &FuseInHeader, body: &[u8]) -> Vec<u8> {
-        let f: FuseFlushIn = match fuse::read_struct(body) {
-            Some(s) => s,
-            None => return fuse::error_response(header.unique, -libc::EIO),
-        };
-        let file = match self.file_handles.get_file(f.fh) {
-            Some(f) => f,
-            None => return fuse::error_response(header.unique, -libc::EBADF),
-        };
-        match file.flush() {
-            Ok(()) => fuse::success_response(header.unique, &[]),
-            Err(e) => fuse::error_response(header.unique, -fuse::io_error_to_errno(&e)),
-        }
     }
 
     pub(super) fn do_fsync(&mut self, header: &FuseInHeader, body: &[u8]) -> Vec<u8> {

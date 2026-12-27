@@ -154,9 +154,9 @@ impl FuseProcessor {
             nodeid: ino,
             generation: 0,
             entry_valid: 1,
-            attr_valid: fuse::ATTR_CACHE_SECONDS,
+            attr_valid: 0,
             entry_valid_nsec: 0,
-            attr_valid_nsec: 0,
+            attr_valid_nsec: fuse::ATTR_CACHE_NANOS,
             attr: fuse::metadata_to_fuse_attr(ino, &meta, header),
         };
         fuse::success_response(header.unique, fuse::as_bytes(&entry))
@@ -315,9 +315,9 @@ impl FuseProcessor {
             nodeid: ino,
             generation: 0,
             entry_valid: 1,
-            attr_valid: fuse::ATTR_CACHE_SECONDS,
+            attr_valid: 0,
             entry_valid_nsec: 0,
-            attr_valid_nsec: 0,
+            attr_valid_nsec: fuse::ATTR_CACHE_NANOS,
             attr: fuse::metadata_to_fuse_attr(ino, &meta, header),
         };
         fuse::success_response(header.unique, fuse::as_bytes(&entry))
@@ -360,9 +360,9 @@ impl FuseProcessor {
             nodeid: ino,
             generation: 0,
             entry_valid: 1,
-            attr_valid: fuse::ATTR_CACHE_SECONDS,
+            attr_valid: 0,
             entry_valid_nsec: 0,
-            attr_valid_nsec: 0,
+            attr_valid_nsec: fuse::ATTR_CACHE_NANOS,
             attr: fuse::metadata_to_fuse_attr(ino, &meta, header),
         };
         fuse::success_response(header.unique, fuse::as_bytes(&entry))
@@ -423,9 +423,9 @@ impl FuseProcessor {
             nodeid: ino,
             generation: 0,
             entry_valid: 1,
-            attr_valid: fuse::ATTR_CACHE_SECONDS,
+            attr_valid: 0,
             entry_valid_nsec: 0,
-            attr_valid_nsec: 0,
+            attr_valid_nsec: fuse::ATTR_CACHE_NANOS,
             attr: fuse::metadata_to_fuse_attr(ino, &meta, header),
         };
         fuse::success_response(header.unique, fuse::as_bytes(&entry))

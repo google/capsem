@@ -1481,7 +1481,7 @@ fn flush_and_fsync() {
     let ino = lookup(&mut proc, 1, "f.txt").unwrap();
     let fh = open_file(&mut proc, ino, libc::O_RDWR as u32).unwrap();
 
-    // FLUSH
+    // FLUSH: refused, so the guest stops sending it
     let flush_in = FuseFlushIn {
         fh,
         unused: 0,
@@ -1490,7 +1490,7 @@ fn flush_and_fsync() {
     };
     let h = make_header(FUSE_FLUSH, ino, 1);
     let resp = proc.handle_request(&build_request(&h, fuse::as_bytes(&flush_in)));
-    assert_eq!(response_error(&resp), 0);
+    assert_eq!(response_error(&resp), -libc::ENOSYS);
 
     // FSYNC (data-only)
     let fsync_in = FuseFsyncIn {
@@ -1511,21 +1511,6 @@ fn flush_and_fsync() {
     let h = make_header(FUSE_FSYNC, ino, 3);
     let resp = proc.handle_request(&build_request(&h, fuse::as_bytes(&fsync_in)));
     assert_eq!(response_error(&resp), 0);
-}
-
-#[test]
-fn flush_bad_handle() {
-    let dir = temp_share("flush-bad");
-    let mut proc = test_processor(&dir);
-    let flush_in = FuseFlushIn {
-        fh: 99999,
-        unused: 0,
-        padding: 0,
-        lock_owner: 0,
-    };
-    let h = make_header(FUSE_FLUSH, 1, 1);
-    let resp = proc.handle_request(&build_request(&h, fuse::as_bytes(&flush_in)));
-    assert_eq!(response_error(&resp), -libc::EBADF);
 }
 
 #[test]
