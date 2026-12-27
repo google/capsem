@@ -18,3 +18,10 @@ it('uses the owned error text token for settings load failures', () => {
   expect(source).toContain('text-destructive-text');
   expect(source).not.toContain('text-destructive-foreground');
 });
+
+it('tells the browser which scheme to draw form controls in', () => {
+  const css = readFileSync(new URL('../../styles/global.css', import.meta.url), 'utf8');
+  expect(css).toMatch(/:root \{\s*color-scheme: light;/);
+  expect(css).toMatch(/\.dark \{\s*color-scheme: dark;/);
+  expect(css).toMatch(/iframe \{\s*color-scheme: normal;/);
+});

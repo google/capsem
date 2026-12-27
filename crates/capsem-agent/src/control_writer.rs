@@ -255,7 +255,8 @@ pub(crate) fn control_writer_loop(
     alive: &std::sync::atomic::AtomicBool,
 ) {
     use std::sync::atomic::Ordering;
-    let mark_dead = || {
+    let mark_dead = |reason: std::fmt::Arguments<'_>| {
+        tracing::warn!("control writer closes the host connection: {reason}");
         alive.store(false, Ordering::SeqCst);
         unsafe {
             libc::shutdown(control_fd, libc::SHUT_RDWR);
@@ -278,8 +279,8 @@ pub(crate) fn control_writer_loop(
         let Some(frame) = queued.bytes_or_drop(&sender.pending) else {
             continue;
         };
-        if write_all_fd(control_fd, frame).is_err() {
-            mark_dead();
+        if let Err(error) = write_all_fd(control_fd, frame) {
+            mark_dead(format_args!("replaying a response failed: {error}"));
             return;
         }
     }
@@ -290,15 +291,15 @@ pub(crate) fn control_writer_loop(
         let Some(frame) = queued.bytes_or_drop(&sender.pending) else {
             continue;
         };
-        if write_all_fd(control_fd, frame).is_err() {
-            mark_dead();
+        if let Err(error) = write_all_fd(control_fd, frame) {
+            mark_dead(format_args!("replaying a network report failed: {error}"));
             return;
         }
     }
 
     while alive.load(Ordering::SeqCst) {
         if sender.network.take_failure() {
-            mark_dead();
+            mark_dead(format_args!("a network close was not reported or acknowledged"));
             return;
         }
         let queued = match rx
@@ -313,8 +314,8 @@ pub(crate) fn control_writer_loop(
         let Some(frame) = queued.bytes_or_drop(&sender.pending) else {
             continue;
         };
-        if write_all_fd(control_fd, frame).is_err() {
-            mark_dead();
+        if let Err(error) = write_all_fd(control_fd, frame) {
+            mark_dead(format_args!("writing a message failed: {error}"));
             if (queued.id.is_some() || queued.credit.is_some()) && sender.tx.send(queued).is_err() {
                 tracing::error!("control replay queue closed after transport failure");
             }

@@ -174,3 +174,14 @@ export function parseParentMessage(data: unknown): ParentToIframeMsg | null {
       return null;
   }
 }
+
+/** Every terminal state repeats the title. Only a new one is worth a message:
+ *  one per state makes typing lag during heavy output. */
+export function titlePoster(post: (msg: IframeToParentMsg) => void): (title: string) => void {
+  let last: string | undefined;
+  return title => {
+    if (title === last) return;
+    last = title;
+    post({ type: 'title-update', title });
+  };
+}

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Dropdowns in the Linux app are readable in dark mode. They showed light text on white. Reported in #389 by @c0decave.
+
+- Fixed: The terminal tells the app about its title only when it changes. Repeating it made typing lag during heavy output on Linux. Reported in #403 by @cbyrd01.
+
+- Changed: When a sandbox drops its connection to the host, its log says why. Reported in #412 by @cognitivegears.
+
 - Security: Updated field-offset to 0.3.8 in the Linux app. Its author withdrew the older versions for a memory-safety bug.
 
 - Changed: On Linux, working with many small files in the shared workspace is faster. In our test, checking a file took a third of the time, and opening and reading one less than half. A file edited on the host can take a few milliseconds to look changed inside a sandbox.

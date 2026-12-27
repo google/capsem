@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { parseIframeMessage, parseParentMessage } from '../terminal/postmessage.ts';
+import { parseIframeMessage, parseParentMessage, titlePoster } from '../terminal/postmessage.ts';
+
+it('posts a terminal title only when it changes', () => {
+  const posted: unknown[] = [];
+  const post = titlePoster(msg => posted.push(msg));
+  for (const title of ['', '', 'vim', 'vim', 'vim', '', 'vim']) post(title);
+  expect(posted).toEqual(['', 'vim', '', 'vim'].map(title => ({ type: 'title-update', title })));
+});
 
 it('opens terminal web links while rejecting non-web schemes and oversized URLs', () => {
   expect(parseIframeMessage({ type: 'open-url', url: 'https://example.com/sign-in?state=abc' }))

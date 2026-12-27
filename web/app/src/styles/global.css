@@ -24,7 +24,9 @@
  * --background-2  Most recessed (inactive tabs)
  * --layer         Elevated / selected (active tab, toolbar, cards, settings sidebar)
  */
+/* WebKitGTK draws form controls itself, light unless color-scheme says dark. */
 :root {
+  color-scheme: light;
   --background: #ffffff;            /* canvas: white                    */
   --background-1: #f4f3f2;         /* recessed: rgb(244,243,242)       */
   --background-2: #f4f3f2;         /* most recessed: same              */
@@ -33,7 +35,14 @@
   --warning-foreground: var(--color-white);
 }
 
+/* A frame whose scheme differs from its element's gets an opaque backdrop, so
+   frames keep the default and do not flash while they load. */
+iframe {
+  color-scheme: normal;
+}
+
 .dark {
+  color-scheme: dark;
   --background: #282828;            /* canvas: rgb(40,40,40)            */
   --background-1: #282828;          /* recessed: same as canvas         */
   --background-2: #282828;          /* most recessed: same              */

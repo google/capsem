@@ -13,7 +13,7 @@
   import { getTheme, DEFAULT_THEME } from '../../terminal/themes';
   import { TerminalInputCoalescer } from '../../terminal/io-coalescer';
   import { SessionProjection } from '../../terminal/session-projection';
-  import { parseParentMessage } from '../../terminal/postmessage';
+  import { parseParentMessage, titlePoster } from '../../terminal/postmessage';
   import { readGatewayConnection } from '../../gateway-token';
   import type { GatewayConnection } from '../../gateway-connection';
   import { STREAM_SUBPROTOCOL, decodeServerFrame, encodeControl, encodeStdin, streamUrl } from '../../terminal/stream-protocol';
@@ -66,6 +66,8 @@
   function postToParent(msg: unknown): void {
     try { window.parent.postMessage(msg, '*'); } catch { /* detached */ }
   }
+
+  const postTitle = titlePoster(postToParent);
 
   function openTerminalLink(event: MouseEvent, url: string): void {
     event.preventDefault();
@@ -193,7 +195,7 @@
       if (frame.kind === 'status') {
         if (frame.status.type === 'terminal') {
           projection?.state(frame.status.state);
-          postToParent({ type: 'title-update', title: frame.status.state.title });
+          postTitle(frame.status.state.title);
         }
         if (frame.status.type === 'error') {
           console.warn('[terminal] stream ended vmId=%s reason=%s', vmId, frame.status.message);
