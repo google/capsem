@@ -1261,11 +1261,14 @@ Each run MUST:
   artifacts. Stable retry MAY reuse one exact verified prior artifact cohort.
 - Rebuild and test binary packages against the manifest-selected nightly
   runtime every day.
-- Publish and activate only when the current version introduces a new immutable
-  release identity. When that identity already exists, run the same package,
-  native-install, functional, Winterfell, IronBank, and glow-up proof with
-  publication disabled; signed/notarized bytes MUST NOT overwrite an existing
-  tag.
+- Never create or move a `v*` tag, which names the one stable release of that
+  version. The binary lane runs the same package, native-install, functional,
+  Winterfell, IronBank, and glow-up proof with publication disabled.
+- Start a new rehearsal every night, even when `main` has not changed.
+- Leave new dependency advisories to the daily security audit in the binary
+  lane. The runtime lane publishes, so an advisory still stops it.
+- Keep one issue open while the rehearsal is failing. A failing rehearsal is
+  fixed before new feature work.
 
 The scheduler has its own non-cancelling lock to prevent overlapping daily
 orchestrators. The downstream binary and runtime workflows retain the shared
@@ -1287,6 +1290,10 @@ The trigger MUST select:
 Stable MUST use the same reusable binary, package, compatibility, glow-up,
 manifest, distribution, and deploy modules as nightly. It MAY have stricter
 approval requirements, but MUST NOT use duplicated build or test logic.
+
+The release notes MUST thank every outside contributor whose work is in the
+release. They are generated from the commits since the previous version: the
+commit author, and each `#<number> by @<login>` in a commit message.
 
 ### 13.4 Runtime trigger
 

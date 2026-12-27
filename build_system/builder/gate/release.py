@@ -69,7 +69,12 @@ class ReleaseBinariesCommand(
 
         clean = self._worktree_steps(plan, self.source_commit())
         accepted = self._qualification_steps(plan, self.source_commit(), after=clean)
-        accepted = self._live_advisory_proof(plan, after=accepted)
+        # A nightly here publishes nothing, and the daily security audit already
+        # reports the same advisories. Refusing only stopped the rehearsal: for
+        # weeks it never reached a build. The runtime lane publishes, so it keeps
+        # the refusal.
+        if channel not in settings.unattended_channels:
+            accepted = self._live_advisory_proof(plan, after=accepted)
         accepted = self._forced_source_proof(plan, after=accepted)
         checked = plan.add(
             step(

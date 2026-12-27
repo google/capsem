@@ -96,6 +96,7 @@ class FakeRunner:
                 for field in fields
                 if field.startswith("dispatch_id=")
             )
+            self.channel = next(f.removeprefix("channel=") for f in fields if f.startswith("channel="))
             self.dispatched = True
             return RELEASE.CommandResult("")
         if command[:4] == ("gh", "run", "list", "--workflow"):
@@ -104,7 +105,7 @@ class FakeRunner:
                 rows.append(
                     {
                         "databaseId": 42,
-                        "displayTitle": f"Release nightly {TAG} {self.dispatch_id}",
+                        "displayTitle": f"Release {self.channel} {TAG} {self.dispatch_id}",
                         "headSha": SOURCE,
                         "headBranch": f"capsem-source-{SOURCE}",
                         "status": "in_progress",
@@ -117,7 +118,7 @@ class FakeRunner:
                 json.dumps(
                     {
                         "databaseId": 42,
-                        "displayTitle": f"Release nightly {TAG} {self.dispatch_id}",
+                        "displayTitle": f"Release {self.channel} {TAG} {self.dispatch_id}",
                         "headSha": SOURCE,
                         "headBranch": f"capsem-source-{SOURCE}",
                         "status": "completed",
@@ -150,7 +151,7 @@ def test_prepared_commit_creates_only_refs_then_dispatches_exact_source(
     monkeypatch.setattr(RELEASE, "ROOT", tmp_path)
     runner = FakeRunner()
 
-    tag, run_id = RELEASE.release_binaries("nightly", SOURCE, runner)
+    tag, run_id = RELEASE.release_binaries("stable", SOURCE, runner)
 
     assert (tag, run_id) == (TAG, "42")
     tag = next(call for call in runner.calls if "tag" in call and "-a" in call)
@@ -162,7 +163,7 @@ def test_prepared_commit_creates_only_refs_then_dispatches_exact_source(
         TAG,
         SOURCE,
         "-m",
-        f"Capsem {VERSION} channel=nightly",
+        f"Capsem {VERSION} channel=stable",
     )
     assert ("git", "push", "origin", f"refs/tags/{TAG}:refs/tags/{TAG}") in runner.calls
     dispatch = next(call for call in runner.calls if call[:3] == ("gh", "workflow", "run"))
@@ -194,6 +195,46 @@ def test_existing_version_from_another_source_is_nightly_proof_only(
     dispatch = next(call for call in runner.calls if call[:3] == ("gh", "workflow", "run"))
     assert "publish=false" in dispatch
     assert not any("tag" in call and "-a" in call for call in runner.calls)
+
+
+@pytest.mark.parametrize("version_target", [None, SOURCE])
+def test_nightly_never_claims_or_publishes_the_stable_version(
+    version_target: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _prepared_tree(tmp_path)
+    monkeypatch.setattr(RELEASE, "ROOT", tmp_path)
+    runner = FakeRunner(version_target=version_target)
+
+    RELEASE.release_binaries("nightly", SOURCE, runner)
+
+    dispatch = next(call for call in runner.calls if call[:3] == ("gh", "workflow", "run"))
+    assert "publish=false" in dispatch
+    assert not any("tag" in call and "-a" in call for call in runner.calls)
+    assert not any(call[:3] == ("git", "push", "origin") for call in runner.calls)
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "success"])
+def test_each_night_is_a_new_rehearsal_of_an_unchanged_commit(conclusion: str) -> None:
+    class Yesterday(FakeRunner):
+        def run(self, argv, **kwargs):
+            command = tuple(argv)
+            if command[:4] == ("gh", "run", "list", "--workflow") and not self.dispatched:
+                self.calls.append(command)
+                return RELEASE.CommandResult(json.dumps([{
+                    "databaseId": 7, "displayTitle": f"Release nightly {TAG} yesterday",
+                    "headSha": SOURCE, "headBranch": f"capsem-source-{SOURCE}",
+                    "status": "completed", "conclusion": conclusion,
+                }]))
+            return super().run(argv, **kwargs)
+
+    runner = Yesterday(version_target="f" * 40)
+    run_id = RELEASE._resume_release(
+        runner, ref=f"capsem-source-{SOURCE}", source_commit=SOURCE, tag=TAG,
+        channel="nightly", publish=False,
+    )
+
+    assert run_id == "42"
+    assert sum(call[:3] == ("gh", "workflow", "run") for call in runner.calls) == 1
 
 
 def test_stable_refuses_a_version_tag_from_another_source(
@@ -241,7 +282,7 @@ def test_successful_resume_rechecks_the_exact_run_identity() -> None:
                         [
                             {
                                 "databaseId": 42,
-                                "displayTitle": f"Release nightly {TAG}",
+                                "displayTitle": f"Release stable {TAG}",
                                 "headSha": SOURCE,
                                 "headBranch": f"capsem-source-{SOURCE}",
                                 "status": "completed",
@@ -256,7 +297,7 @@ def test_successful_resume_rechecks_the_exact_run_identity() -> None:
                     json.dumps(
                         {
                             "databaseId": 42,
-                            "displayTitle": f"Release nightly {TAG}",
+                            "displayTitle": f"Release stable {TAG}",
                             "headSha": SOURCE,
                             "headBranch": f"capsem-source-{SOURCE}",
                             "status": "completed",
@@ -272,7 +313,7 @@ def test_successful_resume_rechecks_the_exact_run_identity() -> None:
         ref=f"capsem-source-{SOURCE}",
         source_commit=SOURCE,
         tag=TAG,
-        channel="nightly",
+        channel="stable",
         publish=True,
     )
 

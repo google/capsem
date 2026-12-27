@@ -268,3 +268,16 @@ def test_an_unforced_release_runs_no_local_qualification_suite() -> None:
     assert "citadel" not in ordinary.labels
     assert "contracts.release" not in ordinary.labels
     assert "qualification.accept" in ordinary.labels
+
+
+@pytest.mark.parametrize(("name", "channel", "audited"), [
+    ("release-binaries", "nightly", False),
+    ("release-binaries", "stable", True),
+    ("release-assets", "nightly", True),
+    ("release-assets", "stable", True),
+])
+def test_only_the_lane_that_publishes_nothing_leaves_advisories_to_the_daily_audit(
+    name, channel, audited, checkout
+) -> None:
+    labels = {step.label for step in _plan(name, channel=channel).steps}
+    assert set(LIVE_ADVISORIES) <= labels if audited else not set(LIVE_ADVISORIES) & labels

@@ -355,6 +355,10 @@ def _resume_release(
     client_run_id: str = "",
 ) -> str:
     run = _matching_run(runner, ref, source_commit, tag, channel)
+    # Each night is a new rehearsal. An earlier night's verdict on the same
+    # commit is not this one's; only a run still in progress is joined.
+    if channel == "nightly" and run is not None and run.status == "completed":
+        run = None
     if run is not None:
         if run.status != "completed" or run.conclusion != "success":
             return _complete_run(runner, run, tag, channel, source_commit, ref)
@@ -421,6 +425,13 @@ def release_binaries(channel: str, source_commit: str, runner: RunCommand) -> tu
     version = _project_version()
     _validate_version_cohort(version)
     tag = f"v{version}"
+    if channel == "nightly":
+        # `v*` names the one stable release of a version. A nightly that
+        # claimed it would take the version away from that release.
+        return tag, _resume_release(
+            runner, ref=SOURCE_REF_TEMPLATE.format(source_commit=source_commit),
+            source_commit=source_commit, tag=tag, channel=channel, publish=False,
+        )
     target = remote_version_target(runner, tag)
     if channel == "stable" and target is not None and target != source_commit:
         return tag, _resume_clients(runner, tag, target, source_commit)
