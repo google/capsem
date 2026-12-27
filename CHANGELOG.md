@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: On Linux, `fsync` in a sandbox waits until the data is on the host disk. It returned early, so a host crash could lose files the sandbox was told were saved. Programs that call `fsync` often run slower.
+
 - Security: Updated zbus to 6.9.0. A malformed desktop message could cut the Linux app off from the desktop message bus (RUSTSEC-2026-0724).
 
 - Fixed: The Linux installer refreshes the package lists first. On a machine with old lists it failed with `404 Not Found` for system libraries.

@@ -1,8 +1,10 @@
 //! Virtio block device (type 2) for disk I/O.
 //!
 //! File-backed block device with one requestq. Supports read, write,
-//! get-ID, and discard operations. Read-only mode enforced via feature bit
-//! and write/discard rejection.
+//! get-ID, flush, and discard operations. Read-only mode enforced via feature
+//! bit and write/discard rejection. Writes land in the host page cache, so a
+//! writable disk is write-back and must offer flush: without it Linux assumes
+//! write-through and a guest `fsync` succeeds before the data is durable.
 
 use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
@@ -21,6 +23,7 @@ use super::memory::GuestMemoryRef;
 use super::virtio_mmio::{QueueConfig, VirtioDevice};
 use super::virtio_queue::{VirtQueue, VIRTIO_RING_F_EVENT_IDX};
 
+mod control;
 mod discard;
 mod fd_util;
 mod lifecycle;
@@ -53,12 +56,14 @@ const MAX_DISCARD_BYTES: usize = MAX_DISCARD_SEGMENTS as usize * DISCARD_SEGMENT
 
 // Feature bits
 const VIRTIO_BLK_F_RO: u64 = 1 << 5;
+const VIRTIO_BLK_F_FLUSH: u64 = 1 << 9;
 const VIRTIO_BLK_F_DISCARD: u64 = 1 << 13;
 const VIRTIO_F_VERSION_1: u64 = 1 << 32;
 
 // Request types
 const VIRTIO_BLK_T_IN: u32 = 0;
 const VIRTIO_BLK_T_OUT: u32 = 1;
+const VIRTIO_BLK_T_FLUSH: u32 = 4;
 const VIRTIO_BLK_T_GET_ID: u32 = 8;
 const VIRTIO_BLK_T_DISCARD: u32 = 11;
 
@@ -537,24 +542,6 @@ impl VirtioBlockDevice {
         Ok(())
     }
 
-    /// Process a get-ID request: copy device_id to guest buffer.
-    fn process_get_id(mem: &GuestMemoryRef, device_id: &[u8; VIRTIO_BLK_ID_LEN], data_descs: &[(u64, u32)]) -> u8 {
-        if let Some(&(gpa, len)) = data_descs.first() {
-            let copy_len = (len as usize).min(VIRTIO_BLK_ID_LEN);
-            if copy_len == 0 {
-                return VIRTIO_BLK_S_OK;
-            }
-            if let Some(host_ptr) = mem.gpa_range_to_host(gpa, copy_len as u64) {
-                let buf = unsafe { std::slice::from_raw_parts_mut(host_ptr, copy_len) };
-                buf.copy_from_slice(&device_id[..copy_len]);
-            } else {
-                return VIRTIO_BLK_S_IOERR;
-            }
-        }
-
-        VIRTIO_BLK_S_OK
-    }
-
     fn discard_range(file: &mut std::fs::File, offset: u64, len: u64) -> std::io::Result<()> {
         let ret = unsafe {
             libc::fallocate(
@@ -709,6 +696,7 @@ impl VirtioBlockDevice {
                 VIRTIO_BLK_T_GET_ID => {
                     timed_request(type_, total_data, || Self::process_get_id(mem, device_id, &data_descs))
                 }
+                VIRTIO_BLK_T_FLUSH => timed_request(type_, total_data, || Self::process_flush(file, read_only)),
                 VIRTIO_BLK_T_DISCARD => timed_request(type_, total_data, || {
                     Self::process_discard(file, mem, read_only, capacity_sectors, &data_descs)
                 }),
@@ -930,6 +918,15 @@ impl VirtioBlockDevice {
                 }
                 VIRTIO_BLK_T_GET_ID => {
                     let status = timed_request(type_, total_data, || Self::process_get_id(mem, device_id, &data_descs));
+                    Self::write_status(mem, status_desc.addr, status);
+                    queue.push_used_deferred(chain.head, 1);
+                    result.used_entries += 1;
+                }
+                // A flush covers the writes the guest saw complete. Those are
+                // already in the host page cache, so writes still in flight on
+                // the ring do not have to be waited for.
+                VIRTIO_BLK_T_FLUSH => {
+                    let status = timed_request(type_, total_data, || Self::process_flush(file, read_only));
                     Self::write_status(mem, status_desc.addr, status);
                     queue.push_used_deferred(chain.head, 1);
                     result.used_entries += 1;
@@ -1271,6 +1268,7 @@ fn request_operation_label(type_: u32) -> &'static str {
     match type_ {
         VIRTIO_BLK_T_IN => "read",
         VIRTIO_BLK_T_OUT => "write",
+        VIRTIO_BLK_T_FLUSH => "flush",
         VIRTIO_BLK_T_GET_ID => "get_id",
         VIRTIO_BLK_T_DISCARD => "discard",
         _ => "unsupported",
@@ -1296,7 +1294,7 @@ impl VirtioDevice for VirtioBlockDevice {
         if self.read_only {
             f |= VIRTIO_BLK_F_RO;
         } else {
-            f |= VIRTIO_BLK_F_DISCARD;
+            f |= VIRTIO_BLK_F_FLUSH | VIRTIO_BLK_F_DISCARD;
         }
         f
     }
