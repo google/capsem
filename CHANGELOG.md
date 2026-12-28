@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Two sandboxes created at the same moment can no longer take the same name or exceed the limit on running sandboxes. The second create fails before it starts a VM (#144).
+
+- Changed: Starting a stopped sandbox obeys the limit on running sandboxes, 10 by default. Only creating one did.
+
 - Fixed: `exit` or Ctrl-D in a sandbox without an image stops the sandbox. It kept running with a dead terminal, and reconnected to it several times a second. Reported in #66 by @davidlabianca; cause found by @cognitivegears.
 
 - Security: A sandbox can no longer avoid being stopped for filling the host disk by making its files slow to measure or nesting folders too deep to measure. When the host is short of space, a sandbox with folders nested that deep is stopped first.

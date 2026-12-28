@@ -1,5 +1,6 @@
 //! Admission for blocking VM launches and exclusive hypervisor operations.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 #[derive(Default)]
@@ -13,7 +14,30 @@ pub struct VmLifecycle {
 struct Admission {
     launching: usize,
     restarting: bool,
+    /// VMs being launched that may not be registered yet, by id, with the
+    /// name a new persistent VM is about to take.
+    starting: HashMap<String, Option<String>>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlotDenied {
+    /// The same VM is already being launched.
+    Id(String),
+    Name(String),
+    Full(usize),
+}
+
+impl std::fmt::Display for SlotDenied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Id(id) => write!(f, "sandbox \"{id}\" is already starting"),
+            Self::Name(name) => write!(f, "persistent VM \"{name}\" already exists: it is being created"),
+            Self::Full(limit) => write!(f, "maximum number of concurrent VMs reached ({limit})"),
+        }
+    }
+}
+
+impl std::error::Error for SlotDenied {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestartDenied {
@@ -72,6 +96,40 @@ impl VmLifecycle {
         Ok(LaunchPermit(self))
     }
 
+    /// Claim a place for one launch, and its name when it creates a persistent
+    /// VM. A check alone let two launches at once pass it together, take the
+    /// same name and exceed `limit`. `running` lists the registered
+    /// instances; hold the slot until the VM is one of them.
+    pub fn reserve_slot(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        limit: usize,
+        running: impl FnOnce() -> Vec<String>,
+    ) -> Result<LaunchSlot<'_>, SlotDenied> {
+        let mut admission = self.admission.lock().unwrap();
+        if admission.starting.contains_key(id) {
+            return Err(SlotDenied::Id(id.into()));
+        }
+        if let Some(name) = name {
+            if admission.starting.values().flatten().any(|taken| taken == name) {
+                return Err(SlotDenied::Name(name.into()));
+            }
+        }
+        // A launch that has just registered is in both sets until it ends.
+        let registered = running();
+        let unregistered = admission.starting.keys().filter(|id| !registered.contains(id)).count();
+        if registered.len() + unregistered >= limit {
+            return Err(SlotDenied::Full(limit));
+        }
+        admission.starting.insert(id.into(), name.map(str::to_owned));
+        drop(admission);
+        Ok(LaunchSlot {
+            lifecycle: self,
+            id: id.into(),
+        })
+    }
+
     /// Check the instance registry while new launches are excluded. Refusal
     /// leaves admission open and does not alter any VM state.
     pub fn begin_restart(&self, has_active_vms: impl FnOnce() -> bool) -> Result<(), RestartDenied> {
@@ -93,6 +151,25 @@ impl VmLifecycle {
 
 #[must_use = "hold the permit through VM instance registration"]
 pub struct LaunchPermit<'a>(&'a VmLifecycle);
+
+#[must_use = "hold the slot through VM instance registration"]
+#[derive(Debug)]
+pub struct LaunchSlot<'a> {
+    lifecycle: &'a VmLifecycle,
+    id: String,
+}
+
+impl Drop for LaunchSlot<'_> {
+    fn drop(&mut self) {
+        self.lifecycle.admission.lock().unwrap().starting.remove(&self.id);
+    }
+}
+
+impl std::fmt::Debug for VmLifecycle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VmLifecycle")
+    }
+}
 
 impl Drop for LaunchPermit<'_> {
     fn drop(&mut self) {

@@ -91,6 +91,7 @@ impl ServiceState {
         }
 
         self.ensure_disk_for_launch()?;
+        let _slot = self.reserve_launch_slot(&vm_id, None)?;
 
         // The previous process's reaper may not have moved a session that was
         // persisted while running home yet; settle it here so this launch

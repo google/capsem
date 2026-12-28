@@ -142,3 +142,28 @@ async fn shutdown_drain_observes_launch_completion_before_it_starts_waiting() {
         .await
         .unwrap();
 }
+
+#[test]
+fn a_launch_holds_its_name_and_place_until_it_ends() {
+    let lifecycle = VmLifecycle::default();
+    let none = Vec::new;
+    let first = lifecycle.reserve_slot("a", Some("box"), 2, none).unwrap();
+    assert_eq!(
+        lifecycle.reserve_slot("a", None, 2, none).unwrap_err(),
+        SlotDenied::Id("a".into())
+    );
+    assert_eq!(
+        lifecycle.reserve_slot("b", Some("box"), 2, none).unwrap_err(),
+        SlotDenied::Name("box".into())
+    );
+    // Registered and still launching: one VM, not two.
+    let second = lifecycle
+        .reserve_slot("b", Some("other"), 2, || vec!["a".into()])
+        .unwrap();
+    assert_eq!(
+        lifecycle.reserve_slot("c", None, 2, none).unwrap_err(),
+        SlotDenied::Full(2)
+    );
+    drop((first, second));
+    assert!(lifecycle.reserve_slot("c", Some("box"), 2, || vec!["d".into()]).is_ok());
+}

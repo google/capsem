@@ -4,6 +4,33 @@ use super::*;
 mod tests;
 
 impl ServiceState {
+    /// Claim one of the `max_concurrent_vms` places for a launch.
+    pub(super) fn reserve_launch_slot(
+        &self,
+        id: &str,
+        new_name: Option<&str>,
+    ) -> Result<capsem_service::lifecycle::LaunchSlot<'_>> {
+        use capsem_service::lifecycle::SlotDenied;
+        let settings = capsem_core::net::policy_config::load_merged_vm_settings();
+        let limit = settings.max_concurrent_vms.unwrap_or(10) as usize;
+        let reserve = || {
+            self.lifecycle.reserve_slot(id, new_name, limit, || {
+                self.instances.lock().unwrap().keys().cloned().collect()
+            })
+        };
+        let slot = match reserve() {
+            // Records of dead VMs are reclaimed only when they would matter.
+            Err(SlotDenied::Full(_)) => {
+                self.cleanup_stale_instances();
+                reserve()
+            }
+            slot => slot,
+        };
+        slot.map_err(|denied| {
+            crate::lifecycle_readiness::SelectionRefusal(AppError::new(StatusCode::CONFLICT, denied.to_string())).into()
+        })
+    }
+
     pub(crate) fn provision_sandbox(self: &Arc<Self>, options: ProvisionOptions) -> Result<()> {
         self.provision_sandbox_generation(options, capsem_crypto::uuid_v4())
     }
@@ -48,9 +75,6 @@ impl ServiceState {
         }
 
         self.ensure_disk_for_launch()?;
-        let vm_settings = capsem_core::net::policy_config::load_merged_vm_settings();
-        let max_concurrent_vms = vm_settings.max_concurrent_vms.unwrap_or(10) as usize;
-
         if !(1..=8).contains(&cpus) {
             return Err(anyhow!("cpus must be between 1 and 8"));
         }
@@ -58,42 +82,24 @@ impl ServiceState {
             return Err(anyhow!("ram_mb must be between 256 and 16384"));
         }
 
-        // Persistent VMs: validate the human display name and reject duplicate names.
         if persistent {
             validate_vm_name(name)?;
-            let registry = self.persistent_registry.lock().unwrap();
-            if registry.contains(name) {
-                return Err(anyhow!(
-                    "persistent VM \"{}\" already exists. Use `capsem resume {}` to reconnect.",
-                    name,
-                    name
-                ));
-            }
         }
-
-        // Stale-record reclamation only runs when we'd otherwise reject the
-        // provision. The probe acquires the instances mutex that many other
-        // handlers contend for, and with the lock-released-before-fs-io
-        // contract of `cleanup_stale_instances` the cost is minimal, but
-        // this still skips an avoidable acquisition on the common path.
-        let cleanup_needed = {
-            let instances = self.instances.lock().unwrap();
-            instances.contains_key(id) || instances.len() >= max_concurrent_vms
-        };
-        if cleanup_needed {
+        // Held to the end: the name and the place are this launch's before
+        // the registry is read, so no second launch can pass the same check.
+        let _slot = self.reserve_launch_slot(id, persistent.then_some(name))?;
+        if persistent && self.persistent_registry.lock().unwrap().contains(name) {
+            return Err(anyhow!(
+                "persistent VM \"{}\" already exists. Use `capsem resume {}` to reconnect.",
+                name,
+                name
+            ));
+        }
+        let registered = || self.instances.lock().unwrap().contains_key(id);
+        if registered() {
             self.cleanup_stale_instances();
-        }
-
-        {
-            let instances = self.instances.lock().unwrap();
-            if instances.contains_key(id) {
+            if registered() {
                 return Err(anyhow!("sandbox already exists: {}", id));
-            }
-            if instances.len() >= max_concurrent_vms {
-                return Err(anyhow!(
-                    "maximum number of concurrent VMs reached ({})",
-                    max_concurrent_vms
-                ));
             }
         }
 

@@ -362,3 +362,55 @@ async fn create_from_http_refuses_stale_source_before_launching_or_registering_a
     assert!(state.persistent_registry.lock().unwrap().get("clone-target").is_none());
     assert!(state.instances.lock().unwrap().is_empty());
 }
+
+/// Both used to pass the check, boot, and leave the second to be killed.
+#[test]
+fn a_name_being_created_is_refused_to_a_second_create() {
+    let (state, _directory) = make_test_state_with_tempdir();
+    let first = state.reserve_launch_slot("first", Some("box")).unwrap();
+    let refused = state
+        .provision_sandbox(ProvisionOptions {
+            persistent: true,
+            ..test_provision_options("second", "box")
+        })
+        .unwrap_err();
+    let refusal = crate::vm_files::provision_failure(&refused);
+    assert_eq!(refusal.status, StatusCode::CONFLICT);
+    assert!(refusal.body.error.contains("being created"), "{}", refusal.body.error);
+    drop(first);
+}
+
+/// The limit counts launches under way, and starting a stopped VM obeys it.
+#[test]
+fn creating_and_starting_share_one_limit() {
+    let (state, _directory) = make_test_state_with_tempdir();
+    let session = state.run_dir.join("persistent/asleep");
+    std::fs::create_dir_all(&session).unwrap();
+    let mut entry = test_persistent_entry("asleep", session);
+    entry.id = "asleep".into();
+    state
+        .persistent_registry
+        .lock()
+        .unwrap()
+        .data
+        .vms
+        .insert("asleep".into(), entry);
+    let launching: Vec<_> = (0..10)
+        .map(|index| state.reserve_launch_slot(&format!("vm{index}"), None).unwrap())
+        .collect();
+    for refused in [
+        state
+            .provision_sandbox(test_provision_options("new", "new"))
+            .unwrap_err(),
+        state.resume_sandbox("asleep", None, None, None).unwrap_err(),
+    ] {
+        let refusal = crate::vm_files::provision_failure(&refused);
+        assert_eq!(refusal.status, StatusCode::CONFLICT);
+        assert!(
+            refusal.body.error.contains("concurrent VMs reached (10)"),
+            "{}",
+            refusal.body.error
+        );
+    }
+    drop(launching);
+}
