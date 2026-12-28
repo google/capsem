@@ -66,7 +66,9 @@ and `vm.resources.disk_reserve_percent` (5%).
   or below it.
 - Below the reserve, Capsem stops the VM whose session has grown most since the
   last measurement, the same way `capsem stop` does, so a persistent VM keeps
-  its files. A VM that is not growing is never stopped, however large it is.
+  its files. A VM that is not growing is not stopped, however large it is.
+- Below the reserve, a VM with folders nested more than about 2,000 deep is
+  stopped first, because its files cannot be measured.
 - The reason appears in the VM's status, in `capsem list` and `capsem info`, in
   the host ledger and in the service log.
 - New and resumed VMs are refused with HTTP 507 until a tenth more than the

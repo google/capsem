@@ -124,6 +124,8 @@ fn growth_across_a_restart_or_a_stale_sample_is_not_counted() {
         None
     );
 
+    // Space was freed in between, so checks stopped.
+    assert!(!guard.observe(&reserve(), free(12 * GIB)).below_reserve);
     let stale = start + SAMPLE_LIFETIME + Duration::from_secs(5);
     assert_eq!(guard.judge(true, &[(resumed.clone(), 2 * GIB)], stale), None);
     assert!(guard
@@ -147,4 +149,21 @@ fn slow_measurement_spaces_out_the_checks() {
     let check = HostDiskGuard::default().observe(&reserve(), free(GIB));
     assert_eq!(next_check(check, Duration::from_millis(10)), LOW_CHECK_INTERVAL);
     assert_eq!(next_check(check, Duration::from_secs(3)), Duration::from_secs(12));
+}
+
+/// Measuring for 13 s spaces the checks 65 s apart, further than a sample
+/// used to live, so a guest that made measuring slow was never judged.
+#[test]
+fn a_vm_that_is_slow_to_measure_is_still_stopped() {
+    let mut guard = HostDiskGuard::default();
+    let measuring = Duration::from_secs(13);
+    let mut now = Instant::now();
+    let stopped = (0..5).find(|round| {
+        let check = guard.observe(&reserve(), free(GIB));
+        now += measuring;
+        let chosen = guard.judge(check.below_reserve, &[(vm("filler"), round * GIB)], now);
+        now += next_check(check, measuring);
+        chosen.is_some()
+    });
+    assert_eq!(stopped, Some(1), "the second measurement shows the growth");
 }

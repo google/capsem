@@ -45,8 +45,15 @@ struct Reading {
     reserve: DiskReserve,
     space: FilesystemSpace,
     check: Check,
-    growing: Option<GrowingVm>,
+    stop: Option<VmToStop>,
     next: Duration,
+}
+
+enum VmToStop {
+    Growing(GrowingVm),
+    /// Its directories go deeper than any measurement, so it can hide growth
+    /// and have a neighbour stopped in its place.
+    Unmeasurable(VmGeneration),
 }
 
 impl ServiceState {
@@ -92,26 +99,33 @@ impl ServiceState {
         let reserve = DiskReserve::from_settings(&capsem_core::net::policy_config::load_merged_vm_settings());
         let space = (self.disk_watch.space)(&self.run_dir)?;
         let check = self.disk_watch.guard.lock().unwrap().observe(&reserve, space);
-        let mut growing = None;
+        let mut stop = None;
         let started = Instant::now();
         if check.measure {
-            let measured: Vec<(VmGeneration, u64)> = self
-                .running_sessions()
-                .into_iter()
-                .map(|(vm, dir)| (vm, capsem_core::session::watched_disk_usage_bytes(&dir)))
-                .collect();
-            growing = self
-                .disk_watch
-                .guard
-                .lock()
-                .unwrap()
-                .judge(check.below_reserve, &measured, Instant::now());
+            let mut measured = Vec::new();
+            let mut unmeasurable = None;
+            for (vm, dir) in self.running_sessions() {
+                match capsem_core::session::watched_disk_usage_bytes(&dir) {
+                    Some(bytes) => measured.push((vm, bytes)),
+                    None => unmeasurable = Some(vm),
+                }
+            }
+            stop = match unmeasurable.filter(|_| check.below_reserve) {
+                Some(vm) => Some(VmToStop::Unmeasurable(vm)),
+                None => self
+                    .disk_watch
+                    .guard
+                    .lock()
+                    .unwrap()
+                    .judge(check.below_reserve, &measured, Instant::now())
+                    .map(VmToStop::Growing),
+            };
         }
         Ok(Reading {
             reserve,
             space,
             check,
-            growing,
+            stop,
             next: next_check(check, started.elapsed()),
         })
     }
@@ -142,14 +156,17 @@ pub(crate) async fn check_host_disk(state: &Arc<ServiceState>) -> Duration {
             "host free space is below the reserve: new VMs are refused and a VM that keeps growing will be stopped"
         );
     }
-    if let Some(growing) = &reading.growing {
-        let reason = stop_reason(&reading, growing);
-        stop_growing_vm(state, growing, &reason).await;
+    if let Some(stop) = &reading.stop {
+        let (vm, reason) = match stop {
+            VmToStop::Growing(growing) => (&growing.vm, growing_reason(&reading, growing)),
+            VmToStop::Unmeasurable(vm) => (vm, unmeasurable_reason(&reading)),
+        };
+        stop_vm(state, vm, &reason).await;
     }
     reading.next
 }
 
-fn stop_reason(reading: &Reading, growing: &GrowingVm) -> String {
+fn growing_reason(reading: &Reading, growing: &GrowingVm) -> String {
     format!(
         "Stopped to protect the host disk: this VM grew by {} in {} s while only {} was free (Capsem keeps {} free)",
         display_bytes(growing.grown_bytes),
@@ -159,14 +176,17 @@ fn stop_reason(reading: &Reading, growing: &GrowingVm) -> String {
     )
 }
 
-async fn stop_growing_vm(state: &Arc<ServiceState>, growing: &GrowingVm, reason: &str) {
-    let (id, generation) = &growing.vm;
-    warn!(
-        id,
-        grown_bytes = growing.grown_bytes,
-        reason,
-        "stopping the VM that is filling the host disk"
-    );
+fn unmeasurable_reason(reading: &Reading) -> String {
+    format!(
+        "Stopped to protect the host disk: this VM has folders nested too deeply to measure, while only {} was free \
+         (Capsem keeps {} free)",
+        display_bytes(reading.space.available_bytes),
+        display_bytes(reading.reserve.bytes(reading.space.total_bytes)),
+    )
+}
+
+async fn stop_vm(state: &Arc<ServiceState>, (id, generation): &VmGeneration, reason: &str) {
+    warn!(id, reason, "stopping a VM to protect the host disk");
     let stopped = vm_lifecycle::stop_vm_process(state, id, ShutdownMode::Retain, Some(*generation), Some(reason)).await;
     let finished = match stopped {
         Ok(Some((_, true, _))) => {
@@ -188,7 +208,7 @@ async fn stop_growing_vm(state: &Arc<ServiceState>, growing: &GrowingVm, reason:
         Err(error) => Err(error),
     };
     if let Err(error) = finished {
-        error!(id, error = %error.body.error, "failed to finish stopping the VM that is filling the host disk");
+        error!(id, error = %error.body.error, "failed to finish stopping a VM to protect the host disk");
     }
 }
 

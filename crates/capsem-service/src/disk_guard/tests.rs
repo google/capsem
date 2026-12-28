@@ -135,6 +135,38 @@ async fn only_the_growing_vm_is_stopped_and_it_says_why() {
 }
 
 #[tokio::test]
+async fn a_vm_too_deep_to_measure_is_stopped_before_its_growing_neighbour() {
+    let free = Arc::new(AtomicU64::new(6 * GIB));
+    let state = state_with_free(&free);
+    let deep = run_vm(&state, "deep", true);
+    let neighbour = run_vm(&state, "neighbour", true);
+    let chain = |name: &str| {
+        let bottom = deep.session.join("workspace").join([name, &"/d".repeat(1200)].concat());
+        std::fs::create_dir_all(&bottom).unwrap();
+        bottom
+    };
+    let (first, _) = (chain("a"), chain("b"));
+    let second = deep.session.join("workspace/b");
+    std::fs::rename(&second, first.join("b")).unwrap();
+
+    check_host_disk(&state).await;
+    assert!(running(&state, "deep"), "there is room: nesting alone stops nothing");
+    free.store(GIB, Ordering::SeqCst);
+    write(&neighbour, "workspace/build", 24);
+    check_host_disk(&state).await;
+
+    assert!(!running(&state, "deep"));
+    assert!(running(&state, "neighbour"));
+    assert!(state.retirements.wait("deep", deep.generation).await.unwrap());
+    deep.reaper.await.unwrap();
+    let ledger = recorded_stop_reason(&state, "deep").await.expect("ledger reason");
+    assert!(ledger.contains("nested too deeply"), "{ledger}");
+    // Shorten it again so the temporary directory can be removed.
+    std::fs::rename(first.join("b"), &second).unwrap();
+    neighbour.reaper.abort();
+}
+
+#[tokio::test]
 async fn no_vm_is_stopped_when_something_else_fills_the_disk() {
     let free = Arc::new(AtomicU64::new(GIB));
     let state = state_with_free(&free);

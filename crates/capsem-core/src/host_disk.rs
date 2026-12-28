@@ -90,6 +90,9 @@ struct Sample {
 pub struct HostDiskGuard {
     refusing: bool,
     samples: HashMap<VmGeneration, Sample>,
+    /// When VMs were last judged, if free space has been below the reserve
+    /// since.
+    judged_low_at: Option<Instant>,
     /// Free space when the VMs were last measured.
     measured_at_free: Option<u64>,
 }
@@ -107,6 +110,7 @@ impl HostDiskGuard {
                 next: LOW_CHECK_INTERVAL,
             };
         }
+        self.judged_low_at = None;
         let near = free < reserved.saturating_mul(NEAR_RESERVES);
         // A volume that is simply small stays near for good. Only falling
         // free space is worth a walk of the workspaces.
@@ -151,7 +155,9 @@ impl HostDiskGuard {
 
     /// Record what each VM has allocated and, below the reserve, name the one
     /// that has grown most since its previous sample. A VM seen for the first
-    /// time, or not since `SAMPLE_LIFETIME`, is only sampled.
+    /// time, or neither since `SAMPLE_LIFETIME` nor at the last check, is only
+    /// sampled. Checks spread out when measuring is slow, and the guest decides
+    /// how slow, so the last check always counts.
     pub fn judge(&mut self, below_reserve: bool, measured: &[(VmGeneration, u64)], now: Instant) -> Option<GrowingVm> {
         self.samples
             .retain(|vm, _| measured.iter().any(|(current, _)| current == vm));
@@ -162,11 +168,12 @@ impl HostDiskGuard {
                 let sample = self.samples.get(vm)?;
                 let over = now.saturating_duration_since(sample.at);
                 let grown_bytes = bytes.saturating_sub(sample.bytes);
-                (over <= SAMPLE_LIFETIME && grown_bytes >= MIN_GROWTH_BYTES).then(|| GrowingVm {
-                    vm: vm.clone(),
-                    grown_bytes,
-                    over,
-                })
+                ((over <= SAMPLE_LIFETIME || self.judged_low_at == Some(sample.at)) && grown_bytes >= MIN_GROWTH_BYTES)
+                    .then(|| GrowingVm {
+                        vm: vm.clone(),
+                        grown_bytes,
+                        over,
+                    })
             })
             .max_by_key(|growing| growing.grown_bytes);
         for (vm, bytes) in measured {
@@ -183,6 +190,7 @@ impl HostDiskGuard {
                 self.samples.insert(vm.clone(), Sample { bytes: *bytes, at: now });
             }
         }
+        self.judged_low_at = below_reserve.then_some(now);
         growing
     }
 }

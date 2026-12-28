@@ -7,8 +7,8 @@ use capsem_foundation::unix::contained::{ContainedDir, EntryKind};
 /// can nest its workspace without limit, and every level of the walk holds a
 /// descriptor.
 const MAX_DEPTH: usize = 64;
-/// The host path limit stops a guest at about this depth, so files cannot be
-/// hidden from the disk watchdog by burying them.
+/// The host path limit stops a guest at about this depth in one step, but
+/// moving one deep tree under another goes past it.
 const MAX_WATCHED_DEPTH: usize = 2048;
 
 /// Total bytes allocated on disk under a session directory.
@@ -20,20 +20,25 @@ const MAX_WATCHED_DEPTH: usize = 2048;
 /// `descend` refuses a symlink atomically, so a swapped entry is skipped. Sparse
 /// files count their allocated blocks, not their logical size.
 pub fn disk_usage_bytes(sessions_base: &Path) -> u64 {
-    allocated_bytes(sessions_base, MAX_DEPTH)
+    allocated_bytes(sessions_base, MAX_DEPTH).0
 }
 
 /// `disk_usage_bytes` for deciding which VM is filling the host disk. It
 /// covers the workspace, the sparse system overlay and the session ledger.
-pub fn watched_disk_usage_bytes(session_dir: &Path) -> u64 {
-    allocated_bytes(session_dir, MAX_WATCHED_DEPTH)
+/// `None` when directories go deeper than the walk: no ordinary workspace
+/// does, and the files below could be of any size.
+pub fn watched_disk_usage_bytes(session_dir: &Path) -> Option<u64> {
+    let (bytes, complete) = allocated_bytes(session_dir, MAX_WATCHED_DEPTH);
+    complete.then_some(bytes)
 }
 
-fn allocated_bytes(base: &Path, max_depth: usize) -> u64 {
+/// The bytes allocated down to `max_depth`, and whether that is everything.
+fn allocated_bytes(base: &Path, max_depth: usize) -> (u64, bool) {
     let Ok(root) = ContainedDir::open_root(base) else {
-        return 0;
+        return (0, true);
     };
     let mut total = 0u64;
+    let mut complete = true;
     // An explicit stack: the guest chooses the depth, and must not choose how
     // much of this thread's stack the walk uses.
     let children = count_files(&root, &mut total);
@@ -47,9 +52,11 @@ fn allocated_bytes(base: &Path, max_depth: usize) -> u64 {
         if stack.len() <= max_depth {
             let children = count_files(&child, &mut total);
             stack.push((child, children));
+        } else {
+            complete = false;
         }
     }
-    total
+    (total, complete)
 }
 
 /// Add the files in `dir` to `total` and return its subdirectories.

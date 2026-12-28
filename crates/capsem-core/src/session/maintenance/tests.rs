@@ -85,5 +85,29 @@ fn files_buried_past_the_reported_depth_are_still_watched() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("hidden"), vec![1u8; 1 << 20]).unwrap();
     assert!(disk_usage_bytes(tmp.path()) < 1 << 20);
-    assert!(watched_disk_usage_bytes(tmp.path()) >= 1 << 20);
+    assert!(watched_disk_usage_bytes(tmp.path()) >= Some(1 << 20));
+}
+
+/// The path limit bounds one lookup, not a tree: moving a deep tree under
+/// another hides its files below where the walk goes.
+#[test]
+fn a_tree_too_deep_to_walk_is_never_reported_as_measured() {
+    let tmp = tempfile::tempdir().unwrap();
+    let chain = |name: &str| {
+        let mut bottom = tmp.path().join(name);
+        for _ in 0..1500 {
+            bottom.push("d");
+        }
+        std::fs::create_dir_all(&bottom).unwrap();
+        bottom
+    };
+    let (first, second) = (chain("a"), chain("b"));
+    std::fs::write(second.join("big"), vec![1u8; 1 << 20]).unwrap();
+    assert!(watched_disk_usage_bytes(tmp.path()) >= Some(1 << 20));
+    let top = tmp.path().join("b");
+    std::fs::rename(&top, first.join("b")).unwrap();
+    let joined = watched_disk_usage_bytes(tmp.path());
+    // Shorten it again so the temporary directory can be removed.
+    std::fs::rename(first.join("b"), &top).unwrap();
+    assert_eq!(joined, None);
 }

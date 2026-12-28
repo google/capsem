@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A sandbox can no longer avoid being stopped for filling the host disk by making its files slow to measure or nesting folders too deep to measure. When the host is short of space, a sandbox with folders nested that deep is stopped first.
+
 - Security: A sandbox can no longer get around the limit on how fast it fills the audit log by reconnecting.
 
 - Security: Breaking: An MCP server with `auth` in the settings file needs an `https` URL, so its token is never sent unencrypted to another machine. `http` still works for `localhost`.
