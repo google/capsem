@@ -22,6 +22,7 @@ container = "OCI runtime configuration and seccomp profile documents consumed by
 forensic = "Security rule definitions and forensic records have existing JSON export/storage contracts; archive transport stays binary and must not hash or size their JSON envelope."
 db-json = "Existing columnar query results, externally exposed forensic records and SQL-query tools use JSON. The DB-to-ledger query adapter still parses that historical result format; this is existing representation debt, not approval for new internal JSON round trips. Query cache keys are typed, and DB freshness stays DB-owned."
 logging = "Structured JSON log and diagnostic export formats are consumed by existing operator tooling; do not serialize or copy binary terminal/graphical payloads into logs."
+webview = "Tauri hands values between the desktop app and its page as JSON; only a session id and an action name cross here."
 stream-fixture = "The checked-in stream specification exports golden JSON fixtures for cross-language interoperability tests; runtime stream frames remain MessagePack."
 hash-asset = "Downloaded VM assets and release artifacts are checked against manifest digests before use; the published digest is the integrity reference, not runtime event data."
 hash-oci = "OCI blob, manifest and configuration identities are SHA-256 content addresses required by the OCI registry contract and verified against fetched bytes."
@@ -170,8 +171,11 @@ json = { count = 1, reason = "http" }
 [sources."crates/capsem-api/src/stream.rs"]
 json = { count = 9, reason = "stream-fixture" }
 
+[sources."crates/capsem-app/src/deep_link.rs"]
+json = { count = 1, reason = "webview" }
+
 [sources."crates/capsem-app/src/lib.rs"]
-json = { count = 5, reason = "logging" }
+json = { count = 6, reason = "logging" }
 
 [sources."crates/capsem-archive/src/format.rs"]
 hash = { count = 2, reason = "hash-archive" }

@@ -95,16 +95,17 @@ class VmStore {
     this.activeStats = null;
   }
 
-  startPolling(intervalMs = 2000): void {
-    if (this.#interval) return;
+  /** Resolves when the first list has arrived or failed. */
+  startPolling(intervalMs = 2000): Promise<void> {
+    if (this.#interval) return Promise.resolve();
     console.log('[vmStore] startPolling(%dms)', intervalMs);
-    // Initial fetch
-    this.refresh();
+    const first = this.refresh();
     this.#interval = setInterval(() => {
       // Pause when tab is hidden
       if (typeof document !== 'undefined' && document.hidden) return;
       this.refresh();
     }, intervalMs);
+    return first;
   }
 
   stopPolling(): void {

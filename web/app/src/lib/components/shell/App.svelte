@@ -21,6 +21,7 @@
   import { gatewayStore } from '../../stores/gateway.svelte.ts';
   import { vmStore } from '../../stores/vms.svelte.ts';
   import { openUrl } from '../../api';
+  import { openDeepLink, openWaitingDeepLinks } from '../../deep-link.ts';
 
   const vmViews = ['terminal', 'ui', 'stats', 'logs', 'files', 'mcps'] as const;
 
@@ -47,7 +48,9 @@
   onMount(() => {
     (async () => {
       await gatewayStore.init();
-      vmStore.startPolling();
+      // The first list gives a linked session its name.
+      await vmStore.startPolling();
+      await openWaitingDeepLinks();
 
       const params = new URLSearchParams(window.location.search);
       const connectId = params.get('connect');
@@ -65,22 +68,7 @@
       }
     })();
 
-    (window as any).__capsemDeepLink = (p: { connect?: string, action?: string }) => {
-      console.log('[app] __capsemDeepLink called:', p);
-      if (p.connect) {
-        const vm = vmStore.vms.find(v => v.id === p.connect);
-        console.log('[app] deep-link: opening VM tab connect=%s vm=%s', p.connect, vm?.name ?? 'unknown');
-        tabStore.openVM(p.connect, vm?.name ?? p.connect);
-      }
-      if (p.action && p.connect) {
-        // Defer until the tab is mounted and Toolbar is listening.
-        requestAnimationFrame(() =>
-          window.dispatchEvent(new CustomEvent('capsem:tab-action', {
-            detail: { vmId: p.connect, action: p.action },
-          })),
-        );
-      }
-    };
+    (window as any).__capsemDeepLink = openDeepLink;
 
     return () => {
       vmStore.destroy();

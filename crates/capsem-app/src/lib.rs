@@ -8,6 +8,7 @@ use tracing_subscriber::{fmt::format::FmtSpan, EnvFilter};
 
 mod approval_notices;
 mod browser;
+mod deep_link;
 mod gateway;
 #[cfg(target_os = "linux")]
 mod nvidia_wayland;
@@ -140,16 +141,23 @@ fn build_deep_link_payload(vm_id: &str, action: Option<&str>) -> serde_json::Val
     }
 }
 
-/// Build the JS one-liner that invokes `window.__capsemDeepLink({...})` with
-/// the deep-link payload. See [`build_deep_link_payload`] for the safety
+/// Build the JS one-liner that hands `payload` to the page. See [`build_deep_link_payload`] for the safety
 /// rationale.
-fn build_deep_link_script(vm_id: &str, action: Option<&str>) -> String {
-    let payload = build_deep_link_payload(vm_id, action);
+fn build_deep_link_script(payload: &serde_json::Value) -> String {
     format!("if (window.__capsemDeepLink) {{ window.__capsemDeepLink({payload}) }}")
 }
 
-fn dispatch_deep_link(window: &tauri::WebviewWindow, vm_id: &str, action: Option<&str>) {
-    let _ = window.eval(build_deep_link_script(vm_id, action));
+fn dispatch_deep_link(app: &tauri::AppHandle, vm_id: &str, action: Option<&str>) {
+    let link = build_deep_link_payload(vm_id, action);
+    let Some(link) = app.state::<deep_link::DeepLinks>().hold(link) else {
+        return;
+    };
+    match app.get_webview_window("main") {
+        Some(window) => {
+            let _ = window.eval(build_deep_link_script(&link));
+        }
+        None => warn!("deep link: main window missing"),
+    }
 }
 
 // ---------- Log housekeeping ----------
@@ -306,6 +314,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
     tauri::Builder::default()
         .manage(approval_notices::SeenNotices::default())
         .manage(browser::Callbacks::default())
+        .manage(deep_link::DeepLinks::default())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -317,18 +326,12 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             let _ = window.set_focus();
             if let Some(id) = parse_connect_arg(&args) {
                 let action = parse_action_arg(&args);
-                dispatch_deep_link(&window, &id, action.as_deref());
+                dispatch_deep_link(app, &id, action.as_deref());
             }
         }))
         .setup(move |app| {
-            if let Some(id) = connect_id {
-                let action = initial_action.clone();
-                let window = app.get_webview_window("main").expect("main window must exist");
-                tauri::async_runtime::spawn(async move {
-                    // Let the frontend mount __capsemDeepLink before dispatching.
-                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-                    dispatch_deep_link(&window, &id, action.as_deref());
-                });
+            if let Some(id) = &connect_id {
+                dispatch_deep_link(app.handle(), id, initial_action.as_deref());
             }
 
             // Emit an init event for the frontend so it can detect Tauri context.
@@ -341,6 +344,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             open_url,
             dump_frontend_logs,
             get_gateway_connection,
+            deep_link::take_deep_links,
         ])
         .run(context)
         .expect("error while running tauri application");

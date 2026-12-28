@@ -169,7 +169,7 @@ fn log_filenames_are_stable_across_quick_calls() {
 
 #[test]
 fn build_deep_link_script_with_plain_values() {
-    let s = build_deep_link_script("vm-123", Some("open"));
+    let s = build_deep_link_script(&build_deep_link_payload("vm-123", Some("open")));
     assert!(s.contains("window.__capsemDeepLink"));
     // The payload is JSON: keys are double-quoted, the call is one expr.
     assert!(s.contains("\"connect\":\"vm-123\""));
@@ -178,14 +178,14 @@ fn build_deep_link_script_with_plain_values() {
 
 #[test]
 fn build_deep_link_script_omits_action_when_none() {
-    let s = build_deep_link_script("vm-1", None);
+    let s = build_deep_link_script(&build_deep_link_payload("vm-1", None));
     assert!(s.contains("\"connect\":\"vm-1\""));
     assert!(!s.contains("\"action\""), "no action key when None: {s}");
 }
 
 #[test]
 fn build_deep_link_script_escapes_single_quote_in_id() {
-    let s = build_deep_link_script("ab'cd", None);
+    let s = build_deep_link_script(&build_deep_link_payload("ab'cd", None));
     // Inside JSON the bare apostrophe needs no escape, but the surrounding
     // quoting must be double quotes -- the legacy code embedded into a
     // single-quoted JS literal which is what the bug exploited.
@@ -197,7 +197,7 @@ fn build_deep_link_script_escapes_backslash_in_id() {
     // AB-003 critical: the previous fix only escaped single quotes, so a
     // trailing backslash escaped the closing JS quote and let attacker
     // payloads run as code.
-    let s = build_deep_link_script("ab\\cd", None);
+    let s = build_deep_link_script(&build_deep_link_payload("ab\\cd", None));
     // JSON serialization must produce \\ (two characters).
     assert!(
         s.contains("\"connect\":\"ab\\\\cd\""),
@@ -207,7 +207,7 @@ fn build_deep_link_script_escapes_backslash_in_id() {
 
 #[test]
 fn build_deep_link_script_escapes_newline_in_id() {
-    let s = build_deep_link_script("ab\ncd", None);
+    let s = build_deep_link_script(&build_deep_link_payload("ab\ncd", None));
     // The literal newline must NOT appear; JSON encodes it as \n (two chars).
     assert!(!s.contains("ab\ncd"), "raw newline must not survive: {s:?}");
     assert!(s.contains("ab\\ncd"), "newline must be escaped \\n: {s:?}");
@@ -336,3 +336,18 @@ fn a_disallowed_scheme_hidden_behind_an_allowed_one_is_still_refused() {
 
 #[cfg(target_os = "linux")]
 mod desktop;
+
+#[test]
+fn a_link_waits_for_the_page_and_then_goes_straight_to_it() {
+    let links = deep_link::DeepLinks::default();
+    let link = |id: &str| build_deep_link_payload(id, None);
+    assert_eq!(links.hold(link("first")), None);
+    assert_eq!(
+        links.hold(link("second")),
+        None,
+        "a second launch while loading waits too"
+    );
+    assert_eq!(links.take(), [link("first"), link("second")]);
+    assert_eq!(links.hold(link("third")), Some(link("third")));
+    assert!(links.take().is_empty(), "a reloaded page does not reopen old links");
+}
