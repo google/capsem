@@ -1,4 +1,7 @@
+//! What the body codecs cost a session's writer, and what they save.
+
 use capsem_logger::{DbHandle, Decision, NetEvent, WriteOp};
+use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 
 #[path = "../src/codec/implementation.rs"]
 mod codec;
@@ -6,57 +9,79 @@ mod codec;
 const EXCHANGES: usize = 1_000;
 const FLUSH_EVERY: usize = 20;
 
-fn main() {
+fn ledger_codec(c: &mut Criterion) {
     let runtime = tokio::runtime::Runtime::new().expect("create benchmark runtime");
-    for name in ["deflate", "zstd"] {
-        runtime.block_on(measure(name));
+    let events: Vec<_> = (0..EXCHANGES).map(benchmark_event).collect();
+    let raw_bytes: usize = events.iter().map(|(_, bytes)| bytes).sum();
+    let write = |ledger: &Ledger| {
+        runtime.block_on(async {
+            for (index, (event, _)) in events.iter().enumerate() {
+                ledger.db.write(event.clone()).await.expect("write benchmark exchange");
+                if index % FLUSH_EVERY == FLUSH_EVERY - 1 {
+                    ledger.db.flush().await.expect("flush benchmark ledger");
+                }
+            }
+            ledger.db.flush().await.expect("final benchmark flush");
+        });
+    };
+
+    let mut group = c.benchmark_group("ledger_codec");
+    group.sample_size(10);
+    for codec in ["deflate", "zstd"] {
+        // Size is exact, so one run says it. Only the time needs samples.
+        let ledger = Ledger::open(codec);
+        write(&ledger);
+        let archive_bytes = ledger.close();
+        println!(
+            "codec={codec} exchanges={EXCHANGES} raw_bytes={raw_bytes} archive_bytes={archive_bytes} ratio={:.4}",
+            archive_bytes as f64 / raw_bytes as f64,
+        );
+        group.bench_function(format!("write_1k_exchanges_{codec}"), |b| {
+            b.iter_batched(
+                || Ledger::open(codec),
+                |ledger| {
+                    write(&ledger);
+                    ledger
+                },
+                BatchSize::PerIteration,
+            );
+        });
     }
+    group.finish();
 }
 
-async fn measure(name: &str) {
-    let dir = tempfile::tempdir().expect("create benchmark directory");
-    let path = dir.path().join("session.db");
-    let db = match name {
-        "deflate" => DbHandle::open(&path).expect("open deflate ledger"),
-        "zstd" => DbHandle::open_with_codecs(&path, codec::archive_codecs().expect("initialize zstd codec"))
-            .expect("open zstd ledger"),
-        _ => unreachable!(),
-    };
-    let baseline_rss = capsem_foundation::proctable::resident_bytes(std::process::id()).expect("read baseline RSS");
-    let mut peak_rss = baseline_rss;
-    let mut raw_bytes = 0usize;
-    let started = std::time::Instant::now();
-    for index in 0..EXCHANGES {
-        let (event, bytes) = benchmark_event(index);
-        raw_bytes += bytes;
-        db.write(event).await.expect("write benchmark exchange");
-        if index % FLUSH_EVERY == FLUSH_EVERY - 1 {
-            db.flush().await.expect("flush benchmark ledger");
-            peak_rss = peak_rss
-                .max(capsem_foundation::proctable::resident_bytes(std::process::id()).expect("read benchmark RSS"));
-        }
+struct Ledger {
+    db: DbHandle,
+    dir: tempfile::TempDir,
+}
+
+impl Ledger {
+    fn open(codec: &str) -> Self {
+        let dir = tempfile::tempdir().expect("create benchmark directory");
+        let path = dir.path().join("session.db");
+        let db = match codec {
+            "deflate" => DbHandle::open(&path).expect("open deflate ledger"),
+            "zstd" => DbHandle::open_with_codecs(&path, codec::archive_codecs().expect("initialize zstd codec"))
+                .expect("open zstd ledger"),
+            _ => unreachable!(),
+        };
+        Self { db, dir }
     }
-    db.flush().await.expect("final benchmark flush");
-    let elapsed = started.elapsed();
-    drop(db);
-    let archive_bytes: u64 = std::fs::read_dir(path.with_extension("bodies"))
-        .expect("read archive generations")
-        .map(|entry| {
-            entry
-                .expect("read archive generation")
-                .metadata()
-                .expect("read archive metadata")
-                .len()
-        })
-        .sum();
-    let seconds = elapsed.as_secs_f64();
-    println!(
-        "codec={name} exchanges={EXCHANGES} raw_bytes={raw_bytes} archive_bytes={archive_bytes} ratio={:.4} elapsed_ms={:.3} throughput_mib_s={:.3} peak_rss_delta_bytes={}",
-        archive_bytes as f64 / raw_bytes as f64,
-        seconds * 1000.0,
-        raw_bytes as f64 / (1024.0 * 1024.0) / seconds,
-        peak_rss.saturating_sub(baseline_rss),
-    );
+
+    /// Close the ledger and return what its archive takes on disk.
+    fn close(self) -> u64 {
+        drop(self.db);
+        std::fs::read_dir(self.dir.path().join("session.bodies"))
+            .expect("read archive generations")
+            .map(|entry| {
+                entry
+                    .expect("read archive generation")
+                    .metadata()
+                    .expect("read archive metadata")
+                    .len()
+            })
+            .sum()
+    }
 }
 
 fn benchmark_event(index: usize) -> (WriteOp, usize) {
@@ -123,3 +148,6 @@ fn benchmark_text(seed: usize, len: usize) -> String {
     output.truncate(len);
     output
 }
+
+criterion_group!(benches, ledger_codec);
+criterion_main!(benches);

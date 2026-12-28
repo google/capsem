@@ -1,2 +1,2 @@
-sha256 = "b0680677609696ac6a1167329285be1ad122cc6e450f3d8d0da56b2bbf297be3"
-reason = "capsem-tui uses alacritty_terminal, already vendored for capsem-core, instead of vt100, which cannot keep links."
+sha256 = "69535d0cff119c5bece71df44c2dd8587195cd5f958fdb9faaac271540102b82"
+reason = "capsem-foundation, capsem-ledger and capsem-proto benchmarks use criterion, already locked for capsem-core, so that their samples are stored."

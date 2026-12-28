@@ -1,20 +1,11 @@
-use std::time::Instant;
+//! What the guest channel's frames cost to encode and decode.
 
 use capsem_proto::{
     decode_dns_request, decode_guest_msg, decode_host_msg, decode_mcp_frame_body, encode_dns_request, encode_guest_msg,
     encode_host_msg, encode_mcp_frame, DnsRequest, GuestToHost, HostToGuest,
 };
+use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use serde::{Deserialize, Serialize};
-
-const ITERS: usize = 1_000_000;
-
-#[derive(Debug)]
-struct Measurement {
-    name: &'static str,
-    iterations: usize,
-    elapsed_ms: f64,
-    ops_per_sec: f64,
-}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct LegacyDnsRequest {
@@ -24,22 +15,7 @@ struct LegacyDnsRequest {
     process_name: Option<String>,
 }
 
-fn measure(name: &'static str, iterations: usize, mut f: impl FnMut()) -> Measurement {
-    let started = Instant::now();
-    for _ in 0..iterations {
-        f();
-    }
-    let elapsed = started.elapsed();
-    let elapsed_ms = elapsed.as_secs_f64() * 1000.0;
-    Measurement {
-        name,
-        iterations,
-        elapsed_ms,
-        ops_per_sec: iterations as f64 / elapsed.as_secs_f64(),
-    }
-}
-
-fn main() {
+fn vsock_framing(c: &mut Criterion) {
     let host_frame = encode_host_msg(&HostToGuest::Ping { epoch_secs: 123 }).unwrap();
     let host_payload = &host_frame[4..];
 
@@ -75,41 +51,29 @@ fn main() {
     .unwrap();
     let mcp_body = &mcp_frame[4..];
 
-    let results = [
-        measure("legacy_dns_int_array_decode_payload_1m", ITERS, || {
-            let _: LegacyDnsRequest =
-                std::hint::black_box(rmp_serde::from_slice(std::hint::black_box(&legacy_dns_payload)).unwrap());
-        }),
-        measure("host_control_decode_payload_1m", ITERS, || {
-            std::hint::black_box(decode_host_msg(std::hint::black_box(host_payload)).unwrap());
-        }),
-        measure("guest_control_decode_payload_1m", ITERS, || {
-            std::hint::black_box(decode_guest_msg(std::hint::black_box(guest_payload)).unwrap());
-        }),
-        measure("dns_msgpack_decode_payload_1m", ITERS, || {
-            std::hint::black_box(decode_dns_request(std::hint::black_box(dns_payload)).unwrap());
-        }),
-        measure("mcp_frame_decode_body_1m", ITERS, || {
-            std::hint::black_box(decode_mcp_frame_body(std::hint::black_box(mcp_body)).unwrap());
-        }),
-        measure("dns_msgpack_encode_decode_roundtrip_1m", ITERS, || {
-            let frame = encode_dns_request(std::hint::black_box(&dns_request)).unwrap();
-            std::hint::black_box(decode_dns_request(&frame[4..]).unwrap());
-        }),
-    ];
-
-    println!("vsock/framing microbench");
-    println!(
-        "legacy 96-byte DNS payload frame bytes: {}",
-        legacy_dns_payload.len() + 4
-    );
-    println!("MessagePack binary DNS payload frame bytes: {}", dns_frame.len());
-    println!("| bench | iterations | elapsed ms | ops/sec |");
-    println!("|---|---:|---:|---:|");
-    for result in results {
-        println!(
-            "| {} | {} | {:.3} | {:.0} |",
-            result.name, result.iterations, result.elapsed_ms, result.ops_per_sec
-        );
-    }
+    // What the payload cost as an array of integers, kept as the reference.
+    c.bench_function("legacy_dns_int_array_decode_payload", |b| {
+        b.iter(|| rmp_serde::from_slice::<LegacyDnsRequest>(black_box(&legacy_dns_payload)).unwrap());
+    });
+    c.bench_function("host_control_decode_payload", |b| {
+        b.iter(|| decode_host_msg(black_box(host_payload)).unwrap());
+    });
+    c.bench_function("guest_control_decode_payload", |b| {
+        b.iter(|| decode_guest_msg(black_box(guest_payload)).unwrap());
+    });
+    c.bench_function("dns_msgpack_decode_payload", |b| {
+        b.iter(|| decode_dns_request(black_box(dns_payload)).unwrap());
+    });
+    c.bench_function("mcp_frame_decode_body", |b| {
+        b.iter(|| decode_mcp_frame_body(black_box(mcp_body)).unwrap());
+    });
+    c.bench_function("dns_msgpack_encode_decode_roundtrip", |b| {
+        b.iter(|| {
+            let frame = encode_dns_request(black_box(&dns_request)).unwrap();
+            decode_dns_request(&frame[4..]).unwrap()
+        });
+    });
 }
+
+criterion_group!(benches, vsock_framing);
+criterion_main!(benches);

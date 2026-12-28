@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 """Measure the Rust Criterion benchmarks.
 
-Nine bench targets are declared across three crates and, before this,
-nothing ran any of them: not CI, not the gate, not a just recipe. Two had
-drifted into placeholders measuring something other than what they name.
-
 Targets are read from the Cargo manifests rather than listed here, so a new
-`[[bench]]` is picked up by existing code instead of being silently orphaned
-the way these nine were.
+`[[bench]]` is picked up by existing code instead of being silently orphaned.
+Each one must store samples, from this run: a target that only prints, or left
+an older binary's samples behind, fails by name.
 
 Prints raw per-iteration nanoseconds on stdout; `capsem-bench` computes every
 statistic. Diagnostics go to stderr.
@@ -46,6 +43,9 @@ def run_bench(crate: str, target: str, *, sample_size: int | None) -> None:
         # which is the trade a dev-loop run is making on purpose.
         command += ["--", "--sample-size", str(sample_size)]
     print(f"running {crate}::{target}", file=sys.stderr)
+    # What is found afterwards must come from this run.
+    for stale in stored_samples(target):
+        stale.unlink()
     # Criterion otherwise puts cases directly under its shared output root,
     # without the Cargo target directory that samples_for reads.
     subprocess.run(
@@ -57,13 +57,15 @@ def run_bench(crate: str, target: str, *, sample_size: int | None) -> None:
     )
 
 
+def stored_samples(target: str) -> list[Path]:
+    return sorted((CRITERION / target).glob("**/new/sample.json"))
+
+
 def samples_for(target: str) -> dict[str, list[float]]:
     """Raw per-iteration nanoseconds for each case of one bench target."""
     root = CRITERION / target
-    if not root.is_dir():
-        return {}
     measured: dict[str, list[float]] = {}
-    for sample_path in sorted(root.glob("**/new/sample.json")):
+    for sample_path in stored_samples(target):
         sample = json.loads(sample_path.read_text(encoding="utf-8"))
         times, iters = sample.get("times", []), sample.get("iters", [])
         per_iteration = [
@@ -105,18 +107,15 @@ def main() -> int:
     for crate, target in targets:
         if not args.reuse:
             run_bench(crate, target, sample_size=10 if args.quick else None)
-        for case, values in samples_for(target).items():
+        cases = samples_for(target)
+        if not cases:
+            print(f"{crate}::{target} stored no samples", file=sys.stderr)
+            return 1
+        for case, values in cases.items():
             metrics[f"{target}.{case}.ns"] = {
                 "unit": "nanoseconds",
                 "samples": values,
             }
-
-    if not metrics:
-        print(
-            "no Criterion results found; the benches produced nothing to read",
-            file=sys.stderr,
-        )
-        return 1
 
     json.dump({"metrics": metrics}, sys.stdout)
     return 0

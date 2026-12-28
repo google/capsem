@@ -903,6 +903,7 @@ version = "0.8.0"
 dependencies = [
  "capsem-crypto",
  "capsem-proto",
+ "criterion",
  "jiff",
  "libc",
  "nix 0.29.0",
@@ -975,6 +976,7 @@ dependencies = [
  "capsem-logger",
  "capsem-proto",
  "clap",
+ "criterion",
  "rmp-serde",
  "rusqlite",
  "tempfile",
@@ -1157,6 +1159,7 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "capsem-crypto",
+ "criterion",
  "quote",
  "rmp",
  "rmp-serde",
