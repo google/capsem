@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The Linux app no longer closes at startup with an NVIDIA card on Wayland. It turns off the driver's explicit sync for its own window, unless you set `__NV_DISABLE_EXPLICIT_SYNC` yourself. Reported and diagnosed in #403 by @cbyrd01.
+
 - Fixed: Two sandboxes created at the same moment can no longer take the same name or exceed the limit on running sandboxes. The second create fails before it starts a VM (#144).
 
 - Changed: Starting a stopped sandbox obeys the limit on running sandboxes, 10 by default. Only creating one did.

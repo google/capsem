@@ -9,6 +9,8 @@ use tracing_subscriber::{fmt::format::FmtSpan, EnvFilter};
 mod approval_notices;
 mod browser;
 mod gateway;
+#[cfg(target_os = "linux")]
+mod nvidia_wayland;
 
 // ---------- IPC commands ----------
 
@@ -249,6 +251,9 @@ fn capsem_home_dir() -> PathBuf {
 }
 
 pub fn run(context: tauri::Context<tauri::Wry>) {
+    #[cfg(target_os = "linux")]
+    nvidia_wayland::avoid_startup_crash();
+
     // Log to <capsem_home>/logs/<timestamp>.jsonl
     let log_dir = capsem_home_dir().join("logs");
     let _ = std::fs::create_dir_all(&log_dir);

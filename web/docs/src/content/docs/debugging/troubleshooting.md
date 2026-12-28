@@ -40,6 +40,23 @@ sidebar:
 | `disabled by policy` at boot | A settings/corp rule or broker state blocked materialization | Check settings rules, corp rules, and credential broker status |
 | CLI hangs on first run | Waiting for network it can't reach | Check provider HTTP/DNS rules and brokered credential state |
 
+## Linux app closes at startup with an NVIDIA card
+
+On Wayland, the app could exit with `Error 71 (Protocol error) dispatching to
+Wayland display`. Capsem now turns off the NVIDIA driver's explicit sync for
+its own window, which avoids this. To choose yourself, set the variable before
+starting the app. Capsem keeps your value:
+
+```sh
+__NV_DISABLE_EXPLICIT_SYNC=0 capsem-app
+```
+
+If the app still closes, turn off WebKit's GPU buffers. Drawing is slower:
+
+```sh
+WEBKIT_DISABLE_DMABUF_RENDERER=1 capsem-app
+```
+
 ## Disk full / Colima eating all disk space
 
 Docker builds (kernel, rootfs, cross-compile, install tests) accumulate images and build cache inside the Colima VM. The VM disk only grows -- freed space isn't returned to macOS without `fstrim`.
