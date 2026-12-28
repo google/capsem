@@ -235,3 +235,39 @@ fn durable_store_refuses_oversized_secret() {
     .is_err());
     assert!(!path.exists());
 }
+
+/// The store of HTTP credentials already refused these; the provider store
+/// followed links and read files that other users could change.
+#[test]
+fn a_store_file_that_is_not_ours_alone_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let body = br#"{"openai:ref":"planted"}"#;
+    let store = |name: &str, mode: u32| {
+        write_secret_file(&at(name), body).unwrap();
+        std::fs::set_permissions(at(name), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    store("private.json", 0o600);
+    assert_eq!(disk_store_load(&at("private.json")).unwrap()["openai:ref"], "planted");
+    assert!(disk_store_load(&at("absent.json")).unwrap().is_empty());
+
+    std::os::unix::fs::symlink(at("private.json"), at("link.json")).unwrap();
+    std::os::unix::fs::symlink(at("absent.json"), at("dangling.json")).unwrap();
+    store("writable.json", 0o622);
+    store("readable.json", 0o644);
+    store("twice.json", 0o600);
+    std::fs::hard_link(at("twice.json"), at("second-name.json")).unwrap();
+    write_secret_file(&at("huge.json"), &vec![b' '; MAX_STORE_BYTES as usize + 1]).unwrap();
+    let loaded: Vec<_> = [
+        "link.json",
+        "dangling.json",
+        "writable.json",
+        "readable.json",
+        "twice.json",
+        "huge.json",
+    ]
+    .into_iter()
+    .filter(|name| disk_store_load(&at(name)).is_ok())
+    .collect();
+    assert!(loaded.is_empty(), "loaded: {loaded:?}");
+}

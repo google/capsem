@@ -10,7 +10,7 @@ use crate::{credential_store_account, CredentialProvider};
 pub const STORE_PATH_ENV: &str = "CAPSEM_CREDENTIAL_STORE_PATH";
 pub(crate) const MAX_CAPTURED_CREDENTIALS: usize = 1024;
 pub(crate) const MAX_CREDENTIAL_BYTES: usize = 4096;
-const MAX_HTTP_STORE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests;
@@ -96,7 +96,7 @@ fn write_http_store(path: &Path, records: &HashMap<uuid::Uuid, StoredHttpCredent
     let data = capsem_crypto::secrets::Zeroizing::new(
         serde_json::to_vec(records).map_err(|_| "serialize HTTP credential store")?,
     );
-    if data.len() as u64 > MAX_HTTP_STORE_BYTES {
+    if data.len() as u64 > MAX_STORE_BYTES {
         return Err("HTTP credential store exceeds its size limit".into());
     }
     write_secret_file(path, &data)
@@ -140,29 +140,39 @@ fn http_store_path() -> PathBuf {
 }
 
 fn read_http_store(path: &Path) -> Result<HashMap<uuid::Uuid, StoredHttpCredential>, String> {
+    match read_secret_file(path, "HTTP credential store")? {
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "parse HTTP credential store".into()),
+        None => Ok(HashMap::new()),
+    }
+}
+
+/// Read a secret file only if it is ours alone: a plain file this user owns,
+/// closed to everyone else, with one name and a sane size. `None` when there
+/// is no file; a link is refused even when it points nowhere.
+fn read_secret_file(path: &Path, what: &str) -> Result<Option<capsem_crypto::secrets::Zeroizing<Vec<u8>>>, String> {
     use std::io::{ErrorKind, Read as _};
     use std::os::unix::fs::MetadataExt as _;
 
     let file = match capsem_foundation::unix::fs::open_regular_file_no_follow(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(HashMap::new()),
-        Err(_) => return Err("open HTTP credential store".into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(format!("open {what}")),
     };
-    let metadata = file.metadata().map_err(|_| "inspect HTTP credential store")?;
+    let metadata = file.metadata().map_err(|_| format!("inspect {what}"))?;
     if metadata.uid() != capsem_foundation::unix::process::current_uid()
         || metadata.mode() & 0o077 != 0
         || metadata.nlink() != 1
     {
-        return Err("HTTP credential store must be owner-only".into());
+        return Err(format!("{what} must be owner-only"));
     }
     let mut bytes = capsem_crypto::secrets::Zeroizing::new(Vec::new());
-    file.take(MAX_HTTP_STORE_BYTES + 1)
+    file.take(MAX_STORE_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| "read HTTP credential store")?;
-    if bytes.len() as u64 > MAX_HTTP_STORE_BYTES {
-        return Err("HTTP credential store exceeds its size limit".into());
+        .map_err(|_| format!("read {what}"))?;
+    if bytes.len() as u64 > MAX_STORE_BYTES {
+        return Err(format!("{what} exceeds its size limit"));
     }
-    serde_json::from_slice(&bytes).map_err(|_| "parse HTTP credential store".into())
+    Ok(Some(bytes))
 }
 
 fn store_path_override() -> Option<PathBuf> {
@@ -263,14 +273,12 @@ impl StoreLock {
 }
 
 fn disk_store_load(path: &Path) -> Result<HashMap<String, String>, String> {
-    if !path.exists() {
-        return Ok(HashMap::new());
+    match read_secret_file(path, "credential disk store")? {
+        Some(bytes) if !bytes.trim_ascii().is_empty() => {
+            serde_json::from_slice(&bytes).map_err(|error| format!("parse credential disk store: {error}"))
+        }
+        _ => Ok(HashMap::new()),
     }
-    let text = std::fs::read_to_string(path).map_err(|error| format!("read credential disk store: {error}"))?;
-    if text.trim().is_empty() {
-        return Ok(HashMap::new());
-    }
-    serde_json::from_str(&text).map_err(|error| format!("parse credential disk store: {error}"))
 }
 
 fn parse_store_account(account: &str) -> Option<(CredentialProvider, &str)> {

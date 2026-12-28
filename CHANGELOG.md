@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Capsem refuses a file of saved provider credentials that is a link, belongs to another user, or is open to other users. The file of HTTP credentials already had these checks. From #421 by @awops.
+
 - Fixed: `exit` in a sandbox without an image stops it at once even if a background job is still running.
 
 - Fixed: The app closes the tab of a sandbox that was deleted from the tray, the command line, or by ending itself (#41).
