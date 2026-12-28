@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The macOS package refuses macOS 13, like the install script. Capsem needs macOS 14 or later.
+
 - Fixed: Dropdowns in the Linux app are readable in dark mode. They showed light text on white. Reported in #389 by @c0decave.
 
 - Fixed: The terminal tells the app about its title only when it changes. Repeating it made typing lag during heavy output on Linux. Reported in #403 by @cbyrd01.

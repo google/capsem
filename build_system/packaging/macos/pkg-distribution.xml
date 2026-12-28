@@ -5,7 +5,7 @@
     <domains enable_localSystem="true"/>
     <options customize="never" require-scripts="true" hostArchitectures="arm64"/>
     <allowed-os-versions>
-        <os-version min="13.0"/>
+        <os-version min="14.0"/>
     </allowed-os-versions>
     <welcome file="welcome.html"/>
     <pkg-ref id="com.capsem.pkg"/>

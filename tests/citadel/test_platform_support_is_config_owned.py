@@ -16,6 +16,7 @@ keeps the surfaces that state it from disagreeing.
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -23,6 +24,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 GATE_CONFIG = PROJECT_ROOT / "config/gate.toml"
 README = PROJECT_ROOT / "README.md"
 DOCS = PROJECT_ROOT / "web" / "docs" / "src" / "content" / "docs" / "getting-started.md"
+PKG_DISTRIBUTION = PROJECT_ROOT / "build_system/packaging/macos/pkg-distribution.xml"
 TAURI = PROJECT_ROOT / "crates/capsem-app/tauri.conf.json"
 INSTALLERS = (
     PROJECT_ROOT / "web/marketing/public/install.sh",
@@ -119,6 +121,15 @@ def test_the_app_bundle_does_not_advertise_a_release_the_installer_refuses() -> 
     ]
 
     assert declared == _platforms()["macos"]["minimum_version"]
+
+
+def test_the_macos_package_refuses_what_the_installer_refuses() -> None:
+    """Opening the .pkg directly never runs install.sh."""
+    floors = re.findall(
+        r'<os-version min="([^"]+)"', PKG_DISTRIBUTION.read_text(encoding="utf-8")
+    )
+
+    assert floors == [_platforms()["macos"]["minimum_version"]]
 
 
 def test_both_public_installers_enforce_the_configured_macos_floor() -> None:
