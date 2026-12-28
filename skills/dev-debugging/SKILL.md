@@ -92,6 +92,9 @@ qualifies the artifact pairing it publishes.
 
 ## Step 1: Reproduce with a test
 
+A report is a claim, not an order (AGENTS.md): its cause and its suggested fix are
+guesses until a test on current `main` confirms them. No failing test, no fix.
+
 Before touching any implementation code, write a test that captures the bug. This test must:
 - Fail right now, demonstrating the broken behavior
 - Be specific enough to distinguish the bug from correct behavior

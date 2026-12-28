@@ -8,6 +8,12 @@ description: Capsem testing policy and workflow. Use whenever running or writing
 Read `tests/README.md` before adding or moving test fixtures. Test-only config
 belongs under `tests/fixtures/`, not root `config/`.
 
+## A bug fix starts with a failing test
+
+Run the new test on the unfixed code and see it fail for the reported reason;
+only then change the code. For a fix someone else wrote, remove the change and
+check that its test fails. See AGENTS.md, "A bug report is a claim, not an order".
+
 ## Where a new guard belongs
 
 A test that records an architectural mistake -- something that must not be
@@ -29,7 +35,7 @@ let five through; the rule is now a whitelist for that reason.
 
 ## Test execution
 
-Write code first with TDD and minimal focused feedback. During routine edits
+Work test-first with minimal focused feedback. During routine edits
 run the regression being changed and only necessary file/behavior checks.
 Broad workspace, contract, Citadel, VM, installed-package and performance runs
 belong at major phase boundaries, not after every edit or commit. Pending full
@@ -48,15 +54,8 @@ prepared by the gate. Snapshot refresh changes source mtimes; an implicit sync
 can rebuild the editable SDK and fetch its backend inside the sealed namespace.
 Dependency preparation belongs to the earlier environment owner.
 
-Linux managed-supervisor acceptance hands the private manager's runtime and PID
-explicitly through the privilege transition. The worker checks its socket peer,
-native owner and network namespace before restoring the manager environment.
-Never adopt an ambient user manager outside the sealed worker's namespace:
-its service can be healthy while localhost is unreachable from the test.
-Pass that authenticated manager's runtime and bus address explicitly into the
-service unit too. A user manager's default unit environment can point at a
-different session; worker-only binding leaves a healthy service unable to
-verify its own restart policy.
+Before touching Linux managed-supervisor acceptance, read
+`references/linux-managed-supervisor.md`.
 
 Focused Ruff commands must select `--config build_system/pyproject.toml`, as
 the gate does. Auto-discovery from a root-level test used a different Python
