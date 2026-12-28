@@ -128,6 +128,11 @@ pub enum ServiceToProcess {
     CloneState {
         id: u64,
     },
+    /// How much disk do files the guest deleted but keeps open still use?
+    /// Only the VM owner holds them; no directory walk finds them.
+    MeasureUnlinkedFiles {
+        id: u64,
+    },
     /// Complete the coordinator-owned copy while the owner holds the guest
     /// frozen. The size or error becomes the owner's final result after thaw.
     CloneStateComplete {
@@ -395,6 +400,12 @@ pub enum ProcessToService {
     CloneStateReady {
         id: u64,
     },
+    /// Answer to `MeasureUnlinkedFiles`; no bytes when it could not be read.
+    UnlinkedFiles {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bytes: Option<u64>,
+    },
     /// Result of CloneState after the guest has been thawed.
     CloneStateResult {
         id: u64,
@@ -569,6 +580,7 @@ impl ServiceToProcess {
             | Self::ReadFile { id, .. }
             | Self::LogFileBoundary { id, .. }
             | Self::CloneState { id }
+            | Self::MeasureUnlinkedFiles { id }
             | Self::McpListServers { id }
             | Self::McpListTools { id }
             | Self::McpRefreshServer { id, .. }
@@ -606,6 +618,7 @@ impl ProcessToService {
             | Self::ReadFileResult { id, .. }
             | Self::LogFileBoundaryResult { id, .. }
             | Self::CloneStateResult { id, .. }
+            | Self::UnlinkedFiles { id, .. }
             | Self::McpServersResult { id, .. }
             | Self::McpServersFailed { id }
             | Self::McpToolsResult { id, .. }

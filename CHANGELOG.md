@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: On Linux, files a sandbox deletes but keeps open count toward its disk use, so it is still stopped if it fills the host disk with them.
+
 - Security: The Linux worker sandbox also refuses the newer system calls that change file permissions and attributes or send signals, and the creation of device files.
 
 - Security: The built-in rules that allow OpenAI, Anthropic and Google by name apply only to public addresses. A name of theirs that resolves to a local address asks first, like any other.

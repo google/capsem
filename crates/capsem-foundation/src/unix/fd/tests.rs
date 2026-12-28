@@ -486,3 +486,24 @@ fn connected_pair_has_cloexec_kernel_identity_and_bidirectional_ownership() {
     left.read_exact(&mut bytes).unwrap();
     assert_eq!(&bytes, b"right");
 }
+
+#[test]
+fn deleted_files_held_open_are_counted_once_and_only_on_their_volume() {
+    const MIB: usize = 1 << 20;
+    let root = tempfile::tempdir().unwrap();
+    // Other tests in this process hold no deleted file this large.
+    let before = super::unlinked_file_bytes(root.path()).unwrap();
+    let path = root.path().join("held");
+    let mut held = std::fs::File::create(&path).unwrap();
+    held.write_all(&vec![7u8; 8 * MIB]).unwrap();
+    held.sync_all().unwrap();
+    let named = super::unlinked_file_bytes(root.path()).unwrap();
+    assert!(named < before + MIB as u64, "a file with a name is found by walking");
+
+    std::fs::remove_file(&path).unwrap();
+    let _again = held.try_clone().unwrap();
+    let counted = super::unlinked_file_bytes(root.path()).unwrap() - before;
+    assert!((8 * MIB as u64..9 * MIB as u64).contains(&counted), "{counted}");
+    #[cfg(target_os = "linux")]
+    assert!(super::unlinked_file_bytes(std::path::Path::new("/proc")).unwrap() < MIB as u64);
+}

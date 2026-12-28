@@ -35,6 +35,7 @@ pub(super) fn classify_ipc_message(msg: &ServiceToProcess) -> IpcAction {
         | ServiceToProcess::McpRefreshServer { .. }
         | ServiceToProcess::McpCallTool { .. }
         | ServiceToProcess::CloneState { .. }
+        | ServiceToProcess::MeasureUnlinkedFiles { .. }
         | ServiceToProcess::CloneStateComplete { .. } => IpcAction::Job,
         ServiceToProcess::ConnectPort { .. }
         | ServiceToProcess::AbortPorts { .. }

@@ -106,3 +106,18 @@ fn statfs_reports_no_space_where_writes_start_to_fail() {
     );
     assert!(host.available_bytes < GIB || seen < host.available_bytes);
 }
+
+#[test]
+fn a_file_deleted_while_open_stays_measurable_as_it_grows() {
+    let dir = temp_share("space-unlinked");
+    std::fs::write(dir.join("hidden"), b"").unwrap();
+    let mut proc = processor_with(&dir, 100 * GIB);
+    let ino = lookup(&mut proc, 1, "hidden").unwrap();
+    let fh = open_file(&mut proc, ino, libc::O_RDWR as u32).unwrap();
+    let unlink = build_request(&make_header(FUSE_UNLINK, 1, 1), b"hidden\0");
+    assert_eq!(response_error(&proc.handle_request(&unlink)), 0);
+    let measure = || capsem_foundation::unix::fd::unlinked_file_bytes(&dir).unwrap();
+    assert_eq!(write(&mut proc, ino, fh, &vec![7u8; 1 << 20]), 0);
+    proc.file_handles.get_file(fh).unwrap().sync_all().unwrap();
+    assert!(measure() >= 1 << 20, "{}", measure());
+}

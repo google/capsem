@@ -2,7 +2,8 @@
 //!
 //! One free-space reading per check while space is plentiful. Near the
 //! reserve, each running VM's session directory (workspace, system overlay
-//! and session ledger) is measured; below it, the VM that is growing is
+//! and session ledger) and the deleted files it still holds open are measured;
+//! below it, the VM that is growing is
 //! stopped the ordinary way, so a persistent VM keeps its files. The policy
 //! itself is `capsem_core::host_disk`.
 
@@ -15,10 +16,17 @@ type SpaceProbe = Box<dyn Fn(&StdPath) -> std::io::Result<FilesystemSpace> + Sen
 
 /// After a reading fails, how long until the next one.
 const RETRY_INTERVAL: Duration = Duration::from_secs(10);
+/// How long a VM owner may take to say what its deleted files still use.
+const OWNER_ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// A running VM, its session directory and its owner's socket.
+type RunningSession = (VmGeneration, PathBuf, PathBuf);
 
 pub(crate) struct DiskWatch {
     guard: Mutex<HostDiskGuard>,
     space: SpaceProbe,
+    /// What each VM's deleted files used when its owner last answered.
+    unlinked: Mutex<HashMap<VmGeneration, u64>>,
     /// The host is below the reserve and it has been logged.
     reported_low: AtomicBool,
 }
@@ -36,6 +44,7 @@ impl DiskWatch {
         Self {
             guard: Mutex::new(HostDiskGuard::default()),
             space: Box::new(space),
+            unlinked: Mutex::new(HashMap::new()),
             reported_low: AtomicBool::new(false),
         }
     }
@@ -84,17 +93,46 @@ impl ServiceState {
         .into())
     }
 
-    /// Each running VM and its session directory, copied so that measuring
-    /// them does not hold the instance lock.
-    fn running_sessions(&self) -> Vec<(VmGeneration, PathBuf)> {
+    /// Every running VM, copied so that measuring them does not hold the
+    /// instance lock.
+    fn running_sessions(&self) -> Vec<RunningSession> {
         let instances = self.instances.lock().unwrap();
         instances
             .values()
-            .map(|vm| ((vm.id.clone(), vm.generation), vm.session_dir.clone()))
+            .map(|vm| {
+                (
+                    (vm.id.clone(), vm.generation),
+                    vm.session_dir.clone(),
+                    vm.uds_path.clone(),
+                )
+            })
             .collect()
     }
 
-    /// One reading, and the VM to stop if there is one. Blocking.
+    /// Bytes each VM's deleted but still open files use, which only its owner
+    /// can see. An owner that does not answer in time keeps its last answer,
+    /// so a busy host neither hides growth nor invents it.
+    async fn unlinked_bytes(&self, sessions: &[RunningSession]) -> HashMap<VmGeneration, u64> {
+        let answers = futures::future::join_all(sessions.iter().map(|(vm, _, socket)| async move {
+            let request = ServiceToProcess::MeasureUnlinkedFiles { id: self.next_job_id() };
+            let answer = vm_files::send_ipc_command(self, socket, request, None);
+            match tokio::time::timeout(OWNER_ANSWER_TIMEOUT, answer).await {
+                Ok(Ok(ProcessToService::UnlinkedFiles { bytes: Some(bytes), .. })) => Some((vm.clone(), bytes)),
+                _ => {
+                    tracing::debug!(id = vm.0, "a VM owner did not say what its deleted files use");
+                    None
+                }
+            }
+        }))
+        .await;
+        let mut known = self.disk_watch.unlinked.lock().unwrap();
+        known.retain(|vm, _| sessions.iter().any(|(running, ..)| running == vm));
+        known.extend(answers.into_iter().flatten());
+        known.clone()
+    }
+
+    /// One reading, and the VM to stop if there is one. Blocking, on a thread
+    /// of the service's runtime.
     fn read_host_disk(&self) -> std::io::Result<Reading> {
         let reserve = DiskReserve::from_settings(&capsem_core::net::policy_config::load_merged_vm_settings());
         let space = (self.disk_watch.space)(&self.run_dir)?;
@@ -104,9 +142,14 @@ impl ServiceState {
         if check.measure {
             let mut measured = Vec::new();
             let mut unmeasurable = None;
-            for (vm, dir) in self.running_sessions() {
+            let sessions = self.running_sessions();
+            let unlinked = tokio::runtime::Handle::current().block_on(self.unlinked_bytes(&sessions));
+            for (vm, dir, _) in sessions {
                 match capsem_core::session::watched_disk_usage_bytes(&dir) {
-                    Some(bytes) => measured.push((vm, bytes)),
+                    Some(bytes) => {
+                        let unlinked = unlinked.get(&vm).copied().unwrap_or(0);
+                        measured.push((vm, bytes.saturating_add(unlinked)));
+                    }
                     None => unmeasurable = Some(vm),
                 }
             }

@@ -39,6 +39,22 @@ async fn failed_reload_answers_with_its_error_and_keeps_the_previous_policy() {
         Arc::ptr_eq(&rules_before, &dispatcher.mcp_runtime.security_rules.read().unwrap()),
         "a failed reload must leave the previous rules in force"
     );
+    // It also says what deleted files still use, without needing the guest.
+    let mut held = std::fs::File::create(temp.path().join("held")).unwrap();
+    std::fs::remove_file(temp.path().join("held")).unwrap();
+    std::io::Write::write_all(&mut held, &vec![7u8; 32 << 20]).unwrap();
+    held.sync_all().unwrap();
+    service_tx
+        .send(ServiceToProcess::MeasureUnlinkedFiles { id: 8 })
+        .await
+        .unwrap();
+    match service_rx.recv().await.unwrap() {
+        ProcessToService::UnlinkedFiles {
+            id: 8,
+            bytes: Some(bytes),
+        } => assert!(bytes >= 32 << 20, "{bytes}"),
+        other => panic!("unexpected measurement: {other:?}"),
+    }
     // The connection survives the failure and keeps answering.
     service_tx.send(ServiceToProcess::Ping).await.unwrap();
     assert!(matches!(service_rx.recv().await.unwrap(), ProcessToService::Pong));

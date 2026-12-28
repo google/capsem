@@ -549,5 +549,34 @@ fn retry_eintr<T>(mut operation: impl FnMut() -> Result<T, Errno>) -> Result<T, 
     }
 }
 
+/// Bytes allocated to files on the volume of `beside` that this process holds
+/// open and that no longer have a name, each file counted once.
+///
+/// Deleting an open file leaves its blocks in use where no directory walk can
+/// see them. Descriptors are tried one by one because a confined process
+/// cannot list its own under `/proc`.
+pub fn unlinked_file_bytes(beside: &std::path::Path) -> io::Result<u64> {
+    const MAX_DESCRIPTORS: u64 = 1 << 20;
+    const STAT_BLOCK_BYTES: u64 = 512;
+    let volume = nix::sys::stat::stat(beside).map_err(errno::io)?.st_dev;
+    let (limit, _) = nix::sys::resource::getrlimit(nix::sys::resource::Resource::RLIMIT_NOFILE).map_err(errno::io)?;
+    let end = RawFd::try_from(limit.min(MAX_DESCRIPTORS)).map_err(io::Error::other)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0u64;
+    for fd in 0..end {
+        // Reads metadata only. A closed or reused number is just another
+        // answer, so nothing needs to own the descriptor.
+        let Ok(stat) = nix::sys::stat::fstat(fd) else {
+            continue;
+        };
+        let regular = stat.st_mode & libc::S_IFMT == libc::S_IFREG;
+        if regular && stat.st_nlink == 0 && stat.st_dev == volume && seen.insert(stat.st_ino) {
+            let blocks = u64::try_from(stat.st_blocks).unwrap_or(0);
+            total = total.saturating_add(blocks.saturating_mul(STAT_BLOCK_BYTES));
+        }
+    }
+    Ok(total)
+}
+
 #[cfg(test)]
 mod tests;

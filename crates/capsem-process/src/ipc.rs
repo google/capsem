@@ -664,6 +664,26 @@ pub(crate) async fn handle_ipc_connection(
                     );
                 });
             }
+            ServiceToProcess::MeasureUnlinkedFiles { id } => {
+                // The policy file lies in the session directory, on the
+                // volume that holds everything the guest writes.
+                let beside = runtime_source.active_policy_path().to_owned();
+                let ipc_tx_out = ipc_tx_out.clone();
+                tokio::spawn(async move {
+                    let bytes = tokio::task::spawn_blocking(move || {
+                        capsem_foundation::unix::fd::unlinked_file_bytes(&beside)
+                            .inspect_err(|error| warn!(%error, "cannot measure deleted files held open"))
+                            .ok()
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    capsem_core::try_send!(
+                        "ipc_unlinked_files",
+                        ipc_tx_out.send(ProcessToService::UnlinkedFiles { id, bytes }).await
+                    );
+                });
+            }
             ServiceToProcess::CloneStateComplete { id, size_bytes, error } => {
                 let result = match (size_bytes, error) {
                     (Some(size), None) => Ok(size),
