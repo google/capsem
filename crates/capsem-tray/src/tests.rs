@@ -85,3 +85,51 @@ fn start_service_invocation_falls_back_to_path_lookup() {
     assert_eq!(program, os("capsem"));
     assert_eq!(args, vec![os("start")]);
 }
+
+/// A client for a port nothing listens on, as after the gateway died.
+fn dead_gateway() -> GatewayClient {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    GatewayClient::new(port, "token".into())
+}
+
+#[tokio::test]
+async fn a_dead_gateway_is_reported_even_when_its_files_remain() {
+    // The port and token files outlive a killed gateway, so finding them
+    // again proves nothing.
+    let mut client = dead_gateway();
+    let result = poll(&mut client, async { Ok(dead_gateway()) }).await;
+    assert!(matches!(result, PollResult::Unavailable(_)));
+}
+
+#[tokio::test]
+async fn a_restarted_gateway_answers_in_the_same_poll() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let _ = socket.read(&mut [0u8; 4096]).await;
+            let body = r#"{"service":"running","vm_count":0,"vms":[]}"#;
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close";
+            let reply = format!("{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            let _ = socket.write_all(reply.as_bytes()).await;
+        }
+    });
+    let mut client = dead_gateway();
+    let result = poll(&mut client, async { Ok(GatewayClient::new(port, "token".into())) }).await;
+    assert!(matches!(result, PollResult::Status(_)));
+    assert_eq!(client.port(), port);
+}
+
+#[test]
+fn a_new_session_needs_no_session_to_open() {
+    let (_, args) = build_launch_invocation(None, None, Some("new"));
+    assert_eq!(
+        args,
+        vec![os("-a"), os("Capsem"), os("--args"), os("--action"), os("new")]
+    );
+}

@@ -328,24 +328,7 @@ async fn async_worker(
         tokio::select! {
             _ = poll_interval.tick() => {
                 // Poll status
-                match client.status().await {
-                    Ok(status) => {
-                        let _ = poll_tx.send(PollResult::Status(Box::new(status)));
-                    }
-                    Err(e) => {
-                        warn!(error = %e, "status poll failed");
-                        // Try re-discovery (token/port may have changed)
-                        match GatewayClient::discover(port_override).await {
-                            Ok(new_client) => {
-                                client = new_client;
-                                info!("gateway re-discovered at port {}", client.port());
-                            }
-                            Err(_) => {
-                                let _ = poll_tx.send(PollResult::Unavailable(e.to_string()));
-                            }
-                        }
-                    }
-                }
+                let _ = poll_tx.send(poll(&mut client, GatewayClient::discover(port_override)).await);
             }
             Some(action) = action_rx.recv() => {
                 if let Some(result) = dispatch_action(&client, action).await {
@@ -364,6 +347,32 @@ async fn async_worker(
             }
         }
     }
+}
+
+/// Ask the gateway for its status, looking for a new one if this one fails.
+///
+/// Its port and token files outlive a killed gateway, so finding them again
+/// proves nothing: only an answer does.
+async fn poll(
+    client: &mut GatewayClient,
+    discovery: impl std::future::Future<Output = Result<GatewayClient>>,
+) -> PollResult {
+    let mut error = match client.status().await {
+        Ok(status) => return PollResult::Status(Box::new(status)),
+        Err(error) => error,
+    };
+    warn!(%error, "status poll failed");
+    if let Ok(found) = discovery.await {
+        *client = found;
+        match client.status().await {
+            Ok(status) => {
+                info!("gateway re-discovered at port {}", client.port());
+                return PollResult::Status(Box::new(status));
+            }
+            Err(again) => error = again,
+        }
+    }
+    PollResult::Unavailable(error.to_string())
 }
 
 async fn dispatch_action(client: &GatewayClient, action: Action) -> Option<Result<()>> {
