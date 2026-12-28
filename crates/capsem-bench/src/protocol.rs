@@ -15,10 +15,10 @@ use std::process::Command as StdCommand;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{DeltaArgs, ProtocolArgs, ProtocolDeltaArgs, HTTP_REQUEST_ATTEMPTS, HTTP_RETRY_BACKOFF_BASE_MS, VERSION};
-use futures::future::try_join_all;
 use tokio::net::UdpSocket;
 
 use crate::scenarios::*;
+use crate::workers::{self, Measured};
 
 pub(crate) async fn run_protocol(args: ProtocolArgs) -> Result<Artifact> {
     if args.requests == 0 {
@@ -101,7 +101,7 @@ pub(crate) async fn run_protocol(args: ProtocolArgs) -> Result<Artifact> {
         hostname: hostname(),
         benchmark: "capsem-bench-rs".to_string(),
         mock_server_protocol: ProtocolReport {
-            version: "1.1-rust".to_string(),
+            version: "1.2-rust".to_string(),
             lane: args.lane,
             base_url,
             dns_udp_addr,
@@ -209,26 +209,23 @@ pub(crate) async fn run_http_scenario(
     timeout: Duration,
 ) -> Result<ScenarioResult> {
     let url = format!("{base_url}{}", scenario.path);
-    let workers = concurrency.min(total_requests);
-    let per_worker = total_requests / workers;
-    let remainder = total_requests % workers;
-    let started = Instant::now();
-    let tasks = (0..workers).map(|idx| {
-        let clients = clients.clone();
-        let url = url.clone();
-        let count = per_worker + usize::from(idx < remainder);
-        tokio::spawn(async move {
-            let mut out = Vec::with_capacity(count);
-            for _ in 0..count {
-                out.push(run_one_request(&clients, &url, scenario, timeout).await);
+    let measured = workers::run(
+        total_requests,
+        concurrency,
+        || async { Ok(()) },
+        move |_, count, ()| {
+            let (clients, url) = (clients.clone(), url.clone());
+            async move {
+                let mut out = Vec::with_capacity(count);
+                for _ in 0..count {
+                    out.push(run_one_request(&clients, &url, scenario, timeout).await);
+                }
+                out
             }
-            out
-        })
-    });
-    let joined = try_join_all(tasks).await.context("join benchmark workers")?;
-    let wall_time = started.elapsed();
-    let samples: Vec<RequestSample> = joined.into_iter().flatten().collect();
-    Ok(summarize(scenario, &samples, wall_time, total_requests, concurrency))
+        },
+    )
+    .await?;
+    Ok(summarize(scenario, &measured, total_requests, concurrency))
 }
 
 pub(crate) async fn run_dns_scenario(
@@ -239,39 +236,25 @@ pub(crate) async fn run_dns_scenario(
     concurrency: usize,
     timeout: Duration,
 ) -> Result<ScenarioResult> {
-    let workers = concurrency.min(total_requests);
-    let per_worker = total_requests / workers;
-    let remainder = total_requests % workers;
-    let started = Instant::now();
-    let tasks = (0..workers).map(|idx| {
-        let count = per_worker + usize::from(idx < remainder);
-        tokio::spawn(async move {
-            let socket = match UdpSocket::bind("0.0.0.0:0").await {
-                Ok(socket) => socket,
-                Err(error) => {
-                    return vec![RequestSample {
-                        status: 0,
-                        size: 0,
-                        latency_ms: 0.0,
-                        attempts: 1,
-                        error: Some(format!("dns bind: {error}")),
-                        required_text_present: false,
-                        secret_shaped_fixture_seen: false,
-                    }];
-                }
-            };
+    let measured = workers::run(
+        total_requests,
+        concurrency,
+        || async {
+            UdpSocket::bind("0.0.0.0:0")
+                .await
+                .map_err(|error| format!("dns bind: {error}"))
+        },
+        move |idx, count, socket| async move {
             let mut out = Vec::with_capacity(count);
             for request_idx in 0..count {
                 let query_id = ((idx as u32 * 4099 + request_idx as u32) & 0xFFFF) as u16;
                 out.push(run_one_dns_query(&socket, dns_udp_addr, scenario.path, qtype, query_id, timeout).await);
             }
             out
-        })
-    });
-    let joined = try_join_all(tasks).await.context("join DNS benchmark workers")?;
-    let wall_time = started.elapsed();
-    let samples: Vec<RequestSample> = joined.into_iter().flatten().collect();
-    Ok(summarize(scenario, &samples, wall_time, total_requests, concurrency))
+        },
+    )
+    .await?;
+    Ok(summarize(scenario, &measured, total_requests, concurrency))
 }
 
 pub(crate) async fn run_one_dns_query(
@@ -438,11 +421,11 @@ pub(crate) async fn sleep_before_http_retry(attempt: usize) {
 
 pub(crate) fn summarize(
     scenario: Scenario,
-    samples: &[RequestSample],
-    wall_time: Duration,
+    measured: &Measured,
     total_requests: usize,
     concurrency: usize,
 ) -> ScenarioResult {
+    let samples = &measured.samples;
     let successful = samples.iter().filter(|sample| result_ok(sample, scenario)).count();
     let mut errors = BTreeMap::new();
     for sample in samples {
@@ -460,8 +443,18 @@ pub(crate) fn summarize(
             }
         }
     }
+    for error in &measured.setup_errors {
+        *errors.entry(error.clone()).or_insert(0) += 1;
+    }
     let transfer_bytes = samples.iter().map(|sample| sample.size as u64).sum::<u64>();
-    let duration_s = wall_time.as_secs_f64();
+    let duration_s = measured.wall_time.as_secs_f64();
+    let per_second = |amount: f64| {
+        if duration_s > 0.0 {
+            round1(amount / duration_s)
+        } else {
+            0.0
+        }
+    };
     let secret_seen = scenario
         .secret_shaped_fixture
         .then(|| samples.iter().any(|sample| sample.secret_shaped_fixture_seen));
@@ -470,14 +463,17 @@ pub(crate) fn summarize(
         path: scenario.path.to_string(),
         body_kind: scenario.body_kind.to_string(),
         total_requests,
+        attempted_requests: samples.len(),
+        setup_failures: measured.setup_errors.len(),
         concurrency,
         successful,
         failed: total_requests.saturating_sub(successful),
         transport_retries: samples.iter().map(|sample| sample.attempts.saturating_sub(1)).sum(),
+        setup_ms: round1(measured.setup_time.as_secs_f64() * 1000.0),
         total_duration_ms: round1(duration_s * 1000.0),
-        requests_per_sec: round1(total_requests as f64 / duration_s),
+        requests_per_sec: per_second(samples.len() as f64),
         transfer_bytes,
-        bytes_per_sec: round1(transfer_bytes as f64 / duration_s),
+        bytes_per_sec: per_second(transfer_bytes as f64),
         latency_ms: latency_summary(samples.iter().map(|sample| sample.latency_ms).collect()),
         latency_samples: samples.iter().map(|sample| sample.latency_ms).collect(),
         errors,

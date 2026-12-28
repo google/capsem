@@ -237,12 +237,22 @@ pub(crate) struct ScenarioResult {
     pub(crate) name: String,
     pub(crate) path: String,
     pub(crate) body_kind: String,
+    /// Planned. `attempted_requests` were sent; the difference is `failed`.
     pub(crate) total_requests: usize,
+    #[serde(default)]
+    pub(crate) attempted_requests: usize,
+    /// Workers that could not start.
+    #[serde(default)]
+    pub(crate) setup_failures: usize,
     pub(crate) concurrency: usize,
     pub(crate) successful: usize,
     pub(crate) failed: usize,
     #[serde(default)]
     pub(crate) transport_retries: usize,
+    /// Starting the workers, which the rates leave out since `1.2-rust`.
+    #[serde(default)]
+    pub(crate) setup_ms: f64,
+    /// First request to last answer. Opening a connection counts.
     pub(crate) total_duration_ms: f64,
     pub(crate) requests_per_sec: f64,
     pub(crate) transfer_bytes: u64,
@@ -270,7 +280,7 @@ pub(crate) struct LatencySummary {
     pub(crate) p99: f64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct RequestSample {
     pub(crate) status: u16,
     pub(crate) size: usize,

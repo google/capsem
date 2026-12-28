@@ -71,7 +71,7 @@ def test_rust_capsem_bench_protocol_and_delta_contract(tmp_path: Path) -> None:
         assert guest["mock_server_protocol"]["lane"] == "guest_capsem"
 
         result = host["mock_server_protocol"]
-        assert result["version"] == "1.1-rust"
+        assert result["version"] == "1.2-rust"
         assert result["lane"] == "host_direct"
         assert result["dns_udp_addr"] == ready["dns_udp_addr"]
         assert result["total_requests"] == 200

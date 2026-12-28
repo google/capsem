@@ -29,6 +29,7 @@ mod store;
 mod stream_probe;
 mod throughput;
 mod udp;
+mod workers;
 
 use anyhow::Result;
 use clap::Parser;

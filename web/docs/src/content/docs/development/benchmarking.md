@@ -260,6 +260,14 @@ All benchmarks save structured JSON to `/tmp/capsem-benchmark.json` inside the V
 }
 ```
 
+Protocol results (`mock_server_protocol`, version `1.2-rust`) separate starting the workers from the requests:
+
+- `total_requests` is the plan and `attempted_requests` is what was sent. `failed` counts both failed and unsent requests.
+- `requests_per_sec` and `bytes_per_sec` cover attempted requests, from the first request to the last answer. Opening a connection counts.
+- `setup_ms` is the time to start all workers, and `setup_failures` counts those that could not start.
+
+In version `1.1-rust`, the rates included that start time.
+
 ## Adding a new benchmark
 
 1. Create a new module in `guest/artifacts/capsem_bench/` (e.g., `mytest.py`) with a `mytest_bench()` function that returns a dict and prints a Rich table to stderr
