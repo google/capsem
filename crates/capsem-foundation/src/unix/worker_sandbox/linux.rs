@@ -66,6 +66,12 @@ const SCOPE_SIGNAL: u64 = 1 << 1;
 const SYS_SETXATTRAT: libc::c_long = 463;
 const SYS_REMOVEXATTRAT: libc::c_long = 466;
 
+/// The calls that create special files, each with the position of its mode.
+#[cfg(target_arch = "x86_64")]
+const MKNOD_CALLS: &[(libc::c_long, u32)] = &[(libc::SYS_mknodat, 2), (libc::SYS_mknod, 1)];
+#[cfg(target_arch = "aarch64")]
+const MKNOD_CALLS: &[(libc::c_long, u32)] = &[(libc::SYS_mknodat, 2)];
+
 #[repr(C)]
 struct RulesetAttr {
     handled_access_fs: u64,
@@ -247,6 +253,19 @@ fn install_seccomp(role: Role) -> io::Result<()> {
             instruction(0x15, 0, 4, libc::SYS_clone as u32),
             instruction(0x20, 0, 0, 16), // LD W ABS seccomp_data.args[0]
             instruction(0x45, 1, 0, libc::CLONE_THREAD as u32),
+            instruction(0x06, 0, 0, deny),
+            instruction(0x06, 0, 0, allow),
+        ]);
+    }
+    // Device files, by the type bits of the mode. Landlock covers them too,
+    // but kernels differ on the one an unprivileged process may create.
+    for (syscall, mode_argument) in MKNOD_CALLS {
+        filter.extend([
+            instruction(0x15, 0, 6, *syscall as u32),
+            instruction(0x20, 0, 0, 16 + 8 * mode_argument), // LD W ABS seccomp_data.args[n]
+            instruction(0x54, 0, 0, libc::S_IFMT),           // AND file type
+            instruction(0x15, 1, 0, libc::S_IFCHR),
+            instruction(0x15, 0, 1, libc::S_IFBLK),
             instruction(0x06, 0, 0, deny),
             instruction(0x06, 0, 0, allow),
         ]);

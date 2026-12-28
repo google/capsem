@@ -250,8 +250,17 @@ fn assert_newer_syscalls_are_denied(file: &std::path::Path) {
         let signal = libc::syscall(libc::SYS_pidfd_send_signal, own, 0, none, 0);
         check("pidfd_send_signal", refused(signal), libc::EPERM);
         libc::close(own as i32);
-        let device = libc::mknod(node.as_ptr(), libc::S_IFCHR | 0o600, 0);
-        check("character device", refused(device.into()), libc::EACCES);
+        // EPERM is the filter's answer: Landlock's, on kernels where it
+        // refuses this device, would be EACCES.
+        let device = libc::syscall(libc::SYS_mknodat, at, node.as_ptr(), libc::S_IFCHR | 0o600, 0);
+        check("character device", refused(device), libc::EPERM);
+        #[cfg(target_arch = "x86_64")]
+        {
+            let device = libc::syscall(libc::SYS_mknod, node.as_ptr(), libc::S_IFCHR | 0o600, 0);
+            check("character device by mknod", refused(device), libc::EPERM);
+        }
+        let pipe = libc::syscall(libc::SYS_mknodat, at, node.as_ptr(), libc::S_IFIFO | 0o600, 0);
+        assert_eq!(pipe, 0, "a pipe is not a device: {}", std::io::Error::last_os_error());
     }
     assert!(allowed.is_empty(), "{allowed:#?}");
 }
