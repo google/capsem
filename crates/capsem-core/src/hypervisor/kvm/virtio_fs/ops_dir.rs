@@ -247,6 +247,9 @@ impl FuseProcessor {
             Some(p) => p,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
+        if let Err(errno) = self.inodes.ensure_room_for_rename(&old_path, &new_path) {
+            return fuse::error_response(header.unique, -errno);
+        }
         let moved = if no_replace {
             let (Some(old_parent), Some(new_parent)) = (old_path.parent(), new_path.parent()) else {
                 return fuse::error_response(header.unique, -libc::EINVAL);

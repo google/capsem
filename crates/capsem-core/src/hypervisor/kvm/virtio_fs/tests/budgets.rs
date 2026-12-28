@@ -139,3 +139,39 @@ fn a_full_inode_table_reports_no_memory_and_creates_nothing() {
         );
     }
 }
+
+/// A renamed directory re-homes every path below it, so a longer name costs the
+/// table once per cached file. That growth obeys the budget like any other.
+#[test]
+fn a_directory_rename_stays_inside_the_inode_budget() {
+    let dir = temp_share("rename-budget");
+    let mut proc = test_processor(&dir);
+    std::fs::create_dir(dir.join("d")).unwrap();
+    let tree = super::tests::lookup(&mut proc, 1, "d").unwrap();
+    for index in 0..100 {
+        std::fs::write(dir.join(format!("d/{index}")), b"").unwrap();
+        super::tests::lookup(&mut proc, tree, &index.to_string()).unwrap();
+    }
+    let budget = proc.inodes.charged_bytes() + 4096;
+    proc.inodes.set_max_bytes(budget);
+    let mut rename = |from: &str, to: &str| {
+        let mut body = fuse::as_bytes(&FuseRenameIn { newdir: 1 }).to_vec();
+        body.extend_from_slice(format!("{from}\0{to}\0").as_bytes());
+        let error = response_error(&proc.handle_request(&build_request(&make_header(FUSE_RENAME, 1, 1), &body)));
+        (error, proc.inodes.charged_bytes())
+    };
+
+    let long = "n".repeat(200);
+    let (error, charged) = rename("d", &long);
+    assert!(charged <= budget, "table holds {charged} bytes, budget {budget}");
+    assert_eq!(error, -libc::ENOMEM);
+    assert!(
+        dir.join("d/0").exists() && !dir.join(&long).exists(),
+        "a refused rename moved the directory"
+    );
+
+    // 101 entries grow by 9 bytes each, which fits; a shorter name always does.
+    assert_eq!(rename("d", "ten-chars-").0, 0);
+    assert_eq!(rename("ten-chars-", "e").0, 0);
+    assert!(dir.join("e/99").exists());
+}

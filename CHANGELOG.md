@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: On Linux, renaming folders in the shared workspace obeys the limit on the host memory a sandbox can use for file names. A rename that does not fit fails.
+
 - Fixed: Breaking: The files API refuses a path with an unsupported character, such as a space. It dropped the character and answered success, so saving `my file.txt` could overwrite `myfile.txt`. The app did the same on upload, and now shows why a file was refused. Reported in #351 by @tholop.
 
 - Fixed: The macOS package refuses macOS 13, like the install script. Capsem needs macOS 14 or later.

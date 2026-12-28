@@ -95,6 +95,11 @@ impl InodeTable {
         self.max_bytes = max_bytes;
     }
 
+    #[cfg(test)]
+    pub(crate) fn charged_bytes(&self) -> usize {
+        self.charged_bytes
+    }
+
     fn insert(&mut self, ino: u64, host_path: Arc<Path>, refcount: u64) {
         self.charged_bytes += entry_bytes(&host_path);
         self.by_path.insert(Arc::clone(&host_path), ino);
@@ -261,6 +266,21 @@ impl InodeTable {
 
     /// Follow a completed host rename. Only a directory has descendants to
     /// move, so renaming a file never scans the table.
+    /// Whether the longer paths `rename_path` would store still fit. Checked
+    /// before the host rename, so a refusal leaves both sides unchanged.
+    pub(crate) fn ensure_room_for_rename(&self, old_path: &Path, new_path: &Path) -> Result<(), i32> {
+        let growth = new_path.as_os_str().len().saturating_sub(old_path.as_os_str().len());
+        if growth == 0 {
+            return Ok(());
+        }
+        let moved = if std::fs::symlink_metadata(old_path).is_ok_and(|meta| meta.is_dir()) {
+            self.tree_inodes(old_path).len()
+        } else {
+            1
+        };
+        self.ensure_room_for(growth.saturating_mul(moved))
+    }
+
     pub fn rename_path(&mut self, old_path: &Path, new_path: &Path) {
         if old_path == new_path {
             return;
