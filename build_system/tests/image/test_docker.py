@@ -2053,9 +2053,10 @@ class TestKernelConfig:
         assert "iptables-nft" in content
         assert "iptables-legacy" not in content
         assert "IPTABLES=iptables-nft" in content
-        assert "iptables_add()" in content
-        assert "FATAL: iptables-nft failed" in content
-        assert 'chroot /newroot "$IPTABLES" -t nat -A' not in content
+        # One transaction: either every redirect is in place or the boot stops.
+        assert 'if ! chroot /newroot "$IPTABLES-restore" --noflush' in content
+        assert "FATAL: iptables-nft-restore failed" in content
+        assert '"$IPTABLES" -t nat -A' not in content
 
     def test_init_sizes_the_network_stack_for_ten_gigabit_cables(self):
         content = (PROJECT_ROOT / "guest" / "artifacts" / "capsem-init").read_text()
@@ -2091,7 +2092,7 @@ class TestKernelConfig:
         # TCP listener remains for member traffic to be handed to.
         targets = set(re.findall(r"REDIRECT --to-port (\d+)", content))
         assert targets == {"1053", "10443", "10080"}, targets
-        pool_return = "iptables_add -t nat -A OUTPUT -d 10.128.0.0/9 -j RETURN"
+        pool_return = "\n-A OUTPUT -d 10.128.0.0/9 -j RETURN"
         assert pool_return in content
         first_port_redirect = content.index("--dport 443")
         assert content.index(pool_return) < first_port_redirect

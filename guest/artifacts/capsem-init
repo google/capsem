@@ -469,25 +469,29 @@ if [ ! -x /newroot/usr/sbin/iptables-nft ]; then
     echo "[capsem-init] FATAL: iptables-nft missing from rootfs" >&2
     exit 1
 fi
-iptables_add() {
-    if ! chroot /newroot "$IPTABLES" "$@"; then
-        echo "[capsem-init] FATAL: iptables-nft failed: $*" >&2
-        exit 1
-    fi
-}
-iptables_add -t nat -A OUTPUT -p udp --dport 53    -j REDIRECT --to-port 1053
-iptables_add -t nat -A OUTPUT -p tcp --dport 53    -j REDIRECT --to-port 1053
+# One transaction for the whole table: a process per rule cost the boot more
+# than every other network step together.
+if ! chroot /newroot "$IPTABLES-restore" --noflush <<'RULES'
+*nat
+-A OUTPUT -p udp --dport 53 -j REDIRECT --to-port 1053
+-A OUTPUT -p tcp --dport 53 -j REDIRECT --to-port 1053
 # Everything to a private network member (the host pool, capsem-config
 # PrivatePool::DEFAULT) leaves through that network's cable, TCP included:
 # it returns before any port rule below could hand it to a proxy.
-iptables_add -t nat -A OUTPUT -d 10.128.0.0/9 -j RETURN
-iptables_add -t nat -A OUTPUT -p tcp --dport 443   -j REDIRECT --to-port 10443
-iptables_add -t nat -A OUTPUT -p tcp --dport 80    -j REDIRECT --to-port 10080
-iptables_add -t nat -A OUTPUT -p tcp --dport 3128  -j REDIRECT --to-port 10080
-iptables_add -t nat -A OUTPUT -p tcp --dport 3713  -j REDIRECT --to-port 10080
-iptables_add -t nat -A OUTPUT -p tcp --dport 8080  -j REDIRECT --to-port 10080
-iptables_add -t nat -A OUTPUT -p tcp --dport 11434 -j REDIRECT --to-port 10080
-iptables_add -t nat -S OUTPUT
+-A OUTPUT -d 10.128.0.0/9 -j RETURN
+-A OUTPUT -p tcp --dport 443 -j REDIRECT --to-port 10443
+-A OUTPUT -p tcp --dport 80 -j REDIRECT --to-port 10080
+-A OUTPUT -p tcp --dport 3128 -j REDIRECT --to-port 10080
+-A OUTPUT -p tcp --dport 3713 -j REDIRECT --to-port 10080
+-A OUTPUT -p tcp --dport 8080 -j REDIRECT --to-port 10080
+-A OUTPUT -p tcp --dport 11434 -j REDIRECT --to-port 10080
+COMMIT
+RULES
+then
+    echo "[capsem-init] FATAL: iptables-nft-restore failed" >&2
+    exit 1
+fi
+chroot /newroot "$IPTABLES" -t nat -S OUTPUT
 
 # Network cables declare 10 Gb/s with 64 KiB frames (capsem-tun); size the
 # stack to match, or TCP windows and the receive backlog cap throughput far
@@ -664,7 +668,7 @@ if [ -x /newroot/usr/sbin/auditd ]; then
     chroot /newroot /usr/sbin/auditd -s disable 2>/dev/null &
     # A nonzero kernel audit PID confirms registration; a fixed sleep does not.
     _i=0
-    while [ "$_i" -lt 100 ]; do
+    while [ "$_i" -lt 1000 ]; do
         if _audit_status=$(chroot /newroot /usr/sbin/auditctl -s 2>/dev/null) \
             && printf '%s\n' "$_audit_status" | awk '
                 $1 == "pid" { pids++; ready = NF == 2 && $2 ~ /^[1-9][0-9]*$/ }
@@ -672,9 +676,9 @@ if [ -x /newroot/usr/sbin/auditd ]; then
             break
         fi
         _i=$((_i + 1))
-        sleep 0.05
+        sleep 0.005
     done
-    if [ "$_i" -ge 100 ]; then
+    if [ "$_i" -ge 1000 ]; then
         echo "[capsem-init] FATAL: auditd did not register with the kernel" >&2
         exit 1
     fi
