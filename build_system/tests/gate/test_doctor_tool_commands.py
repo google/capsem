@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,14 @@ from capsem_builder.gate.tools.doctor import (
     doctor_session_test,
     kvm_diagnostic,
 )
+
+
+def test_kvm_probe_passes_an_address_above_2_gib_to_the_kernel() -> None:
+    """ioctl takes a signed int, so the TSS address raised OverflowError (#49)."""
+    with open("/dev/null", "rb") as target, pytest.raises(OSError) as refused:
+        kvm_diagnostic.kvm_ioctl(target, kvm_diagnostic.KVM_SET_TSS_ADDR, 0xFFFBD000)
+
+    assert refused.value.errno == errno.ENOTTY
 
 
 def test_session_report_public_entrypoint_stays_stable() -> None:

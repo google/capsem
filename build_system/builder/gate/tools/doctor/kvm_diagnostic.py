@@ -54,7 +54,12 @@ def check(label, fn):
 
 
 def kvm_ioctl(fd, request, arg=0):
-    """Raw ioctl, returns result or raises OSError."""
+    """Raw ioctl, returns result or raises OSError.
+
+    Python takes the argument as a signed C int; the kernel sees the same bits.
+    """
+    if isinstance(arg, int) and arg > 0x7FFFFFFF:
+        arg -= 1 << 32
     return fcntl.ioctl(fd, request, arg)
 
 
@@ -111,7 +116,7 @@ def main():
         sys.exit(1)
 
     check("KVM_SET_TSS_ADDR(0xFFFBD000)",
-          lambda: fcntl.ioctl(vm1, KVM_SET_TSS_ADDR, 0xFFFBD000))
+          lambda: kvm_ioctl(vm1, KVM_SET_TSS_ADDR, 0xFFFBD000))
 
     check("KVM_SET_IDENTITY_MAP_ADDR(0xFFFBC000)",
           lambda: fcntl.ioctl(vm1, KVM_SET_IDENTITY_MAP_ADDR,
@@ -169,7 +174,7 @@ def main():
         if vcpu_first is not None:
             os.close(vcpu_first)
             check("KVM_SET_TSS_ADDR(0xFFFBD000)",
-                  lambda: fcntl.ioctl(vm3, KVM_SET_TSS_ADDR, 0xFFFBD000))
+                  lambda: kvm_ioctl(vm3, KVM_SET_TSS_ADDR, 0xFFFBD000))
             check("KVM_SET_IDENTITY_MAP_ADDR(0xFFFBC000)",
                   lambda: fcntl.ioctl(vm3, KVM_SET_IDENTITY_MAP_ADDR,
                                       struct.pack("Q", 0xFFFBC000)))
