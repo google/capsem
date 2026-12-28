@@ -144,7 +144,6 @@ BOUNDARY_FILES = frozenset(
         "build_system/tests/image/test_asset_tools.py",
         "build_system/tests/image/test_componentcache.py",
         "build_system/tests/image/test_erofs_platform.py",
-        "build_system/tests/image/test_guest_binary_source_contract.py",
         "build_system/tests/image/test_kernel_config_honored.py",
         "build_system/tests/image/test_kernel_defconfig.py",
         "build_system/tests/image/test_runtime_compatibility.py",

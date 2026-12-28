@@ -9,7 +9,7 @@ from pathlib import Path
 from capsem_builder.gate import config as gate_config
 from capsem_builder.image.config import load_guest_config
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BUILD = load_guest_config(PROJECT_ROOT / "config/docker/image").build
 
 
