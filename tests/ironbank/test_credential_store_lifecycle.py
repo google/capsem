@@ -49,6 +49,7 @@ def test_credential_store_retry_and_hot_status_reads_pay_lifecycle_debt_blackbox
             json.dumps({f"{provider}:{credential_ref}": raw_credential}, indent=2),
             encoding="utf-8",
         )
+        store_path.chmod(0o600)
 
         code, service_status = status_client.call_json("GET", "/status")
         assert code == 200, service_status

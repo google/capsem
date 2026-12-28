@@ -38,6 +38,7 @@ def _write_test_store(service_env: Any, *, provider: str, raw_credential: str) -
         json.dumps({f"{provider}:{credential_ref}": raw_credential}, indent=2),
         encoding="utf-8",
     )
+    store_path.chmod(0o600)
     return credential_ref
 
 
