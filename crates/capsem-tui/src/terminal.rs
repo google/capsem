@@ -11,6 +11,10 @@ use tokio::sync::mpsc as tokio_mpsc;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 
+mod screen;
+pub use screen::LinkedCell;
+use screen::Screen;
+
 const MAX_TERMINAL_INPUTS_PER_SEND: usize = 128;
 
 #[derive(Debug)]
@@ -439,11 +443,7 @@ impl TerminalSurface {
         match event {
             TerminalEvent::State { session_id, state } => {
                 let buffer = self.buffer_mut(&session_id);
-                if state.reset {
-                    buffer.parser = vt100::Parser::new(state.rows, state.cols, 0);
-                } else {
-                    buffer.parser.screen_mut().set_size(state.rows, state.cols);
-                }
+                buffer.screen.start_update(&state);
                 buffer.state = Some(state);
             }
             TerminalEvent::Output { session_id, bytes } => {
@@ -466,6 +466,14 @@ impl TerminalSurface {
         self.buffers
             .get(session_id)
             .map(|buffer| buffer.visible_lines(height))
+            .unwrap_or_default()
+    }
+
+    /// The cells of the last `height` rows that belong to a link.
+    pub fn links_for(&self, session_id: &str, height: usize) -> Vec<LinkedCell> {
+        self.buffers
+            .get(session_id)
+            .map(|buffer| buffer.screen.links(height))
             .unwrap_or_default()
     }
 
@@ -516,34 +524,23 @@ impl Default for TerminalSurface {
     }
 }
 
+#[derive(Default)]
 struct TerminalBuffer {
-    parser: vt100::Parser,
+    screen: Screen,
     state: Option<Box<protocol::TerminalState>>,
     status: Option<String>,
 }
 
 impl TerminalBuffer {
     fn append(&mut self, bytes: &[u8]) {
-        self.parser.process(bytes);
+        self.screen.process(bytes);
     }
 
     fn visible_lines(&self, height: usize) -> Vec<TerminalLine> {
-        let screen = self.parser.screen();
-        let (rows, cols) = screen.size();
-        let start_row = usize::from(rows).saturating_sub(height);
-        (start_row..usize::from(rows))
-            .map(|row| line_from_screen_row(screen, row as u16, cols))
+        self.screen
+            .visible_rows(height)
+            .map(|row| self.screen.line(row))
             .collect()
-    }
-}
-
-impl Default for TerminalBuffer {
-    fn default() -> Self {
-        Self {
-            parser: vt100::Parser::new(24, 80, 0),
-            state: None,
-            status: None,
-        }
     }
 }
 
@@ -592,22 +589,6 @@ pub enum TerminalColor {
     Rgb(u8, u8, u8),
 }
 
-fn line_from_screen_row(screen: &vt100::Screen, row: u16, cols: u16) -> TerminalLine {
-    let mut line = TerminalLine::default();
-    for col in 0..cols {
-        let Some(cell) = screen.cell(row, col) else {
-            continue;
-        };
-        if cell.is_wide_continuation() {
-            continue;
-        }
-        let text = if cell.has_contents() { cell.contents() } else { " " };
-        push_screen_text(&mut line, text, style_from_cell(cell));
-    }
-    trim_terminal_line(&mut line);
-    line
-}
-
 fn push_screen_text(line: &mut TerminalLine, text: &str, style: TerminalStyle) {
     if let Some(span) = line.spans.last_mut().filter(|span| span.style == style) {
         span.text.push_str(text);
@@ -630,26 +611,6 @@ fn trim_terminal_line(line: &mut TerminalLine) {
             break;
         }
         line.spans.pop();
-    }
-}
-
-fn style_from_cell(cell: &vt100::Cell) -> TerminalStyle {
-    TerminalStyle {
-        fg: color_from_vt100(cell.fgcolor()),
-        bg: color_from_vt100(cell.bgcolor()),
-        bold: cell.bold(),
-        dim: cell.dim(),
-        italic: cell.italic(),
-        underline: cell.underline(),
-        inverse: cell.inverse(),
-    }
-}
-
-fn color_from_vt100(color: vt100::Color) -> TerminalColor {
-    match color {
-        vt100::Color::Default => TerminalColor::Default,
-        vt100::Color::Idx(index) => TerminalColor::Indexed(index),
-        vt100::Color::Rgb(red, green, blue) => TerminalColor::Rgb(red, green, blue),
     }
 }
 

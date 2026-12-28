@@ -4,6 +4,7 @@ mod tests;
 use snapshots::buffer_to_svg;
 mod approvals;
 mod create;
+mod links;
 mod manager;
 use manager::home_lines;
 
@@ -330,6 +331,11 @@ fn render_terminal_surface(frame: &mut Frame<'_>, area: Rect, state: &AppState, 
         )));
     }
     frame.render_widget(Paragraph::new(lines), area);
+    links::draw(
+        frame.buffer_mut(),
+        area,
+        &terminal.links_for(active_id, area.height as usize),
+    );
 }
 
 fn render_waiting_terminal_surface(frame: &mut Frame<'_>, area: Rect, session: &SessionSummary) {

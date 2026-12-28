@@ -1344,6 +1344,7 @@ dependencies = [
 name = "capsem-tui"
 version = "0.8.0"
 dependencies = [
+ "alacritty_terminal",
  "anyhow",
  "capsem-foundation",
  "capsem-sdk",
@@ -1357,7 +1358,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
- "vt100",
 ]
 
 [[package]]

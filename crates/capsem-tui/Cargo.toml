@@ -14,6 +14,7 @@ name = "capsem-tui"
 path = "src/main.rs"
 
 [dependencies]
+alacritty_terminal = { path = "../../third_party/rust/alacritty_terminal" }
 anyhow.workspace = true
 capsem-sdk = { path = "../../sdk/rust" }
 capsem-foundation = { path = "../capsem-foundation" }
@@ -26,7 +27,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-tungstenite = "0.30.0"
-vt100 = "0.16.2"
 
 [lints]
 workspace = true

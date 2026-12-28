@@ -450,3 +450,62 @@ fn session_modes_control_navigation_paste_and_cursor_projection() {
     );
     assert_eq!(surface.paste_for("vm", "plain"), b"plain");
 }
+
+#[test]
+fn a_link_an_application_wrapped_by_hand_stays_one_link() {
+    let mut surface = TerminalSurface::new();
+    resize(&mut surface, "vm-1", 20, 4);
+    let url = "https://example.com/authorize?a=1;b=2";
+    let open = format!("\x1b]8;id=auth;{url}\x1b\\");
+    let close = "\x1b]8;;\x1b\\";
+    let output = format!("\x1b[2;3H{open}https{close}\x1b[3;3H{open}://ex{close}\x1b[4;3Hplain");
+    surface.apply(TerminalEvent::Output {
+        session_id: "vm-1".into(),
+        bytes: output.into_bytes(),
+    });
+    // The view shows the last three rows.
+    let links = surface.links_for("vm-1", 3);
+    let at: Vec<_> = links.iter().map(|cell| (cell.row, cell.col)).collect();
+    assert_eq!(
+        at,
+        [
+            (0, 2),
+            (0, 3),
+            (0, 4),
+            (0, 5),
+            (0, 6),
+            (1, 2),
+            (1, 3),
+            (1, 4),
+            (1, 5),
+            (1, 6)
+        ]
+    );
+    assert!(links
+        .iter()
+        .all(|cell| cell.uri == url && cell.id == "auth" && cell.width == 1));
+
+    surface.apply(TerminalEvent::Output {
+        session_id: "vm-1".into(),
+        bytes: b"\x1b[2;3Hhttps".to_vec(),
+    });
+    assert_eq!(
+        surface.links_for("vm-1", 3).len(),
+        5,
+        "the same text without a link has none"
+    );
+}
+
+#[test]
+fn a_guest_link_cannot_open_other_schemes_or_carry_control_characters() {
+    let mut surface = TerminalSurface::new();
+    resize(&mut surface, "vm-1", 40, 1);
+    for uri in ["file:///etc/passwd", "javascript:alert(1)", "https://a\u{9c}b", ""] {
+        surface.apply(TerminalEvent::Output {
+            session_id: "vm-1".into(),
+            bytes: format!("\x1b[1;1H\x1b]8;id=a:b;{uri}\x1b\\link\x1b]8;;\x1b\\").into_bytes(),
+        });
+        assert_eq!(surface.lines_for("vm-1", 1), ["link"]);
+        assert!(surface.links_for("vm-1", 1).is_empty(), "{uri:?}");
+    }
+}

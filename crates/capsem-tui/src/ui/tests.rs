@@ -62,3 +62,40 @@ fn approval_rows_render_semantic_status_colors_without_changing_decision_hints()
         }
     }
 }
+
+#[test]
+fn a_linked_cell_is_drawn_once_with_its_address_and_keeps_its_place() {
+    let link = |col, width| crate::terminal::LinkedCell {
+        row: 0,
+        col,
+        width,
+        id: "auth".into(),
+        uri: "https://example.com/a".into(),
+    };
+    let area = Rect::new(0, 1, 6, 1);
+    let draw = |cells: &[crate::terminal::LinkedCell]| {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 6, 2));
+        buffer.set_string(0, 1, "a漢b", Style::default());
+        links::draw(&mut buffer, area, cells);
+        buffer
+    };
+    let plain = draw(&[]);
+    // The last one lies outside the terminal and must not reach another cell.
+    let linked = draw(&[link(0, 1), link(1, 2), link(6, 1)]);
+    let changed: Vec<_> = plain
+        .diff(&linked)
+        .into_iter()
+        .map(|(x, y, cell)| (x, y, cell.symbol()))
+        .collect();
+    let shown = |text| format!("\x1b]8;id=auth;https://example.com/a\x1b\\{text}\x1b]8;;\x1b\\");
+    assert_eq!(changed, [(0, 1, shown("a").as_str()), (1, 1, shown("漢").as_str())]);
+    assert!(linked.diff(&linked.clone()).is_empty());
+    assert_eq!(linked[(3, 1)].symbol(), "b");
+
+    let mut covered = linked;
+    ratatui::widgets::Widget::render(Clear, area, &mut covered);
+    assert!(covered
+        .content
+        .iter()
+        .all(|cell| !cell.symbol().contains("example.com")));
+}
