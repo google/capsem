@@ -232,6 +232,18 @@ class VmStore {
     }
   }
 
+  /** Keep a temporary session under `name`. Offered whenever a fork is. */
+  async save(id: string, name: string): Promise<void> {
+    this.requireAction(id, VmAction.FORK);
+    this.acting = true;
+    try {
+      await api.saveVm(id, name);
+      await this.refresh();
+    } finally {
+      this.acting = false;
+    }
+  }
+
   destroy(): void {
     this.stopPolling();
   }

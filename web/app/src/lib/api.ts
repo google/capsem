@@ -22,6 +22,7 @@ import type {
   ExecResponse,
   ForkRequest,
   ForkResponse,
+  PersistResponse,
   StatsResponse,
   VmStatsSummary,
   UpdateStatusResponse,
@@ -634,6 +635,11 @@ export async function startVm(id: string): Promise<ProvisionResponse> {
 
 export async function forkVm(id: string, opts: ForkRequest): Promise<ForkResponse> {
   return _sdk.call(transport => gateway.forkVm(transport, { id, body: opts }));
+}
+
+/** Keep a temporary session, under a name. */
+export async function saveVm(id: string, name: string): Promise<PersistResponse> {
+  return _sdk.call(transport => gateway.persistVm(transport, { id, body: { name } }));
 }
 
 // -- VM inspection --

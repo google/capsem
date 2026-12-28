@@ -26,6 +26,7 @@
   import ArrowClockwise from 'phosphor-svelte/lib/ArrowClockwise';
   import { formatTokens, formatEstimatedCost, estimatedCostHelp } from '../../format';
   import { hasVmAction, startAction, startLabel } from '../../vm-actions';
+  import { isTabAction, type TabAction } from '../../deep-link';
   import { sessionActionError } from '../../models/session-action-error';
   import { getContainerStatus, openUrl } from '../../api';
   import { defaultSessionView, hasOpenableSurface, surfaceMayAppear } from '../../models/surface';
@@ -102,7 +103,7 @@
   }
 
   // --- Modal state ---
-  type ModalKind = 'stop' | 'delete' | 'fork' | null;
+  type ModalKind = TabAction | null;
   let modalKind = $state<ModalKind>(null);
   let modalInput = $state('');
   let actionError = $state<string | null>(null);
@@ -113,6 +114,8 @@
     menuOpen = false;
     if (kind === 'fork') {
       modalInput = `${active?.title ?? 'vm'}-fork`;
+    } else if (kind === 'save') {
+      modalInput = active?.title ?? '';
     }
     modalKind = kind;
     modalVmId = active?.vmId ?? null;
@@ -128,9 +131,7 @@
     const detail = (e as CustomEvent).detail as { vmId?: string; action?: string };
     if (!detail?.vmId || !detail.action) return;
     if (active?.vmId !== detail.vmId) return;
-    if (detail.action === 'fork' || detail.action === 'stop' || detail.action === 'delete') {
-      openModal(detail.action as ModalKind);
-    }
+    if (isTabAction(detail.action)) openModal(detail.action);
   }
   onMount(() => window.addEventListener('capsem:tab-action', onTabAction));
   onDestroy(() => window.removeEventListener('capsem:tab-action', onTabAction));
@@ -168,6 +169,9 @@
           if (tab) tabStore.close(tab.id);
           break;
         }
+        case 'save':
+          if (name) await vmStore.save(id, name);
+          break;
         case 'fork': {
           if (!name) break;
           const result = await vmStore.fork(id, { name });
@@ -421,6 +425,22 @@
   oncancel={closeModal}
 >
   <p class="text-sm text-foreground">Delete session <strong>{modalVmTitle}</strong>? This cannot be undone.</p>
+</Modal>
+
+<Modal
+  open={modalKind === 'save'}
+  title="Save session"
+  confirmLabel="Save"
+  onconfirm={handleModalConfirm}
+  oncancel={closeModal}
+>
+  <label for="save-name" class="text-xs font-medium text-foreground block mb-1">Name</label>
+  <input
+    id="save-name"
+    type="text"
+    class="w-full py-2 px-3 text-sm rounded-lg border border-line-2 bg-layer text-foreground focus:outline-hidden focus:border-primary"
+    bind:value={modalInput}
+  />
 </Modal>
 
 <Modal

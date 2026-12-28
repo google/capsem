@@ -29,7 +29,7 @@ export interface UpdateCheckRequest {
   dry_run?: boolean;
 }
 
-export type { ProvisionRequest, ProvisionResponse, ForkRequest, ForkResponse } from "@capsem/sdk";
+export type { ProvisionRequest, ProvisionResponse, ForkRequest, ForkResponse, PersistResponse } from "@capsem/sdk";
 
 export type { ExecRequest, ExecResponse } from '@capsem/sdk';
 

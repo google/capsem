@@ -168,6 +168,19 @@ fn log_filenames_are_stable_across_quick_calls() {
 // -----------------------------------------------------------------------
 
 #[test]
+fn a_link_names_a_session_or_asks_for_a_new_one() {
+    let link = |args: &[&str]| deep_link_from_args(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    assert_eq!(link(&["--action", "new"]), Some(serde_json::json!({"action": "new"})));
+    assert_eq!(
+        link(&["--connect", "vm-1", "--action", "save"]),
+        Some(serde_json::json!({"connect": "vm-1", "action": "save"}))
+    );
+    // Every other action needs the session it is for.
+    assert_eq!(link(&["--action", "delete"]), None);
+    assert_eq!(link(&[]), None);
+}
+
+#[test]
 fn build_deep_link_script_with_plain_values() {
     let s = build_deep_link_script(&build_deep_link_payload("vm-123", Some("open")));
     assert!(s.contains("window.__capsemDeepLink"));

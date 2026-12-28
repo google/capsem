@@ -409,7 +409,7 @@ async fn dispatch_action(client: &GatewayClient, action: Action) -> Option<Resul
         }
         Action::NewSession => {
             info!("opening the new session launcher");
-            launch_ui(None);
+            launch_capsem_app(None, Some("new"));
             return None;
         }
         Action::Save(id) => {

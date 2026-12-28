@@ -103,7 +103,7 @@ fn get_gateway_connection() -> Result<gateway::Connection, String> {
     gateway::read_connection(&capsem_foundation::paths::capsem_run_dir())
 }
 
-// ---------- Deep link handling (--connect <vm_id>) ----------
+// ---------- Deep link handling (--connect <vm_id>, --action <name>) ----------
 
 fn parse_flag(args: &[String], flag: &str) -> Option<String> {
     let mut i = 0;
@@ -141,14 +141,23 @@ fn build_deep_link_payload(vm_id: &str, action: Option<&str>) -> serde_json::Val
     }
 }
 
+/// The link these arguments ask for. Only `new` makes sense without a session.
+fn deep_link_from_args(args: &[String]) -> Option<serde_json::Value> {
+    let action = parse_action_arg(args);
+    match parse_connect_arg(args) {
+        Some(id) => Some(build_deep_link_payload(&id, action.as_deref())),
+        None if action.as_deref() == Some("new") => Some(serde_json::json!({ "action": "new" })),
+        None => None,
+    }
+}
+
 /// Build the JS one-liner that hands `payload` to the page. See [`build_deep_link_payload`] for the safety
 /// rationale.
 fn build_deep_link_script(payload: &serde_json::Value) -> String {
     format!("if (window.__capsemDeepLink) {{ window.__capsemDeepLink({payload}) }}")
 }
 
-fn dispatch_deep_link(app: &tauri::AppHandle, vm_id: &str, action: Option<&str>) {
-    let link = build_deep_link_payload(vm_id, action);
+fn dispatch_deep_link(app: &tauri::AppHandle, link: serde_json::Value) {
     let Some(link) = app.state::<deep_link::DeepLinks>().hold(link) else {
         return;
     };
@@ -308,8 +317,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
         "service.start",
     );
 
-    let connect_id = parse_connect_arg(&cli_args);
-    let initial_action = parse_action_arg(&cli_args);
+    let initial_link = deep_link_from_args(&cli_args);
 
     tauri::Builder::default()
         .manage(approval_notices::SeenNotices::default())
@@ -324,14 +332,13 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                 return;
             };
             let _ = window.set_focus();
-            if let Some(id) = parse_connect_arg(&args) {
-                let action = parse_action_arg(&args);
-                dispatch_deep_link(app, &id, action.as_deref());
+            if let Some(link) = deep_link_from_args(&args) {
+                dispatch_deep_link(app, link);
             }
         }))
         .setup(move |app| {
-            if let Some(id) = &connect_id {
-                dispatch_deep_link(app.handle(), id, initial_action.as_deref());
+            if let Some(link) = initial_link {
+                dispatch_deep_link(app.handle(), link);
             }
 
             // Emit an init event for the frontend so it can detect Tauri context.

@@ -203,6 +203,14 @@ describe('VM lifecycle', () => {
     expect(result.size_bytes).toBe(1024);
   });
 
+  it('saveVm sends the name to keep the session under', async () => {
+    mockFetch.mockReturnValueOnce(jsonResponse({ success: true, name: 'keeper' }));
+    await api.saveVm('vm-1', 'keeper');
+    const [url, init] = mockFetch.mock.calls.at(-1)!;
+    expect(new URL(url).pathname).toBe('/vms/vm-1/save');
+    expect(JSON.parse(init.body)).toEqual({ name: 'keeper' });
+  });
+
   it.each([401, 429])('auth rejection %s refreshes once and preserves the second error', async status => {
     mockFetch.mockReturnValueOnce(textResponse('expired', status))
       .mockReturnValueOnce(jsonResponse({ token: 'replacement' }))

@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { VmAction, VmLifecycleState, type VmSummary } from '@capsem/sdk';
 
-const api = vi.hoisted(() => ({ getStatus: vi.fn(), stopVm: vi.fn(), startVm: vi.fn(), resumeVm: vi.fn(), suspendVm: vi.fn(), deleteVm: vi.fn(), forkVm: vi.fn() }));
+const api = vi.hoisted(() => ({ getStatus: vi.fn(), stopVm: vi.fn(), startVm: vi.fn(), resumeVm: vi.fn(), suspendVm: vi.fn(), deleteVm: vi.fn(), forkVm: vi.fn(), saveVm: vi.fn() }));
 vi.mock('../api', () => api);
 const { vmStore } = await import('../stores/vms.svelte');
 const { tabStore } = await import('../stores/tabs.svelte');
@@ -50,6 +50,16 @@ it('rejects revoked operations before dispatching an API request', async () => {
   for (const operation of [api.stopVm, api.suspendVm, api.deleteVm, api.forkVm, api.startVm, api.resumeVm]) expect(operation).not.toHaveBeenCalled();
   expect(api.getStatus).not.toHaveBeenCalled();
   expect(vmStore.acting).toBe(false);
+});
+
+it('keeps a temporary session under the name it is given', async () => {
+  vmStore.vms = [{ ...session(VmLifecycleState.RUNNING, [VmAction.FORK]), persistent: false }];
+  api.saveVm.mockResolvedValue({ success: true, name: 'keeper' });
+  await vmStore.save('session-id', 'keeper');
+  expect(api.saveVm).toHaveBeenCalledWith('session-id', 'keeper');
+  expect(api.getStatus).toHaveBeenCalled();
+  vmStore.vms = [session(VmLifecycleState.STOPPED, [])];
+  await expect(vmStore.save('session-id', 'keeper')).rejects.toThrow('no longer available');
 });
 
 it('leaves refused deletions and their original error intact', async () => {

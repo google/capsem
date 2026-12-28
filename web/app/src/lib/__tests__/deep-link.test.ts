@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -11,7 +12,8 @@ vi.mock('../api', () => ({
 }));
 
 const { tabStore } = await import('../stores/tabs.svelte');
-const { openDeepLink, openWaitingDeepLinks } = await import('../deep-link');
+const { vmStore } = await import('../stores/vms.svelte');
+const { isTabAction, openDeepLink, openWaitingDeepLinks } = await import('../deep-link');
 
 describe('URL deep-linking', () => {
   const mockReplaceState = vi.fn();
@@ -67,6 +69,19 @@ describe('links from the desktop app', () => {
     openDeepLink({ connect: 'vm-deep', action: 'fork' });
     expect(tabStore.tabs.find(t => t.vmId === 'vm-deep')?.view).toBe('terminal');
     expect(dispatchEvent.mock.calls[0][0].detail).toEqual({ vmId: 'vm-deep', action: 'fork' });
+  });
+
+  it('opens the create dialog for a new session', () => {
+    openDeepLink({ action: 'new' });
+    expect(vmStore.showCreateModal).toBe(true);
+    vmStore.closeCreateModal();
+  });
+
+  it('knows every action the tray sends to a session', () => {
+    const tray = readFileSync(new URL('../../../../../crates/capsem-tray/src/main.rs', import.meta.url), 'utf8');
+    const sent = [...tray.matchAll(/launch_ui_action\(id, "(\w+)"\)/g)].map(match => match[1]);
+    expect(sent).toEqual(expect.arrayContaining(['save', 'fork']));
+    expect(sent.filter(action => !isTabAction(action))).toEqual([]);
   });
 
   it('opens nothing without a session', () => {

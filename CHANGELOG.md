@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The tray menu no longer says it is connected after the gateway stops. "Save..." now asks for a name and keeps the session, and "New Session" opens the create dialog; before, the first did nothing and the second only brought the app forward.
+
 - Added: The TypeScript and Rust SDKs show a command's text directly, as Python does: `result.toString()` and `println!("{result}")`. TypeScript results also have `stdoutBytes` and `stderrBytes`.
 
 - Fixed: Links that applications print work in `capsem shell`, including a long one spread over several lines. Only web and mail addresses can be opened. Reported in #196 by @ia0.
