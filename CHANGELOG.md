@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: Sandboxes are created faster. Security rule patterns are compiled once, and startup loads the firewall rules in one step.
+
 - Fixed: A command whose output is late no longer holds up file operations and other commands in the same sandbox for up to 5 seconds (#240).
 
 - Fixed: Reloading the corporate policy no longer overwrites a change made while the reload was downloading, and a server that does not answer is given up after 30 seconds. From #423 by @awops.

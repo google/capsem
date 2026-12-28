@@ -152,6 +152,29 @@ where
     Ok(clauses)
 }
 
+/// Compiled `matches()` patterns, shared by every rule set in the process.
+///
+/// One sandbox launch parses the same few rules dozens of times, and compiling
+/// a Unicode-aware pattern costs far more than parsing the rule around it.
+/// A clone shares the program and keeps its own scratch space. Patterns come
+/// from rules a caller may edit, so the table is bounded.
+fn compiled_regex(pattern: &str) -> Result<regex::Regex, String> {
+    static COMPILED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, regex::Regex>>> =
+        std::sync::LazyLock::new(Default::default);
+    const MAX_PATTERNS: usize = 256;
+    if let Some(regex) = COMPILED.lock().unwrap().get(pattern) {
+        return Ok(regex.clone());
+    }
+    let regex = regex::Regex::new(pattern).map_err(|e| format!("invalid CEL matches() regex: {e}"))?;
+    let mut compiled = COMPILED.lock().unwrap();
+    if compiled.len() >= MAX_PATTERNS {
+        compiled.clear();
+    }
+    compiled.insert(pattern.to_string(), regex.clone());
+    drop(compiled);
+    Ok(regex)
+}
+
 impl ConditionAtom {
     fn parse_with<F>(atom: &str, validate: &F) -> Result<Self, String>
     where
@@ -173,7 +196,7 @@ impl ConditionAtom {
                 let expected = parse_string_literal(argument)?;
                 let method = match method {
                     "matches" => StringMethod::Matches {
-                        regex: regex::Regex::new(&expected).map_err(|e| format!("invalid CEL matches() regex: {e}"))?,
+                        regex: compiled_regex(&expected)?,
                     },
                     "contains" => StringMethod::Contains { expected },
                     "endsWith" => StringMethod::EndsWith { expected },

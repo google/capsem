@@ -218,3 +218,13 @@ fn absent_and_non_string_fields_never_match_equality() {
     assert!(!cond.evaluate(&json!({ "http": { "path": 0 } })).unwrap_or(false));
     assert!(!cond.evaluate(&json!({ "http": { "path": null } })).unwrap_or(false));
 }
+
+#[test]
+fn a_pattern_is_compiled_once_and_an_invalid_one_always_fails() {
+    let first = compiled_regex("^/once-[0-9]+$").unwrap();
+    assert!(first.is_match("/once-7") && !first.is_match("/once-x"));
+    let again = compiled_regex("^/once-[0-9]+$").unwrap();
+    // Clones of one regex share its pattern text; a second compile would not.
+    assert!(std::ptr::eq(first.as_str(), again.as_str()));
+    assert!(compiled_regex("(").is_err() && compiled_regex("(").is_err());
+}
