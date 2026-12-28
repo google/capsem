@@ -1,6 +1,8 @@
 """Core no-state service endpoints: /version, /stats, /service-logs, policy reload."""
 
 import subprocess
+import time
+import uuid
 
 import pytest
 from helpers.service import SERVICE_BINARY
@@ -62,6 +64,15 @@ class TestServiceLogs:
         # (`service`) are service-owned structured evidence. A bounded tail
         # need not retain the startup record after a busy shared test cohort.
         assert_service_log_evidence(text)
+
+    def test_an_event_is_readable_while_the_service_still_runs(self, client):
+        """The log must not hold events back until shutdown (#188)."""
+        missing = f"live-log-{uuid.uuid4().hex}"
+        client.get(f"/vms/{missing}/info")
+        deadline = time.monotonic() + 5
+        while missing not in client.get_text("/service-logs"):
+            assert time.monotonic() < deadline, "the refusal never reached the live log"
+            time.sleep(0.05)
 
 
 class TestReloadConfig:
