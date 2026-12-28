@@ -1,13 +1,14 @@
 //! The guest's process-audit relay: one framed record stream per VM, each
 //! record written to the ledger and judged against the rules current now.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Sustained intake per audit connection, and how far a burst may run ahead of
 /// it. A parallel build records a few thousand short command lines a second,
-/// well inside the burst. Each connection has its own budget, so a process
-/// flooding one slows only itself and never the guest agent's stream.
+/// well inside the burst. Each connection has its own sustained intake, so a
+/// process flooding one never holds up the guest agent's stream. The burst is
+/// the VM's: reconnecting does not renew it.
 const AUDIT_BYTES_PER_SECOND: u64 = 4 * 1024 * 1024;
 const AUDIT_BURST_BYTES: u64 = 64 * 1024 * 1024;
 /// Row and index cost that a record has whatever its length.
@@ -36,10 +37,31 @@ pub(super) fn read_bounded_frame(reader: &mut impl std::io::Read) -> std::io::Re
     Ok(Some(payload))
 }
 
+/// The burst a VM's audit connections share.
+pub(super) struct AuditBurst(Mutex<AuditPace>);
+
+impl Default for AuditBurst {
+    fn default() -> Self {
+        Self(Mutex::new(AuditPace::new(Instant::now())))
+    }
+}
+
+impl AuditBurst {
+    /// Pace a new connection, giving it whatever burst the VM has left.
+    pub(super) fn open(&self, now: Instant) -> AuditPace {
+        let mut vm = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        vm.refill(now);
+        AuditPace {
+            allowance: std::mem::take(&mut vm.allowance),
+            updated: now,
+        }
+    }
+}
+
 /// Paces one connection. A record over budget is delayed, never dropped: the
 /// stream stops being read, vsock flow control holds the sender, and the guest
 /// agent keeps its place in the kernel's audit log.
-struct AuditPace {
+pub(super) struct AuditPace {
     /// Bytes that may still arrive without a delay; negative while in debt.
     allowance: i64,
     updated: Instant,
@@ -55,12 +77,16 @@ impl AuditPace {
 
     /// Charge one record and return how long to wait before taking it.
     fn charge(&mut self, frame_bytes: usize, now: Instant) -> Duration {
+        self.refill(now);
+        self.allowance -= (frame_bytes as u64 + AUDIT_RECORD_OVERHEAD_BYTES) as i64;
+        Duration::from_secs_f64((-self.allowance).max(0) as f64 / AUDIT_BYTES_PER_SECOND as f64)
+    }
+
+    fn refill(&mut self, now: Instant) {
         let elapsed = now.saturating_duration_since(self.updated).as_secs_f64();
         let refill = (elapsed * AUDIT_BYTES_PER_SECOND as f64) as i64;
         self.updated = now;
-        self.allowance = self.allowance.saturating_add(refill).min(AUDIT_BURST_BYTES as i64)
-            - (frame_bytes as u64 + AUDIT_RECORD_OVERHEAD_BYTES) as i64;
-        Duration::from_secs_f64((-self.allowance).max(0) as f64 / AUDIT_BYTES_PER_SECOND as f64)
+        self.allowance = self.allowance.saturating_add(refill).min(AUDIT_BURST_BYTES as i64);
     }
 }
 
@@ -71,10 +97,10 @@ impl AuditPace {
 /// cannot keep stay in the guest's audit log for the next connection.
 pub(super) fn serve_audit_records(
     file: &mut impl std::io::Read,
+    mut pace: AuditPace,
     db: &capsem_logger::DbWriter,
     security_rules: &std::sync::RwLock<Arc<capsem_core::net::policy_config::SecurityRuleSet>>,
 ) {
-    let mut pace = AuditPace::new(Instant::now());
     while let Ok(Some(payload)) = read_bounded_frame(file) {
         std::thread::sleep(pace.charge(payload.len(), Instant::now()));
         let mut attempts = 1;

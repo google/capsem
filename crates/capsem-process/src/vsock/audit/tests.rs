@@ -41,6 +41,34 @@ fn idle_time_refills_no_further_than_the_burst() {
 }
 
 #[test]
+fn reconnecting_does_not_renew_the_burst() {
+    let start = Instant::now();
+    let burst = AuditBurst(Mutex::new(AuditPace::new(start)));
+    let frame = 1024 * 1024 - AUDIT_RECORD_OVERHEAD_BYTES as usize;
+    let mut now = start;
+    for _ in 0..4 {
+        let mut pace = burst.open(now);
+        for _ in 0..60 {
+            now += pace.charge(frame, now);
+        }
+    }
+    // 240 MiB, less one 64 MiB burst, less what the VM and the connection
+    // each earn while it lasts.
+    assert!(now - start > SECOND * 20, "240 MiB took {:?}", now - start);
+}
+
+#[test]
+fn a_spent_burst_leaves_every_connection_its_sustained_rate() {
+    let start = Instant::now();
+    let burst = AuditBurst(Mutex::new(AuditPace::new(start)));
+    let _flood = burst.open(start);
+    let mut agent = burst.open(start);
+    let second = AUDIT_BYTES_PER_SECOND as usize - AUDIT_RECORD_OVERHEAD_BYTES as usize;
+    assert_eq!(agent.charge(second, start), SECOND);
+    assert_eq!(agent.charge(second, start + SECOND), SECOND);
+}
+
+#[test]
 fn a_refused_record_is_reported_and_a_malformed_one_is_not_retried() {
     let dir = tempfile::tempdir().unwrap();
     let db = capsem_logger::DbWriter::open(&dir.path().join("session.db"), 16).unwrap();

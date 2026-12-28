@@ -9,7 +9,10 @@ use capsem_proto::{GuestToHost, HostVsockService};
 use tokio::sync::{broadcast, OwnedSemaphorePermit, Semaphore};
 use tracing::{info, warn};
 
-use super::{audit::serve_audit_records, exec_input, exec_output, streams};
+use super::{
+    audit::{serve_audit_records, AuditBurst},
+    exec_input, exec_output, streams,
+};
 use crate::helpers::clone_fd;
 use crate::job_store::JobStore;
 
@@ -22,6 +25,7 @@ pub(super) const MAX_LIFECYCLE_CONNECTIONS: usize = 4;
 pub(super) struct AuxConnectionLimits {
     exec: Arc<Semaphore>,
     audit: Arc<Semaphore>,
+    audit_burst: AuditBurst,
     lifecycle: Arc<Semaphore>,
 }
 
@@ -30,6 +34,7 @@ impl Default for AuxConnectionLimits {
         Self {
             exec: Arc::new(Semaphore::new(MAX_EXEC_CONNECTIONS)),
             audit: Arc::new(Semaphore::new(MAX_AUDIT_CONNECTIONS)),
+            audit_burst: AuditBurst::default(),
             lifecycle: Arc::new(Semaphore::new(MAX_LIFECYCLE_CONNECTIONS)),
         }
     }
@@ -138,6 +143,7 @@ pub(super) fn dispatch_aux_connection(
                 warn!("audit port: connection limit reached");
                 return;
             };
+            let pace = limits.audit_burst.open(std::time::Instant::now());
             let db_clone = Arc::clone(db);
             let security_rules = Arc::clone(security_rules);
             std::thread::spawn(move || {
@@ -146,7 +152,7 @@ pub(super) fn dispatch_aux_connection(
                     return;
                 };
                 info!("audit port: connected, reading audit records");
-                serve_audit_records(&mut file, &db_clone, &security_rules);
+                serve_audit_records(&mut file, pace, &db_clone, &security_rules);
                 drop(conn);
             });
         }

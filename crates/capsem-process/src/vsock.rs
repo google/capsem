@@ -16,12 +16,10 @@ use crate::job_store::{ActiveFileOp, JobResult, JobStore};
 
 mod audit;
 mod aux;
-#[cfg(test)]
-use audit::serve_audit_records;
 use aux::{dispatch_aux_connection, AuxConnectionLimits, MAX_DEFERRED_AUX_CONNECTIONS};
 mod clone_state;
 #[cfg(test)]
-use audit::{handle_audit_frame, read_bounded_frame};
+use audit::{handle_audit_frame, read_bounded_frame, serve_audit_records, AuditBurst};
 mod handshake;
 mod streams;
 mod suspend;

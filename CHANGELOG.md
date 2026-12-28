@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A sandbox can no longer get around the limit on how fast it fills the audit log by reconnecting.
+
 - Security: Breaking: An MCP server with `auth` in the settings file needs an `https` URL, so its token is never sent unencrypted to another machine. `http` still works for `localhost`.
 
 - Security: A server that repeats a Basic login in its response no longer shows the sandbox the real password. The sandbox sees the placeholder it sent.

@@ -179,7 +179,8 @@ fn serve_audit_records_handles_every_frame_on_the_stream() {
         stream.extend_from_slice(&(payload.len() as u32).to_be_bytes());
         stream.extend_from_slice(&payload);
     }
-    serve_audit_records(&mut std::io::Cursor::new(stream), &db, &handle);
+    let pace = AuditBurst::default().open(std::time::Instant::now());
+    serve_audit_records(&mut std::io::Cursor::new(stream), pace, &db, &handle);
     db.shutdown_blocking();
 
     assert_eq!(
