@@ -175,4 +175,31 @@ async fn a_deposited_empty_capture_stays_a_successful_empty_result() {
     ));
 }
 
+/// A captured exec may wait seconds for its output. The control loop also
+/// carries keep-alives, file operations and other commands' completions.
+#[tokio::test]
+async fn a_captured_exec_waiting_for_output_does_not_hold_the_control_loop() {
+    let js = Arc::new(JobStore::new());
+    let db = Arc::new(capsem_logger::DbWriter::open_in_memory(16).unwrap());
+    let rules = Arc::new(std::sync::RwLock::new(Arc::new(
+        capsem_core::net::policy_config::SecurityRuleSet::new(Vec::new()),
+    )));
+    let plugins = Arc::new(std::sync::RwLock::new(
+        capsem_core::security_engine::SecurityPluginPolicy::default(),
+    ));
+    js.active_execs.lock().unwrap().insert(1, ActiveExec::new());
+    let (tx, result) = oneshot::channel();
+    js.jobs.lock().unwrap().insert(1, tx);
+
+    let done = GuestToHost::ExecDone { id: 1, exit_code: 0 };
+    let dispatch = super::super::handle_guest_msg(done, &js, &db, &rules, &plugins);
+    let dispatched = tokio::time::timeout(Duration::from_millis(500), dispatch).await;
+    assert!(dispatched.is_ok(), "the control loop waited for the output");
+
+    super::super::exec_output::deposit(&js, 1, super::super::exec_output::ExecCapture::default())
+        .unwrap()
+        .notify_one();
+    assert!(matches!(result.await.unwrap(), JobResult::Exec { exit_code: 0, .. }));
+}
+
 mod ledger;

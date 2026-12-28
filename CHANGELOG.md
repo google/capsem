@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A command whose output is late no longer holds up file operations and other commands in the same sandbox for up to 5 seconds (#240).
+
 - Fixed: Reloading the corporate policy no longer overwrites a change made while the reload was downloading, and a server that does not answer is given up after 30 seconds. From #423 by @awops.
 
 - Security: Capsem refuses a file of saved provider credentials that is a link, belongs to another user, or is open to other users. The file of HTTP credentials already had these checks. From #421 by @awops.

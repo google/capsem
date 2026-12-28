@@ -712,7 +712,7 @@ pub(crate) async fn handle_guest_msg_with_tasks(
             if js.sandbox_mcps.complete(id) {
                 return;
             }
-            let streaming = {
+            {
                 let mut guard = js.active_execs.lock().unwrap();
                 let Some(active) = guard.get_mut(&id) else {
                     return;
@@ -721,22 +721,16 @@ pub(crate) async fn handle_guest_msg_with_tasks(
                     return;
                 }
                 active.completion_started = true;
-                let streaming = active.stream.is_some();
                 drop(guard);
-                streaming
-            };
-            if streaming {
-                // At most one completion task per registered job. Slow output
-                // consumers must never occupy the control/ack/rekey loop.
-                let js = Arc::clone(js);
-                let db = Arc::clone(db);
-                let rules = Arc::clone(security_rules);
-                tokio::spawn(async move {
-                    exec_completion::complete(id, exit_code, &js, &db, &rules).await;
-                });
-            } else {
-                exec_completion::complete(id, exit_code, js, db, security_rules).await;
             }
+            // At most one completion task per registered job. Late output and
+            // slow consumers must never occupy the control/ack/rekey loop.
+            let js = Arc::clone(js);
+            let db = Arc::clone(db);
+            let rules = Arc::clone(security_rules);
+            tokio::spawn(async move {
+                exec_completion::complete(id, exit_code, &js, &db, &rules).await;
+            });
         }
         GuestToHost::FileContent { id, path: _, data } => {
             let context = {
