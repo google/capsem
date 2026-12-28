@@ -763,3 +763,60 @@ sigma = "corp/detection.yaml"
     assert_eq!(reload["success"], true);
     assert_eq!(reload["reloaded"], 0);
 }
+
+/// A corporate edit that lands while a reload is still fetching the previous
+/// source is neither held up nor overwritten by that older fetch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_corp_reload_does_not_overwrite_a_newer_edit() {
+    use std::io::Write as _;
+    let _env_lock = SETTINGS_ENV_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (_settings_guard, _, _) = install_empty_settings_env(&dir);
+    let _home_guard = EnvVarGuard::set("CAPSEM_HOME", dir.path());
+    let app = build_service_router(make_test_state());
+
+    // A stale file:// source whose read blocks until the test writes to it.
+    let fifo = dir.path().join("source.toml");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    let source = json!({
+        "url": format!("file://{}", fifo.display()), "file_path": null, "fetched_at": 0,
+        "etag": null, "content_hash": "", "refresh_interval_hours": 1,
+    });
+    std::fs::write(dir.path().join("corp-source.json"), source.to_string()).unwrap();
+
+    let reload = tokio::spawn(route_request(
+        app.clone(),
+        axum::http::Method::POST,
+        "/corp/reload",
+        None,
+    ));
+    // Opening the write side returns once the reload has opened the read side.
+    let mut writer = tokio::task::spawn_blocking(move || std::fs::OpenOptions::new().write(true).open(fifo).unwrap())
+        .await
+        .unwrap();
+    let mut edit = tokio::spawn(route_request(
+        app,
+        axum::http::Method::PUT,
+        "/corp/edit",
+        Some(json!({ "toml": "refresh_policy = \"7h\"\n" })),
+    ));
+    let edited_during_fetch = tokio::time::timeout(std::time::Duration::from_secs(3), &mut edit).await;
+    writer.write_all(b"refresh_policy = \"99h\"\n").unwrap();
+    drop(writer);
+    let (status, body) = reload.await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = match edited_during_fetch {
+        Ok(done) => done.unwrap(),
+        Err(_) => edit.await.unwrap(),
+    };
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let installed = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
+    assert!(
+        installed.contains("7h"),
+        "the older fetch replaced the edit: {installed}"
+    );
+}

@@ -364,7 +364,7 @@ hash = { count = 1, reason = "hash-policy" }
 
 [sources."crates/capsem-core/src/net/policy_config/corp_provision.rs"]
 json = { count = 2, reason = "config" }
-hash = { count = 4, reason = "hash-policy" }
+hash = { count = 2, reason = "hash-policy" }
 
 [sources."crates/capsem-core/src/net/policy_config/loader.rs"]
 json = { count = 5, reason = "config" }

@@ -248,7 +248,7 @@ fn install_inline_corp_config_rejects_invalid_toml() {
 async fn refresh_noops_when_no_source_file() {
     let dir = tmp_dir();
     // No corp-source.json exists; must not panic or create anything.
-    refresh_corp_config_if_stale(dir.path().to_path_buf()).await;
+    assert!(fetch_corp_refresh(dir.path()).await.is_none());
     assert!(!dir.path().join("corp.toml").exists());
 }
 
@@ -260,7 +260,7 @@ async fn refresh_noops_when_provisioned_from_file() {
     source.file_path = Some("/tmp/local.toml".into());
     install_corp_config(dir.path(), "[settings]\n", &source).unwrap();
 
-    refresh_corp_config_if_stale(dir.path().to_path_buf()).await;
+    assert!(fetch_corp_refresh(dir.path()).await.is_none());
     // corp.toml must remain untouched.
     let body = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
     assert_eq!(body, "[settings]\n");
@@ -274,7 +274,7 @@ async fn refresh_noops_when_interval_zero() {
     source.fetched_at = 0; // Ancient — but interval=0 disables refresh.
     install_corp_config(dir.path(), "[settings]\n", &source).unwrap();
 
-    refresh_corp_config_if_stale(dir.path().to_path_buf()).await;
+    assert!(fetch_corp_refresh(dir.path()).await.is_none());
     let body = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
     assert_eq!(body, "[settings]\n");
 }
@@ -287,8 +287,62 @@ async fn refresh_noops_when_not_yet_stale() {
     source.refresh_interval_hours = 24;
     install_corp_config(dir.path(), "[settings]\n", &source).unwrap();
 
-    refresh_corp_config_if_stale(dir.path().to_path_buf()).await;
+    assert!(fetch_corp_refresh(dir.path()).await.is_none());
     // Body still the original; no network call attempted.
     let body = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
     assert_eq!(body, "[settings]\n");
+}
+
+/// A config from a file:// source whose refresh interval has passed.
+fn stale_file_source(dir: &Path, upstream: &str) -> CorpSource {
+    std::fs::write(dir.join("upstream.toml"), upstream).unwrap();
+    let mut source = sample_source();
+    source.url = Some(format!("file://{}", dir.join("upstream.toml").display()));
+    source.fetched_at = 0;
+    source.refresh_interval_hours = 1;
+    install_corp_config(dir, "refresh_policy = \"1h\"\n", &source).unwrap();
+    source
+}
+
+#[tokio::test]
+async fn a_stale_config_is_replaced_by_its_source() {
+    let dir = tmp_dir();
+    stale_file_source(dir.path(), "refresh_policy = \"9h\"\n");
+    let refresh = fetch_corp_refresh(dir.path()).await.unwrap();
+    install_corp_refresh(dir.path(), refresh).unwrap();
+    let body = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
+    assert_eq!(body, "refresh_policy = \"9h\"\n");
+    let source = read_corp_source(dir.path()).unwrap();
+    assert_eq!(source.refresh_interval_hours, 9);
+    assert!(source.fetched_at > 0);
+}
+
+#[tokio::test]
+async fn a_config_changed_during_its_refresh_is_kept() {
+    let dir = tmp_dir();
+    stale_file_source(dir.path(), "refresh_policy = \"9h\"\n");
+    let refresh = fetch_corp_refresh(dir.path()).await.unwrap();
+    install_inline_corp_config(dir.path(), "refresh_policy = \"7h\"\n").unwrap();
+    install_corp_refresh(dir.path(), refresh).unwrap();
+    let body = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
+    assert_eq!(body, "refresh_policy = \"7h\"\n");
+}
+
+#[tokio::test]
+async fn an_unchanged_or_unreadable_source_keeps_the_config() {
+    let dir = tmp_dir();
+    let installed = stale_file_source(dir.path(), "this is [ broken");
+    assert!(fetch_corp_refresh(dir.path()).await.is_none());
+
+    let mut checked = installed.clone();
+    checked.fetched_at = 77;
+    let unchanged = CorpRefresh {
+        replaces: installed,
+        source: checked,
+        content: None,
+    };
+    install_corp_refresh(dir.path(), unchanged).unwrap();
+    assert_eq!(read_corp_source(dir.path()).unwrap().fetched_at, 77);
+    let body = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
+    assert_eq!(body, "refresh_policy = \"1h\"\n");
 }

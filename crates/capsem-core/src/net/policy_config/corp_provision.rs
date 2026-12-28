@@ -5,7 +5,7 @@
 //! ~/.capsem/corp.toml with source metadata in ~/.capsem/corp-source.json.
 
 use capsem_foundation::unix::fs::atomic_write_private;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
@@ -18,6 +18,9 @@ use super::SettingsFile;
 /// Default refresh interval in hours.
 const DEFAULT_REFRESH_INTERVAL_HOURS: u32 = 24;
 
+/// Longest a source may take to answer, body included.
+const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -26,7 +29,7 @@ fn now_secs() -> u64 {
 }
 
 /// Corp source metadata stored in ~/.capsem/corp-source.json.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CorpSource {
     /// URL the config was fetched from (None if provisioned from inline TOML).
     pub url: Option<String>,
@@ -55,6 +58,7 @@ fn validate_remote_source(url: &Url) -> Result<()> {
 fn remote_client() -> Result<Client> {
     Client::builder()
         .https_only(true)
+        .timeout(FETCH_TIMEOUT)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {
                 return attempt.error("corp config redirect limit exceeded");
@@ -82,6 +86,13 @@ async fn fetch_remote_response(url: &Url, etag: Option<&str>) -> Result<Response
 
 /// Fetch corp config from an authenticated URL, validate it as TOML, and return the content + ETag.
 pub async fn fetch_corp_config(url: &str) -> Result<(String, Option<String>)> {
+    fetch_if_changed(url, None)
+        .await?
+        .context("corp config source sent no content")
+}
+
+/// `None` when the server still has the version `etag` names.
+async fn fetch_if_changed(url: &str, etag: Option<&str>) -> Result<Option<(String, Option<String>)>> {
     let parsed = Url::parse(url).with_context(|| {
         format!("corp config source must be a URL: use https://... or file:///absolute/path, got {url}")
     })?;
@@ -96,7 +107,7 @@ pub async fn fetch_corp_config(url: &str) -> Result<(String, Option<String>)> {
             .map_err(|_| anyhow::anyhow!("corp config file URL must be absolute: {url}"))?;
         let body = std::fs::read_to_string(&path).with_context(|| format!("read corp config {}", path.display()))?;
         validate_corp_toml(&body)?;
-        return Ok((body, None));
+        return Ok(Some((body, None)));
     }
 
     validate_remote_source(&parsed)?;
@@ -104,7 +115,10 @@ pub async fn fetch_corp_config(url: &str) -> Result<(String, Option<String>)> {
         anyhow::bail!("corp config source must use https:// or file:// URLs, got {url}");
     }
 
-    let resp = fetch_remote_response(&parsed, None).await?;
+    let resp = fetch_remote_response(&parsed, etag).await?;
+    if etag.is_some() && resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(None);
+    }
 
     if !resp.status().is_success() {
         anyhow::bail!("corp config fetch failed: HTTP {} for {}", resp.status(), url);
@@ -119,7 +133,7 @@ pub async fn fetch_corp_config(url: &str) -> Result<(String, Option<String>)> {
     let body = resp.text().await.context("failed to read corp config body")?;
     validate_corp_toml(&body)?;
 
-    Ok((body, etag))
+    Ok(Some((body, etag)))
 }
 
 fn has_scheme_authority_prefix(value: &str, scheme: &str) -> bool {
@@ -171,118 +185,64 @@ pub fn read_corp_source(capsem_dir: &Path) -> Option<CorpSource> {
     serde_json::from_str(&content).ok()
 }
 
-/// Background refresh: if corp was provisioned from URL and TTL expired, re-fetch.
+/// A fetched update of the installed corp config, not yet written.
+#[derive(Debug)]
+pub struct CorpRefresh {
+    /// The installation this was fetched for.
+    replaces: CorpSource,
+    source: CorpSource,
+    /// `None` when the server said the config has not changed.
+    content: Option<String>,
+}
+
+/// Fetch the corp config again if it came from a URL and its interval passed.
 ///
-/// Uses conditional GET with If-None-Match (ETag) to avoid unnecessary downloads.
-/// Fire-and-forget: errors are logged but not propagated.
-pub async fn refresh_corp_config_if_stale(capsem_dir: PathBuf) {
-    let source = match read_corp_source(&capsem_dir) {
-        Some(s) => s,
-        None => return,
-    };
-
-    let url = match &source.url {
-        Some(u) => u.clone(),
-        None => return, // Provisioned from local file
-    };
-
-    if source.refresh_interval_hours == 0 {
-        return; // Refresh disabled
+/// Writes nothing, so callers need no lock while the source answers. Uses a
+/// conditional GET with If-None-Match (ETag) to avoid unnecessary downloads.
+/// Errors are logged, and the installed config stays.
+pub async fn fetch_corp_refresh(capsem_dir: &Path) -> Option<CorpRefresh> {
+    let installed = read_corp_source(capsem_dir)?;
+    let url = installed.url.clone()?; // None: provisioned from inline TOML
+    if installed.refresh_interval_hours == 0 {
+        return None; // Refresh disabled
+    }
+    let age_secs = now_secs().saturating_sub(installed.fetched_at);
+    if age_secs < u64::from(installed.refresh_interval_hours) * 3600 {
+        return None; // Not stale yet
     }
 
-    // Check TTL
-    let age_secs = now_secs().saturating_sub(source.fetched_at);
-    let ttl_secs = u64::from(source.refresh_interval_hours) * 3600;
-    if age_secs < ttl_secs {
-        return; // Not stale yet
-    }
-
-    let age_hours = age_secs / 3600;
-    info!(url = %url, age_hours, "corp config stale, refreshing");
-
-    if url.starts_with("file://") {
-        match fetch_corp_config(&url).await {
-            Ok((body, _)) => {
-                let content_hash = capsem_crypto::blake3::hash(body.as_bytes()).to_hex().to_string();
-                let new_source = CorpSource {
-                    url: Some(url),
-                    file_path: None,
-                    fetched_at: now_secs(),
-                    etag: None,
-                    content_hash,
-                    refresh_interval_hours: parse_refresh_interval(&body),
-                };
-                if let Err(e) = install_corp_config(&capsem_dir, &body, &new_source) {
-                    warn!(error = %e, "failed to install refreshed corp config");
-                } else {
-                    info!("corp config refreshed successfully");
-                }
-            }
-            Err(e) => warn!(error = %e, "corp config refresh failed"),
+    info!(url = %url, age_hours = age_secs / 3600, "corp config stale, refreshing");
+    match fetch_if_changed(&url, installed.etag.as_deref()).await {
+        Ok(Some((body, etag))) => Some(CorpRefresh {
+            source: fetched_source(&url, &body, etag),
+            replaces: installed,
+            content: Some(body),
+        }),
+        Ok(None) => Some(CorpRefresh {
+            source: CorpSource {
+                fetched_at: now_secs(),
+                ..installed.clone()
+            },
+            replaces: installed,
+            content: None,
+        }),
+        Err(error) => {
+            warn!(error = %error, "corp config refresh failed, keeping the installed config");
+            None
         }
-        return;
     }
+}
 
-    let parsed = match Url::parse(&url).context("parse stored corp config source") {
-        Ok(url) => url,
-        Err(e) => {
-            warn!(error = %e, "corp config refresh refused invalid source");
-            return;
-        }
-    };
-    let resp = match fetch_remote_response(&parsed, source.etag.as_deref()).await {
-        Ok(r) => r,
-        Err(e) => {
-            warn!(error = %e, "corp config refresh failed");
-            return;
-        }
-    };
-
-    if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
-        let mut updated = source.clone();
-        updated.fetched_at = now_secs();
-        let _ = write_corp_source(&capsem_dir, &updated);
-        return;
+/// Write a fetched update, unless the config was changed while it was fetched.
+/// The caller holds whatever lock keeps other corp config writers out.
+pub fn install_corp_refresh(capsem_dir: &Path, refresh: CorpRefresh) -> Result<()> {
+    if read_corp_source(capsem_dir).as_ref() != Some(&refresh.replaces) {
+        info!("corp config changed during its refresh, keeping the newer one");
+        return Ok(());
     }
-
-    if !resp.status().is_success() {
-        warn!(status = %resp.status(), "corp config refresh returned error");
-        return;
-    }
-
-    let etag = resp
-        .headers()
-        .get("etag")
-        .and_then(|v| v.to_str().ok())
-        .map(String::from);
-
-    let body = match resp.text().await {
-        Ok(b) => b,
-        Err(e) => {
-            warn!(error = %e, "failed to read refreshed corp config");
-            return;
-        }
-    };
-
-    if validate_corp_toml(&body).is_err() {
-        warn!("refreshed corp config is invalid TOML, keeping existing");
-        return;
-    }
-
-    let content_hash = capsem_crypto::blake3::hash(body.as_bytes()).to_hex().to_string();
-    let new_source = CorpSource {
-        url: Some(url),
-        file_path: None,
-        fetched_at: now_secs(),
-        etag,
-        content_hash,
-        refresh_interval_hours: parse_refresh_interval(&body),
-    };
-
-    if let Err(e) = install_corp_config(&capsem_dir, &body, &new_source) {
-        warn!(error = %e, "failed to install refreshed corp config");
-    } else {
-        info!("corp config refreshed successfully");
+    match refresh.content {
+        Some(content) => install_corp_config(capsem_dir, &content, &refresh.source),
+        None => write_corp_source(capsem_dir, &refresh.source),
     }
 }
 
@@ -290,16 +250,19 @@ pub async fn refresh_corp_config_if_stale(capsem_dir: PathBuf) {
 /// Convenience wrapper combining fetch + install for the service API.
 pub async fn provision_from_source(capsem_dir: &Path, source_url: &str) -> Result<()> {
     let (body, etag) = fetch_corp_config(source_url).await?;
-    let content_hash = capsem_crypto::blake3::hash(body.as_bytes()).to_hex().to_string();
-    let cs = CorpSource {
-        url: Some(source_url.to_string()),
+    let source = fetched_source(source_url, &body, etag);
+    install_corp_config(capsem_dir, &body, &source)
+}
+
+fn fetched_source(url: &str, body: &str, etag: Option<String>) -> CorpSource {
+    CorpSource {
+        url: Some(url.to_string()),
         file_path: None,
         fetched_at: now_secs(),
         etag,
-        content_hash,
-        refresh_interval_hours: parse_refresh_interval(&body),
-    };
-    install_corp_config(capsem_dir, &body, &cs)
+        content_hash: capsem_crypto::blake3::hash(body.as_bytes()).to_hex().to_string(),
+        refresh_interval_hours: parse_refresh_interval(body),
+    }
 }
 
 /// Install corp config from inline TOML content (no URL fetch).

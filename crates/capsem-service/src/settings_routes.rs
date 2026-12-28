@@ -131,6 +131,13 @@ pub(super) async fn handle_corp_reload(
 
     let capsem_dir = capsem_foundation::paths::capsem_home_opt()
         .ok_or(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "HOME not set".into()))?;
-    corp_provision::refresh_corp_config_if_stale(capsem_dir).await;
+    // The source may be slow to answer, so other policy changes are held up
+    // only while the result is written.
+    if let Some(refresh) = corp_provision::fetch_corp_refresh(&capsem_dir).await {
+        let _mutation = state.policy_mutation.begin().await;
+        if let Err(error) = corp_provision::install_corp_refresh(&capsem_dir, refresh) {
+            tracing::warn!(%error, "failed to install the refreshed corp config");
+        }
+    }
     handle_reload_config(State(state)).await
 }
