@@ -112,6 +112,10 @@ class ReleaseConfig(Strict):
     notes: tuple[str, ...]
     fetch_manifest: str
     binaries: str
+    assets_fetch: tuple[str, ...]
+    assets_build: tuple[str, ...]
+    assets_built: str
+    assets_tool: str
     assets: tuple[str, ...]
     preflight_dir: str
     channel_source: str

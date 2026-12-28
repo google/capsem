@@ -11,12 +11,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from . import cargotarget
 from .actions import Run, Script
 from .command import GateCommand
 from .config import GateConfig
 from .errors import GateError
 from .execution import Kind, Needs, Speed, step
-from .fileactions import MakeDir
+from .fileactions import Copy, MakeDir
 from .plan import Plan
 from .releasedispatch import QualifiedRelease
 from .sourcecommit import SourceCommit
@@ -108,6 +109,7 @@ class ReleaseBinariesCommand(
                 ),
                 MakeDir(config.path(settings.preflight_dir)),
                 kind=Kind.STATIC_TEST,
+                needs=frozenset({Needs.NETWORK}),
                 speed=Speed.FAST,
             ),
             after=(checked,),
@@ -231,6 +233,28 @@ class ReleaseAssetsCommand(
             ),
             after=accepted,
         )
+        fetched = plan.add(
+            step(
+                "release.fetch-dependencies",
+                Run(settings.assets_fetch, cwd=checkout, outside_sandbox=True),
+                kind=Kind.COMPILE,
+                needs=frozenset({Needs.NETWORK}),
+                speed=Speed.FAST,
+            ),
+            after=(checked,),
+        )
+        tool = config.path(settings.assets_tool)
+        built = plan.add(
+            step(
+                "release.build-tool",
+                Run(settings.assets_build, cwd=checkout),
+                # Every checkout shares the build directory, so keep this one's.
+                Copy(cargotarget.path(config) / settings.assets_built, tool),
+                kind=Kind.COMPILE,
+                speed=Speed.SLOW,
+            ),
+            after=(fetched,),
+        )
         published = plan.add(
             step(
                 "source.publish-ref",
@@ -247,17 +271,17 @@ class ReleaseAssetsCommand(
                 needs=frozenset({Needs.NETWORK}),
                 speed=Speed.FAST,
             ),
-            after=(checked,),
+            after=(built,),
         )
         plan.add(
             step(
                 "release",
-                # In the checkout for the same reason as the binary lane's:
-                # this authors an immutable publication and dispatches a
-                # workflow, and it must do that from the repository being
-                # released rather than from a tree about to be reclaimed.
+                # In the checkout, as the binary lane's: it authors an immutable
+                # publication and dispatches a workflow from the repository being
+                # released, not from a tree about to be reclaimed.
                 Run(
                     [
+                        str(tool),
                         *settings.assets,
                         "--channel",
                         self._args.channel,

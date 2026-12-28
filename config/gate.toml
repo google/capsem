@@ -1602,7 +1602,13 @@ fetch_manifest = "build_system/scripts/release/fetch-channel-source-manifest.py"
 binaries = "build_system/scripts/release/release-binaries.py"
 # `release-assets` dispatches the runtime asset lane through capsem-admin, which
 # owns the publication identity and the workflow correlation.
-assets = ["cargo", "run", "-p", "capsem-admin", "--", "release"]
+# Its dependencies are fetched with network and compiled without it: a build
+# script must not run beside the login that publishes.
+assets_fetch = ["cargo", "fetch", "--locked"]
+assets_build = ["cargo", "build", "--locked", "-p", "capsem-admin"]
+assets_built = "debug/capsem-admin"
+assets_tool = "cache/target/release/staging/preflight/capsem-admin"
+assets = ["release"]
 preflight_dir = "cache/target/release/staging/preflight"
 channel_source = "cache/target/release/staging/preflight/channel-source.json"
 default_repository = "google/capsem"

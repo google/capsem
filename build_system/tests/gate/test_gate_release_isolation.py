@@ -59,6 +59,7 @@ NETWORKED = {
         "audit.dependencies",
         "audit.cargo",
         "source.remote-main",
+        "release.fetch-dependencies",
         "source.publish-ref",
         "release",
     ),
