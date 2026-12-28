@@ -1089,21 +1089,21 @@ export async function openUrl(url: string, vmId?: string): Promise<void> {
 
 // -- Files API (host-side VirtioFS) --
 
-/** Sanitize a file path: allowlist [a-zA-Z0-9._\-/], strip leading slashes. */
-export function sanitizePath(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9._\-/]/g, '').replace(/\/+/g, '/').replace(/^\//, '');
+/** Make a path workspace-relative. The service refuses unsupported names. */
+function workspacePath(raw: string): string {
+  return raw.replace(/\/+/g, '/').replace(/^\//, '');
 }
 
 /** List files in a VM workspace directory. */
 export async function listFiles(id: string, path?: string, depth?: number): Promise<FileListResponse> {
   return _sdk.call(transport => gateway.listVmFiles(transport, {
-    id, ...(path ? { path: sanitizePath(path) } : {}), ...(depth == null ? {} : { depth }),
+    id, ...(path ? { path: workspacePath(path) } : {}), ...(depth == null ? {} : { depth }),
   }));
 }
 
 /** Download a file from a VM workspace. Returns text, blob, and size. */
 export async function getFileContent(id: string, path: string, mime?: string | null): Promise<FileContentResult> {
-  const bytes = await _sdk.call(transport => gateway.downloadVmFile(transport, { id, path: sanitizePath(path) }));
+  const bytes = await _sdk.call(transport => gateway.downloadVmFile(transport, { id, path: workspacePath(path) }));
   const blob = new Blob([new Uint8Array(bytes)], { type: mime ?? 'application/octet-stream' });
   const text = new TextDecoder().decode(bytes);
   return { text, blob, size: blob.size };
@@ -1112,5 +1112,5 @@ export async function getFileContent(id: string, path: string, mime?: string | n
 /** Upload a file to a VM workspace. */
 export async function uploadFile(id: string, path: string, content: Blob | string): Promise<FileUploadResponse> {
   const body = typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(await content.arrayBuffer());
-  return _sdk.call(transport => gateway.uploadVmFile(transport, { id, path: sanitizePath(path), body }));
+  return _sdk.call(transport => gateway.uploadVmFile(transport, { id, path: workspacePath(path), body }));
 }

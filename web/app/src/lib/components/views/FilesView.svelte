@@ -123,30 +123,27 @@
     const dir = getUploadDir();
     let uploaded = 0;
     let failed = 0;
+    let reason: string | undefined;
 
     uploadStatus = `Uploading ${files.length} file${files.length > 1 ? 's' : ''}...`;
 
     for (const file of files) {
-      const sanitized = api.sanitizePath(file.name);
-      if (!sanitized) {
-        failed++;
-        continue;
-      }
-      const targetPath = dir ? `${dir}/${sanitized}` : sanitized;
+      const targetPath = dir ? `${dir}/${file.name}` : file.name;
       try {
         await api.uploadFile(vmId, targetPath, file);
         uploaded++;
-      } catch {
+      } catch (e) {
         failed++;
+        reason ??= e instanceof Error ? e.message : String(e);
       }
     }
 
     if (failed > 0) {
-      uploadStatus = `Uploaded ${uploaded}, failed ${failed}`;
+      uploadStatus = `Uploaded ${uploaded}, failed ${failed}: ${reason}`;
     } else {
       uploadStatus = `Uploaded ${uploaded} file${uploaded > 1 ? 's' : ''}`;
     }
-    setTimeout(() => { uploadStatus = null; }, 3000);
+    setTimeout(() => { uploadStatus = null; }, failed > 0 ? 10000 : 3000);
 
     await refresh();
   }

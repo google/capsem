@@ -101,3 +101,11 @@ it('surfaces the stopped-VM security-ledger conflict unchanged', async () => {
   await expect(api.getFileContent('vm 1', 'data.bin')).rejects.toMatchObject({ name: 'ApiError', status: 409 });
   expect(mockFetch).toHaveBeenCalledTimes(1);
 });
+
+// Dropping a character here saved `my file.txt` over `myfile.txt` (#351). The
+// service refuses a name it does not support, and that answer is shown.
+it('sends a file name as it is, never a different one', async () => {
+  mockFetch.mockResolvedValueOnce(json({ error: "unsupported character ' ' in path" }, 400));
+  await expect(api.uploadFile('vm 1', '/dir//my file.txt', 'x')).rejects.toThrow('unsupported character');
+  expect(new URL(String(mockFetch.mock.calls[0]?.[0])).searchParams.get('path')).toBe('dir/my file.txt');
+});
