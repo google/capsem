@@ -169,13 +169,21 @@ async fn a_vm_too_deep_to_measure_is_stopped_before_its_growing_neighbour() {
     neighbour.reaper.abort();
 }
 
-/// Answer the disk guard as `vm`'s owner would, from `held`.
-fn answer_as_owner(state: &ServiceState, id: &str, held: &Arc<AtomicU64>) -> tokio::task::JoinHandle<()> {
-    let listener = tokio::net::UnixListener::bind(state.instance_socket_path(id).unwrap()).unwrap();
+/// Answer the disk guard `answers` times as `vm`'s owner would, from `held`.
+/// The owner is gone before its last answer, so a stop signals the process
+/// instead of waiting for an owner that took the request and never exits.
+fn answer_as_owner(
+    state: &ServiceState,
+    id: &str,
+    held: &Arc<AtomicU64>,
+    answers: usize,
+) -> tokio::task::JoinHandle<()> {
+    let socket = state.instance_socket_path(id).unwrap();
+    let mut listener = Some(tokio::net::UnixListener::bind(&socket).unwrap());
     let held = Arc::clone(held);
     tokio::spawn(async move {
-        loop {
-            let (stream, _) = listener.accept().await.unwrap();
+        for left in (0..answers).rev() {
+            let (stream, _) = listener.as_ref().unwrap().accept().await.unwrap();
             let mut stream = stream.into_std().unwrap();
             let stream = tokio::task::spawn_blocking(move || {
                 capsem_foundation::ipc_handshake::negotiate_responder(&mut stream, "capsem-process", "").unwrap();
@@ -187,6 +195,10 @@ fn answer_as_owner(state: &ServiceState, id: &str, held: &Arc<AtomicU64>) -> tok
             let Ok(ServiceToProcess::MeasureUnlinkedFiles { id }) = rx.recv().await else {
                 panic!("unexpected request");
             };
+            if left == 0 {
+                drop(listener.take());
+                std::fs::remove_file(&socket).unwrap();
+            }
             let bytes = held.load(Ordering::SeqCst);
             // The largest value stands for an owner that cannot tell.
             let bytes = (bytes != u64::MAX).then_some(bytes);
@@ -204,7 +216,7 @@ async fn a_vm_growing_in_deleted_files_is_the_one_stopped() {
     let hiding = run_vm(&state, "hiding", true);
     let neighbour = run_vm(&state, "neighbour", true);
     let held = Arc::new(AtomicU64::new(0));
-    let owner = answer_as_owner(&state, "hiding", &held);
+    let owner = answer_as_owner(&state, "hiding", &held, 2);
     check_host_disk(&state).await;
 
     free.store(GIB, Ordering::SeqCst);
@@ -218,7 +230,7 @@ async fn a_vm_growing_in_deleted_files_is_the_one_stopped() {
     hiding.reaper.await.unwrap();
     let ledger = recorded_stop_reason(&state, "hiding").await.expect("ledger reason");
     assert!(ledger.contains("grew by 200 MiB"), "{ledger}");
-    owner.abort();
+    owner.await.unwrap();
     neighbour.reaper.abort();
 }
 
@@ -228,14 +240,14 @@ async fn an_owner_that_stops_answering_neither_hides_nor_invents_growth() {
     let state = state_with_free(&free);
     let vm = run_vm(&state, "quiet", true);
     let held = Arc::new(AtomicU64::new(200 * MIB as u64));
-    let owner = answer_as_owner(&state, "quiet", &held);
+    let owner = answer_as_owner(&state, "quiet", &held, 3);
     check_host_disk(&state).await;
     held.store(u64::MAX, Ordering::SeqCst);
     check_host_disk(&state).await;
     held.store(201 * MIB as u64, Ordering::SeqCst);
     check_host_disk(&state).await;
     assert!(running(&state, "quiet"), "a missed answer is not growth");
-    owner.abort();
+    owner.await.unwrap();
     vm.reaper.abort();
 }
 
