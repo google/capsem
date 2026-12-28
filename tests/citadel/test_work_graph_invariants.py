@@ -8,12 +8,20 @@ from __future__ import annotations
 
 import pytest
 from capsem_builder.gate.execution import Arch, Kind, Needs
+from capsem_builder.gate.plan import Plan
 from capsem_builder.gate.workgraph import WorkGraph, from_plan
 from helpers.gate import gate_plan
 
-#: The commands whose graphs every invariant below must hold for. `candidate`
-#: is the whole gate; the two release lanes are what actually ships.
-COMMANDS = ("candidate", "test-fast", "test-static")
+#: The commands whose graphs every invariant below must hold for: the whole
+#: gate, the parts of it that run alone, and the two lanes that ship.
+COMMANDS = {
+    "candidate": (),
+    "test-candidate": (),
+    "test-fast": (),
+    "test-static": (),
+    "release-binaries": (("channel", "nightly"),),
+    "release-assets": (("channel", "nightly"),),
+}
 
 GRAPH_RATIONALE = """\
 Every property below is a question about a directed acyclic graph, and each was
@@ -40,13 +48,14 @@ See build_system/builder/gate/workgraph.py and skills/dev-gate/SKILL.md.
 """
 
 
-def graph_of(command: str) -> WorkGraph:
-    return from_plan(gate_plan(command))
-
-
 @pytest.fixture(scope="module", params=COMMANDS)
-def graph(request) -> WorkGraph:
-    return graph_of(request.param)
+def plan(request) -> Plan:
+    return gate_plan(request.param, args=COMMANDS[request.param])
+
+
+@pytest.fixture(scope="module")
+def graph(plan: Plan) -> WorkGraph:
+    return from_plan(plan)
 
 
 # -- well-formedness --------------------------------------------------------
@@ -83,7 +92,7 @@ def test_every_node_is_declared(graph: WorkGraph) -> None:
 # -- attribute invariants ---------------------------------------------------
 
 
-def test_a_step_that_escapes_the_sandbox_declares_network(graph: WorkGraph) -> None:
+def test_a_step_that_escapes_the_sandbox_declares_network(plan: Plan) -> None:
     """`outside_sandbox` and `Needs.NETWORK` are one fact stated twice.
 
     Checked against the actions rather than trusted, because the declaration
@@ -92,7 +101,6 @@ def test_a_step_that_escapes_the_sandbox_declares_network(graph: WorkGraph) -> N
     *inside* the sandbox, on loopback with no external interface, resolving
     from a cache that was filled before the gate started.
     """
-    plan = gate_plan("candidate")
     offenders = []
     for label in plan.labels:
         step = plan.step_named(label)
@@ -119,7 +127,7 @@ _COMPILING = ("cargo build", "cargo check", "cargo clippy", "cargo test", "cargo
 _NON_COMPILING = ("cargo audit", "cargo metadata", "cargo fetch", "cargo vendor")
 
 
-def test_nothing_that_compiles_can_reach_the_network(graph: WorkGraph) -> None:
+def test_nothing_that_compiles_can_reach_the_network(plan: Plan) -> None:
     """A dependency must never be able to phone home while it builds.
 
     `build.rs` is arbitrary code with the invoking user's privileges, and 826
@@ -139,7 +147,6 @@ def test_nothing_that_compiles_can_reach_the_network(graph: WorkGraph) -> None:
     design: `cargo update` and `cargo metadata` never run a build script,
     `cargo build` always does.
     """
-    plan = gate_plan("candidate")
     offenders = []
     compiling = 0
     for label in plan.labels:
@@ -156,21 +163,21 @@ def test_nothing_that_compiles_can_reach_the_network(graph: WorkGraph) -> None:
                     f"{label}: compiles outside the sandbox, so a dependency's "
                     f"build script could reach the network -- {rendered[:90]}"
                 )
-    assert compiling, (
-        "no step in the candidate plan compiles anything, so this guard just "
+    # The binary lane hands its compiling to the hosted run.
+    assert compiling or plan.name == "release-binaries", (
+        f"no step in the {plan.name} plan compiles anything, so this guard just "
         "asserted nothing -- the subcommand list has drifted from what the gate runs"
     )
     assert not offenders, GRAPH_RATIONALE + "\n" + "\n".join(offenders)
 
 
-def test_a_capability_that_needs_a_claim_declares_one(graph: WorkGraph) -> None:
+def test_a_capability_that_needs_a_claim_declares_one(plan: Plan) -> None:
     """Needing the daemon or a VM means contending for it.
 
     Two steps that both drive Docker cannot overlap, and the scheduler only
     knows that from `contends`. A capability with no matching claim is a step
     that will be scheduled beside something it cannot share with.
     """
-    plan = gate_plan("candidate")
     guarded = {Needs.DOCKER, Needs.VM, Needs.KVM}
     offenders = [
         f"{label}: needs {sorted(need.value for need in step.needs & guarded)} and contends for nothing"
@@ -184,12 +191,15 @@ def test_publishing_is_terminal(graph: WorkGraph) -> None:
     """Nothing may depend on a step that has already published.
 
     A `PUBLISH` node with descendants means work is scheduled after bytes are
-    public, so a failure in it cannot unpublish them.
+    public, so a failure in it cannot unpublish them. Another `PUBLISH` may
+    follow: a release pushes its source ref, then dispatches from it.
     """
     offenders = [
-        f"{node.id} publishes, then {sorted(graph.descendants(node.id))} run after it"
+        f"{node.id} publishes, then {later} runs after it"
         for node in graph.nodes.values()
-        if node.kind is Kind.PUBLISH and graph.descendants(node.id)
+        if node.kind is Kind.PUBLISH
+        for later in sorted(graph.descendants(node.id))
+        if graph.nodes[later].kind is not Kind.PUBLISH
     ]
     assert not offenders, GRAPH_RATIONALE + "\n" + "\n".join(offenders)
 

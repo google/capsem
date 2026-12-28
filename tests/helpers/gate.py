@@ -486,7 +486,12 @@ def built_command(
     return _built(root, name, args, qualification)
 
 
-def gate_plan(name: str = "candidate", root: Path | None = None, qualification=None):
+def gate_plan(
+    name: str = "candidate",
+    root: Path | None = None,
+    qualification=None,
+    args: tuple[tuple[str, object], ...] = (),
+):
     """A command's plan, built but not run -- for asserting on its edges.
 
     Deliberately not cached. A plan is a mutable object with an environment in
@@ -495,7 +500,7 @@ def gate_plan(name: str = "candidate", root: Path | None = None, qualification=N
     lane's plan and asserted happily against it. Building one costs
     milliseconds; the answers it hides cost hours.
     """
-    return _built(root or PROJECT_ROOT, name, (), qualification)._describe()
+    return _built(root or PROJECT_ROOT, name, args, qualification)._describe()
 
 
 def gate_labels(name: str = "candidate", root: Path | None = None) -> tuple[str, ...]:
