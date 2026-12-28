@@ -93,8 +93,28 @@ impl McpManualServer {
                     self.name
                 ));
             }
+            if !keeps_a_token_private(&self.url) {
+                return Err(format!(
+                    "{context}.mcp.servers.{}.url must use https, because auth sends a real token; http works only for this machine (localhost)",
+                    self.name
+                ));
+            }
         }
         Ok(())
+    }
+}
+
+/// True for HTTPS, and for HTTP that never leaves this machine.
+fn keeps_a_token_private(url: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else {
+        return false;
+    };
+    match (url.scheme(), url.host()) {
+        ("https", Some(_)) => true,
+        ("http", Some(url::Host::Domain(name))) => name == "localhost",
+        ("http", Some(url::Host::Ipv4(address))) => address.is_loopback(),
+        ("http", Some(url::Host::Ipv6(address))) => address.is_loopback(),
+        _ => false,
     }
 }
 

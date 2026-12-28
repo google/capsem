@@ -97,3 +97,38 @@ fn merged_keeps_the_user_interval_when_corp_sets_none() {
     let merged = McpConfig::merged(Some(&user), Some(&McpConfig::default())).unwrap();
     assert_eq!(merged.health_check_interval_secs, Some(10));
 }
+
+/// The broker puts the real token in every request to this server.
+#[test]
+fn a_brokered_token_is_never_sent_unencrypted_to_another_machine() {
+    let validate = |url: &str, auth: bool| {
+        let mut server = server("remote", url);
+        server.auth = auth.then(|| McpAuthConfig {
+            kind: McpAuthKind::Bearer,
+            credential_ref: format!("credential:blake3:{}", "a".repeat(64)),
+        });
+        server.validate("profile")
+    };
+    for url in [
+        "http://mcp.example.test/mcp",
+        "HTTP://mcp.example.test/mcp",
+        "http://10.0.0.1/mcp",
+        "http://localhost.example.test/mcp",
+        "http://127.0.0.1.example.test/mcp",
+        "http://127.0.0.1@mcp.example.test/mcp",
+        "not a url",
+    ] {
+        let error = validate(url, true).expect_err(url);
+        assert!(error.contains("https"), "{url}: {error}");
+        assert!(validate(url, false).is_ok(), "{url} sends no token");
+    }
+    for url in [
+        "https://mcp.example.test/mcp",
+        "http://localhost:3000/mcp",
+        "http://127.0.0.1:3000/mcp",
+        "http://127.8.0.1/mcp",
+        "http://[::1]:3000/mcp",
+    ] {
+        assert_eq!(validate(url, true), Ok(()), "{url}");
+    }
+}

@@ -44,7 +44,8 @@ auth = { kind = "oauth", credential_ref = "credential:blake3:..." }
 
 The broker owns OAuth/API-key material and resolution. MCP config must not
 store raw `bearer_token`, `bearerToken`, `Authorization`, `X-Api-Key`, refresh
-tokens, or access tokens.
+tokens, or access tokens. A server with `auth` needs an `https` URL. Plain `http`
+is accepted only for this machine: `localhost` or a loopback address.
 
 Decision: plugin policy can request `allow`, `ask`, `block`, or `rewrite`;
 `rewrite` keeps the effective decision at `allow` while recording mutation
