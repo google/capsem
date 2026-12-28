@@ -12,7 +12,8 @@ export const DIAGNOSTICS_ENV = 'CAPSEM_MCP_DEBUG';
 export function success(value: object): CallToolResult {
   return {
     content: [{type: 'text', text: JSON.stringify(value)}],
-    structuredContent: value as Record<string, unknown>,
+    // MCP accepts a plain object only, and an SDK result may be a class instance.
+    structuredContent: {...value},
   };
 }
 

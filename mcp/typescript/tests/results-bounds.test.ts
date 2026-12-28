@@ -11,7 +11,7 @@ it.each([1, 65_536])('repeats the complete structured content as text (%i Unicod
   const value = {path: '/workspace/result', content: '🧪'.repeat(length), nested: {complete: true}};
   const result = success(value);
   expect(result.content).toEqual([{type: 'text', text: JSON.stringify(value)}]);
-  expect(result.structuredContent).toBe(value);
+  expect(result.structuredContent).toStrictEqual(value);
 });
 
 it('returns the complete result both ways through the standard MCP SDK', async () => {
