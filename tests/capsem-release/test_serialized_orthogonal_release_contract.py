@@ -123,7 +123,7 @@ def test_release_commands_are_two_single_purpose_recipes() -> None:
     assert "build_system/scripts/release/release-binaries.py" in binary
     assert "capsem-admin" not in binary
 
-    assert "capsem-admin -- release" in runtime
+    assert "preflight/capsem-admin release --channel" in runtime
     assert "build_system/scripts/release/release-binaries.py" not in runtime
 
     retired_commands = (
@@ -187,7 +187,7 @@ def test_hosted_release_failure_cleans_only_its_unpublished_version_claim() -> N
         (
             "release-assets",
             ("stable",),
-            f"capsem-admin -- release --channel stable --source-commit {'0' * 40}",
+            f"preflight/capsem-admin release --channel stable --source-commit {'0' * 40}",
         ),
     ),
 )
