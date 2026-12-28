@@ -11,7 +11,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from psutil import STATUS_ZOMBIE, NoSuchProcess
+from psutil import STATUS_ZOMBIE, AccessDenied, NoSuchProcess
 from psutil import Error as ProcessError
 from psutil import Process as SystemProcess
 
@@ -103,7 +103,11 @@ def _surviving(descendants: tuple[SystemProcess, ...]) -> list[str]:
 def terminate(
     process: ForegroundProcess, policy: StopPolicy, owned: OwnedTree | None = None
 ) -> None:
-    """Stop a process group and every remembered descendant session."""
+    """Stop a process group and every remembered descendant session.
+
+    A descendant that became another user, as under sudo, cannot be signalled
+    from here. The others still stop, and it is named if it stays.
+    """
     tracked = {} if owned is None else owned
     remember_descendants(process.pid, tracked)
     descendants = tuple(tracked.values())
@@ -111,12 +115,14 @@ def terminate(
     _signal_group(process.pid, signal.SIGTERM)
     _reap_leader(process, policy.poll_seconds)
     if not _wait_for_owned(process.pid, descendants, policy):
-        _signal_descendants(descendants, signal.SIGKILL)
+        denied = _signal_descendants(descendants, signal.SIGKILL)
         _signal_group(process.pid, signal.SIGKILL)
         _reap_leader(process, policy.grace_seconds)
         if not _wait_for_owned(process.pid, descendants, policy):
+            refused = _surviving(denied)
             raise GateError(
                 f"owned process tree {process.pid} survived SIGKILL after {policy.grace_seconds:g}s"
+                + (f"; not permitted to stop: {'; '.join(refused)}" if refused else "")
             )
 
 
@@ -145,10 +151,19 @@ def _signal_group(group: int, sent: signal.Signals) -> None:
         os.killpg(group, sent)
 
 
-def _signal_descendants(descendants: tuple[SystemProcess, ...], sent: signal.Signals) -> None:
+def _signal_descendants(
+    descendants: tuple[SystemProcess, ...], sent: signal.Signals
+) -> tuple[SystemProcess, ...]:
+    """Signal each one, and return those that this user may not signal."""
+    denied: list[SystemProcess] = []
     for process in reversed(descendants):
-        with suppress(NoSuchProcess):
+        try:
             process.send_signal(sent)
+        except NoSuchProcess:
+            continue
+        except AccessDenied:
+            denied.append(process)
+    return tuple(denied)
 
 
 def is_live(process: SystemProcess) -> bool:

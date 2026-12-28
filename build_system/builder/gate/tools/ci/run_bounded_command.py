@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from capsem_builder.gate import processgroup
+from capsem_builder.gate.errors import GateError
 
 TIMEOUT_EXIT = 124
 
@@ -75,15 +76,21 @@ def _nonnegative_seconds(value: str) -> float:
 
 
 def _terminate_tree(process: _ProcessGroup, grace_seconds: float) -> None:
-    """Terminate the command group and descendant-created sessions."""
+    """Terminate the command group and descendant-created sessions.
+
+    What outlives this is reported; the command's own result still stands.
+    """
     policy = processgroup.StopPolicy(
         grace_seconds=max(grace_seconds, 0.001),
         poll_seconds=0.02,
     )
-    processgroup.terminate(
-        cast(processgroup.ForegroundProcess, process),
-        policy,
-    )
+    try:
+        processgroup.terminate(
+            cast(processgroup.ForegroundProcess, process),
+            policy,
+        )
+    except GateError as survived:
+        print(f"bounded command left processes behind: {survived}", file=sys.stderr)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -162,7 +169,6 @@ def _machine(command: Sequence[str], root: Path | None, *, requested: bool) -> I
         yield {}
         return
     from capsem_builder.gate import boundedlease, config
-    from capsem_builder.gate.errors import GateError
 
     lease = boundedlease.leased(command, root, os.environ, force=True)
     try:
@@ -199,15 +205,16 @@ def _run(command: Sequence[str], exported: dict[str, str], args: argparse.Namesp
                 f"terminating process group {process.pid}",
                 file=sys.stderr,
             )
-            _terminate_tree(process, args.grace_seconds)
             return TIMEOUT_EXIT
         except _ForwardedSignal as caught:
-            _terminate_tree(process, args.grace_seconds)
             return 128 + caught.signum
     finally:
+        # A second interrupt must not cut this short: the grace bounds it.
+        for signum in previous:
+            signal.signal(signum, signal.SIG_IGN)
+        _terminate_tree(process, args.grace_seconds)
         for signum, handler in previous.items():
             signal.signal(signum, handler)
-        _terminate_tree(process, args.grace_seconds)
 
 
 def main() -> int:
