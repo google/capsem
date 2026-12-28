@@ -89,25 +89,25 @@ fn files_buried_past_the_reported_depth_are_still_watched() {
 }
 
 /// The path limit bounds one lookup, not a tree: moving a deep tree under
-/// another hides its files below where the walk goes.
+/// another hides its files below where the walk goes. Each piece is short
+/// enough for macOS, whose limit is 1024 bytes.
 #[test]
 fn a_tree_too_deep_to_walk_is_never_reported_as_measured() {
     let tmp = tempfile::tempdir().unwrap();
-    let chain = |name: &str| {
-        let mut bottom = tmp.path().join(name);
-        for _ in 0..1500 {
-            bottom.push("d");
-        }
-        std::fs::create_dir_all(&bottom).unwrap();
-        bottom
-    };
-    let (first, second) = (chain("a"), chain("b"));
-    std::fs::write(second.join("big"), vec![1u8; 1 << 20]).unwrap();
+    let top = |piece: usize| tmp.path().join(format!("p{piece}"));
+    let bottom = |piece: usize| top(piece).join(["d"; 300].join("/"));
+    for piece in 0..8 {
+        std::fs::create_dir_all(bottom(piece)).unwrap();
+    }
+    std::fs::write(bottom(0).join("big"), vec![1u8; 1 << 20]).unwrap();
     assert!(watched_disk_usage_bytes(tmp.path()) >= Some(1 << 20));
-    let top = tmp.path().join("b");
-    std::fs::rename(&top, first.join("b")).unwrap();
+    for piece in 1..8 {
+        std::fs::rename(top(piece - 1), bottom(piece).join("next")).unwrap();
+    }
     let joined = watched_disk_usage_bytes(tmp.path());
-    // Shorten it again so the temporary directory can be removed.
-    std::fs::rename(first.join("b"), &top).unwrap();
+    // Take it apart again so the temporary directory can be removed.
+    for piece in (1..8).rev() {
+        std::fs::rename(bottom(piece).join("next"), top(piece - 1)).unwrap();
+    }
     assert_eq!(joined, None);
 }

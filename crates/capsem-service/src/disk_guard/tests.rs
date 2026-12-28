@@ -140,14 +140,15 @@ async fn a_vm_too_deep_to_measure_is_stopped_before_its_growing_neighbour() {
     let state = state_with_free(&free);
     let deep = run_vm(&state, "deep", true);
     let neighbour = run_vm(&state, "neighbour", true);
-    let chain = |name: &str| {
-        let bottom = deep.session.join("workspace").join([name, &"/d".repeat(1200)].concat());
-        std::fs::create_dir_all(&bottom).unwrap();
-        bottom
-    };
-    let (first, _) = (chain("a"), chain("b"));
-    let second = deep.session.join("workspace/b");
-    std::fs::rename(&second, first.join("b")).unwrap();
+    // Joined from pieces short enough for the macOS path limit.
+    let top = |piece: usize| deep.session.join(format!("workspace/p{piece}"));
+    let bottom = |piece: usize| top(piece).join(["d"; 300].join("/"));
+    for piece in 0..8 {
+        std::fs::create_dir_all(bottom(piece)).unwrap();
+    }
+    for piece in 1..8 {
+        std::fs::rename(top(piece - 1), bottom(piece).join("next")).unwrap();
+    }
 
     check_host_disk(&state).await;
     assert!(running(&state, "deep"), "there is room: nesting alone stops nothing");
@@ -161,8 +162,10 @@ async fn a_vm_too_deep_to_measure_is_stopped_before_its_growing_neighbour() {
     deep.reaper.await.unwrap();
     let ledger = recorded_stop_reason(&state, "deep").await.expect("ledger reason");
     assert!(ledger.contains("nested too deeply"), "{ledger}");
-    // Shorten it again so the temporary directory can be removed.
-    std::fs::rename(first.join("b"), &second).unwrap();
+    // Take it apart again so the temporary directory can be removed.
+    for piece in (1..8).rev() {
+        std::fs::rename(bottom(piece).join("next"), top(piece - 1)).unwrap();
+    }
     neighbour.reaper.abort();
 }
 
