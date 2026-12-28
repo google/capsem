@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: The built-in rules that allow OpenAI, Anthropic and Google by name apply only to public addresses. A name of theirs that resolves to a local address asks first, like any other.
+
 - Security: When a name resolves to several addresses, the proxy connects only to those your rules treat the same as the one they checked.
 
 - Changed: Sandboxes are created faster. Security rule patterns are compiled once, and startup loads the firewall rules in one step.

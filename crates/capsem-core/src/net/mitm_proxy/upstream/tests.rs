@@ -460,3 +460,27 @@ async fn only_addresses_the_rules_treat_alike_are_dialed() {
         resolved(&["93.184.216.34"])
     );
 }
+
+/// The shipped provider rules match on the host name alone, and the network
+/// decides what that name resolves to.
+#[tokio::test]
+async fn a_shipped_provider_rule_does_not_skip_the_local_network_ask() {
+    for name in [
+        "internal.googleapis.com",
+        "x.openai.com",
+        "x.anthropic.com",
+        "gemini.google.com",
+    ] {
+        let ask = |ip: &str| {
+            let resolver = UpstreamResolver::system().with_fixed_answer(name, vec![ip.parse().unwrap()]);
+            async move { decision(&select(&resolver, &NetworkMechanics::new(), name, 80).await, name, 80) }
+        };
+        assert_eq!(
+            ask("10.0.0.1").await,
+            (LOCAL_NETWORK.to_string(), SecurityRuleAction::Ask)
+        );
+        let public = ask("93.184.216.34").await;
+        assert!(public.0.contains(".ai_") || public.0.contains("ai."), "{public:?}");
+        assert_eq!(public.1, SecurityRuleAction::Allow);
+    }
+}

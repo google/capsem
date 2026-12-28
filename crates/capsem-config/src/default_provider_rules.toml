@@ -141,7 +141,7 @@ allowed_remote_targets = ["api.openai.com:443"]
 name = "openai_http_api_observed"
 action = "allow"
 detection_level = "informational"
-match = 'http.host.matches("(^|.*\.)(openai\.com|chatgpt\.com|oaistatic\.com|oaiusercontent\.com)$")'
+match = 'http.host.matches("(^|.*\.)(openai\.com|chatgpt\.com|oaistatic\.com|oaiusercontent\.com)$") && ip.public == "true"'
 
 [ai.openai.rules.dns_api]
 name = "openai_dns_api_observed"
@@ -178,7 +178,7 @@ allowed_remote_targets = ["api.anthropic.com:443"]
 name = "anthropic_http_api_observed"
 action = "allow"
 detection_level = "informational"
-match = 'http.host.matches("(^|.*\.)(anthropic\.com|claude\.ai|claude\.com)$")'
+match = 'http.host.matches("(^|.*\.)(anthropic\.com|claude\.ai|claude\.com)$") && ip.public == "true"'
 
 [ai.anthropic.rules.dns_api]
 name = "anthropic_dns_api_observed"
@@ -227,13 +227,13 @@ allowed_remote_targets = ["generativelanguage.googleapis.com:443", "daily-cloudc
 name = "google_gemini_http_observed"
 action = "allow"
 detection_level = "informational"
-match = 'http.host.matches("(^|.*\.)(generativelanguage\.googleapis\.com|aistudio\.google\.com|gemini\.google\.com)$")'
+match = 'http.host.matches("(^|.*\.)(generativelanguage\.googleapis\.com|aistudio\.google\.com|gemini\.google\.com)$") && ip.public == "true"'
 
 [ai.google.rules.http_googleapis]
 name = "googleapis_http_observed"
 action = "allow"
 detection_level = "informational"
-match = 'http.host.matches("(^|.*\.)googleapis\.com$")'
+match = 'http.host.matches("(^|.*\.)googleapis\.com$") && ip.public == "true"'
 
 [ai.google.rules.dns_googleapis]
 name = "googleapis_dns_observed"
