@@ -239,6 +239,31 @@ def test_only_the_check_before_the_command_refuses(
     assert "above its contract after the command" in capsys.readouterr().err
 
 
+def test_a_cache_another_build_is_using_does_not_fail_the_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """A focused Cargo run takes no machine lock, so it can hold Cargo's own
+    lock while a leased command wants to prune: that is not an error in either."""
+    from capsem_builder.cache import leases
+    from capsem_builder.cache.paths import CachePaths
+    from capsem_builder.gate import boundedlease
+
+    class PrivatePaths(CachePaths):
+        def stage(self, stage_id: str) -> Path:
+            return tmp_path / stage_id
+
+    paths = PrivatePaths.model_construct(policy=boundedlease.load_policy(ROOT))
+
+    def prune_while_a_build_runs(*_args: object, **_kwargs: object) -> None:
+        with leases.mutation_locks(paths, ["cargo"]), leases.mutation_locks(paths, ["cargo"]):
+            pytest.fail("two holders of one Cargo lock")
+
+    monkeypatch.setattr(boundedlease, "enforce_repository", prune_while_a_build_runs)
+    boundedlease._enforce_cargo_cache(ROOT, ("cargo", "build"))
+    boundedlease._enforce_cargo_cache(ROOT, ("cargo", "build"), refuse=False)
+    assert capsys.readouterr().err.count("in use by another build") == 2
+
+
 def test_zero_byte_expiry_does_not_claim_cargo_exceeded_its_limit() -> None:
     from capsem_builder.cache.enforcement import EnforcementResult
     from capsem_builder.gate.boundedlease import _maintenance_notice

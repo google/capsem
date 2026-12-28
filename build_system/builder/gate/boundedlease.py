@@ -20,6 +20,7 @@ from pathlib import Path, PurePath
 
 from ..cache.config import load_paths, load_policy
 from ..cache.enforcement import EnforcementResult, enforce_repository
+from ..cache.leases import CacheBusyError
 from . import config as gate_config
 from .errors import GateError
 from .lifecycle import held
@@ -90,16 +91,23 @@ def _enforce_cargo_cache(root: Path, command: Sequence[str], *, refuse: bool = T
     Only the check before refuses. Afterwards the command has run and its exit
     status is the answer the caller asked for; a bound that cannot be restored
     is reported, and the next compile's check refuses it.
+
+    A cache another build is using is left to the next check: that build holds
+    no machine lock, and failing this command would not make room either.
     """
     policy = load_policy(root)
     paths = load_paths(root)
-    result = enforce_repository(
-        paths,
-        policy,
-        "cargo",
-        reason=f"bounded direct command: {shlex.join(command)}",
-        checkout=root,
-    )
+    try:
+        result = enforce_repository(
+            paths,
+            policy,
+            "cargo",
+            reason=f"bounded direct command: {shlex.join(command)}",
+            checkout=root,
+        )
+    except CacheBusyError:
+        _to_stderr("Cargo cache maintenance skipped: the cache is in use by another build")
+        return
     if result.violations and refuse:
         raise GateError("; ".join(result.violations))
     if result.violations:

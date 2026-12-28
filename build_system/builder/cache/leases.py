@@ -13,6 +13,11 @@ from typing import TYPE_CHECKING, BinaryIO
 if TYPE_CHECKING:
     from .paths import CachePaths
 
+
+class CacheBusyError(ValueError):
+    """A producer holds a cache stage, so nothing in it may be removed now."""
+
+
 _HELD: dict[Path, BinaryIO] = {}
 
 #: Cargo's own cache directory tag, byte for byte. Cargo writes it only into a
@@ -218,7 +223,7 @@ def mutation_locks(paths: CachePaths, stage_ids: Iterable[str]) -> Iterator[tupl
                 try:
                     fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError as error:
-                    raise ValueError(f"cache stage is busy: {lock}") from error
+                    raise CacheBusyError(f"cache stage is busy: {lock}") from error
                 locked.append(lock)
         yield tuple(locked)
         # A cold clean keeps each root for its lock inode but removes the tag
