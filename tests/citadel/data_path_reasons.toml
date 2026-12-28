@@ -172,10 +172,7 @@ json = { count = 1, reason = "http" }
 json = { count = 9, reason = "stream-fixture" }
 
 [sources."crates/capsem-app/src/deep_link.rs"]
-json = { count = 1, reason = "webview" }
-
-[sources."crates/capsem-app/src/lib.rs"]
-json = { count = 6, reason = "logging" }
+json = { count = 5, reason = "webview" }
 
 [sources."crates/capsem-archive/src/format.rs"]
 hash = { count = 2, reason = "hash-archive" }

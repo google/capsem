@@ -105,65 +105,13 @@ fn get_gateway_connection() -> Result<gateway::Connection, String> {
 
 // ---------- Deep link handling (--connect <vm_id>, --action <name>) ----------
 
-fn parse_flag(args: &[String], flag: &str) -> Option<String> {
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == flag && i + 1 < args.len() {
-            return Some(args[i + 1].clone());
-        }
-        i += 1;
-    }
-    None
-}
-
-fn parse_connect_arg(args: &[String]) -> Option<String> {
-    parse_flag(args, "--connect")
-}
-
-fn parse_action_arg(args: &[String]) -> Option<String> {
-    parse_flag(args, "--action")
-}
-
-/// Build the deep-link payload as a JSON value.
-///
-/// AB-003: the previous implementation hand-escaped only single quotes and
-/// interpolated `vm_id` / `action` directly into a single-quoted JS string
-/// literal. A backslash, newline, or `'); ...; //` payload broke out of the
-/// literal and ran as code in a webview that holds the gateway token --
-/// effective full local capsem control. JSON is a strict subset of valid JS
-/// for object/string literals, so embedding `serde_json::Value` output is
-/// safe by construction: every `"`, `\`, control char, and high-bit code
-/// point gets the proper escape.
-fn build_deep_link_payload(vm_id: &str, action: Option<&str>) -> serde_json::Value {
-    match action {
-        Some(a) => serde_json::json!({ "connect": vm_id, "action": a }),
-        None => serde_json::json!({ "connect": vm_id }),
-    }
-}
-
-/// The link these arguments ask for. Only `new` makes sense without a session.
-fn deep_link_from_args(args: &[String]) -> Option<serde_json::Value> {
-    let action = parse_action_arg(args);
-    match parse_connect_arg(args) {
-        Some(id) => Some(build_deep_link_payload(&id, action.as_deref())),
-        None if action.as_deref() == Some("new") => Some(serde_json::json!({ "action": "new" })),
-        None => None,
-    }
-}
-
-/// Build the JS one-liner that hands `payload` to the page. See [`build_deep_link_payload`] for the safety
-/// rationale.
-fn build_deep_link_script(payload: &serde_json::Value) -> String {
-    format!("if (window.__capsemDeepLink) {{ window.__capsemDeepLink({payload}) }}")
-}
-
-fn dispatch_deep_link(app: &tauri::AppHandle, link: serde_json::Value) {
+fn dispatch_deep_link(app: &tauri::AppHandle, link: deep_link::Link) {
     let Some(link) = app.state::<deep_link::DeepLinks>().hold(link) else {
         return;
     };
     match app.get_webview_window("main") {
         Some(window) => {
-            let _ = window.eval(build_deep_link_script(&link));
+            let _ = window.eval(deep_link::build_deep_link_script(&link));
         }
         None => warn!("deep link: main window missing"),
     }
@@ -317,7 +265,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
         "service.start",
     );
 
-    let initial_link = deep_link_from_args(&cli_args);
+    let initial_link = deep_link::deep_link_from_args(&cli_args);
 
     tauri::Builder::default()
         .manage(approval_notices::SeenNotices::default())
@@ -332,7 +280,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                 return;
             };
             let _ = window.set_focus();
-            if let Some(link) = deep_link_from_args(&args) {
+            if let Some(link) = deep_link::deep_link_from_args(&args) {
                 dispatch_deep_link(app, link);
             }
         }))

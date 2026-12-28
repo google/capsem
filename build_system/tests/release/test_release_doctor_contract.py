@@ -5619,7 +5619,7 @@ def test_quick_session_entrypoints_leave_vm_choice_to_the_service() -> None:
     new_session = tray_main.split("Action::NewSession =>", maxsplit=1)[1].split(
         "Action::Save", maxsplit=1
     )[0]
-    assert "launch_ui(None)" in new_session
+    assert 'launch_capsem_app(None, Some("new"))' in new_session
     assert "provision_temp" not in new_session
     assert "provision_temp" not in tray_gateway
 
