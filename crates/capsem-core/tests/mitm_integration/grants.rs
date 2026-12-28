@@ -33,7 +33,8 @@ impl TcpUpstreamGrants for IntegrationGrants {
         let host = host.to_owned();
         Box::pin(async move {
             let policy = self.policy.snapshot();
-            let target = UpstreamTarget::resolve(&self.resolver, policy.network(), &host, port).await;
+            let target =
+                UpstreamTarget::resolve(&self.resolver, policy.network(), policy.security_rules(), &host, port).await;
             if let UpstreamTarget::Unresolved(error) = &target {
                 return Err(io::Error::new(io::ErrorKind::NotFound, error.clone()));
             }

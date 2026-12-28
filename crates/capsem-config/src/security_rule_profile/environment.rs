@@ -43,6 +43,10 @@ pub struct CompiledEnvironmentDetectionRule {
     compiled_condition: CompiledCondition,
 }
 impl CompiledEnvironmentDetectionRule {
+    pub(super) fn compiled_condition(&self) -> &CompiledCondition {
+        &self.compiled_condition
+    }
+
     pub fn new(key: &str, rule: &EnvironmentDetectionRule) -> Result<Self, String> {
         rule.validate_structure(key)?;
         let compiled_condition = compile_security_event_match(&rule.condition)

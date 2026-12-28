@@ -27,8 +27,10 @@ use tokio::net::TcpStream;
 use super::body::ProxyBoxBody;
 use super::protocol::Protocol;
 use crate::net::policy::{NetworkMechanics, UpstreamOverrideProtocol};
+use crate::net::policy_config::SecurityRuleSet;
 use crate::net::proxy_engine::ProxyPolicySnapshot;
 use crate::net::upstream_address::{judged_address, UpstreamResolver};
+use crate::security_engine::{IpSecurityEvent, RuntimeSecurityEventType, SecurityEvent};
 
 /// Future returned by a trusted TCP selection provider.
 pub type TcpResolveGrantFuture<'a> = Pin<Box<dyn Future<Output = io::Result<TcpGrantSelection>> + Send + 'a>>;
@@ -44,13 +46,14 @@ pub trait TcpUpstreamGrants: Send + Sync {
 /// The policy authority carried into one upstream selection.
 pub(super) struct UpstreamPolicy<'a> {
     network: &'a NetworkMechanics,
+    rules: &'a SecurityRuleSet,
     digest: &'a str,
 }
 
 impl<'a> UpstreamPolicy<'a> {
     #[cfg(test)]
-    fn new(network: &'a NetworkMechanics, digest: &'a str) -> Self {
-        Self { network, digest }
+    fn new(network: &'a NetworkMechanics, rules: &'a SecurityRuleSet, digest: &'a str) -> Self {
+        Self { network, rules, digest }
     }
 }
 
@@ -58,6 +61,7 @@ impl<'a> From<&'a ProxyPolicySnapshot> for UpstreamPolicy<'a> {
     fn from(snapshot: &'a ProxyPolicySnapshot) -> Self {
         Self {
             network: snapshot.network(),
+            rules: snapshot.security_rules(),
             digest: snapshot.digest(),
         }
     }
@@ -176,6 +180,26 @@ impl AsyncWrite for GrantedTcpStream {
     }
 }
 
+/// The addresses no rule can tell from the one that speaks for them all.
+///
+/// The rules see one address of a name that may have several, and any of them
+/// may be dialed. Dropping the others keeps an address the rules would refuse
+/// from being reached behind one they allow.
+fn judged_alike(rules: &SecurityRuleSet, addresses: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
+    let Some(judged) = judged_address(&addresses).filter(|_| addresses.len() > 1) else {
+        return Ok(addresses);
+    };
+    let event = |ip| SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_ip(IpSecurityEvent::new(ip));
+    let judged = event(judged);
+    let mut alike = Vec::with_capacity(addresses.len());
+    for address in addresses {
+        if rules.treats_alike("ip.", &judged, &event(address.ip()))? {
+            alike.push(address);
+        }
+    }
+    Ok(alike)
+}
+
 /// The upstream connection one request will use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpstreamTarget {
@@ -201,11 +225,22 @@ impl UpstreamTarget {
     /// Resolve one fresh target from trusted policy. The returned address set
     /// is what policy judges and what [`Self::connect`] later dials; the name
     /// is never resolved a second time.
-    pub async fn resolve(resolver: &UpstreamResolver, policy: &NetworkMechanics, domain: &str, port: u16) -> Self {
+    pub async fn resolve(
+        resolver: &UpstreamResolver,
+        policy: &NetworkMechanics,
+        rules: &SecurityRuleSet,
+        domain: &str,
+        port: u16,
+    ) -> Self {
         if let Some(target) = Self::override_target(policy, domain, port) {
             return target;
         }
-        match resolver.resolve(domain, port).await {
+        Self::resolve_name(resolver, rules, domain, port).await
+    }
+
+    async fn resolve_name(resolver: &UpstreamResolver, rules: &SecurityRuleSet, domain: &str, port: u16) -> Self {
+        let addresses = resolver.resolve(domain, port).await;
+        match addresses.and_then(|addresses| judged_alike(rules, addresses)) {
             Ok(addresses) => Self::Resolved(addresses),
             Err(error) => Self::Unresolved(error),
         }
@@ -239,10 +274,7 @@ impl UpstreamTarget {
         if let Some(grants) = grants {
             return Self::resolve_granted(grants, guest_protocol, domain, port, policy.digest).await;
         }
-        match resolver.resolve(domain, port).await {
-            Ok(addresses) => Self::Resolved(addresses),
-            Err(error) => Self::Unresolved(error),
-        }
+        Self::resolve_name(resolver, policy.rules, domain, port).await
     }
 
     async fn resolve_granted(

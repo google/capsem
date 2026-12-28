@@ -343,6 +343,10 @@ default that would have allowed it at any address. Hosts routed by `network.upst
 routing: they are dialed as configured and carry `ip.value` only when the
 requested host is itself an IP literal.
 
+When a name resolves to several addresses, the proxy keeps as alternatives only
+those that every rule treats like `ip.value`. An address that one of your rules
+tells apart is not dialed in its place.
+
 Credential broker state is plugin/runtime evidence, exposed through plugin
 status and BLAKE3 references on real events. It is not a CEL root. Neither is
 `security`: decision state is the engine's output, not an input a rule reads.

@@ -80,6 +80,20 @@ impl CompiledCondition {
         }
         Ok(false)
     }
+
+    /// Whether every test on a field under `prefix` gives both subjects the
+    /// same answer. If the subjects differ only there, so does the condition.
+    pub(crate) fn tests_agree<S>(&self, prefix: &str, left: &S, right: &S) -> Result<bool, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
+        for atom in self.clauses.iter().flat_map(|clause| &clause.atoms) {
+            if atom.field().starts_with(prefix) && atom.evaluate(left)? != atom.evaluate(right)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 fn parse_clauses<F>(condition: &str, validate: &F) -> Result<Vec<ConditionClause>, String>
@@ -176,6 +190,15 @@ fn compiled_regex(pattern: &str) -> Result<regex::Regex, String> {
 }
 
 impl ConditionAtom {
+    fn field(&self) -> &str {
+        match self {
+            Self::Has { field }
+            | Self::StringMethod { field, .. }
+            | Self::ContainsPii { field }
+            | Self::Comparison { field, .. } => field,
+        }
+    }
+
     fn parse_with<F>(atom: &str, validate: &F) -> Result<Self, String>
     where
         F: Fn(&str) -> Result<(), String>,

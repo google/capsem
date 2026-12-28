@@ -79,7 +79,7 @@ fn decision(target: &UpstreamTarget, domain: &str, port: u16) -> (String, Securi
 async fn select(resolver: &UpstreamResolver, policy: &NetworkMechanics, domain: &str, port: u16) -> UpstreamTarget {
     UpstreamTarget::select(
         resolver,
-        UpstreamPolicy::new(policy, "blake3:test"),
+        UpstreamPolicy::new(policy, &default_rules(), "blake3:test"),
         Protocol::Tls,
         domain,
         port,
@@ -87,6 +87,23 @@ async fn select(resolver: &UpstreamResolver, policy: &NetworkMechanics, domain: 
         None,
     )
     .await
+}
+
+fn rules_blocking(address: &str) -> SecurityRuleSet {
+    let profile = format!(
+        r#"
+        [profiles.rules.a_block]
+        name = "a_block"
+        action = "block"
+        match = 'ip.value == "{address}"'
+        [profiles.rules.b_allow]
+        name = "b_allow"
+        action = "allow"
+        match = 'has(http.host)'
+        "#
+    );
+    let profile = SecurityRuleProfile::parse_toml(&profile).unwrap();
+    SecurityRuleSet::compile_profile(&profile, SecurityRuleSource::User).unwrap()
 }
 
 #[tokio::test]
@@ -97,7 +114,7 @@ async fn fresh_selection_is_the_same_target_the_mitm_path_judges() {
     );
     let policy = NetworkMechanics::new();
 
-    let trusted = UpstreamTarget::resolve(&resolver, &policy, "same.example", 443).await;
+    let trusted = UpstreamTarget::resolve(&resolver, &policy, &default_rules(), "same.example", 443).await;
     let mitm = select(&resolver, &policy, "same.example", 443).await;
 
     assert_eq!(trusted, mitm);
@@ -240,7 +257,7 @@ async fn keep_alive_requests_reuse_only_their_own_pinned_upstream() {
 
     let same = UpstreamTarget::select(
         &rebound,
-        UpstreamPolicy::new(&policy, "blake3:test"),
+        UpstreamPolicy::new(&policy, &default_rules(), "blake3:test"),
         Protocol::Http,
         "site.example",
         80,
@@ -252,7 +269,7 @@ async fn keep_alive_requests_reuse_only_their_own_pinned_upstream() {
 
     let other_port = UpstreamTarget::select(
         &rebound,
-        UpstreamPolicy::new(&policy, "blake3:test"),
+        UpstreamPolicy::new(&policy, &default_rules(), "blake3:test"),
         Protocol::Http,
         "site.example",
         8080,
@@ -262,7 +279,7 @@ async fn keep_alive_requests_reuse_only_their_own_pinned_upstream() {
     .await;
     let other_host = UpstreamTarget::select(
         &rebound,
-        UpstreamPolicy::new(&policy, "blake3:test"),
+        UpstreamPolicy::new(&policy, &default_rules(), "blake3:test"),
         Protocol::Http,
         "other.example",
         80,
@@ -300,7 +317,7 @@ async fn a_trusted_override_preempts_an_existing_resolved_connection() {
 
     let selected = UpstreamTarget::select(
         &UpstreamResolver::system(),
-        UpstreamPolicy::new(&policy, "blake3:test"),
+        UpstreamPolicy::new(&policy, &default_rules(), "blake3:test"),
         Protocol::Tls,
         "site.example",
         443,
@@ -333,7 +350,7 @@ async fn brokered_selection_is_judged_connected_pinned_and_released() {
     let cache = UpstreamCache::default();
     let target = UpstreamTarget::select(
         &UpstreamResolver::system(),
-        UpstreamPolicy::new(&NetworkMechanics::new(), "blake3:test"),
+        UpstreamPolicy::new(&NetworkMechanics::new(), &default_rules(), "blake3:test"),
         Protocol::Tls,
         "brokered.example",
         443,
@@ -361,7 +378,7 @@ async fn brokered_selection_is_judged_connected_pinned_and_released() {
 
     let unused = UpstreamTarget::select(
         &UpstreamResolver::system(),
-        UpstreamPolicy::new(&NetworkMechanics::new(), "blake3:test"),
+        UpstreamPolicy::new(&NetworkMechanics::new(), &default_rules(), "blake3:test"),
         Protocol::Tls,
         "blocked.example",
         443,
@@ -413,4 +430,33 @@ async fn brokered_resolution_denial_survives_the_connection_boundary() {
     };
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
     assert_eq!(error.to_string(), "upstream TCP resolution denied: Capacity");
+}
+
+/// One address speaks for a resolved name, so every address that may be
+/// dialed has to be one the rules treat the same.
+#[tokio::test]
+async fn only_addresses_the_rules_treat_alike_are_dialed() {
+    let addresses = |list: &[&str]| list.iter().map(|ip| ip.parse().unwrap()).collect::<Vec<IpAddr>>();
+    let resolved = |list: &[&str]| {
+        UpstreamTarget::Resolved(addresses(list).into_iter().map(|ip| SocketAddr::new(ip, 443)).collect())
+    };
+    let answer = ["93.184.216.34", "1.1.1.1", "2606:4700::1111"];
+    let resolver = UpstreamResolver::system().with_fixed_answer("many.example", addresses(&answer));
+    let network = NetworkMechanics::new();
+    let dialed = |rules: SecurityRuleSet| {
+        let (resolver, network) = (&resolver, &network);
+        async move { UpstreamTarget::resolve(resolver, network, &rules, "many.example", 443).await }
+    };
+    // Rules that name no address keep the whole answer to fall back on.
+    assert_eq!(dialed(SecurityRuleSet::new(Vec::new())).await, resolved(&answer));
+    assert_eq!(dialed(default_rules()).await, resolved(&answer));
+    // A blocked address is not reached behind an allowed one, nor the reverse.
+    assert_eq!(
+        dialed(rules_blocking("1.1.1.1")).await,
+        resolved(&["93.184.216.34", "2606:4700::1111"])
+    );
+    assert_eq!(
+        dialed(rules_blocking("93.184.216.34")).await,
+        resolved(&["93.184.216.34"])
+    );
 }

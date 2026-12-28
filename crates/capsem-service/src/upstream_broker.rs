@@ -447,6 +447,7 @@ async fn run(pending: PendingBroker, authority: WorkerGrant) -> Result<BrokerCom
                         target = UpstreamTarget::resolve(
                             &resolver,
                             &current.runtime.network,
+                            &current.runtime.security_rules,
                             &host,
                             port,
                         ) => target,

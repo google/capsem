@@ -32,6 +32,30 @@ impl SecurityRuleSet {
         &self.observations
     }
 
+    /// Whether no rule can tell two subjects apart that differ only in the
+    /// fields under `prefix`.
+    pub fn treats_alike<S>(&self, prefix: &str, left: &S, right: &S) -> Result<bool, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
+        let rules = self
+            .rules
+            .iter()
+            .filter(|rule| rule.enabled)
+            .map(|rule| &rule.compiled_condition);
+        let observations = self
+            .observations
+            .iter()
+            .filter(|rule| rule.enabled)
+            .map(|rule| rule.compiled_condition());
+        for condition in rules.chain(observations) {
+            if !condition.tests_agree(prefix, left, right)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub fn evaluate<S>(&self, subject: &S) -> Result<SecurityRuleEvaluation<'_>, String>
     where
         S: PolicySubject + ?Sized,

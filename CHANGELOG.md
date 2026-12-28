@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: When a name resolves to several addresses, the proxy connects only to those your rules treat the same as the one they checked.
+
 - Changed: Sandboxes are created faster. Security rule patterns are compiled once, and startup loads the firewall rules in one step.
 
 - Fixed: A command whose output is late no longer holds up file operations and other commands in the same sandbox for up to 5 seconds (#240).
