@@ -1,5 +1,6 @@
 """Offline downgrade guards supplement the live dependency advisory audit."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -57,3 +58,18 @@ def test_guard_rejects_an_older_transitive_copy_beside_a_fixed_one(name, floor) 
         older = f"{version.major}.{version.minor - 1}.99"
     assert _unsafe({f"{name}@{floor}": {}, f"{name}@{older}": {}}) == [f"{name}@{older}"]
     assert _unsafe({f"{name}@{floor}": {}}) == []
+
+
+@pytest.mark.parametrize("workspace", WORKSPACES)
+def test_every_declared_override_is_the_one_in_force(workspace: str) -> None:
+    """pnpm ignores the workspace file's overrides when package.json has some."""
+    root = ROOT / workspace
+    declared = json.loads((root / "package.json").read_text()).get("pnpm", {}).get("overrides", {})
+    settings = root / "pnpm-workspace.yaml"
+    if settings.is_file():
+        declared = {**(yaml.safe_load(settings.read_text()).get("overrides") or {}), **declared}
+    in_force = yaml.safe_load((root / "pnpm-lock.yaml").read_text()).get("overrides", {})
+    assert declared == in_force, (
+        f"{workspace}: these overrides are declared but not in the lock, so they protect nothing: "
+        f"{sorted(declared.items() - in_force.items())}"
+    )
