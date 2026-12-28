@@ -73,6 +73,15 @@ class TabStore {
     }
   }
 
+  /** Close the tabs of sessions that no longer exist. */
+  closeSessions(gone: ReadonlySet<string>) {
+    for (const tab of this.tabs.filter(tab => tab.vmId && gone.has(tab.vmId))) {
+      // The last tab is replaced, never left open on a deleted session.
+      if (this.tabs.length === 1) this.add();
+      this.close(tab.id);
+    }
+  }
+
   activate(id: string) {
     if (this.tabs.some(t => t.id === id)) {
       this.activeId = id;

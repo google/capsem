@@ -4,6 +4,7 @@ import { VmAction, VmLifecycleState, type VmSummary } from '@capsem/sdk';
 const api = vi.hoisted(() => ({ getStatus: vi.fn(), stopVm: vi.fn(), startVm: vi.fn(), resumeVm: vi.fn(), suspendVm: vi.fn(), deleteVm: vi.fn(), forkVm: vi.fn() }));
 vi.mock('../api', () => api);
 const { vmStore } = await import('../stores/vms.svelte');
+const { tabStore } = await import('../stores/tabs.svelte');
 
 function session(status: VmLifecycleState, actions: VmAction[]): VmSummary {
   return { id: 'session-id', name: 'Workspace', status, available_actions: actions, can_resume: true, persistent: true };
@@ -89,4 +90,31 @@ it('revokes actions when the session vanishes or status becomes unavailable', as
     await expect(vmStore.stop('session-id')).rejects.toThrow('no longer available');
   }
   expect(api.stopVm).not.toHaveBeenCalled();
+});
+
+it('closes the tab of a session deleted outside the app, and no other', async () => {
+  const lists = (vms: string[], service = 'running') =>
+    api.getStatus.mockResolvedValue({ service, vms: vms.map(id => ({ ...session(VmLifecycleState.RUNNING, []), id })), resource_summary: null });
+  const open = () => tabStore.tabs.map(tab => tab.vmId);
+  tabStore.tabs = [];
+  for (const id of ['deleted', 'kept', 'not-listed-yet']) tabStore.openVM(id, id, 'terminal');
+  lists(['deleted', 'kept']);
+  await vmStore.refresh();
+  // A stopped or restarting service lists nothing; that deletes nothing.
+  lists([], 'unavailable');
+  await vmStore.refresh();
+  await vmStore.refresh();
+  lists(['kept']);
+  await vmStore.refresh();
+  expect(open()).toEqual(['deleted', 'kept', 'not-listed-yet']);
+  await vmStore.refresh();
+  expect(open()).toEqual(['kept', 'not-listed-yet']);
+});
+
+it('replaces the last tab with the dashboard when its session is deleted', () => {
+  tabStore.tabs = [];
+  tabStore.openVM('deleted', 'deleted', 'terminal');
+  tabStore.closeSessions(new Set(['deleted']));
+  expect(tabStore.tabs.map(tab => tab.view)).toEqual(['new-tab']);
+  expect(tabStore.active).toBe(tabStore.tabs[0]);
 });

@@ -3,6 +3,7 @@
 
 import * as api from '../api';
 import { VmAction } from '@capsem/sdk';
+import { tabStore } from './tabs.svelte';
 import { canOpenSession, hasVmAction } from '../vm-actions';
 import type { VmSummary, VmStatsSummary, ResourceSummary, ProvisionRequest, ForkRequest, ForkResponse } from '../types/gateway';
 
@@ -31,6 +32,8 @@ class VmStore {
 
   #interval: ReturnType<typeof setInterval> | null = null;
   #statsGeneration = 0;
+  /** Listed sessions, with how many polls in a row have not listed them. */
+  #unlisted = new Map<string, number>();
 
   async refresh(): Promise<void> {
     try {
@@ -42,6 +45,7 @@ class VmStore {
       this.serviceStatus = status.service;
       this.polled = true;
       this.error = null;
+      if (status.service === 'running') this.closeTabsOfDeleted();
       // Only log state transitions, not every 2s poll.
       if (prevCount !== this.vms.length || prevService !== this.serviceStatus) {
         console.log('[vmStore] state change vms=%d service=%s', this.vms.length, this.serviceStatus);
@@ -51,6 +55,23 @@ class VmStore {
       this.polled = true;
       console.error('[vmStore] refresh FAIL:', this.error);
     }
+  }
+
+  /** A session can be deleted from the tray, the CLI or by ending itself.
+   * Only one that was listed counts, so a tab opened before its session shows
+   * up stays, and it must be missing twice in case one list was too early. */
+  private closeTabsOfDeleted(): void {
+    const listed = new Set(this.vms.map(vm => vm.id));
+    for (const id of listed) this.#unlisted.set(id, 0);
+    const gone = new Set<string>();
+    for (const [id, polls] of this.#unlisted) {
+      if (listed.has(id)) continue;
+      this.#unlisted.set(id, polls + 1);
+      if (polls + 1 < 2) continue;
+      this.#unlisted.delete(id);
+      gone.add(id);
+    }
+    if (gone.size > 0) tabStore.closeSessions(gone);
   }
 
   async refreshActiveStats(id: string): Promise<void> {

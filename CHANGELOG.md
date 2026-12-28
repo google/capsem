@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The app closes the tab of a sandbox that was deleted from the tray, the command line, or by ending itself (#41).
+
 - Fixed: Each section of Stats and Settings opens at its top. They shared one scroll position. Reported in #83 by @ia0.
 
 - Fixed: The Linux app no longer closes at startup with an NVIDIA card on Wayland. It turns off the driver's explicit sync for its own window, unless you set `__NV_DISABLE_EXPLICIT_SYNC` yourself. Reported and diagnosed in #403 by @cbyrd01.
