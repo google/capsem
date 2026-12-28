@@ -54,14 +54,33 @@ capsem_linux_install_apt_packages() {
     # a package fetch that stalls should cost minutes and say so, not two
     # hours of silence followed by a cancelled release.
     capsem_linux_apt() {
-        capsem_linux_as_root env DEBIAN_FRONTEND=noninteractive timeout 600 apt-get \
+        capsem_linux_as_root env DEBIAN_FRONTEND=noninteractive timeout "$CAPSEM_APT_LIMIT" apt-get \
             -o Acquire::ForceIPv4=true \
             -o Acquire::Retries=3 \
             -o Acquire::http::Timeout=30 \
             -o Acquire::https::Timeout=30 \
             "$@"
     }
+    # A mirror can answer every request and still be useless: one served
+    # 40 kB/s until the limit, and apt changes mirror only on an error. So the
+    # packages are fetched first, on a limit a working mirror never nears, and
+    # a second try leaves the hosted runner's preferred mirror and carries on
+    # from what the first one saved.
+    CAPSEM_APT_LIMIT=600
     capsem_linux_apt update
+    CAPSEM_APT_LIMIT=240
+    if ! capsem_linux_apt install -y --download-only \
+        --no-install-recommends $CAPSEM_APT_BASE_PACKAGES; then
+        CAPSEM_APT_LIMIT=600
+        printf "  [retry] package download was too slow or failed\n" >&2
+        CAPSEM_APT_MIRRORS=${CAPSEM_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}
+        if grep -q 'priority:2$' "$CAPSEM_APT_MIRRORS" 2>/dev/null; then
+            capsem_linux_as_root sed -i '/priority:1$/d' "$CAPSEM_APT_MIRRORS"
+        fi
+        capsem_linux_apt install -y --download-only \
+            --no-install-recommends $CAPSEM_APT_BASE_PACKAGES
+    fi
+    CAPSEM_APT_LIMIT=600
     capsem_linux_apt install -y \
         --no-install-recommends \
         $CAPSEM_APT_BASE_PACKAGES

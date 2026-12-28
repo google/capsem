@@ -152,7 +152,7 @@ def test_linux_bootstrap_owns_host_setup_and_avoids_install_node_inside_gate() -
     # the host's packages -- and the helper is how that stays true of both calls
     # at once.
     assert "capsem_linux_apt() {" in linux
-    assert "timeout 600 apt-get" in linux
+    assert 'timeout "$CAPSEM_APT_LIMIT" apt-get' in linux
     assert "capsem_linux_apt update" in linux
     assert "capsem_linux_apt install -y" in linux
     assert "systemctl enable --now docker" in linux
@@ -284,6 +284,49 @@ def test_linux_bootstrap_does_not_replace_a_working_hosted_docker_stack(
     assert "docker.io" not in issued
     assert "containerd" not in issued
     assert "Linux system packages installed" in completed.stdout
+
+
+@LINUX_RUNTIME_ONLY
+def test_linux_bootstrap_leaves_a_mirror_that_is_too_slow(tmp_path: Path) -> None:
+    """The first download fails; the second must run without the first mirror."""
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    mirrors = tmp_path / "apt-mirrors.txt"
+    mirrors.write_text(
+        "http://slow.example/ubuntu/\tpriority:1\n"
+        "http://archive.example/ubuntu/\tpriority:2\n"
+        "http://security.example/ubuntu/\tpriority:3\n",
+        encoding="utf-8",
+    )
+    log = tmp_path / "apt.log"
+    _executable(binaries / "docker", "exit 0")
+    _executable(binaries / "apt-cache", 'echo "Package: qemu-user-static"')
+    _executable(binaries / "dpkg-query", "exit 1")
+    _executable(binaries / "python3", 'case "$*" in *"--packages apt"*) echo bubblewrap;; esac')
+    _executable(
+        binaries / "apt-get",
+        f'printf "%s %s\\n" "$(head -c 11 "{mirrors}")" "$*" >> "{log}"\n'
+        f'case "$*" in *--download-only*) ! grep -q slow "{mirrors}";; esac',
+    )
+    completed = subprocess.run(
+        [
+            "sh",
+            "-euc",
+            '. "$1"; capsem_linux_as_root() { "$@"; }; capsem_linux_install_apt_packages "$2" 1',
+            "sh",
+            str(PROJECT_ROOT / "build_system/scripts/bootstrap/bootstrap-linux.sh"),
+            str(PROJECT_ROOT),
+        ],
+        env={"PATH": f"{binaries}:/usr/bin:/bin", "CAPSEM_APT_MIRRORS": str(mirrors)},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    issued = log.read_text(encoding="utf-8").splitlines()
+    assert ["--download-only" in line for line in issued] == [False, True, True, False]
+    assert [line.startswith("http://slow") for line in issued] == [True, True, False, False]
+    assert "security.example" in mirrors.read_text(encoding="utf-8")
 
 
 def test_linux_bootstrap_installs_only_the_missing_docker_components(tmp_path: Path) -> None:
