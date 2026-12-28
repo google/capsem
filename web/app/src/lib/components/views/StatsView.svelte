@@ -260,6 +260,8 @@
     </nav>
   </aside>
 
+  <!-- A new element for each section, so each starts at its top. -->
+  {#key activeTab}
   <main class="flex-1 overflow-y-auto">
     <div class="py-6 px-8">
       <div class="flex items-center justify-between gap-x-3 mb-6">
@@ -446,6 +448,7 @@
       {/if}
     </div>
   </main>
+  {/key}
 
   {#if detail}
     <div class="w-[560px] shrink-0 border-s border-line-2 flex flex-col overflow-hidden bg-background">

@@ -125,6 +125,8 @@
   </aside>
 
   <!-- Content (one panel per section) -->
+  <!-- A new element for each section, so each starts at its top. -->
+  {#key activeSection}
   <main class="flex-1 overflow-y-auto relative">
     {#if needsSettingsModel && settingsStore.loading && !settingsStore.model}
       <div class="flex items-center justify-center h-full">
@@ -391,6 +393,7 @@
     {/if}
     {/if}
   </main>
+  {/key}
 </div>
 
 {#if environmentEditor}
