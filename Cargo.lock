@@ -806,6 +806,7 @@ dependencies = [
  "flate2",
  "futures",
  "hickory-proto",
+ "html5ever 0.36.1",
  "http",
  "http-body-util",
  "hyper",
@@ -2801,15 +2802,6 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
-]
-
-[[package]]
-name = "getopts"
-version = "0.2.24"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df"
-dependencies = [
- "unicode-width",
 ]
 
 [[package]]
@@ -6109,7 +6101,6 @@ checksum = "93cecd86d6259499c844440546d02f55f3e17bd286e529e48d1f9f67e92315cb"
 dependencies = [
  "cssparser 0.36.0",
  "ego-tree",
- "getopts",
  "html5ever 0.36.1",
  "precomputed-hash",
  "selectors 0.33.0",

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A web page built to overload the built-in fetch and search tools can no longer use up host memory or run for hours. A page past the limits is cut, and the result says so.
+
 - Security: On Linux, renaming folders in the shared workspace obeys the limit on the host memory a sandbox can use for file names. A rename that does not fit fails.
 
 - Fixed: Breaking: The files API refuses a path with an unsupported character, such as a space. It dropped the character and answered success, so saving `my file.txt` could overwrite `myfile.txt`. The app did the same on upload, and now shows why a file was refused. Reported in #351 by @tholop.

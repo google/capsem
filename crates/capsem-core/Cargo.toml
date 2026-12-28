@@ -51,7 +51,10 @@ rmp-serde = { workspace = true }
 uuid = { version = "1", features = ["v4", "serde"] }
 flate2 = "1"
 regex = { workspace = true }
-scraper = "0.25"
+# Without "errors": it keeps an entry for every mistake in a page, unbounded.
+scraper = { version = "0.25", default-features = false }
+# The version scraper parses with, driven directly so a page can be stopped.
+html5ever = "0.36"
 alacritty_terminal = { path = "../../third_party/rust/alacritty_terminal", features = ["checkpoint"] }
 
 hickory-proto = { workspace = true }

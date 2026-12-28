@@ -31,6 +31,8 @@ use crate::security_engine::{
     evaluate_security_boundary, HttpRequestSecurityEvent, HttpSecurityEvent, IpSecurityEvent, RuntimeSecurityEventType,
     SecurityEnforcementAction, SecurityEnforcementDecision, SecurityEvent, TcpSecurityEvent,
 };
+#[cfg(test)]
+use html_extract::TRUNCATED;
 pub use html_extract::{collapse_whitespace, extract_markdown_from_html, extract_text_from_html};
 use page::{matching_lines, write_match, PageWriter};
 pub use upstream::{non_public_refusal, BuiltinHttpClient};

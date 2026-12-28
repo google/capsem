@@ -130,3 +130,113 @@ fn ordered_items_are_numbered_by_position_at_every_depth() {
         "1. one\n- dot\ntext\n2. two\n1. inner\n2. next\n3. three"
     );
 }
+
+/// `before`, a number and `after`, once for each number below `count`.
+fn numbered(count: usize, before: &str, after: &str) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for n in 0..count {
+        write!(text, "{before}{n}{after}").unwrap();
+    }
+    text
+}
+
+/// Peak memory of a child test process that extracts one page, so other tests
+/// running in this process cannot change the number.
+#[cfg(target_os = "linux")]
+fn peak_kb_extracting(page: &str) -> usize {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("page.html");
+    std::fs::write(&path, page).unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "--nocapture",
+            "mcp::builtin_tools::tests::markdown::extract_page_in_child",
+        ])
+        .env("CAPSEM_EXTRACT_PAGE", &path)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    let peak = stdout.split("peak_kb=").nth(1).expect("the child reports its peak");
+    peak.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn extract_page_in_child() {
+    let Some(path) = std::env::var_os("CAPSEM_EXTRACT_PAGE") else {
+        return;
+    };
+    let page = std::fs::read_to_string(path).unwrap();
+    extract_text_from_html(&page);
+    extract_markdown_from_html(&page);
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:")).unwrap();
+    println!("\npeak_kb={peak}");
+}
+
+/// The parser re-opens every unclosed formatting tag in each later paragraph,
+/// with its attributes, so a small page can ask for a tree of any size.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_page_cannot_use_unbounded_memory() {
+    let distinct = numbered(4_000, "<b a=", ">");
+    let attributes = numbered(3_000, " a", "");
+    let pages = [
+        (
+            "unclosed tags",
+            format!("<p>{distinct}</p>{}", "<p>x</p>".repeat(4_000)),
+        ),
+        (
+            "copied attributes",
+            format!("<p><b{attributes}></p>{}", "<p>x</p>".repeat(20_000)),
+        ),
+        ("one element per tag", "<b>".repeat(2 << 20)),
+        ("one mistake per character", format!("<p>{}", "\0".repeat(12 << 20))),
+    ];
+    for (name, page) in pages {
+        let peak = peak_kb_extracting(&page);
+        println!("{name}: {} byte page, {peak} KB", page.len());
+        assert!(peak < 250 << 10, "{name}: a {} byte page used {peak} KB", page.len());
+    }
+}
+
+/// An unclosed link is re-opened in every later paragraph, and each copy wrote
+/// its whole address again.
+#[test]
+fn a_page_cannot_expand_into_unbounded_text() {
+    let href = "h".repeat(1 << 20);
+    let html = format!("<p><a href=\"{href}\"></p>{}", "<p>x</p>".repeat(100));
+    let markdown = extract_markdown_from_html(&html);
+    assert!(markdown.len() <= MAX_FETCH_BODY_BYTES + 200, "{} bytes", markdown.len());
+    assert!(
+        markdown.ends_with(TRUNCATED.trim()),
+        "the reader is told the page was cut"
+    );
+}
+
+#[test]
+fn an_ordinary_page_is_not_reported_as_cut() {
+    let html = load_fixture("elie_about.html");
+    assert!(!extract_markdown_from_html(&html).contains(TRUNCATED.trim()));
+    assert!(!extract_text_from_html(&html).contains(TRUNCATED.trim()));
+}
+
+/// The parser compares each attribute with the others on its tag, and each end
+/// tag with every open element, so these pages would run for hours.
+#[test]
+fn a_page_cannot_use_unbounded_time() {
+    let attributes = numbered(1_000_000, " a", "");
+    let pages = [
+        format!("<b{attributes}>x"),
+        format!("{}{}", "<span>".repeat(400_000), "</i>".repeat(1_000_000)),
+    ];
+    for page in pages {
+        let started = std::time::Instant::now();
+        let (_, cut) = html_extract::parse(&page, std::time::Duration::from_millis(200));
+        assert!(cut, "the page is cut when its time is up");
+        assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    }
+}

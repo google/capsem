@@ -13,6 +13,7 @@ consumers = [
   "crates/capsem-core/src/mcp/builtin_tools/tests/markdown.rs",
 ]
 symbols = [
+  "an_ordinary_page_is_not_reported_as_cut",
   "extract_elie_about_has_real_content",
   "grep_elie_about_finds_bursztein",
   "markdown_elie_about_has_structure",

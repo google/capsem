@@ -1,2 +1,2 @@
-sha256 = "0b9e26df5bbcbd8333adcad288f1154935984c20366e9b660a586573a294fb4b"
-reason = "Move field-offset, used by GTK, to 0.3.8. The older versions were withdrawn for a memory-safety bug."
+sha256 = "0c95c532efcaca21a7247d1487e661c5680127606233abb498a7f1fcf283436e"
+reason = "Use html5ever, already locked, directly from capsem-core, and drop getopts, which only scraper's command line used."

@@ -924,6 +924,7 @@
    "flate2",
    "futures",
    "hickory-proto",
+   "html5ever",
    "http",
    "http-body-util",
    "humantime",
@@ -2763,15 +2764,6 @@
    "typenum",
    "version_check",
    "zeroize"
-  ]
- },
- "getopts": {
-  "build_script": false,
-  "dependencies": [
-   "log",
-   "rustc-std-workspace-core",
-   "rustc-std-workspace-std",
-   "unicode-width"
   ]
  },
  "getrandom": {
