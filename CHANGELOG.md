@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A server that repeats a Basic login in its response no longer shows the sandbox the real password. The sandbox sees the placeholder it sent.
+
 - Security: A web page built to overload the built-in fetch and search tools can no longer use up host memory or run for hours. A page past the limits is cut, and the result says so.
 
 - Security: On Linux, renaming folders in the shared workspace obeys the limit on the host memory a sandbox can use for file names. A rename that does not fit fails.

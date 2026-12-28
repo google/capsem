@@ -97,7 +97,7 @@ fn response_rewrites(
     query: Option<&str>,
     injections: &[crate::credential_broker::CredentialInjection],
 ) -> Vec<crate::credential_broker::CredentialResponseRewrite> {
-    let mut rewrites = Vec::new();
+    let mut rewrites = basic_login_rewrites(&request.headers, headers);
     for injection in injections {
         let raw = injection
             .source
@@ -118,6 +118,46 @@ fn response_rewrites(
         }
     }
     rewrites
+}
+
+/// A Basic login carries its secret inside base64, so a reflected login is
+/// found by its whole token and goes back as the token the sandbox sent.
+fn basic_login_rewrites(
+    original_headers: &http::HeaderMap,
+    materialized_headers: &http::HeaderMap,
+) -> Vec<crate::credential_broker::CredentialResponseRewrite> {
+    let mut rewrites = Vec::new();
+    for name in original_headers.keys() {
+        let sent = materialized_headers.get_all(name).iter();
+        for (original, materialized) in original_headers.get_all(name).iter().zip(sent) {
+            if original == materialized {
+                continue;
+            }
+            let (Some(original), Some(materialized)) = (basic_token(original), basic_token(materialized)) else {
+                continue;
+            };
+            // Some servers drop the padding.
+            for (original, materialized) in [
+                (original, materialized),
+                (original.trim_end_matches('='), materialized.trim_end_matches('=')),
+            ] {
+                let rewrite = crate::credential_broker::CredentialResponseRewrite {
+                    credential_ref: original.to_owned(),
+                    raw_value: materialized.to_owned(),
+                };
+                if !rewrites.contains(&rewrite) {
+                    rewrites.push(rewrite);
+                }
+            }
+        }
+    }
+    rewrites
+}
+
+fn basic_token(value: &http::HeaderValue) -> Option<&str> {
+    let value = value.to_str().ok()?.trim();
+    crate::credential_broker::basic_userinfo(value)?;
+    value.split_once(' ').map(|(_, token)| token.trim())
 }
 
 fn raw_header_substitution(

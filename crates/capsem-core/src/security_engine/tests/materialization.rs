@@ -544,3 +544,60 @@ match = 'file.export.path == "/workspace/secret.txt"'
         "the decision row must carry the same credential as the rule row"
     );
 }
+
+/// An upstream that reflects a Basic login reflects base64, which holds the
+/// secret in a form that searching for the secret itself never finds.
+#[test]
+fn a_reflected_basic_login_goes_back_as_the_sandbox_sent_it() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    // Lengths that give both padded and unpadded tokens, one with '/' and '+'.
+    for raw in [
+        "basic-secret",
+        "basic-secret1",
+        "basic-secret12",
+        "\u{3f}\u{3e}\u{3f}~~~???>>>",
+    ] {
+        let (credentials, references) = Approved::new(&[raw]);
+        // The same credential under two user names makes two different tokens.
+        let guest: Vec<String> = ["git", "robot"]
+            .iter()
+            .map(|user| format!("Basic {}", STANDARD.encode(format!("{user}:{}", references[0]))))
+            .collect();
+        let event = SecurityActionRegistry::with_builtin_actions()
+            .with_plugin_policy(BTreeMap::from([(
+                "credential_broker".to_string(),
+                plugin_config(SecurityPluginMode::Rewrite, DetectionLevel::Informational),
+            )]))
+            .apply_security_plugins(
+                SecurityPluginStage::Preprocess,
+                event_with_authorization(&[&guest[0], &guest[1]]),
+            )
+            .unwrap();
+        let sent = materialize_http_request_for_upstream_with_credentials(&event, &credentials).unwrap();
+        let echoed: Vec<&str> = sent
+            .headers
+            .get_all(http::header::AUTHORIZATION)
+            .iter()
+            .map(|value| value.to_str().unwrap())
+            .collect();
+        assert_eq!(echoed.len(), 2);
+        for (echoed, guest) in echoed.iter().zip(&guest) {
+            assert_ne!(echoed, guest, "the upstream receives the real login");
+            let restore = |body: &str| {
+                let body = crate::net::mitm_proxy::credential_rewriter_hook::rewrite_complete_body(
+                    body.as_bytes(),
+                    &sent.credential_response_rewrites,
+                );
+                String::from_utf8(body).unwrap()
+            };
+            assert_eq!(restore(echoed), *guest);
+            assert_eq!(restore(&echoed.replace('/', "\\/")), *guest, "escaped as JSON");
+            let unpadded = echoed.trim_end_matches('=');
+            assert_eq!(
+                restore(unpadded).trim_end_matches('='),
+                guest.trim_end_matches('='),
+                "without padding"
+            );
+        }
+    }
+}

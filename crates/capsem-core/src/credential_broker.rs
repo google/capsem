@@ -312,7 +312,9 @@ pub struct BrokeredUpstreamCredentials {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CredentialResponseRewrite {
+    /// What the sandbox sent: a reference, or a Basic token that holds one.
     pub credential_ref: String,
+    /// What the upstream received in its place.
     pub raw_value: String,
 }
 
