@@ -43,7 +43,7 @@ from .timingratchet import EnforceTimingRegression, TimingBoundary
 
 
 def _already_issuing(plan: Plan, candidate: Step) -> Step | None:
-    """A step already in this plan that issues exactly this command.
+    """A step already in this plan that does exactly this work.
 
     Composition is where repetition hides. Every module owns its prerequisites
     so it can run alone, which is right, and three of them then generated the
@@ -52,21 +52,15 @@ def _already_issuing(plan: Plan, candidate: Step) -> Step | None:
     Asked explicitly here rather than deduplicated inside `Plan.add`: doing it
     there also merged `pnpm install` across phases and reordered the graph.
 
-    Compared by rendered command, so nothing depends on a label spelled twice,
-    and only for commands -- a `Call` renders its description, so two of them
+    Compared by command and by every claim, so nothing depends on a label
+    spelled twice, and only for commands -- a `Call` renders its description, so two of them
     targeting different architectures read alike while doing different work.
     """
     kinds = frozenset({"script", "run"})
     if not candidate.actions or any(type(action).name not in kinds for action in candidate.actions):
         return None
-    issued = tuple(action.render() for action in candidate.actions)
     return next(
-        (
-            existing
-            for existing in plan.steps
-            if tuple(action.render() for action in existing.actions) == issued
-        ),
-        None,
+        (existing for existing in plan.steps if not existing.differs_from(candidate)), None
     )
 
 

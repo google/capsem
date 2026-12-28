@@ -11,11 +11,12 @@ from .execution import SATURATES, Kind, Needs, Speed, Step, step
 def surfaces(config: GateConfig) -> list[Step]:
     """One step per web surface, serializing only Astro bundle owners."""
     policy = config.websurfaces
+    building = (config.exclusive("astro_build"), config.exclusive("node_modules"))
     return [
         step(
             f"web.{target}",
             Run(["bash", policy.script, target]),
-            contends=(config.exclusive("astro_build"),) if target in policy.building else (),
+            contends=building if target in policy.building else (),
             kind=Kind.COMPILE if target in policy.building else Kind.STATIC_TEST,
             speed=Speed.FAST,
         )

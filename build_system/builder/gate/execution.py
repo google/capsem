@@ -19,7 +19,7 @@ can answer "which bytes did this build" after the tree is gone.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
 
@@ -175,6 +175,19 @@ class Step:
     def declared(self) -> bool:
         """Whether this step has been through the attribute migration."""
         return self.kind is not Kind.UNDECLARED and self.speed is not Speed.UNDECLARED
+
+    def differs_from(self, other: Step) -> tuple[str, ...]:
+        """What makes `other` different work, beyond what either is called."""
+
+        def claims(of: Step) -> dict[str, object]:
+            found = {field.name: getattr(of, field.name) for field in fields(of)}
+            del found["label"]
+            for name in ("actions", "carry_checks"):
+                found[name] = [(type(action).name, action.render()) for action in found[name]]
+            return found
+
+        ours, theirs = claims(self), claims(other)
+        return tuple(name for name in ours if ours[name] != theirs[name])
 
     def render(self) -> list[str]:
         """One line per action, for the dry run."""

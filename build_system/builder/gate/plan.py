@@ -119,25 +119,18 @@ class Plan:
         A shared step is a diamond -- added by whoever asks first, depended on
         by everyone.
 
-        A step whose label matches but whose actions differ is still the
-        ordinary duplicate bug, and is refused: this must not become the place
-        that hides.
+        A step whose label matches but whose work or claims differ is still
+        the ordinary duplicate bug, and is refused: this must not become the
+        place that hides.
         """
         existing = self._by_label.get(step.label)
         if existing is None:
             return self.add(step, after=after, requires=requires)
-        existing_checks = [check.render() for check in existing.carry_checks]
-        wanted_checks = [check.render() for check in step.carry_checks]
-        if (
-            existing.render() != step.render()
-            or existing_checks != wanted_checks
-            or existing.resume is not step.resume
-        ):
+        if different := existing.differs_from(step):
             raise GateError(
-                f"two different steps in the {self.name} plan are both called "
-                f"{step.label!r}:\n  {existing.render()} / {existing_checks}\n  "
-                f"{step.render()} / {wanted_checks}; resume="
-                f"{existing.resume.value}/{step.resume.value}"
+                f"two different steps in the {self.name} plan are both called {step.label!r}; "
+                f"they differ in {', '.join(different)}:\n"
+                f"  {existing.render()}\n  {step.render()}"
             )
         for earlier in after:
             self.edge(before=earlier, after=existing, requires=requires)

@@ -15,14 +15,17 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.actions import Action, Run
+from capsem_builder.gate.candidateplan import _already_issuing
 from capsem_builder.gate.context import Context
 from capsem_builder.gate.errors import GateError
-from capsem_builder.gate.execution import Kind, Requires, step
+from capsem_builder.gate.execution import Arch, Kind, Needs, Requires, Speed, step
 from capsem_builder.gate.plan import Plan
 from helpers.gate import RecordingJournal, RecordingRunner
 
@@ -694,6 +697,32 @@ def test_a_shared_step_cannot_hide_a_different_resume_policy() -> None:
                 resume=ResumePolicy.ALWAYS_RUN,
             )
         )
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        {"contends": (CONFIG.exclusive("docker_daemon"),)},
+        {"produces": (Path("built"),)},
+        {"kind": Kind.COMPILE},
+        {"needs": frozenset({Needs.NETWORK})},
+        {"arch": Arch.ARM64},
+        {"speed": Speed.SLOW},
+        {"concurrency": 4},
+        {"certifies": True},
+    ],
+    ids=lambda claim: next(iter(claim)),
+)
+def test_the_same_command_with_other_claims_is_other_work(claim: dict[str, Any]) -> None:
+    """Returning the first would drop what the second needs or produces."""
+    plan = Plan("example")
+    first = plan.shared(step("build", Run(["cargo", "build"])))
+    other = step("build", Run(["cargo", "build"]), **claim)
+
+    with pytest.raises(GateError, match=f"two different steps.*{next(iter(claim))}"):
+        plan.shared(other)
+    assert _already_issuing(plan, step("again", Run(["cargo", "build"]))) is first
+    assert _already_issuing(plan, replace(other, label="again")) is None
 
 
 def test_a_shared_step_can_be_depended_on_by_both_callers() -> None:
