@@ -157,8 +157,9 @@ fn focused(id: &str, message: String) -> ActionOutcome {
 
 pub fn display_error(error: Error) -> anyhow::Error {
     match error {
-        Error::Http { status, body } => {
-            anyhow::anyhow!("gateway action failed ({status}): {}", String::from_utf8_lossy(&body))
+        Error::Http { status, .. } => {
+            let reason = error.gateway_message().unwrap_or_else(|| "no reason given".into());
+            anyhow::anyhow!("gateway action failed ({status}): {reason}")
         }
         error => error.into(),
     }

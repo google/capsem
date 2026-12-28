@@ -177,16 +177,7 @@ impl GatewayProvider {
             capsem_sdk::transport::CallOptions::default(),
         )
         .await
-        .map_err(|error| {
-            let error = crate::sdk_actions::display_error(error)
-                .to_string()
-                .replace(&token, "[redacted]");
-            anyhow::anyhow!(error
-                .chars()
-                .filter(|ch| !ch.is_control())
-                .take(512)
-                .collect::<String>())
-        })
+        .map_err(crate::sdk_actions::display_error)
     }
 }
 

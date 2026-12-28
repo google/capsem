@@ -14,19 +14,20 @@ name = "capsem-tray"
 path = "src/main.rs"
 
 [dependencies]
-capsem-api = { path = "../capsem-api" }
+capsem-sdk = { path = "../../sdk/rust" }
 capsem-foundation = { path = "../capsem-foundation" }
 capsem-guard = { path = "../capsem-guard" }
 tray-icon = "0.28"
 muda = "0.22"
 png = "0.18"
-reqwest = { workspace = true }
 tokio = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSRunningApplication", "NSEvent"] }

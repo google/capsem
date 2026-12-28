@@ -1,6 +1,8 @@
 use muda::{Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 
-use crate::gateway::{StatusResponse, UpdateStatusResponse, VmSummary};
+use capsem_sdk::models::{ServiceAvailability, UpdateStatusResponse, VmAction, VmLifecycleState, VmSummary};
+
+use crate::gateway::StatusResponse;
 
 /// Actions the tray can trigger, parsed from menu item IDs.
 #[derive(Debug, PartialEq)]
@@ -44,7 +46,7 @@ pub(crate) fn menu_spec(status: &StatusResponse) -> Vec<MenuEntry> {
     // Status line at the top
     entries.push(MenuEntry::Item {
         id: "status".into(),
-        label: format!("Connected -- {}ms", status.latency_ms.unwrap_or(0)),
+        label: format!("Connected -- {}ms", status.latency_ms),
         enabled: false,
     });
     if let Some(entry) = update_menu_entry(status) {
@@ -53,13 +55,13 @@ pub(crate) fn menu_spec(status: &StatusResponse) -> Vec<MenuEntry> {
     add_feedback(&mut entries, status.action_error.as_deref());
     entries.push(MenuEntry::Separator);
 
-    if !status.vms.is_empty() {
+    if !status.info.vms.is_empty() {
         entries.push(MenuEntry::Item {
             id: "header-sessions".into(),
             label: "Sessions".into(),
             enabled: false,
         });
-        for vm in &status.vms {
+        for vm in &status.info.vms {
             entries.push(vm_submenu_spec(vm));
         }
     }
@@ -88,13 +90,8 @@ pub(crate) fn menu_spec(status: &StatusResponse) -> Vec<MenuEntry> {
 fn vm_submenu_spec(vm: &VmSummary) -> MenuEntry {
     let label = vm_label(vm);
     let id = &vm.id;
-    // Gateway serializes VmState via its Display impl (capitalized:
-    // "Running", "Suspended", "Stopped"), but older data and tests may
-    // use lowercase -- compare case-insensitively.
-    let status = vm.status.to_ascii_lowercase();
-    let is_running = status == "running";
+    let is_running = vm.status == VmLifecycleState::Running;
     let allowed = |action| vm.available_actions.contains(&action);
-    use capsem_api::VmAction;
     let mut items = Vec::new();
 
     // Opening a running session is navigation. Lifecycle mutations come
@@ -186,13 +183,7 @@ fn vm_submenu_spec(vm: &VmSummary) -> MenuEntry {
 }
 
 fn update_menu_entry(status: &StatusResponse) -> Option<MenuEntry> {
-    let label = if let Some(updates) = &status.updates {
-        update_status_label(updates)?
-    } else if status.update_error.is_some() {
-        "Updates: unavailable".into()
-    } else {
-        return None;
-    };
+    let label = update_status_label(status.info.updates.as_ref()?)?;
 
     Some(MenuEntry::Item {
         id: "updates".into(),
@@ -290,7 +281,7 @@ pub(crate) fn unavailable_spec_with_error(message: Option<&str>) -> Vec<MenuEntr
 }
 
 pub(crate) fn service_available(status: &StatusResponse) -> bool {
-    status.service.eq_ignore_ascii_case("running")
+    status.info.service == ServiceAvailability::Running
 }
 
 // -- muda rendering (requires macOS main thread) --
@@ -379,4 +370,4 @@ pub(crate) fn vm_label(vm: &VmSummary) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

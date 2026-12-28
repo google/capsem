@@ -1326,17 +1326,15 @@ name = "capsem-tray"
 version = "0.8.0"
 dependencies = [
  "anyhow",
- "capsem-api",
  "capsem-foundation",
  "capsem-guard",
+ "capsem-sdk",
  "clap",
  "gtk",
  "muda",
  "objc2-app-kit",
  "objc2-foundation",
  "png",
- "reqwest 0.12.28",
- "serde",
  "serde_json",
  "tokio",
  "tracing",

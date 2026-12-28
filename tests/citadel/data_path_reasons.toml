@@ -680,14 +680,11 @@ json = { count = 7, reason = "http" }
 json = { count = 1, reason = "http" }
 hash = { count = 3, reason = "hash-identity" }
 
-[sources."crates/capsem-tray/src/gateway.rs"]
-json = { count = 1, reason = "http" }
-
 [sources."crates/capsem-tui/src/gateway_provider.rs"]
 json = { count = 3, reason = "http" }
 
 [sources."sdk/rust/src/error.rs"]
-json = { count = 2, reason = "http" }
+json = { count = 3, reason = "http" }
 
 [sources."sdk/rust/src/operations/generated/attach_network_member.rs"]
 json = { count = 1, reason = "http" }

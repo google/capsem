@@ -1,5 +1,5 @@
 use super::*;
-use crate::gateway::{UpdateCompatibilityState, UpdateStatusResponse, UpdateTrackState, UpdateTrackStatus};
+use capsem_sdk::models::{UpdateCompatibilityState, UpdateTrackState, UpdateTrackStatus};
 use muda::MenuId;
 
 #[test]
@@ -52,14 +52,14 @@ fn incompatible_session_shows_only_advertised_delete_and_its_error() {
 
 #[test]
 fn action_feedback_preserves_session_update_and_disconnected_truth() {
-    let mut status = make_status(vec![named_vm("box", "display", "running")]);
+    let mut status = make_status(vec![named_vm("box", "display", "Running")]);
     status.action_error = Some("Resume failed: checkpoint incompatible".into());
-    status.update_error = Some("updates unavailable".into());
+    status.info.updates = Some(updates_with(available_track("1", "2")));
     let spec = menu_spec(&status);
     assert!(collect_ids(&spec).contains(&"connect:box".into()));
     assert!(collect_ids(&spec).contains(&"updates".into()));
     assert!(spec.iter().any(|entry| matches!(entry, MenuEntry::Item { id, label, enabled: false } if id == "action-error" && label.contains("checkpoint incompatible"))));
-    status.service = "unavailable".into();
+    status.info.service = ServiceAvailability::Unavailable;
     let disconnected = menu_spec(&status);
     assert!(!collect_ids(&disconnected).contains(&"connect:box".into()));
     assert!(matches!(&disconnected[0], MenuEntry::Item { label, .. } if label == "Disconnected"));
@@ -68,30 +68,36 @@ fn action_feedback_preserves_session_update_and_disconnected_truth() {
     assert!(!collect_ids(&menu_spec(&status)).contains(&"action-error".into()));
 }
 
-fn make_status(vms: Vec<VmSummary>) -> StatusResponse {
-    let vm_count = vms.len() as u32;
+/// A `/status` answer with only what the tray reads.
+pub(crate) fn info(service: &str, vms: Vec<serde_json::Value>) -> serde_json::Value {
+    serde_json::json!({
+        "service": service, "gateway_version": "0.0.0", "vm_count": vms.len(), "vms": vms, "resource_summary": null
+    })
+}
+
+pub(crate) fn updates(
+    binary: serde_json::Value,
+    assets: serde_json::Value,
+    images: serde_json::Value,
+) -> serde_json::Value {
+    let evidence = capsem_sdk::models::SupplyChainEvidence::default();
+    serde_json::json!({
+        "stale": false, "binary": binary, "assets": assets, "images": images, "supply_chain": evidence
+    })
+}
+
+pub(crate) fn make_service_status(service: &str, vms: Vec<VmSummary>) -> StatusResponse {
+    let mut info: capsem_sdk::models::HypervisorInfo = serde_json::from_value(info(service, vec![])).unwrap();
+    info.vms = vms;
     StatusResponse {
-        service: "running".into(),
-        vm_count,
-        vms,
-        latency_ms: Some(5),
-        updates: None,
-        update_error: None,
+        info,
+        latency_ms: 5,
         action_error: None,
     }
 }
 
-fn make_service_status(service: &str, vms: Vec<VmSummary>) -> StatusResponse {
-    let vm_count = vms.len() as u32;
-    StatusResponse {
-        service: service.into(),
-        vm_count,
-        vms,
-        latency_ms: Some(5),
-        updates: None,
-        update_error: None,
-        action_error: None,
-    }
+fn make_status(vms: Vec<VmSummary>) -> StatusResponse {
+    make_service_status("running", vms)
 }
 
 fn current_track() -> UpdateTrackStatus {
@@ -128,53 +134,39 @@ fn blocked_track(current: &str, latest: &str, reason: &str) -> UpdateTrackStatus
 }
 
 fn update_status() -> UpdateStatusResponse {
+    let track = serde_json::to_value(current_track()).unwrap();
+    serde_json::from_value(updates(track.clone(), track.clone(), track)).unwrap()
+}
+
+fn updates_with(binary: UpdateTrackStatus) -> UpdateStatusResponse {
     UpdateStatusResponse {
-        checked_at: Some(1_718_444_400),
-        channel_url: Some("https://release.capsem.org/health.json".into()),
-        stale: false,
-        last_error: None,
-        binary: current_track(),
-        assets: current_track(),
-        images: current_track(),
+        binary,
+        ..update_status()
     }
 }
 
 fn with_updates(mut status: StatusResponse, updates: UpdateStatusResponse) -> StatusResponse {
-    status.updates = Some(updates);
+    status.info.updates = Some(updates);
     status
 }
 
-fn with_update_error(mut status: StatusResponse, error: &str) -> StatusResponse {
-    status.update_error = Some(error.into());
-    status
+fn vm(id: &str, name: Option<&str>, status: &str, persistent: bool) -> VmSummary {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "name": name, "status": status, "persistent": persistent, "available_actions": actions(status)
+    }))
+    .unwrap()
 }
 
 fn named_vm(id: &str, name: &str, status: &str) -> VmSummary {
-    VmSummary {
-        id: id.into(),
-        name: Some(name.into()),
-        status: status.into(),
-        persistent: true,
-        available_actions: actions(status),
-        last_error: None,
-        resume_blocked_reason: None,
-    }
+    vm(id, Some(name), status, true)
 }
 
 fn temp_vm(id: &str, status: &str) -> VmSummary {
-    VmSummary {
-        id: id.into(),
-        name: None,
-        status: status.into(),
-        persistent: false,
-        available_actions: actions(status),
-        last_error: None,
-        resume_blocked_reason: None,
-    }
+    vm(id, None, status, false)
 }
 
-fn actions(status: &str) -> Vec<capsem_api::VmAction> {
-    use capsem_api::VmLifecycleState;
+fn actions(status: &str) -> Vec<capsem_sdk::models::VmAction> {
+    use capsem_sdk::models::VmLifecycleState;
     match status.to_ascii_lowercase().as_str() {
         "running" => VmLifecycleState::Running.available_actions(false),
         "suspended" => VmLifecycleState::Suspended.available_actions(true),
@@ -309,33 +301,25 @@ fn parse_action_with_colon_in_vm_id() {
 
 #[test]
 fn label_named_vm() {
-    assert_eq!(vm_label(&named_vm("abc123def456", "dev", "running")), "dev -- running");
+    assert_eq!(vm_label(&named_vm("abc123def456", "dev", "Running")), "dev -- Running");
 }
 
 #[test]
 fn label_unnamed_vm_shows_full_id() {
-    assert_eq!(vm_label(&temp_vm("abc123def456", "running")), "abc123def456 -- running");
+    assert_eq!(vm_label(&temp_vm("abc123def456", "Running")), "abc123def456 -- Running");
 }
 
 #[test]
 fn label_short_unnamed_id() {
-    let vm = VmSummary {
-        id: "ab".into(),
-        name: None,
-        status: "stopped".into(),
-        persistent: false,
-        available_actions: vec![capsem_api::VmAction::Delete],
-        last_error: None,
-        resume_blocked_reason: None,
-    };
-    assert_eq!(vm_label(&vm), "ab -- stopped");
+    let vm = temp_vm("ab", "Stopped");
+    assert_eq!(vm_label(&vm), "ab -- Stopped");
 }
 
 #[test]
 fn label_suspended_vm() {
     assert_eq!(
-        vm_label(&named_vm("deadbeef1234", "test-env", "suspended")),
-        "test-env -- suspended"
+        vm_label(&named_vm("deadbeef1234", "test-env", "Suspended")),
+        "test-env -- Suspended"
     );
 }
 
@@ -433,19 +417,11 @@ fn spec_binary_update_keeps_blocked_assets_visible() {
 }
 
 #[test]
-fn spec_update_fetch_error_shows_unavailable_indicator() {
-    let spec = menu_spec(&with_update_error(make_status(vec![]), "gateway returned 404"));
-
-    assert!(spec.iter().any(|entry| matches!(
-        entry,
-        MenuEntry::Item { id, label, enabled: false }
-            if id == "updates" && label == "Updates: unavailable"
-    )));
-}
-
-#[test]
 fn spec_non_running_service_does_not_offer_dead_session_actions() {
-    let spec = menu_spec(&make_service_status("stopped", vec![named_vm("n1", "dev", "running")]));
+    let spec = menu_spec(&make_service_status(
+        "unavailable",
+        vec![named_vm("n1", "dev", "Running")],
+    ));
     let ids = collect_ids(&spec);
 
     assert_eq!(ids, vec!["status", "start-service", "quit"]);
@@ -458,14 +434,14 @@ fn spec_non_running_service_does_not_offer_dead_session_actions() {
 
 #[test]
 fn spec_with_vms_shows_sessions_header() {
-    let spec = menu_spec(&make_status(vec![temp_vm("vm1", "running")]));
+    let spec = menu_spec(&make_status(vec![temp_vm("vm1", "Running")]));
     let ids = collect_ids(&spec);
     assert!(ids.contains(&"header-sessions".into()));
 }
 
 #[test]
 fn spec_sessions_header_is_disabled() {
-    let spec = menu_spec(&make_status(vec![temp_vm("vm1", "running")]));
+    let spec = menu_spec(&make_status(vec![temp_vm("vm1", "Running")]));
     let hdr = spec
         .iter()
         .find(|e| matches!(e, MenuEntry::Item { id, .. } if id == "header-sessions"))
@@ -475,7 +451,7 @@ fn spec_sessions_header_is_disabled() {
 
 #[test]
 fn persistent_running_vm_has_connect_stop_fork_delete() {
-    let spec = menu_spec(&make_status(vec![named_vm("n1", "prod", "running")]));
+    let spec = menu_spec(&make_status(vec![named_vm("n1", "prod", "Running")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
     assert_eq!(ids, vec!["connect:n1", "stop:n1", "fork:n1", "delete:n1"]);
@@ -485,7 +461,7 @@ fn persistent_running_vm_has_connect_stop_fork_delete() {
 fn ephemeral_running_vm_has_connect_save_delete() {
     // Ephemeral VMs cannot be stopped (stopping == destruction).
     // Save converts to persistent; delete destroys.
-    let spec = menu_spec(&make_status(vec![temp_vm("t1", "running")]));
+    let spec = menu_spec(&make_status(vec![temp_vm("t1", "Running")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
     assert_eq!(ids, vec!["connect:t1", "save:t1", "delete:t1"]);
@@ -494,7 +470,7 @@ fn ephemeral_running_vm_has_connect_save_delete() {
 #[test]
 fn persistent_suspended_vm_has_fork_delete_without_disabled_resume() {
     // Warm checkpoint restore is disabled (#378); preserve fork and delete.
-    let spec = menu_spec(&make_status(vec![named_vm("s1", "staging", "suspended")]));
+    let spec = menu_spec(&make_status(vec![named_vm("s1", "staging", "Suspended")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
     assert_eq!(ids, vec!["fork:s1", "delete:s1"]);
@@ -504,7 +480,7 @@ fn persistent_suspended_vm_has_fork_delete_without_disabled_resume() {
 fn ephemeral_suspended_vm_has_delete_without_disabled_resume() {
     // Edge case: ephemeral VM in a suspended state. No save (ephemeral
     // must be running to save), no fork (fork is persistent-only).
-    let spec = menu_spec(&make_status(vec![temp_vm("t2", "suspended")]));
+    let spec = menu_spec(&make_status(vec![temp_vm("t2", "Suspended")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
     assert_eq!(ids, vec!["delete:t2"]);
@@ -514,7 +490,7 @@ fn ephemeral_suspended_vm_has_delete_without_disabled_resume() {
 fn persistent_stopped_vm_has_fork_delete_no_connect() {
     // Stopped persistent (not suspended) -- needs explicit resume from
     // the UI dialog, but fork and delete remain.
-    let spec = menu_spec(&make_status(vec![named_vm("s2", "prod", "stopped")]));
+    let spec = menu_spec(&make_status(vec![named_vm("s2", "prod", "Stopped")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
     assert_eq!(ids, vec!["fork:s2", "delete:s2"]);
@@ -532,10 +508,10 @@ fn unavailable_spec_has_disconnected_and_quit() {
 #[test]
 fn spec_many_vms_preserves_order() {
     let spec = menu_spec(&make_status(vec![
-        temp_vm("t1", "running"),
-        named_vm("n1", "dev", "running"),
-        temp_vm("t2", "suspended"),
-        named_vm("n2", "prod", "running"),
+        temp_vm("t1", "Running"),
+        named_vm("n1", "dev", "Running"),
+        temp_vm("t2", "Suspended"),
+        named_vm("n2", "prod", "Running"),
     ]));
     let ids = collect_ids(&spec);
     let t1_pos = ids.iter().position(|id| id.contains("t1")).unwrap();
@@ -551,8 +527,8 @@ fn spec_many_vms_preserves_order() {
 fn spec_global_actions_always_present() {
     for vms in [
         vec![],
-        vec![named_vm("n", "x", "running")],
-        vec![temp_vm("t", "running")],
+        vec![named_vm("n", "x", "Running")],
+        vec![temp_vm("t", "Running")],
     ] {
         let spec = menu_spec(&make_status(vms));
         let ids = collect_ids(&spec);
@@ -565,8 +541,8 @@ fn spec_global_actions_always_present() {
 #[test]
 fn spec_sessions_header_disabled_with_mixed_vms() {
     let spec = menu_spec(&make_status(vec![
-        named_vm("n1", "dev", "running"),
-        temp_vm("t1", "running"),
+        named_vm("n1", "dev", "Running"),
+        temp_vm("t1", "Running"),
     ]));
     let hdr = spec
         .iter()
@@ -583,26 +559,6 @@ fn spec_sessions_header_disabled_with_mixed_vms() {
 // the one shape nothing exercised. Both comparison sites fold case on purpose;
 // if either regressed to `==`, a live service would render as unavailable and
 // every running VM would lose its Connect entry.
-
-#[test]
-fn service_availability_folds_case_as_the_gateway_capitalizes_it() {
-    for form in ["Running", "running", "RUNNING", "RuNnInG"] {
-        assert!(
-            service_available(&make_service_status(form, vec![])),
-            "{form:?} is a live service"
-        );
-    }
-}
-
-#[test]
-fn service_availability_rejects_every_other_state() {
-    for form in ["Stopped", "stopped", "starting", "", "run", "running "] {
-        assert!(
-            !service_available(&make_service_status(form, vec![])),
-            "{form:?} must not read as available"
-        );
-    }
-}
 
 #[test]
 fn a_capitalized_running_vm_still_offers_connect() {
@@ -627,10 +583,8 @@ fn a_capitalized_suspended_vm_does_not_offer_disabled_resume() {
 }
 
 #[test]
-fn an_unrecognised_status_offers_no_reachability_action() {
-    // A future or garbled state must not be guessed into Connect, which would
-    // dial a VM that is not there.
-    let spec = menu_spec(&make_status(vec![named_vm("vm3", "dev", "Provisioning")]));
+fn a_broken_session_offers_no_reachability_action() {
+    let spec = menu_spec(&make_status(vec![named_vm("vm3", "dev", "Defunct")]));
     let ids = collect_ids(&spec);
 
     assert!(!ids.iter().any(|id| id == "connect:vm3"), "{ids:?}");

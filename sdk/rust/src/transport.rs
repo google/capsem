@@ -155,6 +155,20 @@ impl Transport {
         Ok(url)
     }
 
+    /// An error body is shown and logged, so it may not carry the credential.
+    fn without_token(&self, body: Vec<u8>) -> Vec<u8> {
+        let token = &self.authorization.as_bytes()["Bearer ".len()..];
+        let mut shown = Vec::with_capacity(body.len());
+        let mut rest = body.as_slice();
+        while let Some(at) = rest.windows(token.len()).position(|window| window == token) {
+            shown.extend_from_slice(&rest[..at]);
+            shown.extend_from_slice(b"[redacted]");
+            rest = &rest[at + token.len()..];
+        }
+        shown.extend_from_slice(rest);
+        shown
+    }
+
     /// Read response metadata without introducing a second HTTP client.
     pub async fn request_response(&self, method: Method, path: &str, request: Request<'_>) -> Result<Response> {
         let url = self.operation_url(path, request.parameters)?;
@@ -184,7 +198,7 @@ impl Transport {
         if !status.is_success() {
             return Err(Error::Http {
                 status: status.as_u16(),
-                body,
+                body: self.without_token(body),
             });
         }
         Ok(Response { body, content_type })

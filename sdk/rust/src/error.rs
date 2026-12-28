@@ -28,7 +28,25 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The longest refusal shown to a person, in characters.
+const MESSAGE_LIMIT: usize = 400;
+
 impl Error {
+    /// Why the gateway refused, in its own words and safe to print on one line.
+    pub fn gateway_message(&self) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        struct Envelope {
+            error: String,
+        }
+        let Self::Http { body, .. } = self else { return None };
+        let message = match serde_json::from_slice::<Envelope>(body) {
+            Ok(envelope) => envelope.error,
+            Err(_) => std::str::from_utf8(body).ok()?.to_owned(),
+        };
+        let shown = message.chars().filter(|character| !character.is_control());
+        Some(shown.take(MESSAGE_LIMIT).collect::<String>()).filter(|message| !message.is_empty())
+    }
+
     /// The broker's sanitized machine-readable refusal, when present. Unknown
     /// future codes or malformed/non-JSON responses retain their HTTP error.
     pub fn credential_code(&self) -> Option<crate::models::CredentialErrorCode> {

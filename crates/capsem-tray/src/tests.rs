@@ -93,7 +93,7 @@ fn dead_gateway() -> GatewayClient {
         .local_addr()
         .unwrap()
         .port();
-    GatewayClient::new(port, "token".into())
+    GatewayClient::new(port)
 }
 
 #[tokio::test]
@@ -101,7 +101,7 @@ async fn a_dead_gateway_is_reported_even_when_its_files_remain() {
     // The port and token files outlive a killed gateway, so finding them
     // again proves nothing.
     let mut client = dead_gateway();
-    let result = poll(&mut client, async { Ok(dead_gateway()) }).await;
+    let result = poll(&mut client, || Ok(dead_gateway())).await;
     assert!(matches!(result, PollResult::Unavailable(_)));
 }
 
@@ -113,16 +113,16 @@ async fn a_restarted_gateway_answers_in_the_same_poll() {
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let _ = socket.read(&mut [0u8; 4096]).await;
-            let body = r#"{"service":"running","vm_count":0,"vms":[]}"#;
+            let body = menu::tests::info("running", vec![]).to_string();
             let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close";
             let reply = format!("{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
             let _ = socket.write_all(reply.as_bytes()).await;
         }
     });
     let mut client = dead_gateway();
-    let result = poll(&mut client, async { Ok(GatewayClient::new(port, "token".into())) }).await;
+    let result = poll(&mut client, || Ok(GatewayClient::new(port))).await;
     assert!(matches!(result, PollResult::Status(_)));
-    assert_eq!(client.port(), port);
+    assert!(client.status().await.is_ok(), "the tray keeps the gateway it found");
 }
 
 #[test]
@@ -132,4 +132,53 @@ fn a_new_session_needs_no_session_to_open() {
         args,
         vec![os("-a"), os("Capsem"), os("--args"), os("--action"), os("new")]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gateway_that_accepts_but_never_answers_is_reported() {
+    // Its socket still accepts, so only a deadline tells the menu.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut client = GatewayClient::new(port);
+    let answer = poll(&mut client, || Ok(GatewayClient::new(port)));
+    let result = tokio::time::timeout(std::time::Duration::from_secs(120), answer).await;
+    assert!(matches!(result, Ok(PollResult::Unavailable(_))));
+}
+
+#[tokio::test]
+async fn the_worker_waits_for_a_gateway_then_reports_each_action() {
+    let (found, requests) = gateway::tests::gateway(409, r#"{"error":"busy"}"#).await;
+    let found = std::cell::RefCell::new(Some(found));
+    let attempts = std::cell::Cell::new(0);
+    let discover = || {
+        attempts.set(attempts.get() + 1);
+        // Nothing is running at first, as when the tray starts before it.
+        anyhow::ensure!(attempts.get() > 1, "no gateway yet");
+        found.borrow_mut().take().ok_or_else(|| anyhow::anyhow!("gone"))
+    };
+    let (poll_tx, results) = mpsc::channel();
+    let (actions, action_rx) = tokio::sync::mpsc::channel(8);
+    let id = || "vm-1".to_string();
+    for action in [
+        Action::Stop(id()),
+        Action::Delete(id()),
+        Action::Suspend(id()),
+        Action::Resume(id()),
+        Action::Start(id()),
+    ] {
+        actions.send(action).await.unwrap();
+    }
+    // The first failed discovery waits one interval, so one second is enough.
+    let worker = async_worker(discover, 1, poll_tx, action_rx);
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(4), worker).await;
+
+    let results: Vec<_> = results.try_iter().collect();
+    assert!(matches!(&results[0], PollResult::Unavailable(reason) if reason == "no gateway yet"));
+    let refusals = results.iter().filter(|result| {
+        matches!(result, PollResult::ActionResult(Some(message))
+            if message.starts_with("Action failed") && message.ends_with("busy"))
+    });
+    assert_eq!(refusals.count(), 5);
+    let requests = requests.lock().unwrap().join("\n");
+    assert!(requests.contains("delete /vms/vm-1/delete "));
 }

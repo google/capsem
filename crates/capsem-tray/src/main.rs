@@ -18,10 +18,6 @@ use crate::menu::Action;
 #[derive(Parser)]
 #[command(version, about = "Capsem system tray")]
 struct Args {
-    /// Gateway port (overrides discovery from gateway.port file)
-    #[arg(long)]
-    port: Option<u16>,
-
     /// Poll interval in seconds
     #[arg(long, default_value = "5")]
     interval: u64,
@@ -159,7 +155,6 @@ fn main() -> Result<()> {
 
     // Spawn tokio runtime on background thread
     let interval_secs = args.interval;
-    let port_override = args.port;
 
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -168,7 +163,7 @@ fn main() -> Result<()> {
             .expect("failed to build tokio runtime");
 
         rt.block_on(async move {
-            async_worker(port_override, interval_secs, poll_tx, action_rx).await;
+            async_worker(GatewayClient::discover, interval_secs, poll_tx, action_rx).await;
         });
     });
 
@@ -210,7 +205,7 @@ fn main() -> Result<()> {
                         last_state = Some(desired_state);
                     }
 
-                    if last_status.as_ref() != Some(&status) {
+                    if last_status.as_ref().map(menu::menu_spec) != Some(menu::menu_spec(&status)) {
                         let new_menu = menu::build_menu(&status);
                         tray.set_menu(Some(Box::new(new_menu)));
                         last_status = Some(status);
@@ -302,7 +297,7 @@ fn main() -> Result<()> {
 }
 
 async fn async_worker(
-    port_override: Option<u16>,
+    discover: impl Fn() -> Result<GatewayClient>,
     interval_secs: u64,
     poll_tx: mpsc::Sender<PollResult>,
     mut action_rx: tokio::sync::mpsc::Receiver<Action>,
@@ -312,7 +307,7 @@ async fn async_worker(
 
     // Initial discovery -- retry until gateway is reachable
     let mut client = loop {
-        match GatewayClient::discover(port_override).await {
+        match discover() {
             Ok(c) => break c,
             Err(e) => {
                 warn!(error = %e, "gateway discovery failed");
@@ -322,13 +317,13 @@ async fn async_worker(
         }
     };
 
-    info!("gateway discovered at port {}", client.port());
+    info!("gateway discovered");
 
     loop {
         tokio::select! {
             _ = poll_interval.tick() => {
                 // Poll status
-                let _ = poll_tx.send(poll(&mut client, GatewayClient::discover(port_override)).await);
+                let _ = poll_tx.send(poll(&mut client, &discover).await);
             }
             Some(action) = action_rx.recv() => {
                 if let Some(result) = dispatch_action(&client, action).await {
@@ -353,20 +348,17 @@ async fn async_worker(
 ///
 /// Its port and token files outlive a killed gateway, so finding them again
 /// proves nothing: only an answer does.
-async fn poll(
-    client: &mut GatewayClient,
-    discovery: impl std::future::Future<Output = Result<GatewayClient>>,
-) -> PollResult {
+async fn poll(client: &mut GatewayClient, discover: impl FnOnce() -> Result<GatewayClient>) -> PollResult {
     let mut error = match client.status().await {
         Ok(status) => return PollResult::Status(Box::new(status)),
         Err(error) => error,
     };
     warn!(%error, "status poll failed");
-    if let Ok(found) = discovery.await {
+    if let Ok(found) = discover() {
         *client = found;
         match client.status().await {
             Ok(status) => {
-                info!("gateway re-discovered at port {}", client.port());
+                info!("gateway re-discovered");
                 return PollResult::Status(Box::new(status));
             }
             Err(again) => error = again,

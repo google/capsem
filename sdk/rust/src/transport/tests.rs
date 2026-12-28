@@ -239,3 +239,25 @@ async fn deadlines_cover_headers_and_body_and_dropped_futures_disconnect() {
             .unwrap();
     }
 }
+
+#[tokio::test]
+async fn a_refusal_is_readable_and_never_repeats_the_token() {
+    for (body, expected) in [
+        (
+            r#"{"error":"busy: private-token\nprivate-token"}"#,
+            Some("busy: [redacted][redacted]"),
+        ),
+        (r#"{"error":""}"#, None),
+        ("denied\n", Some("denied")),
+    ] {
+        let server = Server::reply(409, body.as_bytes(), None).await;
+        let error = server
+            .client()
+            .request(Method::GET, "/status", Request::default())
+            .await
+            .unwrap_err();
+        assert_eq!(error.gateway_message().as_deref(), expected);
+        assert!(!format!("{error:?}").contains("private-token"));
+    }
+    assert_eq!(Error::Cancelled.gateway_message(), None);
+}

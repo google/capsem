@@ -1,2 +1,2 @@
-sha256 = "69535d0cff119c5bece71df44c2dd8587195cd5f958fdb9faaac271540102b82"
-reason = "capsem-foundation, capsem-ledger and capsem-proto benchmarks use criterion, already locked for capsem-core, so that their samples are stored."
+sha256 = "b1753903970b5f428831e027465a6dd12bed2ac49499d8b7d7c48ec80ca5f416"
+reason = "capsem-tray talks to the gateway through capsem-sdk instead of its own reqwest client. No package was added or updated."
