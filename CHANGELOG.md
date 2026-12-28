@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Breaking: The files API refuses a path with an unsupported character, such as a space. It dropped the character and answered success, so saving `my file.txt` could overwrite `myfile.txt`. Reported in #351 by @tholop.
+
 - Fixed: The macOS package refuses macOS 13, like the install script. Capsem needs macOS 14 or later.
 
 - Fixed: Dropdowns in the Linux app are readable in dark mode. They showed light text on white. Reported in #389 by @c0decave.

@@ -3,24 +3,25 @@ use std::io::Write;
 
 // ---- sanitize_file_path ----
 
+/// Dropping a character names a different file: `my file.txt` once wrote
+/// `myfile.txt`, over whatever was there, and answered 200 (#351).
 #[test]
-fn sanitize_strips_script_tags() {
-    // The `/` inside `</script>` is in the allowlist and survives, so the
-    // output keeps it. The < > ( ) are dropped.
-    let r = sanitize_file_path("<script>alert(1)</script>.txt").unwrap();
-    assert_eq!(r, "scriptalert1/script.txt");
-}
-
-#[test]
-fn sanitize_strips_null_bytes() {
-    let r = sanitize_file_path("foo\0bar.txt").unwrap();
-    assert_eq!(r, "foobar.txt");
-}
-
-#[test]
-fn sanitize_strips_unicode() {
-    let r = sanitize_file_path("foo\u{200B}bar.txt").unwrap();
-    assert_eq!(r, "foobar.txt");
+fn a_name_the_api_cannot_carry_is_refused_not_renamed() {
+    for raw in [
+        "my file.txt",
+        "foo\0bar.txt",
+        "foo\u{200B}bar.txt",
+        "r\u{e9}sum\u{e9}.md",
+        "<script>alert(1)</script>.txt",
+        ".<>.",
+    ] {
+        for exact in [false, true] {
+            let err = resolve_file_path(raw, exact, false).expect_err(raw);
+            assert_eq!(err.status, StatusCode::BAD_REQUEST, "{raw:?}");
+            assert!(err.body.error.contains("unsupported character"), "{}", err.body.error);
+        }
+        assert!(resolve_dir_path(raw, false, false).is_err(), "{raw:?}");
+    }
 }
 
 #[test]
@@ -74,16 +75,6 @@ fn sanitize_rejects_only_slashes() {
     let err = sanitize_file_path("///").unwrap_err();
     assert_eq!(err.status, StatusCode::BAD_REQUEST);
     assert_eq!(err.body.error, "empty path after sanitization");
-}
-
-#[test]
-fn sanitize_rejects_dot_dot_after_filter() {
-    // Disallowed characters drop out before the `..` check, so `.<>.`
-    // collapses to `..` and is correctly rejected as traversal -- proves
-    // the filter runs before the traversal check, not after it.
-    let err = sanitize_file_path(".<>.").unwrap_err();
-    assert_eq!(err.status, StatusCode::BAD_REQUEST);
-    assert_eq!(err.body.error, "path traversal rejected");
 }
 
 // ---- file typing ----

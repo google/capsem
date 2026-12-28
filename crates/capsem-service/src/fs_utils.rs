@@ -11,17 +11,23 @@ use axum::http::StatusCode;
 
 use crate::errors::AppError;
 
-/// Allowlist-based path sanitization for the files API.
-/// Strips any character NOT in `[a-zA-Z0-9._\-/]`, collapses consecutive
-/// slashes, strips leading `/`, and rejects `..` or empty results.
+/// Allowlist-based path check for the files API.
+/// Refuses any character not in `[a-zA-Z0-9._\-/]`: dropping one would name a
+/// different file. Collapses consecutive slashes, strips leading `/`, and
+/// rejects `..` or empty results.
 pub fn sanitize_file_path(raw: &str) -> Result<String, AppError> {
-    let cleaned: String = raw
+    if let Some(refused) = raw
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-' || *c == '/')
-        .collect();
-    let mut collapsed = String::with_capacity(cleaned.len());
+        .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/')))
+    {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            format!("unsupported character {refused:?} in path: use only letters, digits, '.', '_', '-' and '/'"),
+        ));
+    }
+    let mut collapsed = String::with_capacity(raw.len());
     let mut prev_slash = false;
-    for ch in cleaned.chars() {
+    for ch in raw.chars() {
         if ch == '/' {
             if !prev_slash {
                 collapsed.push(ch);
