@@ -218,6 +218,44 @@ fn linux_policy_preserves_grants_and_denies_ambient_authority() {
     assert!(matches!(&reply, b"pong" | b"safe"));
 }
 
+/// Later kernels added calls that do what a denied one does. A filter that
+/// names only the older call leaves the newer one open.
+#[cfg(target_os = "linux")]
+fn assert_newer_syscalls_are_denied(file: &std::path::Path) {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let path = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
+    let node = std::ffi::CString::new(file.with_extension("node").as_os_str().as_bytes()).unwrap();
+    let none = std::ptr::null::<libc::c_void>();
+    let refused = |result: libc::c_long| (result, std::io::Error::last_os_error().raw_os_error());
+    let mut allowed = Vec::new();
+    let mut check = |what: &str, outcome: (libc::c_long, Option<i32>), errno: i32| {
+        if outcome != (-1, Some(errno)) {
+            allowed.push(format!("{what}: {outcome:?}"));
+        }
+    };
+    // SAFETY: every pointer is a live C string or null, and each call either
+    // is refused or acts on this test's own file and process.
+    unsafe {
+        let at = libc::AT_FDCWD;
+        let chmod = libc::syscall(libc::SYS_fchmodat2, at, path.as_ptr(), 0o666, 0);
+        check("fchmodat2", refused(chmod), libc::EPERM);
+        let set = libc::syscall(463, at, path.as_ptr(), 0, c"user.x".as_ptr(), none, 0);
+        check("setxattrat", refused(set), libc::EPERM);
+        let remove = libc::syscall(466, at, path.as_ptr(), 0, c"user.x".as_ptr());
+        check("removexattrat", refused(remove), libc::EPERM);
+        // Signal 0 to itself: only the filter can refuse it.
+        let own = libc::syscall(libc::SYS_pidfd_open, libc::getpid(), 0);
+        assert!(own >= 0, "{}", std::io::Error::last_os_error());
+        let signal = libc::syscall(libc::SYS_pidfd_send_signal, own, 0, none, 0);
+        check("pidfd_send_signal", refused(signal), libc::EPERM);
+        libc::close(own as i32);
+        let device = libc::mknod(node.as_ptr(), libc::S_IFCHR | 0o600, 0);
+        check("character device", refused(device.into()), libc::EACCES);
+    }
+    assert!(allowed.is_empty(), "{allowed:#?}");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_sandbox_child() {
@@ -271,6 +309,7 @@ fn linux_sandbox_child() {
             assert!(Command::new("/usr/bin/true").status().is_err());
             let parent = unsafe { libc::getppid() };
             assert_eq!(unsafe { libc::kill(parent, 0) }, -1, "worker signalled its parent");
+            assert_newer_syscalls_are_denied(&atomic);
         })
         .await
         .unwrap();

@@ -16,10 +16,13 @@ const FS_READ_FILE: u64 = 1 << 2;
 const FS_READ_DIR: u64 = 1 << 3;
 const FS_REMOVE_DIR: u64 = 1 << 4;
 const FS_REMOVE_FILE: u64 = 1 << 5;
+/// Handled and never granted: no worker makes device files.
+const FS_MAKE_CHAR: u64 = 1 << 6;
 const FS_MAKE_DIR: u64 = 1 << 7;
 const FS_MAKE_REG: u64 = 1 << 8;
 const FS_MAKE_SOCK: u64 = 1 << 9;
 const FS_MAKE_FIFO: u64 = 1 << 10;
+const FS_MAKE_BLOCK: u64 = 1 << 11;
 const FS_MAKE_SYM: u64 = 1 << 12;
 const FS_REFER: u64 = 1 << 13;
 const FS_TRUNCATE: u64 = 1 << 14;
@@ -30,10 +33,12 @@ const FS_HANDLED: u64 = FS_EXECUTE
     | FS_READ_DIR
     | FS_REMOVE_DIR
     | FS_REMOVE_FILE
+    | FS_MAKE_CHAR
     | FS_MAKE_DIR
     | FS_MAKE_REG
     | FS_MAKE_SOCK
     | FS_MAKE_FIFO
+    | FS_MAKE_BLOCK
     | FS_MAKE_SYM
     | FS_REFER
     | FS_TRUNCATE
@@ -56,6 +61,10 @@ const NET_CONNECT_TCP: u64 = 1 << 1;
 const NET_HANDLED: u64 = NET_BIND_TCP | NET_CONNECT_TCP;
 const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
 const SCOPE_SIGNAL: u64 = 1 << 1;
+
+// libc does not name these yet. Both architectures use the same numbers.
+const SYS_SETXATTRAT: libc::c_long = 463;
+const SYS_REMOVEXATTRAT: libc::c_long = 466;
 
 #[repr(C)]
 struct RulesetAttr {
@@ -275,14 +284,17 @@ fn install_seccomp(role: Role) -> io::Result<()> {
         libc::SYS_delete_module,
         libc::SYS_fchmod,
         libc::SYS_fchmodat,
+        libc::SYS_fchmodat2,
         libc::SYS_fchown,
         libc::SYS_fchownat,
         libc::SYS_setxattr,
         libc::SYS_lsetxattr,
         libc::SYS_fsetxattr,
+        SYS_SETXATTRAT,
         libc::SYS_removexattr,
         libc::SYS_lremovexattr,
         libc::SYS_fremovexattr,
+        SYS_REMOVEXATTRAT,
         libc::SYS_utimensat,
     ];
     #[cfg(target_arch = "x86_64")]
@@ -313,6 +325,9 @@ fn install_seccomp(role: Role) -> io::Result<()> {
             libc::SYS_kill,
             libc::SYS_tkill,
             libc::SYS_tgkill,
+            libc::SYS_pidfd_send_signal,
+            libc::SYS_rt_sigqueueinfo,
+            libc::SYS_rt_tgsigqueueinfo,
         ]);
     }
     for syscall in denied {

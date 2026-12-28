@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: The Linux worker sandbox also refuses the newer system calls that change file permissions and attributes or send signals, and the creation of device files.
+
 - Security: The built-in rules that allow OpenAI, Anthropic and Google by name apply only to public addresses. A name of theirs that resolves to a local address asks first, like any other.
 
 - Security: When a name resolves to several addresses, the proxy connects only to those your rules treat the same as the one they checked.
