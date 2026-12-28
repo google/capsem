@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A block or ask rule on the contents of an uploaded or downloaded file now refuses a file larger than the 64 KiB it can check, instead of letting it through unchecked. Files the rule could not apply to, by path for example, still pass.
+
 - Security: On Linux, files a sandbox deletes but keeps open count toward its disk use, so it is still stopped if it fills the host disk with them.
 
 - Security: The Linux worker sandbox also refuses the newer system calls that change file permissions and attributes or send signals, and the creation of device files.

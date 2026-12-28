@@ -94,6 +94,27 @@ impl CompiledCondition {
         }
         Ok(true)
     }
+
+    /// Whether the condition holds for some value of the fields `unread` names,
+    /// given what the subject says about the others.
+    pub(crate) fn could_match<S>(&self, subject: &S, unread: impl Fn(&str) -> bool) -> Result<bool, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
+        for clause in &self.clauses {
+            let mut possible = true;
+            for atom in &clause.atoms {
+                if !unread(atom.field()) && !atom.evaluate(subject)? {
+                    possible = false;
+                    break;
+                }
+            }
+            if possible {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 fn parse_clauses<F>(condition: &str, validate: &F) -> Result<Vec<ConditionClause>, String>

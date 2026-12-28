@@ -1,5 +1,6 @@
 use crate::mcp_runtime::McpRuntime;
 use capsem_core::security_engine::approval::client::ApprovalCapability;
+use capsem_core::security_engine::SecurityEnforcementAction;
 use capsem_proto::ipc::{FileBoundaryAction, ProcessToService, ServiceToProcess};
 use std::sync::{Arc, RwLock};
 use tokio::sync::mpsc::Sender;
@@ -128,6 +129,8 @@ pub(crate) struct FileSecurityBoundary {
     size: Option<u64>,
     content: Option<String>,
     mime_type: Option<String>,
+    /// The rules saw every byte.
+    complete: bool,
     complete_text: bool,
 }
 
@@ -139,15 +142,15 @@ impl FileSecurityBoundary {
         size: u64,
         mime_type: Option<String>,
     ) -> Self {
+        let complete = data.len() as u64 == size && data.len() <= FILE_SECURITY_CONTENT_PREVIEW_MAX;
         Self {
             action,
             path,
             size: Some(size),
             content: Some(file_content_preview(data)),
             mime_type,
-            complete_text: data.len() as u64 == size
-                && data.len() <= FILE_SECURITY_CONTENT_PREVIEW_MAX
-                && std::str::from_utf8(data).is_ok(),
+            complete,
+            complete_text: complete && std::str::from_utf8(data).is_ok(),
         }
     }
 }
@@ -189,7 +192,18 @@ pub(crate) async fn emit_explicit_file_security_event(
     if mutating_file_rewrite(&emission.event) && !boundary.complete_text {
         return Err("file rewrite requires complete UTF-8 inspection within the content limit".into());
     }
-    let held_bytes = if emission.enforcement.action == capsem_core::security_engine::SecurityEnforcementAction::Ask {
+    // What a rule looks for may lie in the part it was not shown.
+    if !boundary.complete && emission.enforcement.action != SecurityEnforcementAction::Block {
+        let unread = |field: &str| field.starts_with("file.") && field.ends_with("content");
+        if let Some(rule) = rules.undecided(&emission.event, unread)? {
+            return Err(format!(
+                "rule '{}' checks file contents, and this file is larger than the {} KiB rules can check",
+                rule.name,
+                FILE_SECURITY_CONTENT_PREVIEW_MAX / 1024
+            ));
+        }
+    }
+    let held_bytes = if emission.enforcement.action == SecurityEnforcementAction::Ask {
         // Include semantic metadata and plugin-produced content as well as
         // original bytes. A tiny preview or expanding rewrite cannot buy a
         // larger live continuation than the shared retained-memory admission.

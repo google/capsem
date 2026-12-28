@@ -325,6 +325,11 @@ at all -- `has(http.valid)`, not `has(http)`.
 | `tcp` | `tcp.valid`, `tcp.port` |
 | `udp` | `udp.valid`, `udp.port` |
 
+Rules see the first 64 KiB of an uploaded or downloaded file. When a block or
+ask rule depends on the contents of a larger file, the transfer is refused. Add
+a condition on the path, or an earlier `allow` rule, for large files that
+should pass.
+
 For an HTTP request, `ip.value` is the address the proxy connects to, not one
 read off the name: the host resolves the requested name before the rules run
 and then dials only the addresses it resolved, so a second DNS answer cannot

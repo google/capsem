@@ -56,6 +56,34 @@ impl SecurityRuleSet {
         Ok(true)
     }
 
+    /// The block or ask rule that might apply if the fields `unread` names had
+    /// been seen in full. `None` when a rule ahead of it already decides.
+    pub fn undecided<S>(
+        &self,
+        subject: &S,
+        unread: impl Fn(&str) -> bool,
+    ) -> Result<Option<&CompiledSecurityRule>, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
+        for rule in self.rules.iter().filter(|rule| rule.enabled) {
+            let restricts = match rule.action {
+                SecurityRuleAction::Ask | SecurityRuleAction::Block => true,
+                SecurityRuleAction::Allow => false,
+                SecurityRuleAction::Preprocess | SecurityRuleAction::Rewrite | SecurityRuleAction::Postprocess => {
+                    continue
+                }
+            };
+            if rule.matches_security_event(subject)? {
+                return Ok(None);
+            }
+            if restricts && rule.compiled_condition.could_match(subject, &unread)? {
+                return Ok(Some(rule));
+            }
+        }
+        Ok(None)
+    }
+
     pub fn evaluate<S>(&self, subject: &S) -> Result<SecurityRuleEvaluation<'_>, String>
     where
         S: PolicySubject + ?Sized,
