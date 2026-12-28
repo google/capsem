@@ -136,7 +136,11 @@ async fn credential_broker_reload_route_rehydrates_store_and_returns_same_contra
             &credential_ref,
         ): "ya29.reload-route"
     });
-    std::fs::write(&test_store, serde_json::to_string_pretty(&store_json).unwrap()).unwrap();
+    capsem_foundation::unix::fs::atomic_write_private(
+        &test_store,
+        serde_json::to_string_pretty(&store_json).unwrap().as_bytes(),
+    )
+    .unwrap();
 
     let event_json = format!(
         r#"{{
