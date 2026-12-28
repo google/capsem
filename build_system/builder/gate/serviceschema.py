@@ -32,6 +32,5 @@ class SmokeGroup(Strict):
 class SmokeConfig(Strict):
     doctor: tuple[str, ...]
     run_id_variable: str
-    log: str
     groups: tuple[SmokeGroup, ...]
     serial_groups: tuple[SmokeGroup, ...]

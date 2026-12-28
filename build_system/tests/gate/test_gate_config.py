@@ -67,7 +67,7 @@ def test_private_builder_image_policy_is_one_typed_record(
         "source": "https://github.com/google/capsem",
         "keep_generations": 3,
         "publish_attempts": 3,
-        "manifest": "cache/target/private-images/manifest.json",
+        "manifest": "cache/target/release/staging/private-images/manifest.json",
     }
 
 

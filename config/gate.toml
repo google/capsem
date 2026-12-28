@@ -279,7 +279,7 @@ keep_generations = 3
 # GHCR can accept every layer and transiently deny the final manifest write.
 # Repeating the immutable push only commits that same exact manifest.
 publish_attempts = 3
-manifest = "cache/target/private-images/manifest.json"
+manifest = "cache/target/release/staging/private-images/manifest.json"
 
 [install]
 # The source image, smoke, and privileged systemd runtime are all sealed. The
@@ -1689,7 +1689,6 @@ hash_assets = "build_system/scripts/build/create_hash_assets.py"
 # can share the machine, then the two that cannot.
 doctor = ["cache/target/cargo/debug/capsem", "doctor"]
 run_id_variable = "CAPSEM_TEST_RUN_ID"
-log = "cache/target/smoke.log"
 
 # Suspend/resume is host-resource sensitive under Apple VZ: an unrelated VM can
 # make a resume fail before the guest signals ready. These run after the
@@ -1828,7 +1827,7 @@ mount = "/src"
 
 [sbom]
 script = "build_system/scripts/release/generate-host-binary-sbom.py"
-output = "cache/target/ironbank-host-sbom.spdx.json"
+output = "cache/target/tests/release-proofs/ironbank-host-sbom.spdx.json"
 linux_packages_glob = "*{version}*.deb"
 macos_package_name = "Capsem-{version}.pkg"
 # Two, one per architecture. Fewer means a build did not happen; more means an

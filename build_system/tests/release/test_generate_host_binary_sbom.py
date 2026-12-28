@@ -59,7 +59,7 @@ def test_shared_sbom_distinguishes_installed_paths_and_binary_contents(
         _write_deb_member(artifact, "data.tar.gz", data.getvalue())
         artifacts.append(str(artifact))
 
-    output = tmp_path / "capsem-sbom.spdx.json"
+    output = tmp_path / "not-yet-there" / "capsem-sbom.spdx.json"
     argv = ["generate-host-binary-sbom", "--output", str(output)]
     monkeypatch.setattr(sys, "argv", argv + artifacts)
     assert HOST_SBOM.main() == 0

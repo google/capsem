@@ -238,6 +238,16 @@ maximum_count = 4
 managed_globs = ["[!.]*"]
 lease_template = ".{key}.lock"
 
+[stages.test-fixtures]
+description = "Redis and iperf3 images the container suites serve; fetched again when absent."
+scope = "disk"
+path = "target/tests/redis-image"
+warm_size_bytes = 134217728 # 128 MiB
+max_size_bytes = 268435456 # 256 MiB
+prune_strategy = "lru"
+maximum_age_hours = 720
+maximum_count = 8
+
 [stages.test-benchmarks]
 description = "Local benchmark recordings used for performance regression checks."
 scope = "disk"

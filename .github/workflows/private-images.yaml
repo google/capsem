@@ -66,7 +66,7 @@ jobs:
           name: private-image-diagnostics-${{ matrix.architecture }}
           path: |
             cache/target/gate-runs/
-            cache/target/private-images/manifest.json
+            cache/target/release/staging/private-images/manifest.json
           if-no-files-found: error
       - name: Keep the latest configured generations of every package
         env:
@@ -74,7 +74,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          manifest=cache/target/private-images/manifest.json
+          manifest=cache/target/release/staging/private-images/manifest.json
           keep="$(jq -er .keep_generations "$manifest")"
           jq -er '.images[].package' "$manifest" | sort -u | while IFS= read -r package; do
             package="${package#${OWNER}/}"

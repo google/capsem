@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 parser = argparse.ArgumentParser()
 parser.add_argument("--base-url")
 parser.add_argument(
-    "--output", type=Path, default=Path("cache/target/tests/docs-metrics")
+    "--output", type=Path, default=Path("cache/target/tests/evidence/docs-metrics")
 )
 args = parser.parse_args()
 server = None

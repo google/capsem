@@ -48,7 +48,9 @@ def main() -> int:
         },
         "files": files,
     }
-    Path(args.output).write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
     return 0
 
 
