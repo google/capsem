@@ -26,7 +26,7 @@ from helpers.service import (
     vm_name,
     vm_session_db_path,
 )
-from helpers.session_ledger import open_session_ledger
+from helpers.session_ledger import open_session_ledger, stop_session_for_ledger_read
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 #: The image's user (uid 1000) as the VM's audit ledger sees it: the
@@ -472,30 +472,6 @@ def test_package_managers_pay_their_ledger_debt_blackbox(tmp_path):
                     "restored",
                 }
 
-            archive = session_archive(conn)
-            for script_name in (workload_script, vm_script):
-                security_rows = conn.execute(
-                    """
-                    SELECT *
-                    FROM security_rule_events
-                    WHERE event_id IN (
-                        SELECT event_id FROM fs_events WHERE path = ?
-                    )
-                      AND event_type = 'file.import'
-                    ORDER BY id
-                    """,
-                    (script_name,),
-                ).fetchall()
-                assert security_rows, "package probe upload must be governed by file rule"
-                for row in security_rows:
-                    assert row["event_type"] == "file.import"
-                    assert row["rule_id"] == "profiles.rules.default_file"
-                    assert row["rule_action"] == "allow"
-                    event_json = archive.security_payload(row["event_id"])
-                    assert event_json["file"]["import_name"] == script_name
-                    assert event_json["file"]["import_path"] == script_name
-                    assert event_json["decision"]["effective"] == "allow"
-
             remote_net_rows = _eventually(
                 lambda: conn.execute(
                     """
@@ -560,7 +536,6 @@ def test_package_managers_pay_their_ledger_debt_blackbox(tmp_path):
             assert "profiles.rules.default_dns" in remote_rule_ids
             for row in remote_security_rows:
                 assert row["rule_action"] == "allow"
-                assert archive.security_payload(row["event_id"])["decision"]["effective"] == "allow"
         finally:
             conn.close()
 
@@ -584,6 +559,36 @@ def test_package_managers_pay_their_ledger_debt_blackbox(tmp_path):
         assert workload_script in summaries
         assert vm_script in summaries
         assert WORKLOAD_WORK in summaries
+
+        stop_session_for_ledger_read(
+            client, session_id, vm_session_db_path(service.tmp_dir, client, session_id)
+        )
+        with contextlib.closing(_connect_session_db(service, session_id)) as conn:
+            archive = session_archive(conn)
+            for script_name in (workload_script, vm_script):
+                security_rows = conn.execute(
+                    """
+                    SELECT *
+                    FROM security_rule_events
+                    WHERE event_id IN (
+                        SELECT event_id FROM fs_events WHERE path = ?
+                    )
+                      AND event_type = 'file.import'
+                    ORDER BY id
+                    """,
+                    (script_name,),
+                ).fetchall()
+                assert security_rows, "package probe upload must be governed by file rule"
+                for row in security_rows:
+                    assert row["event_type"] == "file.import"
+                    assert row["rule_id"] == "profiles.rules.default_file"
+                    assert row["rule_action"] == "allow"
+                    event_json = archive.security_payload(row["event_id"])
+                    assert event_json["file"]["import_name"] == script_name
+                    assert event_json["file"]["import_path"] == script_name
+                    assert event_json["decision"]["effective"] == "allow"
+            for row in remote_security_rows:
+                assert archive.security_payload(row["event_id"])["decision"]["effective"] == "allow"
     finally:
         # Deletes the session and stops its registry first.
         fixture_stack.close()

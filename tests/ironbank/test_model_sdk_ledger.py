@@ -32,7 +32,11 @@ from helpers.service import (
     vm_session_db_path,
 )
 from helpers.service_gateway import ServiceGateway
-from helpers.session_ledger import ledger_totals, open_session_ledger
+from helpers.session_ledger import (
+    ledger_totals,
+    open_session_ledger,
+    stop_session_for_ledger_read,
+)
 from ironbank.model_client_config import (
     HERMETIC_ANTHROPIC_MODEL,
     HERMETIC_OPENAI_COMPAT_MODEL,
@@ -1580,10 +1584,6 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                 lambda rows: len(rows) >= 1,
             )[0]
             _assert_event_id(observed_tool_list_security["event_id"])
-            list_event = security_payload(conn, observed_tool_list_security["event_id"])
-            assert list_event["mcp"]["server_name"] == observed_mcp_server
-            assert list_event["mcp"]["method"] == "tools/list"
-            assert "fixture_lookup" in list_event["mcp"]["tool_list"]
 
             timeline = client.get(f"/vms/{vm_id}/timeline?layers=tool&limit=50", timeout=30)
             assert set(timeline) == {"events"}
@@ -1656,8 +1656,6 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                 row["event_type"] for row in security_rows
             }
             assert all(json.loads(row["rule_json"]) for row in security_rows)
-            with session_archive(conn) as archive:
-                assert all(archive.security_payload(row["event_id"]) for row in security_rows)
             security_by_event: dict[str, list[sqlite3.Row]] = {}
             for row in security_rows:
                 security_by_event.setdefault(row["event_id"], []).append(row)
@@ -1705,10 +1703,6 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
             assert uds_shape_latest[0]["event_type"] == "model.call"
             assert uds_shape_latest[0]["rule_action"] == "allow"
             assert uds_shape_latest[0]["detection_level"] == "informational"
-            uds_shape_event = security_payload(conn, uds_shape_latest[0]["event_id"])
-            assert uds_shape_event["event_type"] == "model.call"
-            assert uds_shape_event["model"]["provider"] == "unknown"
-            assert uds_shape_event["model"]["name"] == "gpt-4.1"
 
             assert gateway_client is not None
             gateway_latest = gateway_client.get(
@@ -1749,37 +1743,6 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                 and item["rule_action"] in {"allow", "ask"}
                 for item in mcp_list_security_rows
             )
-            with session_archive(conn) as archive:
-                security_payloads = [archive.security_payload(row["event_id"]) for row in security_rows]
-            plugin_executions = [
-                execution
-                for payload in security_payloads
-                for execution in payload.get("plugin_executions", [])
-            ]
-            assert plugin_executions, "security ledger must carry plugin execution counters"
-            assert {
-                "plugin_id",
-                "stage",
-                "applied",
-                "duration_us",
-            } <= plugin_executions[0].keys()
-            assert all(
-                execution["stage"] in {"preprocess", "postprocess", "logging"}
-                for execution in plugin_executions
-            )
-            assert all(isinstance(execution["applied"], bool) for execution in plugin_executions)
-            assert all(isinstance(execution["duration_us"], int) for execution in plugin_executions)
-            assert any(
-                execution["plugin_id"] == "log_sanitizer" and execution["applied"] is True
-                for execution in plugin_executions
-            )
-            assert any(
-                detection.get("source") == "plugin"
-                and detection.get("plugin_id") == "log_sanitizer"
-                for payload in security_payloads
-                for detection in payload.get("detections", [])
-            )
-
             plugins = client.get("/plugins/list", timeout=30)
             assert plugins is not None
             by_plugin = {plugin["id"]: plugin for plugin in plugins["plugins"]}
@@ -1895,6 +1858,50 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                 )
                 assert poem_status == 200
                 assert poem_bytes.decode() == EXPECTED_POEM + "\n"
+
+            # Nothing below needs the sandbox. Stopping it writes every row and
+            # indexes every archived body.
+            stop_session_for_ledger_read(
+                client, vm_id, vm_session_db_path(service.tmp_dir, client, vm_id)
+            )
+            list_event = security_payload(conn, observed_tool_list_security["event_id"])
+            assert list_event["mcp"]["server_name"] == observed_mcp_server
+            assert list_event["mcp"]["method"] == "tools/list"
+            assert "fixture_lookup" in list_event["mcp"]["tool_list"]
+            uds_shape_event = security_payload(conn, uds_shape_latest[0]["event_id"])
+            assert uds_shape_event["event_type"] == "model.call"
+            assert uds_shape_event["model"]["provider"] == "unknown"
+            assert uds_shape_event["model"]["name"] == "gpt-4.1"
+            with session_archive(conn) as archive:
+                security_payloads = [archive.security_payload(row["event_id"]) for row in security_rows]
+            plugin_executions = [
+                execution
+                for payload in security_payloads
+                for execution in payload.get("plugin_executions", [])
+            ]
+            assert plugin_executions, "security ledger must carry plugin execution counters"
+            assert {
+                "plugin_id",
+                "stage",
+                "applied",
+                "duration_us",
+            } <= plugin_executions[0].keys()
+            assert all(
+                execution["stage"] in {"preprocess", "postprocess", "logging"}
+                for execution in plugin_executions
+            )
+            assert all(isinstance(execution["applied"], bool) for execution in plugin_executions)
+            assert all(isinstance(execution["duration_us"], int) for execution in plugin_executions)
+            assert any(
+                execution["plugin_id"] == "log_sanitizer" and execution["applied"] is True
+                for execution in plugin_executions
+            )
+            assert any(
+                detection.get("source") == "plugin"
+                and detection.get("plugin_id") == "log_sanitizer"
+                for payload in security_payloads
+                for detection in payload.get("detections", [])
+            )
 
             real_client_models = _eventually(
                 lambda: conn.execute(
@@ -2185,6 +2192,9 @@ def test_codex_cli_poem_path_pays_full_ledger_debt_blackbox():
         assert "capsem_test_codex_cli_key" not in final_http_record["request_body"]
         assert RAW_CODEX_BROKER_SECRET not in final_http_record["request_body"]
 
+        stop_session_for_ledger_read(
+            client, vm_id, vm_session_db_path(service.tmp_dir, client, vm_id)
+        )
         conn = _connect_session_db(service, vm_id)
         try:
             echo_rows = _eventually(

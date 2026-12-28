@@ -21,7 +21,7 @@ from helpers.body_archive import SessionArchive
 from helpers.hermetic_models import hermetic_models
 from helpers.image_session import WORKSPACE, session_of, workload_exec
 from helpers.service import ServiceInstance, vm_session_db_path
-from helpers.session_ledger import open_session_ledger
+from helpers.session_ledger import open_session_ledger, stop_session_for_ledger_read
 
 from tests.qualification import agent_credentials
 from tests.qualification.candidate import agent_process_name
@@ -74,8 +74,9 @@ def test_the_agent_completes_a_turn_and_its_tool_call_lands(model_service, candi
         assert turn.get("exit_code") == 0, turn
         written = workload_exec(client, vm_id, f"cat {target}")
         assert written["stdout_text"].strip() == token, (turn, written)
-        client.post(f"/vms/{vm_id}/stop", {}, timeout=60)
-        db_path = vm_session_db_path(model_service.tmp_dir, client, vm_id)
+        db_path = stop_session_for_ledger_read(
+            client, vm_id, vm_session_db_path(model_service.tmp_dir, client, vm_id)
+        )
         with contextlib.closing(open_session_ledger(db_path)) as db:
             db.row_factory = sqlite3.Row
             calls = [

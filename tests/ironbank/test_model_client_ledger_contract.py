@@ -320,14 +320,21 @@ def live_model_client_env():
 
 
 def test_openai_responses_api_ledger_contract(model_client_env: ModelClientEnv):
+    # Every client runs before the first ledger proof, which stops the sandbox.
+    media = _run_openai_embeddings_and_image(model_client_env)
     assert_one_model_client(model_client_env, openai_responses_api_script("https://api.openai.com"))
-    _assert_openai_embeddings_and_image_ledger(model_client_env)
+    _assert_openai_embeddings_and_image_ledger(model_client_env, media)
 
 
-def _assert_openai_embeddings_and_image_ledger(model_client_env: ModelClientEnv) -> None:
-    result = model_client_env.run_python(
+def _run_openai_embeddings_and_image(model_client_env: ModelClientEnv) -> dict:
+    return model_client_env.run_python(
         openai_embeddings_and_image_script("https://api.openai.com")
     )
+
+
+def _assert_openai_embeddings_and_image_ledger(
+    model_client_env: ModelClientEnv, result: dict
+) -> None:
     raw_secret = "sk-" + result["credential_nonce"]
     expected_credential_ref = _credential_ref_for_secret(raw_secret)
     assert result["provider"] == "openai"
@@ -911,16 +918,9 @@ def test_codex_cli_ledger_contract(model_client_env: ModelClientEnv):
     )
 
 
-def test_claude_http_api_ledger_contract(model_client_env: ModelClientEnv):
-    assert_one_model_client(
-        model_client_env,
-        claude_api_script("https://api.anthropic.com"),
-    )
-    model_client_env.upstream_transcript_path.write_text("", encoding="utf-8")
-    assert_one_model_client(
-        model_client_env,
-        claude_streaming_api_script("https://api.anthropic.com"),
-    )
+@pytest.mark.parametrize("script", [claude_api_script, claude_streaming_api_script])
+def test_claude_http_api_ledger_contract(model_client_env: ModelClientEnv, script):
+    assert_one_model_client(model_client_env, script("https://api.anthropic.com"))
 
 
 def test_claude_sdk_ledger_contract(model_client_env: ModelClientEnv):

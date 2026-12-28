@@ -29,7 +29,7 @@ from helpers.service import (
     vm_session_db_path,
     wait_exec_ready,
 )
-from helpers.session_ledger import open_session_ledger
+from helpers.session_ledger import open_session_ledger, stop_session_for_ledger_read
 from helpers.settings_policy import reload_policy, write_settings_rule
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -179,6 +179,12 @@ def _start_cli_exec(svc: ServiceInstance, vm: str, command: str, *, timeout: int
 def _session_db(svc: ServiceInstance, vm: str, *, persistent: bool = False) -> Path:
     _ = persistent
     return vm_session_db_path(svc.tmp_dir, svc.client(), vm)
+
+
+def _settled_session_db(svc: ServiceInstance, vm: str) -> Path:
+    """The ledger once every guest request is done: the sandbox is stopped, so
+    each row has its archived payload."""
+    return stop_session_for_ledger_read(svc.client(), vm, _session_db(svc, vm))
 
 
 def _event_json_value(event: dict, *paths: tuple[str, ...]):
@@ -430,7 +436,7 @@ sys.exit(proc.returncode)
         assert "resources" in responses[4]["result"]
         assert "prompts" in responses[5]["result"]
 
-        db_path = _session_db(svc, vm)
+        db_path = _settled_session_db(svc, vm)
         for request_id, method in {
             "1": "initialize",
             "2": "tools/list",
@@ -531,7 +537,7 @@ sys.exit(proc.returncode)
         assert "local__echo" in json.dumps(by_id["tools-list-string"]["result"])
         assert len(responses) == 3, "notifications must not produce JSON-RPC responses"
 
-        db_path = _session_db(svc, vm)
+        db_path = _settled_session_db(svc, vm)
         init = _wait_for_mcp_event_row(db_path, lambda r: r["request_id"] == "init-string")
         tools = _wait_for_mcp_event_row(db_path, lambda r: r["request_id"] == "tools-list-string")
         assert init["method"] == "initialize"
@@ -605,7 +611,7 @@ sys.exit(proc.returncode)
             "capsem-mcp-mitm-endpoint"
         )
 
-        db_path = _session_db(svc, vm)
+        db_path = _settled_session_db(svc, vm)
         row = _wait_for_mcp_event_row(db_path, lambda r: r["request_id"] == "after-oversized")
         assert row["method"] == "initialize"
         assert all(row["request_id"] != "too-big" for row in _query_mcp_event_rows(db_path))
@@ -723,7 +729,7 @@ print(json.dumps({
         )
 
         row = _wait_for_mcp_event_row(
-            _session_db(svc, vm),
+            _settled_session_db(svc, vm),
             lambda r: (
                 r["request_id"] == "after-corrupt"
                 and r["process_name"] == "raw-corruptor"
@@ -1197,7 +1203,7 @@ sys.exit(proc.returncode)
         )
 
         timeout_row = _wait_for_mcp_event_row(
-            _session_db(svc, vm),
+            _settled_session_db(svc, vm),
             lambda r: (
                 r["request_id"] == "slow-resource-request"
                 and r["error_message"] is not None
@@ -1248,7 +1254,7 @@ def test_framed_guest_mcp_reconnects_after_persistent_resume():
         assert second.returncode == 0, second.stderr
         assert "local__echo" in json.dumps(_responses_by_id(second.stdout)["after-resume-list"])
 
-        db_path = _session_db(svc, vm, persistent=True)
+        db_path = _settled_session_db(svc, resumed_id)
         before = _wait_for_mcp_event_row(
             db_path,
             lambda r: r["request_id"] == "before-resume-list",

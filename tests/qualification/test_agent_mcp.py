@@ -14,7 +14,7 @@ import pytest
 from helpers.body_archive import SessionArchive, security_payload
 from helpers.image_session import WORKSPACE, session_of, workload_exec
 from helpers.service import vm_session_db_path
-from helpers.session_ledger import open_session_ledger
+from helpers.session_ledger import open_session_ledger, stop_session_for_ledger_read
 
 from tests.qualification import agent_credentials
 from tests.qualification.agent_model_ledger import assert_model_ledger
@@ -66,8 +66,10 @@ def test_the_agent_invokes_its_configured_capsem_mcp_echo(model_service, candida
                 )
         assert turn.get("exit_code") == 0, turn
         assert turn["stdout_text"].strip() == token, turn
-        client.post(f"/vms/{vm_id}/stop", {}, timeout=60)
-        assert_agent_ledger(vm_session_db_path(model_service.tmp_dir, client, vm_id), expect, token)
+        db_path = stop_session_for_ledger_read(
+            client, vm_id, vm_session_db_path(model_service.tmp_dir, client, vm_id)
+        )
+        assert_agent_ledger(db_path, expect, token)
 
 
 def assert_agent_ledger(db_path, expect, token):

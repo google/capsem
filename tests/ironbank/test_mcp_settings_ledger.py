@@ -32,7 +32,7 @@ from helpers.service import (
     wait_exec_ready,
 )
 from helpers.service_gateway import ServiceGateway
-from helpers.session_ledger import open_session_ledger
+from helpers.session_ledger import open_session_ledger, stop_session_for_ledger_read
 from ironbank.approval_fixture import resolve_original_operation
 
 from tests.ironbank.kingslanding.test_environment_startup import (
@@ -591,6 +591,9 @@ match = 'http.host == "127.0.0.1" && tcp.port == "3713"'
             assert "Status: 200 OK" in call_text
             assert "content-type:" in call_text.lower()
 
+        stop_session_for_ledger_read(
+            client, vm_id, vm_session_db_path(service.tmp_dir, client, vm_id)
+        )
         with _connect_session_db(service, client, vm_id) as conn:
             tool_rows = _eventually(
                 lambda: _rows(

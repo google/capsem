@@ -30,7 +30,7 @@ from helpers.service import (
     wait_exec_ready,
 )
 from helpers.service_gateway import ServiceGateway
-from helpers.session_ledger import open_session_ledger
+from helpers.session_ledger import open_session_ledger, stop_session_for_ledger_read
 from log_streams import read_log_stream
 
 pytestmark = pytest.mark.integration
@@ -384,18 +384,10 @@ def test_dns_query_and_block_matrix_pays_full_ledger_debt_blackbox() -> None:
             assert allowed_security["rule_action"] == "allow"
             assert allowed_security["detection_level"] == "informational"
             assert allowed_security["trace_id"] == allowed["trace_id"]
-            allowed_event_json = security_payload(conn, allowed_security["event_id"])
-            assert allowed_event_json["event_type"] == "dns.query"
-            assert allowed_event_json["dns"]["qname"] == allowed_qname
-            assert allowed_event_json["dns"]["qtype"] == "1"
             assert blocked_security["event_type"] == "dns.query"
             assert blocked_security["rule_action"] == "block"
             assert blocked_security["detection_level"] == "high"
             assert blocked_security["trace_id"] == blocked["trace_id"]
-            blocked_event_json = security_payload(conn, blocked_security["event_id"])
-            assert blocked_event_json["event_type"] == "dns.query"
-            assert blocked_event_json["dns"]["qname"] == blocked_qname
-            assert blocked_event_json["dns"]["qtype"] == "1"
 
         uds_rows = _query_rows(
             client,
@@ -493,6 +485,19 @@ def test_dns_query_and_block_matrix_pays_full_ledger_debt_blackbox() -> None:
         assert error_rows
 
         process_log_path = vm_session_dir(service.tmp_dir, client, vm_id) / "process.log"
+        stop_session_for_ledger_read(
+            client, vm_id, vm_session_db_path(service.tmp_dir, client, vm_id)
+        )
+        with closing(_connect_session_db(service, vm_id)) as conn:
+            allowed_event_json = security_payload(conn, allowed_security["event_id"])
+            assert allowed_event_json["event_type"] == "dns.query"
+            assert allowed_event_json["dns"]["qname"] == allowed_qname
+            assert allowed_event_json["dns"]["qtype"] == "1"
+            blocked_event_json = security_payload(conn, blocked_security["event_id"])
+            assert blocked_event_json["event_type"] == "dns.query"
+            assert blocked_event_json["dns"]["qname"] == blocked_qname
+            assert blocked_event_json["dns"]["qtype"] == "1"
+
         service_log = service.stop_and_read_log()
         process_log = read_log_stream(process_log_path)
         gateway_log = gateway.stop_and_read_log()

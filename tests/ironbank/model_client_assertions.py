@@ -83,7 +83,7 @@ def assert_one_model_client(
         model=result["model"],
     )
     run = ModelLedgerRun(
-        db_path=env.db_path,
+        db_path=env.settle_ledger(),
         upstream_transcript_path=env.upstream_transcript_path,
         log_paths=env.log_paths,
         raw_secrets=derived_raw_secrets,
@@ -120,7 +120,7 @@ def assert_live_model_client(
         model=result["model"],
     )
     run = ModelLedgerRun(
-        db_path=env.db_path,
+        db_path=env.settle_ledger(),
         upstream_transcript_path=env.upstream_transcript_path,
         log_paths=env.log_paths,
         raw_secrets=(raw_secret,),

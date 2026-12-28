@@ -718,8 +718,9 @@ def test_runtime_plugin_action_matrix_pays_file_import_ledger_debt():
         assert dummy_post_detail["runtime"]["enabled"] is True
         assert dummy_post_detail["runtime"]["execution_count"] >= 1
         # Stop awaits the owner and its DB flush before inspecting disk rows.
-        stopped = client.post(f"/vms/{vm_id}/stop", timeout=60)
-        assert stopped is not None
+        stop_session_for_ledger_read(
+            client, vm_id, vm_session_db_path(service.tmp_dir, client, vm_id)
+        )
 
         conn = ledgers.enter_context(contextlib.closing(_connect_session_db(service, client, vm_id)))
         security_rows = conn.execute(

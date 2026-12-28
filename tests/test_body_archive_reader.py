@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import fcntl
 import os
 import shutil
 import sqlite3
@@ -20,8 +21,12 @@ from helpers.body_archive import (
     SEGMENT_MAGIC,
     SessionArchive,
     archived_bodies,
+    mark_settled,
+    read_archived_body,
+    security_payload_at,
     served_security_payload,
     served_security_payload_if_ready,
+    session_archive,
 )
 
 FIXTURE_DB = Path(__file__).resolve().parent / "fixtures/session/test.db"
@@ -229,3 +234,26 @@ def test_rust_fixture_rejects_mismatched_index_identity(tmp_path):
         conn.commit()
     with pytest.raises(AssertionError, match="row that named it"):
         archived_bodies(db)
+
+
+def test_the_archive_of_a_running_session_is_refused(tmp_path: Path) -> None:
+    """A row may be visible before its body is indexed. Reading then passed or
+    failed by timing, and a scan for secrets could miss the last bodies (#355)."""
+    db = _ledger(tmp_path)
+    table, event_id, direction, body = archived_bodies(db)[0]
+    writer = db.with_name(db.name + "-writer.lock").open("w")
+    with writer, closing(sqlite3.connect(db)) as conn:
+        fcntl.flock(writer, fcntl.LOCK_EX)
+        for read in (
+            lambda: session_archive(conn),
+            lambda: archived_bodies(db),
+            lambda: read_archived_body(db, event_id, table, direction),
+            lambda: security_payload_at(db, event_id),
+        ):
+            with pytest.raises(AssertionError, match="stop_session_for_ledger_read"):
+                read()
+        # The service holds the same lock to serve a stopped sandbox.
+        mark_settled(db)
+        assert read_archived_body(db, event_id, table, direction) == body
+    # The writer is gone; its lock file stays.
+    assert read_archived_body(db, event_id, table, direction) == body

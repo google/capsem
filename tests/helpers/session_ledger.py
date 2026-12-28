@@ -91,6 +91,9 @@ def stop_session_for_ledger_read(
     stopped = client.post(f"/vms/{session_id}/stop", {}, timeout=60)
     assert stopped == {"success": True, "persistent": True}, stopped
     assert db_path.exists(), db_path
+    from helpers.body_archive import mark_settled
+
+    mark_settled(db_path)
     return db_path
 
 

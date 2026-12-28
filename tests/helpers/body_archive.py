@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import fcntl
 import importlib
 import importlib.util
 import sqlite3
@@ -409,6 +410,41 @@ class SessionArchive:
             )
 
 
+#: Ledgers `stop_session_for_ledger_read` drained in this test process.
+_SETTLED: set[Path] = set()
+
+
+def mark_settled(db_path: Path | str) -> None:
+    """Record that this ledger's sandbox stopped and wrote everything."""
+    _SETTLED.add(Path(db_path).resolve())
+
+
+def _settled_archive(db_path: Path | str) -> SessionArchive:
+    """The archive of a session that no longer runs.
+
+    A live ledger commits a row before the index of its body, so a read then
+    depends on timing, and a scan misses the bodies still on their way. A test
+    that needs a body earlier asks the service: `served_security_payload`.
+
+    A held writer lock alone does not mean a running sandbox: to serve a stopped
+    one, the service opens its ledger, and that owner holds the lock too.
+    """
+    path = Path(db_path)
+    try:
+        lock = path.with_name(path.name + "-writer.lock").open("rb")
+    except FileNotFoundError:
+        return SessionArchive(path)
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if path.resolve() not in _SETTLED:
+                raise AssertionError(
+                    f"{path} is still being written; call stop_session_for_ledger_read first"
+                ) from None
+    return SessionArchive(path)
+
+
 def archived_bodies(db_path: Path | str) -> list[tuple[str, str, str, bytes]]:
     """Every body the session archived, as (source_table, event_id, direction, bytes).
 
@@ -430,7 +466,7 @@ def archived_bodies(db_path: Path | str) -> list[tuple[str, str, str, bytes]]:
             return []
         # A full secret scan can cover hundreds of thousands of bodies. Reuse
         # this scoped connection rather than opening SQLite once per body.
-        with SessionArchive(db_path) as archive:
+        with _settled_archive(db_path) as archive:
             bodies = []
             for source_table, event_id, direction in keys:
                 body = archive._read(conn, event_id, source_table, direction)
@@ -449,7 +485,7 @@ def read_archived_body(
     direction: str,
 ) -> bytes | None:
     """One archived body, for a caller reading a single row."""
-    with SessionArchive(db_path) as archive:
+    with _settled_archive(db_path) as archive:
         return archive.read(event_id, source_table, direction)
 
 
@@ -465,7 +501,7 @@ def security_payload_at(
     A caller walking a page of rows should hold a `SessionArchive` instead, so
     the block those rows share is inflated once.
     """
-    with SessionArchive(db_path) as archive:
+    with _settled_archive(db_path) as archive:
         return archive.security_payload(event_id, source_table)
 
 
@@ -485,7 +521,7 @@ def ledger_path(conn: sqlite3.Connection) -> Path:
 
 def session_archive(conn: sqlite3.Connection) -> SessionArchive:
     """The archive beside the session a test already has open."""
-    return SessionArchive(_main_db_path(conn))
+    return _settled_archive(_main_db_path(conn))
 
 
 def security_payload(
