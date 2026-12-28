@@ -24,6 +24,7 @@ from . import (
     candidateprepare,
     module_contracts,
     module_rehearsal,
+    rustchecks,
     staticmodule,
     testmodules,
     toolchain,
@@ -204,4 +205,6 @@ def compose_modules(
             speed=Speed.FAST,
         ),
         after=(transitioned,),
+        # Nothing here needs the floors; the certificate after it does.
+        waits_for=(plan.step_named(rustchecks.COVERAGE_FLOORS),),
     )

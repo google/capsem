@@ -170,6 +170,7 @@ def static(
     # size ceiling the gate holds itself to.
     built = (agents, frontend)
     coverage = phase.add(rustchecks.coverage(config), after=built)
+    phase.add(rustchecks.coverage_floors(config), after=(coverage,))
     leaves.append(phase.add(rustchecks.doctests(config), after=built))
     # Coverage builds test harnesses in its own target directory. Standalone
     # macOS signing needs real runtime executables; a composed candidate hands

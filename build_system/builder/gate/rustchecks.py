@@ -42,12 +42,30 @@ def coverage(config: GateConfig) -> Step:
             [*settings.rust_coverage, *settings.rust_coverage_floors],
             env=environment(config),
         ),
-        coverage_ratchet(config),
         contends=(config.exclusive("workspace_binaries"),),
         kind=Kind.UNIT_TEST,
         needs=frozenset({Needs.DISK}),
         speed=Speed.SLOW,
         concurrency=SATURATES,
+    )
+
+
+#: The label a composed plan knows the floors by.
+COVERAGE_FLOORS = "static.rust-coverage-floors"
+
+
+def coverage_floors(config: GateConfig) -> Step:
+    """The per-crate floors, apart from the tests that measured them.
+
+    A floor that has to move says nothing about the product, so it fails the
+    run without stopping the steps that wait for the tests.
+    """
+    return step(
+        "rust-coverage-floors",
+        coverage_ratchet(config),
+        kind=Kind.STATIC_TEST,
+        needs=frozenset({Needs.DISK}),
+        speed=Speed.FAST,
     )
 
 

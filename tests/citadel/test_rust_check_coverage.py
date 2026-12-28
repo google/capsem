@@ -264,7 +264,10 @@ def test_coverage_run_emits_and_checks_one_owned_report() -> None:
         RUST_COVERAGE_RATIONALE + "\ncoverage reports to a path the ratchet does not read"
     )
     assert MODULES.rust_coverage_report in rendered, RUST_COVERAGE_RATIONALE
-    assert MODULES.rust_coverage_ratchet in rendered, (
+    # Its own step, so a floor to raise does not hide the tests behind it.
+    floors = "\n".join(action.render() for action in rustchecks.coverage_floors(CONFIG).actions)
+    assert MODULES.rust_coverage_report in floors, RUST_COVERAGE_RATIONALE
+    assert MODULES.rust_coverage_ratchet in floors, (
         RUST_COVERAGE_RATIONALE + "\nthe per-crate ratchet is configured but never executed"
     )
     for floor in MODULES.rust_coverage_floors:

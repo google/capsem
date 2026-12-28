@@ -106,3 +106,13 @@ def test_a_publication_needs_everything_before_it(command: str) -> None:
         order = [step.label for wave in plan.order() for step in wave]
         for earlier in order[: order.index(label)]:
             assert label in _stopped_by(plan, earlier), f"{label} ships although {earlier} failed"
+
+
+def test_a_coverage_floor_to_raise_hides_no_other_result() -> None:
+    """Moving a floor is clerical. It cost whole runs their VM results (#315)."""
+    plan = PLANS["candidate"]()
+    floors = "static.rust-coverage-floors"
+    assert floors in plan.labels
+    assert _stopped_by(plan, floors) == {"source.verify"}, RATIONALE
+    # A failed test is not clerical.
+    assert "functional.pytest.broad" in _stopped_by(plan, "static.rust-coverage")
