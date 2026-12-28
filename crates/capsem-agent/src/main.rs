@@ -749,7 +749,11 @@ fn run_bridge(
             eprintln!("[capsem-agent] could not ask the host to stop the sandbox: {e}");
         }
     };
-    bridge_loop(master_fd, terminal_fd, &host_shutdown, &shell_ended);
+    let shell = terminal_bridge::Shell {
+        has_exited: &|| shutdown::has_exited(child_pid),
+        ended: &shell_ended,
+    };
+    bridge_loop(master_fd, terminal_fd, &host_shutdown, &shell);
 
     // This connection is over. Release the shared receiver, wake the control
     // reader out of its blocking read, and wait for every thread that holds

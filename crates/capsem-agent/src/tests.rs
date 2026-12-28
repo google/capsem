@@ -400,7 +400,7 @@ fn bridge_loop_transfers_multi_chunk_data_both_directions() {
     let vsock_fd = vsock_guest.into_raw_fd();
 
     let _bridge_thread = std::thread::spawn(move || {
-        bridge_loop(master_fd, vsock_fd, &HostShutdown::default(), &|| {});
+        bridge_loop(master_fd, vsock_fd, &HostShutdown::default(), &control_loop::LIVE_SHELL);
     });
 
     // 16 KiB is twice the bridge copy buffer, so this still forces

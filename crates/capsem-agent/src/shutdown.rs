@@ -116,6 +116,11 @@ pub(crate) fn hang_up_and_wait(child: Pid, grace: Duration) -> ShellEnd {
     ShellEnd::Killed { grace }
 }
 
+/// Whether the terminal shell is gone. Reaps it, so it is no longer a zombie.
+pub(crate) fn has_exited(child: Pid) -> bool {
+    wait_for_exit(child, Instant::now())
+}
+
 /// Poll `waitpid` until the child is reaped or `deadline` passes. A child
 /// that was already reaped elsewhere (`ECHILD`) counts as exited: there is
 /// nothing left to wait for.

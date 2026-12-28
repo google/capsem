@@ -4,6 +4,12 @@ use super::*;
 // control_loop integration tests
 // -------------------------------------------------------------------
 
+/// A shell that keeps running, for tests about the rest of the bridge.
+pub(super) const LIVE_SHELL: terminal_bridge::Shell<'static> = terminal_bridge::Shell {
+    has_exited: &|| false,
+    ended: &|| {},
+};
+
 #[test]
 fn correlated_thaw_reports_completion_and_is_idempotent() {
     let replies = run_control_loop_with_messages(vec![
@@ -465,7 +471,7 @@ fn bridge_holds_the_connection_after_the_shell_exits_until_the_report_is_written
     let bridge = {
         let shutdown = std::sync::Arc::clone(&shutdown);
         std::thread::spawn(move || {
-            bridge_loop(master_fd, vsock_fd, &shutdown, &|| {});
+            bridge_loop(master_fd, vsock_fd, &shutdown, &LIVE_SHELL);
             done_tx.send(()).unwrap();
         })
     };
@@ -509,7 +515,11 @@ fn a_shell_that_exits_is_reported_once_and_keeps_the_connection() {
     let bridge = {
         let shutdown = std::sync::Arc::clone(&shutdown);
         std::thread::spawn(move || {
-            bridge_loop(master_fd, vsock_fd, &shutdown, &|| ended_tx.send(()).unwrap());
+            let shell = terminal_bridge::Shell {
+                has_exited: &|| false,
+                ended: &|| ended_tx.send(()).unwrap(),
+            };
+            bridge_loop(master_fd, vsock_fd, &shutdown, &shell);
             done_tx.send(()).unwrap();
         })
     };
@@ -564,7 +574,7 @@ fn bridge_loop_shuts_down_vsock_before_returning() {
         let shutdown = HostShutdown::default();
         shutdown.request();
         shutdown.mark_reported();
-        bridge_loop(master_fd, vsock_fd, &shutdown, &|| {});
+        bridge_loop(master_fd, vsock_fd, &shutdown, &LIVE_SHELL);
         done_tx.send(()).unwrap();
     });
 
@@ -588,4 +598,55 @@ fn bridge_loop_shuts_down_vsock_before_returning() {
         0,
         "bridge_loop returned while its vsock reader was still alive"
     );
+}
+
+/// The terminal hangs up only when its last user is gone, so a job left in
+/// the background used to hide the shell's exit for as long as it ran.
+#[test]
+fn a_shell_exit_is_seen_while_a_background_job_holds_the_terminal() {
+    use std::os::unix::io::IntoRawFd;
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::CommandExt;
+
+    let pty = openpty(None, None).unwrap();
+    let stdio = || std::process::Stdio::from(pty.slave.try_clone().unwrap());
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .args(["-c", "trap '' HUP; sleep 8 & exit 0"])
+        .stdin(stdio())
+        .stdout(stdio())
+        .stderr(stdio());
+    // SAFETY: setsid is async-signal-safe and touches no memory.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let child = nix::unistd::Pid::from_raw(command.spawn().unwrap().id() as i32);
+    drop((command, pty.slave));
+    let master_fd = pty.master.into_raw_fd();
+    let (_vsock_host, vsock_guest) = UnixStream::pair().unwrap();
+    let vsock_fd = vsock_guest.into_raw_fd();
+    let shutdown = std::sync::Arc::new(HostShutdown::default());
+    let (ended_tx, ended_rx) = std::sync::mpsc::channel();
+    let bridge = {
+        let shutdown = std::sync::Arc::clone(&shutdown);
+        std::thread::spawn(move || {
+            let shell = terminal_bridge::Shell {
+                has_exited: &|| shutdown::has_exited(child),
+                ended: &|| ended_tx.send(()).unwrap(),
+            };
+            bridge_loop(master_fd, vsock_fd, &shutdown, &shell);
+        })
+    };
+    let seen = ended_rx.recv_timeout(std::time::Duration::from_secs(5));
+    shutdown.request();
+    shutdown.mark_reported();
+    bridge.join().unwrap();
+    unsafe {
+        libc::close(master_fd);
+        libc::close(vsock_fd);
+    }
+    assert!(seen.is_ok(), "the exit was hidden by the background job");
 }

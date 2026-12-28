@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: `exit` in a sandbox without an image stops it at once even if a background job is still running.
+
 - Fixed: The app closes the tab of a sandbox that was deleted from the tray, the command line, or by ending itself (#41).
 
 - Fixed: Each section of Stats and Settings opens at its top. They shared one scroll position. Reported in #83 by @ia0.
