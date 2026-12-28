@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {HistoryLayerFilter, HostLogSource, HttpError, Hypervisor, RestartAuthentication, RestartStatus, TimelineLayer, VM, type NetworkInfo, type Registry} from '../src/index.js';
+import {ExecResult, HistoryLayerFilter, HostLogSource, HttpError, Hypervisor, RestartAuthentication, RestartStatus, TimelineLayer, VM, type NetworkInfo, type Registry} from '../src/index.js';
 import {gateway} from './gateway.js';
 import {sample, schemas} from './contract.js';
 import {FacadeGateway} from './facade-gateway.js';
@@ -45,7 +45,7 @@ it('maps every facade method through HTTP and resolves a name once', async () =>
       expect(vm.id).toBe('vm-0');
       expect(vm.name).toBe('chosen');
       await vm.exec('uname -a', {timeout_secs: 60});
-      await vm.exec('true');
+      expect(await vm.exec('true')).toBeInstanceOf(ExecResult);
       await vm.start(); await vm.persist('saved'); await vm.pause(); await vm.resume(); await vm.stop();
       await vm.stats.summary(); await vm.stats.details();
       await vm.history({layer: HistoryLayerFilter.EXEC, limit: 5});
@@ -87,7 +87,7 @@ it('maps every facade method through HTTP and resolves a name once', async () =>
       });
       await hv.info(); await hv.list(); await hv.log();
       await hv.log({source: HostLogSource.GATEWAY, tail: 2});
-      await hv.run('printf ok', {timeout_secs: 4});
+      expect(await hv.run('printf ok', {timeout_secs: 4})).toBeInstanceOf(ExecResult);
       expect(received.at(-1)?.url).toBe('/run');
       expect(JSON.parse(received.at(-1)?.body.toString() ?? '')).toEqual({
         command: 'printf ok', timeout_secs: 4, cpus: null, ram_mb: null, env: null,

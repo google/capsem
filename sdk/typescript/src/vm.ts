@@ -1,6 +1,6 @@
 import {Client} from './client.js';
 import {CredentialGrants} from './connections.js';
-import {commandDeadlineMs} from './execution.js';
+import {commandDeadlineMs, ExecResult} from './execution.js';
 import type {EnvironmentListOptions} from './environments.js';
 import * as api from './operations/index.js';
 import * as models from './models/index.js';
@@ -138,13 +138,13 @@ export class VM extends Client {
     }
     return result;
   }
-  async exec(command: string, options: CallOptions & {timeout_secs?: number; target?: models.ExecTarget | null} = {}): Promise<models.ExecResponse> {
+  async exec(command: string, options: CallOptions & {timeout_secs?: number; target?: models.ExecTarget | null} = {}): Promise<ExecResult> {
     const body = ExecRequestSchema.parse({command, timeout_secs: options.timeout_secs ?? null,
       ...(options.target == null ? {} : {target: options.target})});
     const {transport, id} = await this.context(options);
-    return api.execVm(transport, {id, body}, {
+    return new ExecResult(await api.execVm(transport, {id, body}, {
       ...options, timeoutMs: options.timeoutMs ?? commandDeadlineMs(transport.timeoutMs, options.timeout_secs),
-    });
+    }));
   }
   async start(options: CallOptions = {}): Promise<models.ProvisionResponse> {
     const {transport, id} = await this.context(options);

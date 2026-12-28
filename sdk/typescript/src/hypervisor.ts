@@ -10,7 +10,7 @@ import {Connections} from './connections.js';
 import {ManagedSession} from './managed.js';
 import {creationDeadlineMs} from './readiness.js';
 import {registryAccess} from './registry.js';
-import {commandDeadlineMs} from './execution.js';
+import {commandDeadlineMs, ExecResult} from './execution.js';
 import * as api from './operations/index.js';
 import * as models from './models/index.js';
 import type {CreateOptions, ManagedCreateOptions, HostLogOptions, RunOptions, VmSelector} from './options.js';
@@ -80,16 +80,16 @@ export class Hypervisor extends Client {
   async log(options: HostLogOptions = {}): Promise<models.HostLogsResponse> {
     return api.getHypervisorLogs(this.transport, {...options, name: options.source ?? models.HostLogSource.SERVICE}, options);
   }
-  async run(command: string, options: RunOptions = {}): Promise<models.ExecResponse> {
+  async run(command: string, options: RunOptions = {}): Promise<ExecResult> {
     if (options.environment !== undefined && options.env !== undefined) {
       throw new TypeError('a saved environment cannot be combined with inline variables');
     }
     const ram_mb = memoryMb(options.memory);
-    return api.runVm(this.transport, {body: {
+    return new ExecResult(await api.runVm(this.transport, {body: {
       command, timeout_secs: options.timeout_secs ?? null,
       cpus: options.cpus ?? null, ram_mb, env: options.env ?? null,
       ...(options.environment === undefined ? {} : {environment: options.environment}),
-    }}, {...options, timeoutMs: options.timeoutMs ?? commandDeadlineMs(this.transport.timeoutMs, options.timeout_secs)});
+    }}, {...options, timeoutMs: options.timeoutMs ?? commandDeadlineMs(this.transport.timeoutMs, options.timeout_secs)}));
   }
   async purge(options: CallOptions & {all?: boolean} = {}): Promise<models.PurgeResponse> {
     return api.purgeVms(this.transport, {body: {all: options.all ?? false}}, options);

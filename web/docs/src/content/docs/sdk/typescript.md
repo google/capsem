@@ -30,7 +30,7 @@ export declare class Hypervisor extends Client {
     managed(options?: ManagedCreateOptions): Promise<ManagedSession>;
     withManaged<T>(options: ManagedCreateOptions, work: (vm: VM, signal: AbortSignal) => Promise<T>): Promise<T>;
     log(options?: HostLogOptions): Promise<models.HostLogsResponse>;
-    run(command: string, options?: RunOptions): Promise<models.ExecResponse>;
+    run(command: string, options?: RunOptions): Promise<ExecResult>;
     purge(options?: CallOptions & {
         all?: boolean;
     }): Promise<models.PurgeResponse>;
@@ -74,7 +74,7 @@ export declare class VM extends Client {
     exec(command: string, options?: CallOptions & {
         timeout_secs?: number;
         target?: models.ExecTarget | null;
-    }): Promise<models.ExecResponse>;
+    }): Promise<ExecResult>;
     start(options?: CallOptions): Promise<models.ProvisionResponse>;
     persist(name: string, options?: CallOptions): Promise<models.PersistResponse>;
     stop(options?: CallOptions): Promise<models.StopResponse>;
@@ -435,6 +435,22 @@ export declare class Environments {
 ```ts
 /** Decode one stdout or stderr value to its exact bytes. */
 export declare function decodeExecOutput(output: ExecOutput): Uint8Array;
+
+/** Command result with exact byte access and a useful string form. */
+export declare class ExecResult implements ExecResponse {
+    readonly stdout: ExecOutput;
+    readonly stderr: ExecOutput;
+    readonly exit_code: number;
+    /** The output exceeded the capture limit, so stdout is a prefix. */
+    readonly truncated?: boolean;
+    get stdoutBytes(): Uint8Array;
+    get stderrBytes(): Uint8Array;
+    /**
+     * What the command printed to stdout, without its final newline. Bytes that
+     * are not UTF-8 appear as `\xNN`; use `stdoutBytes` for the exact output.
+     */
+    toString(): string;
+}
 ```
 
 ## identity

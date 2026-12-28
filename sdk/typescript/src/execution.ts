@@ -1,9 +1,57 @@
-import {ExecOutputEncoding, type ExecOutput} from './models/index.js';
+import {ExecOutputEncoding, type ExecOutput, type ExecResponse} from './models/index.js';
 
 /** Decode one stdout or stderr value to its exact bytes. */
 export function decodeExecOutput(output: ExecOutput): Uint8Array {
   if (output.encoding === ExecOutputEncoding.UTF8) return new TextEncoder().encode(output.data);
   return Uint8Array.from(globalThis.atob(output.data), character => character.charCodeAt(0));
+}
+
+/** Command result with exact byte access and a useful string form. */
+export class ExecResult implements ExecResponse {
+  readonly stdout: ExecOutput;
+  readonly stderr: ExecOutput;
+  readonly exit_code: number;
+  /** The output exceeded the capture limit, so stdout is a prefix. */
+  readonly truncated?: boolean;
+
+  /** @internal */
+  constructor(response: ExecResponse) {
+    this.stdout = response.stdout;
+    this.stderr = response.stderr;
+    this.exit_code = response.exit_code;
+    if (response.truncated !== undefined) this.truncated = response.truncated;
+  }
+  get stdoutBytes(): Uint8Array {return decodeExecOutput(this.stdout);}
+  get stderrBytes(): Uint8Array {return decodeExecOutput(this.stderr);}
+  /**
+   * What the command printed to stdout, without its final newline. Bytes that
+   * are not UTF-8 appear as `\xNN`; use `stdoutBytes` for the exact output.
+   */
+  toString(): string {
+    const text = this.stdout.encoding === ExecOutputEncoding.UTF8 ? this.stdout.data : escapeInvalidUtf8(this.stdoutBytes);
+    return text.endsWith('\n') ? text.slice(0, -1) : text;
+  }
+}
+
+function escapeInvalidUtf8(bytes: Uint8Array): string {
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  const parts: string[] = [];
+  let start = 0;
+  const flush = (end: number): void => {parts.push(decoder.decode(bytes.subarray(start, end)));};
+  for (let at = 0; at < bytes.length;) {
+    const lead = bytes[at] ?? 0;
+    const length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+    try {
+      if (length > 1) decoder.decode(bytes.subarray(at, at + length));
+      at += length;
+    } catch {
+      flush(at);
+      parts.push(`\\x${lead.toString(16).padStart(2, '0')}`);
+      start = ++at;
+    }
+  }
+  flush(bytes.length);
+  return parts.join('');
 }
 
 /** The service's ceiling for one exec or run, which is also its default. */

@@ -129,6 +129,23 @@ impl ExecOutput {
     }
 }
 
+/// The text, with each byte that is not UTF-8 as `\xNN`. Use
+/// [`ExecOutput::decode`] for the exact bytes.
+impl std::fmt::Display for ExecOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Ok(bytes) = self.decode() else {
+            return f.write_str("<output is not valid base64>");
+        };
+        for chunk in bytes.utf8_chunks() {
+            f.write_str(chunk.valid())?;
+            for byte in chunk.invalid() {
+                write!(f, "\\x{byte:02x}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 pub struct ExecResponse {
     pub stdout: ExecOutput,
@@ -138,6 +155,14 @@ pub struct ExecResponse {
     /// `stdout` is a prefix. Defaulted so an older client still decodes.
     #[serde(default)]
     pub truncated: bool,
+}
+
+/// What the command printed to stdout, without its final newline.
+impl std::fmt::Display for ExecResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = self.stdout.to_string();
+        f.write_str(text.strip_suffix('\n').unwrap_or(&text))
+    }
 }
 
 impl ExecResponse {

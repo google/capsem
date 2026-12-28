@@ -38,7 +38,7 @@ let vm = capsem.create(CreateOptions {
     ..Default::default()
 }).await?;
 let result = vm.exec("echo hello", Some(60)).await?;
-println!("{}", String::from_utf8_lossy(&result.stdout.decode()?));
+println!("{result}");
 vm.stop().await?;
 # Ok(())
 # }

@@ -25,12 +25,12 @@ VM name in place of `sdk-demo`.
 Use a Node.js ES module with top-level `await`.
 
 ```ts
-import {decodeExecOutput, Hypervisor} from '@capsem/sdk';
+import {Hypervisor} from '@capsem/sdk';
 
 const capsem = new Hypervisor();
 const vm = await capsem.create({name: 'sdk-demo', image: 'claude-code'});
 const result = await vm.exec('echo hello', {timeout_secs: 60});
-console.log(new TextDecoder().decode(decodeExecOutput(result.stdout)));
+console.log(result.toString());
 await vm.stop();
 capsem.close();
 ```

@@ -884,3 +884,27 @@ fn lifecycle_optional_expectations_preserve_legacy_fork_and_start_bytes() {
     assert_eq!(wire["expected"]["generation"], serde_json::Value::Null);
     assert_eq!(wire["expected"]["running"], false);
 }
+
+#[test]
+fn printing_a_command_result_shows_its_text_whatever_the_encoding() {
+    let result = |stdout: ExecOutput| ExecResponse {
+        stdout,
+        stderr: "warning".into(),
+        exit_code: 3,
+        truncated: true,
+    };
+    // One final newline goes, as in the Python and TypeScript SDKs.
+    assert_eq!(result("caf\u{e9}\n\n".into()).to_string(), "caf\u{e9}\n");
+    assert_eq!(result("".into()).to_string(), "");
+    // Bytes that are not UTF-8 stay visible, and never as base64.
+    let bytes = b"a\xff\xe2\x82 b\0\n".to_vec();
+    let binary = ExecOutput::from_bytes(bytes.clone());
+    assert_eq!(binary.to_string(), "a\\xff\\xe2\\x82 b\0\n");
+    assert_eq!(binary.decode().unwrap(), bytes);
+    assert_eq!(result(binary).to_string(), "a\\xff\\xe2\\x82 b\0");
+    let broken = ExecOutput {
+        encoding: ExecOutputEncoding::Base64,
+        data: "!".into(),
+    };
+    assert_eq!(broken.to_string(), "<output is not valid base64>");
+}

@@ -65,8 +65,12 @@ cleanup is an error; retry that close explicitly.
 
 Execution results retain the exit code, separate stdout and stderr, their
 encoding, and the truncation flag. UTF-8 and base64 wire values both represent
-bytes. Python exposes `stdout_bytes` and `stderr_bytes`; TypeScript exposes
-`decodeExecOutput`; Rust's `ExecOutput::decode()` returns the exact bytes.
+bytes. Printing a result shows its stdout as text, without the final newline:
+`print(result)` in Python, `result.toString()` in TypeScript, and
+`println!("{result}")` in Rust. Bytes that are not UTF-8 appear as `\xNN`.
+
+For the exact bytes, use `stdout_bytes` and `stderr_bytes` in Python,
+`stdoutBytes` and `stderrBytes` in TypeScript, and `ExecOutput::decode()` in Rust.
 
 An HTTP success does not mean a command exited successfully. Check
 `exit_code` before using its output as a successful result.

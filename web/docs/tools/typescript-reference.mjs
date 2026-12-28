@@ -15,7 +15,7 @@ function walk(directory) {
     const symbols = [];
     for (const node of source.statements) {
       if (!node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
-      if (entry.name === 'execution.d.ts' && node.name?.getText(source) !== 'decodeExecOutput') continue;
+      if (entry.name === 'execution.d.ts' && !['decodeExecOutput', 'ExecResult'].includes(node.name?.getText(source))) continue;
       const printer = ts.createPrinter();
       let declaration = node;
       if (ts.isClassDeclaration(node)) {
