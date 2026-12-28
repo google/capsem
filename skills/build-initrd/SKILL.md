@@ -22,7 +22,7 @@ Do not add a second list to a recipe, test, or gate module.
 | `capsem-net-proxy` | TCP-to-vsock relay for air-gapped HTTPS proxying |
 | `capsem-dns-proxy` | UDP/TCP DNS-to-vsock relay |
 | `capsem-mcp-server` | MCP stdio-to-vsock relay for AI agent tool access |
-| `capsem-sysutil` | Guest suspend helper via vsock:5004; in-VM shutdown commands are disabled |
+| `capsem-sysutil` | Asks the host to stop or suspend the sandbox, via vsock:5004 |
 | `capsem-bench-rs` | Rust guest benchmark helper |
 | `capsem-doctor` | VM self-diagnostic suite (bash script) |
 | `capsem-bench` | Guest benchmark driver (bash script) |

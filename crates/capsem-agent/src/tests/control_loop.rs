@@ -465,7 +465,7 @@ fn bridge_holds_the_connection_after_the_shell_exits_until_the_report_is_written
     let bridge = {
         let shutdown = std::sync::Arc::clone(&shutdown);
         std::thread::spawn(move || {
-            bridge_loop(master_fd, vsock_fd, &shutdown);
+            bridge_loop(master_fd, vsock_fd, &shutdown, &|| {});
             done_tx.send(()).unwrap();
         })
     };
@@ -490,29 +490,102 @@ fn bridge_holds_the_connection_after_the_shell_exits_until_the_report_is_written
     }
 }
 
-/// Without a shutdown in progress the shell's exit ends the bridge at once,
-/// as it always did; the hold is not a general delay.
+/// The connection used to end with the shell, so the agent reconnected to a
+/// dead shell in a loop. It stays up now: the shell's end is reported, once,
+/// after its last output, and the host's shutdown then ends the bridge.
 #[test]
-fn bridge_ends_at_once_on_shell_exit_when_no_shutdown_is_in_progress() {
+fn a_shell_that_exits_is_reported_once_and_keeps_the_connection() {
+    use std::io::{Read, Write};
     use std::os::unix::io::IntoRawFd;
     use std::os::unix::net::UnixStream;
 
-    let (master_host, master_guest) = UnixStream::pair().unwrap();
-    let (_vsock_host, vsock_guest) = UnixStream::pair().unwrap();
+    let (mut master_host, master_guest) = UnixStream::pair().unwrap();
+    let (mut vsock_host, vsock_guest) = UnixStream::pair().unwrap();
     let master_fd = master_guest.into_raw_fd();
     let vsock_fd = vsock_guest.into_raw_fd();
+    let shutdown = std::sync::Arc::new(HostShutdown::default());
+    let (ended_tx, ended_rx) = std::sync::mpsc::channel();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
-    let bridge = std::thread::spawn(move || {
-        bridge_loop(master_fd, vsock_fd, &HostShutdown::default());
-        done_tx.send(()).unwrap();
-    });
+    let bridge = {
+        let shutdown = std::sync::Arc::clone(&shutdown);
+        std::thread::spawn(move || {
+            bridge_loop(master_fd, vsock_fd, &shutdown, &|| ended_tx.send(()).unwrap());
+            done_tx.send(()).unwrap();
+        })
+    };
+
+    // More than one read's worth, so output is still queued at the hangup.
+    let last_words = vec![b'x'; 20 * 1024];
+    master_host.write_all(&last_words).unwrap();
     drop(master_host);
+    let mut received = vec![0u8; last_words.len()];
+    vsock_host
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    vsock_host.read_exact(&mut received).unwrap();
+    assert!(received == last_words, "the shell's last output was cut");
+    ended_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the shell's end was not reported");
+    assert!(
+        done_rx.recv_timeout(std::time::Duration::from_millis(1500)).is_err(),
+        "the connection ended with the shell"
+    );
+    assert!(ended_rx.try_recv().is_err(), "the end was reported in a loop");
+
+    // The host answers with a shutdown, over the connection that stayed up.
+    shutdown.request();
+    shutdown.mark_reported();
     done_rx
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .expect("the bridge did not return after the shell exited");
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the bridge did not return after the shutdown");
     bridge.join().unwrap();
     unsafe {
         libc::close(master_fd);
         libc::close(vsock_fd);
     }
+}
+
+#[test]
+fn bridge_loop_shuts_down_vsock_before_returning() {
+    use std::os::unix::io::IntoRawFd;
+    use std::os::unix::net::UnixStream;
+
+    let (master_host, master_guest) = UnixStream::pair().unwrap();
+    let (mut vsock_host, vsock_guest) = UnixStream::pair().unwrap();
+    vsock_host
+        .set_read_timeout(Some(std::time::Duration::from_millis(250)))
+        .unwrap();
+
+    let master_fd = master_guest.into_raw_fd();
+    let vsock_fd = vsock_guest.into_raw_fd();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let bridge = std::thread::spawn(move || {
+        let shutdown = HostShutdown::default();
+        shutdown.request();
+        shutdown.mark_reported();
+        bridge_loop(master_fd, vsock_fd, &shutdown, &|| {});
+        done_tx.send(()).unwrap();
+    });
+
+    drop(master_host);
+    done_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("bridge loop did not return after the PTY disconnected");
+
+    let mut byte = [0u8; 1];
+    let peer_read = std::io::Read::read(&mut vsock_host, &mut byte);
+
+    unsafe {
+        libc::shutdown(vsock_fd, libc::SHUT_RDWR);
+        libc::close(master_fd);
+        libc::close(vsock_fd);
+    }
+    bridge.join().unwrap();
+
+    assert_eq!(
+        peer_read.unwrap(),
+        0,
+        "bridge_loop returned while its vsock reader was still alive"
+    );
 }

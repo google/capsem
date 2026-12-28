@@ -100,6 +100,38 @@ class TestGuestShutdownPersistent:
         client.delete(f"/vms/{resumed_id}/delete")
 
 
+class TestShellExit:
+
+    def test_exit_in_a_sandbox_without_an_image_stops_it(self, client):
+        """The shell's end is a clean stop, as `shutdown` is; files are kept."""
+        name = vm_name("shexit")
+        client.post("/vms/create", {
+            "name": name, "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS, "persistent": True,
+        })
+        try:
+            assert wait_exec_ready(client, name, timeout=EXEC_READY_TIMEOUT)
+            client.upload_file(name, "/root/kept", "still here")
+            # The shell is the agent's only bash child. SIGHUP ends it as a
+            # typed `exit` does, without a terminal attached to type into.
+            client.post(f"/vms/{name}/exec", {
+                "command": "kill -HUP $(pgrep -x -P $(pgrep -f capsem-pty-agent | head -1) bash)",
+            })
+            deadline = time.monotonic() + 30
+            status = None
+            while time.monotonic() < deadline:
+                status = client.get(f"/vms/{name}/info")["status"]
+                if status == "Stopped":
+                    break
+                time.sleep(0.25)
+            assert status == "Stopped"
+
+            client.post(f"/vms/{name}/resume", {})
+            assert wait_exec_ready(client, name, timeout=EXEC_READY_TIMEOUT)
+            assert client.download_file(name, "/root/kept") == b"still here"
+        finally:
+            client.delete(f"/vms/{name}/delete")
+
+
 class TestVmIdentity:
 
     def test_capsem_vm_id_env_var(self, client):

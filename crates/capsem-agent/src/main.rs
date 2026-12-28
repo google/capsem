@@ -12,6 +12,7 @@ mod exec;
 mod port_bridge;
 mod resume_workspace;
 use boot_timing::{parse_boot_timing, BOOT_TIMING_PATH};
+mod shell_exit;
 mod shutdown;
 mod snapshot;
 use snapshot::thaw_system_filesystem;
@@ -739,7 +740,16 @@ fn run_bridge(
     });
 
     // Main I/O bridge: master PTY <-> vsock terminal port.
-    bridge_loop(master_fd, terminal_fd, &host_shutdown);
+    let shell_ended = || {
+        if !shell_exit::ends_sandbox(boot_env) {
+            return;
+        }
+        eprintln!("[capsem-agent] the shell ended; asking the host to stop the sandbox");
+        if let Err(e) = shell_exit::request_shutdown() {
+            eprintln!("[capsem-agent] could not ask the host to stop the sandbox: {e}");
+        }
+    };
+    bridge_loop(master_fd, terminal_fd, &host_shutdown, &shell_ended);
 
     // This connection is over. Release the shared receiver, wake the control
     // reader out of its blocking read, and wait for every thread that holds
