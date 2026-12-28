@@ -1,4 +1,5 @@
 use super::*;
+use http_body_util::BodyExt;
 
 #[tokio::test]
 async fn text_and_echo_preserve_exact_fixture_bytes() {

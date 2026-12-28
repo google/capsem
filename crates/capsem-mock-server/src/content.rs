@@ -1,16 +1,16 @@
 //! Bounded deterministic text and genuinely streamed fixtures for content filters.
 
-use super::{response, response_with_header, LogBody, RespBody};
+use super::{response, response_with_header, streams::pieces, RespBody};
 use bytes::Bytes;
 use flate2::{write::GzEncoder, Compression};
-use futures::stream;
-use http_body_util::{BodyExt, StreamBody};
-use hyper::body::Frame;
 use hyper::{HeaderMap, Method, Response, StatusCode};
 use std::io::Write;
-use std::{convert::Infallible, time::Duration};
+use std::time::Duration;
 
 pub(crate) const ENDPOINTS: &[&str] = &["/content/echo", "/content/text", "/content/stream"];
+
+/// Longest wait a fixture inserts between two pieces.
+const MAX_DELAY_MS: usize = 1000;
 
 pub(crate) fn route(
     method: &Method,
@@ -20,9 +20,15 @@ pub(crate) fn route(
     request: Bytes,
 ) -> Response<RespBody> {
     if *method == Method::GET && matches!(path, "/chunked" | "/delayed-chunks") {
-        return response(
-            StatusCode::OK,
+        let default = if path == "/chunked" { 0 } else { 10 };
+        let Some(gap) = parameter(&parameters(query), "delay_ms", default, MAX_DELAY_MS) else {
+            return response(StatusCode::BAD_REQUEST, Bytes::new(), "text/plain");
+        };
+        const CHUNK: usize = "chunk-0\n".len();
+        return pieces(
             Bytes::from_static(b"chunk-0\nchunk-1\nchunk-2\nchunk-3\n"),
+            (0..4).map(|index| index * CHUNK..(index + 1) * CHUNK).collect(),
+            Duration::from_millis(gap as u64),
             "text/plain; charset=utf-8",
         );
     }
@@ -47,14 +53,9 @@ pub(crate) fn route(
     if *method != Method::GET || !matches!(path, "/content/text" | "/content/stream") {
         return response(StatusCode::NOT_FOUND, Bytes::new(), "text/plain");
     }
-    let parameters: Vec<_> = query
-        .unwrap_or("")
-        .split('&')
-        .filter(|s| !s.is_empty())
-        .filter_map(|part| part.split_once('='))
-        .collect();
+    let parameters = parameters(query);
     let size = parameter(&parameters, "bytes", 4096, super::limits::MAX_GENERATED_BYTES);
-    let delay = parameter(&parameters, "delay_ms", 50, 1000);
+    let delay = parameter(&parameters, "delay_ms", 50, MAX_DELAY_MS);
     let (Some(size), Some(delay)) = (size, delay) else {
         return response(StatusCode::BAD_REQUEST, Bytes::new(), "text/plain");
     };
@@ -72,25 +73,22 @@ pub(crate) fn route(
     generated.resize(generated.len() + size, b'x');
     generated.extend_from_slice(b"\n\ndata: end\n\n");
     let logged = Bytes::from(generated);
-    let prefix = logged.slice(..b"data: begin\n\n".len());
-    let tail = logged.slice(prefix.len()..);
-    let frames = stream::unfold((0, prefix, tail), move |(index, prefix, tail)| async move {
-        match index {
-            0 => Some((Ok::<_, Infallible>(Frame::data(prefix.clone())), (1, prefix, tail))),
-            1 => {
-                tokio::time::sleep(Duration::from_millis(delay as u64)).await;
-                Some((Ok(Frame::data(tail.clone())), (2, prefix, tail)))
-            }
-            _ => None,
-        }
-    });
-    let mut response = Response::builder()
-        .status(StatusCode::OK)
-        .header("content-type", "text/event-stream")
-        .body(StreamBody::new(frames).boxed())
-        .expect("static response headers");
-    response.extensions_mut().insert(LogBody(logged));
-    response
+    let first = b"data: begin\n\n".len();
+    let whole = logged.len();
+    pieces(
+        logged,
+        vec![0..first, first..whole],
+        Duration::from_millis(delay as u64),
+        "text/event-stream",
+    )
+}
+
+fn parameters(query: Option<&str>) -> Vec<(&str, &str)> {
+    query
+        .unwrap_or("")
+        .split('&')
+        .filter_map(|part| part.split_once('='))
+        .collect()
 }
 
 fn parameter(parameters: &[(&str, &str)], name: &str, default: usize, cap: usize) -> Option<usize> {

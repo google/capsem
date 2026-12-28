@@ -35,6 +35,7 @@ use google::google_fixture_response;
 use request::handle_request;
 mod responses;
 mod responses_mcp;
+mod streams;
 mod targets;
 mod websocket;
 #[cfg(test)]
@@ -608,6 +609,9 @@ fn json_response_with_status(status: StatusCode, value: Value) -> Response<RespB
 }
 
 fn response(status: StatusCode, body: Bytes, content_type: &str) -> Response<RespBody> {
+    if status == StatusCode::OK && content_type == "text/event-stream" {
+        return streams::events(body, content_type);
+    }
     let log_body = body.clone();
     let mut response = response_builder(status, body.len(), content_type)
         .body(full(body))

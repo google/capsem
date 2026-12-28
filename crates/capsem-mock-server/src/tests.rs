@@ -761,3 +761,113 @@ async fn mcp_route_handles_initialize_list_call_and_unknown_methods() {
         );
     }
 }
+
+/// Every route that says it streams, and a request for it.
+fn streaming_routes() -> Vec<(Method, &'static str, Value)> {
+    vec![
+        (Method::GET, "/chunked", Value::Null),
+        (Method::GET, "/delayed-chunks", Value::Null),
+        (Method::GET, "/sse/model", Value::Null),
+        (
+            Method::POST,
+            "/v1/chat/completions",
+            json!({"model": "gpt-fixture", "stream": true}),
+        ),
+        (
+            Method::POST,
+            "/v1/responses",
+            json!({"model": "gpt-fixture", "stream": true}),
+        ),
+        (
+            Method::POST,
+            "/v1/messages",
+            json!({"model": "claude-fixture", "stream": true}),
+        ),
+        (
+            Method::POST,
+            "/v1/models/gemini-fixture:streamGenerateContent",
+            json!({"contents": []}),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn streaming_routes_send_their_body_in_pieces() {
+    for (method, path, payload) in streaming_routes() {
+        let request = Bytes::from(serde_json::to_vec(&payload).unwrap());
+        let response = route(&method, path, None, &HeaderMap::new(), request, false).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert!(
+            !response.headers().contains_key(CONTENT_LENGTH),
+            "{path} declares its length"
+        );
+        let logged = response.extensions().get::<LogBody>().unwrap().0.clone();
+        let events = response.headers()[CONTENT_TYPE] == "text/event-stream";
+
+        let mut body = response.into_body();
+        let mut frames = Vec::new();
+        while let Some(frame) = body.frame().await {
+            frames.push(frame.unwrap().into_data().unwrap());
+        }
+        assert!(frames.len() > 1, "{path} arrives whole");
+        assert_eq!(frames.concat(), logged, "{path} logs what it sent");
+        if events {
+            // A client may act on the first event at once, and must cope with
+            // a later one cut in the middle.
+            let alone = logged.windows(2).filter(|pair| pair == b"\n\n").count() == 1;
+            assert!(alone || frames[0].ends_with(b"\n\n"), "{path}: {:?}", frames[0]);
+            assert!(frames.iter().any(|frame| !frame.ends_with(b"\n\n")), "{path}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delayed_chunk_is_not_ready_before_its_gap() {
+    let response = route(
+        &Method::GET,
+        "/delayed-chunks",
+        Some("delay_ms=700"),
+        &HeaderMap::new(),
+        Bytes::new(),
+        false,
+    )
+    .await;
+    let mut body = response.into_body();
+    let started = tokio::time::Instant::now();
+    for index in 0..4 {
+        let frame = body.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert_eq!(frame, format!("chunk-{index}\n"));
+        assert_eq!(started.elapsed().as_millis(), 700 * index);
+    }
+    assert!(body.frame().await.is_none());
+}
+
+#[tokio::test]
+async fn a_client_reads_the_first_chunk_early_and_may_leave() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let state = State {
+        request_log: None,
+        dns_answers: DnsAnswers::Routable,
+        otlp: None,
+    };
+    let server = tokio::spawn(serve_http(listener, state, false));
+
+    let mut response = reqwest::get(format!("{base}/delayed-chunks?delay_ms=1000"))
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["transfer-encoding"], "chunked");
+    // The whole body takes three seconds.
+    let first = tokio::time::timeout(std::time::Duration::from_millis(900), response.chunk());
+    assert_eq!(first.await.unwrap().unwrap().unwrap(), "chunk-0\n");
+    drop(response);
+
+    let body = reqwest::get(format!("{base}/tiny"))
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(body, TINY_BODY);
+    server.abort();
+}
