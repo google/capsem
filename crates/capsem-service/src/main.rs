@@ -391,22 +391,36 @@ struct ResolvedVmResources {
     scratch_disk_size_gb: u32,
 }
 
-/// What a VM gets when its create request names no size.
+/// What a VM gets when neither its create request nor the settings name a size.
 const DEFAULT_VM_CPUS: u32 = 4;
-const DEFAULT_VM_RAM_MB: u64 = 12 * 1024;
-/// Every new VM's scratch disk; the create API has no size for it.
+const DEFAULT_VM_RAM_GB: u32 = 12;
 const DEFAULT_SCRATCH_DISK_GB: u32 = 64;
 
-fn resolve_vm_resources(requested_ram_mb: Option<u64>, requested_cpus: Option<u32>) -> ResolvedVmResources {
+/// A request's own sizes win over the user's settings. The create API has no
+/// size for the scratch disk.
+fn resolve_vm_resources(
+    settings: &capsem_config::VmSettings,
+    requested_ram_mb: Option<u64>,
+    requested_cpus: Option<u32>,
+) -> ResolvedVmResources {
+    let ram_gb = settings.ram_gb.unwrap_or(DEFAULT_VM_RAM_GB);
     ResolvedVmResources {
-        ram_mb: requested_ram_mb.unwrap_or(DEFAULT_VM_RAM_MB),
-        cpus: requested_cpus.unwrap_or(DEFAULT_VM_CPUS),
-        scratch_disk_size_gb: DEFAULT_SCRATCH_DISK_GB,
+        ram_mb: requested_ram_mb.unwrap_or(u64::from(ram_gb) * 1024),
+        cpus: requested_cpus.or(settings.cpu_count).unwrap_or(DEFAULT_VM_CPUS),
+        scratch_disk_size_gb: settings
+            .scratch_disk_size_gb
+            .unwrap_or(DEFAULT_SCRATCH_DISK_GB)
+            .clamp(1, 128),
     }
 }
 
-fn prewarm_system_overlay_template(run_dir: &StdPath) {
-    let size_gb = DEFAULT_SCRATCH_DISK_GB;
+/// `resolve_vm_resources` with the settings in force now.
+fn vm_resources(requested_ram_mb: Option<u64>, requested_cpus: Option<u32>) -> ResolvedVmResources {
+    let settings = capsem_core::net::policy_config::load_merged_vm_settings();
+    resolve_vm_resources(&settings, requested_ram_mb, requested_cpus)
+}
+
+fn prewarm_system_overlay_template(run_dir: &StdPath, size_gb: u32) {
     let template_path = capsem_core::system_overlay_template_path(run_dir, size_gb);
     match capsem_core::ensure_preformatted_system_overlay_template(&template_path, size_gb) {
         Ok(true) => info!(

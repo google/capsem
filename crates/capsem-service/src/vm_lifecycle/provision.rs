@@ -155,6 +155,12 @@ impl ServiceState {
             version_override.unwrap_or_else(|| self.current_version.clone())
         };
 
+        // A clone brings its source's disk, whatever size new ones get.
+        let scratch_disk_size_gb = match &source_entry {
+            Some(entry) => session_rootfs_size_gb(entry)?,
+            None => scratch_disk_size_gb,
+        };
+
         let from_name = from.as_ref().map(|clone| clone.source.clone());
         info!(id, version, persistent, from = from_name, "provision_sandbox called");
 

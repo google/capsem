@@ -530,22 +530,6 @@ fn sandbox_info_needs_no_profile_id() {
     assert!(serde_json::from_str::<SandboxInfo>(json).is_ok());
 }
 
-#[test]
-fn create_flags_override_the_service_default_resources() {
-    let defaults = resolve_vm_resources(None, None);
-    assert_eq!(defaults.cpus, 4);
-    assert_eq!(defaults.ram_mb, 12 * 1024);
-    assert_eq!(defaults.scratch_disk_size_gb, 64);
-
-    let customized = resolve_vm_resources(Some(3072), Some(2));
-    assert_eq!(customized.cpus, 2);
-    assert_eq!(customized.ram_mb, 3072);
-    assert_eq!(
-        customized.scratch_disk_size_gb, 64,
-        "the scratch image size is not a create flag"
-    );
-}
-
 // -----------------------------------------------------------------------
 // handle_list includes uptime_secs for running VMs
 // -----------------------------------------------------------------------

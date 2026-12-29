@@ -238,8 +238,13 @@ pub fn preformat_system_overlay_image_from_template_if_needed(
     template_path: &Path,
     size_gb: u32,
 ) -> std::io::Result<bool> {
-    if system_overlay_matches(path, size_gb)? {
-        return Ok(false);
+    // Any formatted disk is a session's own, so its size does not matter: an
+    // image from the template would replace everything it holds.
+    match system_overlay_has_ext4_magic(path) {
+        Ok(true) => return Ok(false),
+        Ok(false) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
 
     ensure_preformatted_system_overlay_template(template_path, size_gb)?;

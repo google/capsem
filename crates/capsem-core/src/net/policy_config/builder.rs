@@ -137,8 +137,8 @@ pub fn settings_to_vm_settings(resolved: &[ResolvedSetting]) -> VmSettings {
     };
     VmSettings {
         cpu_count: Some(number("vm.resources.cpu_count").unwrap_or(4)),
-        scratch_disk_size_gb: Some(number("vm.resources.scratch_disk_size_gb").unwrap_or(16)),
-        ram_gb: Some(number("vm.resources.ram_gb").unwrap_or(4)),
+        scratch_disk_size_gb: Some(number("vm.resources.scratch_disk_size_gb").unwrap_or(64)),
+        ram_gb: Some(number("vm.resources.ram_gb").unwrap_or(12)),
         max_concurrent_vms: Some(number("vm.resources.max_concurrent_vms").unwrap_or(10)),
         disk_reserve_gb: number("vm.resources.disk_reserve_gb"),
         disk_reserve_percent: number("vm.resources.disk_reserve_percent"),

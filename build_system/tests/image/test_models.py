@@ -479,12 +479,11 @@ class TestVmResourcesConfig:
     def test_defaults(self):
         r = VmResourcesConfig()
         assert r.cpu_count == 4
-        assert r.ram_gb == 4
-        assert r.scratch_disk_size_gb == 16
+        assert r.ram_gb == 12
+        assert r.scratch_disk_size_gb == 64
         assert r.log_bodies is False
         assert r.max_body_capture == 4096
         assert r.retention_days == 30
-        assert r.max_sessions == 100
         assert (r.disk_reserve_gb, r.disk_reserve_percent, r.disk_check_secs) == (5, 5, 10)
 
     def test_min_bounds(self):
@@ -494,7 +493,6 @@ class TestVmResourcesConfig:
             scratch_disk_size_gb=1,
             max_body_capture=0,
             retention_days=1,
-            max_sessions=1,
             disk_reserve_gb=1,
             disk_reserve_percent=1,
             disk_check_secs=1,
@@ -508,7 +506,6 @@ class TestVmResourcesConfig:
             scratch_disk_size_gb=128,
             max_body_capture=1048576,
             retention_days=365,
-            max_sessions=10000,
             disk_reserve_gb=1000,
             disk_reserve_percent=50,
             disk_check_secs=300,

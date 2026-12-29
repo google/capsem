@@ -308,13 +308,11 @@ class VmResourcesConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     cpu_count: int = Field(default=4, ge=1, le=8)
-    ram_gb: int = Field(default=4, ge=1, le=16)
-    scratch_disk_size_gb: int = Field(default=16, ge=1, le=128)
+    ram_gb: int = Field(default=12, ge=1, le=16)
+    scratch_disk_size_gb: int = Field(default=64, ge=1, le=128)
     log_bodies: bool = False
     max_body_capture: int = Field(default=4096, ge=0, le=1048576)
     retention_days: int = Field(default=30, ge=1, le=365)
-    max_sessions: int = Field(default=100, ge=1, le=10000)
-    min_content_sessions: int = Field(default=25, ge=0, le=1000)
     disk_reserve_gb: int = Field(default=5, ge=1, le=1000)
     disk_reserve_percent: int = Field(default=5, ge=1, le=50)
     disk_check_secs: int = Field(default=10, ge=1, le=300)

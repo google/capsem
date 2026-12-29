@@ -61,7 +61,7 @@ async fn run_owned(
         .instance_socket_path(&id)
         .map_err(|error| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
 
-    let resources = resolve_vm_resources(payload.ram_mb, payload.cpus);
+    let resources = vm_resources(payload.ram_mb, payload.cpus);
     let ram_mb = resources.ram_mb;
     let cpus = resources.cpus;
     let scratch_disk_size_gb = resources.scratch_disk_size_gb;

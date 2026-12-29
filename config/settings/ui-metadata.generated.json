@@ -509,7 +509,7 @@
         "description": "Hardware, telemetry, and session limits",
         "cpu_count": {
           "name": "CPU cores",
-          "description": "Number of CPU cores allocated to the VM.",
+          "description": "Number of CPU cores a new VM gets.",
           "type": "number",
           "default": 4,
           "meta": {
@@ -519,9 +519,9 @@
         },
         "ram_gb": {
           "name": "RAM",
-          "description": "Amount of RAM allocated to the VM in GB.",
+          "description": "Amount of RAM a new VM gets, in GB.",
           "type": "number",
-          "default": 4,
+          "default": 12,
           "meta": {
             "min": 1,
             "max": 16
@@ -529,9 +529,9 @@
         },
         "scratch_disk_size_gb": {
           "name": "Scratch disk size",
-          "description": "Size of the ephemeral scratch disk in GB.",
+          "description": "Largest size a new VM's disk can grow to, in GB.",
           "type": "number",
-          "default": 16,
+          "default": 64,
           "meta": {
             "min": 1,
             "max": 128
@@ -561,27 +561,6 @@
           "meta": {
             "min": 1,
             "max": 365
-          }
-        },
-        "max_sessions": {
-          "name": "Maximum sessions",
-          "description": "Keep at most this many sessions (oldest culled first).",
-          "type": "number",
-          "default": 100,
-          "meta": {
-            "min": 1,
-            "max": 10000
-          }
-        },
-        "min_content_sessions": {
-          "name": "Minimum content sessions",
-          "description": "Always keep at least this many sessions that contain AI activity, regardless of age. Empty test sessions are terminated first.",
-          "type": "number",
-          "default": 25,
-          "meta": {
-            "min": 0,
-            "max": 1000,
-            "step": 1
           }
         },
         "disk_reserve_gb": {
@@ -627,16 +606,6 @@
         "default": true,
         "meta": {
           "side_effect": "toggle_theme"
-        }
-      },
-      "font_size": {
-        "name": "Font size",
-        "description": "Terminal font size in pixels.",
-        "type": "number",
-        "default": 14,
-        "meta": {
-          "min": 8,
-          "max": 32
         }
       }
     }

@@ -233,7 +233,7 @@ impl ManagedLifecycle {
                     !caller_cancel.is_cancelled() && !owned_cancel.is_cancelled(),
                     "managed creation cancelled before provision"
                 );
-                let resources = resolve_vm_resources(request.ram_mb, request.cpus);
+                let resources = vm_resources(request.ram_mb, request.cpus);
                 state.provision_sandbox_generation(
                     ProvisionOptions {
                         environment: request.environment.map(|reference| {

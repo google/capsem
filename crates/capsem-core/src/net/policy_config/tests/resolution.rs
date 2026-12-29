@@ -370,9 +370,6 @@ fn default_web_session_appearance() {
 
     let dm = resolved.iter().find(|s| s.id == "appearance.dark_mode").unwrap();
     assert_eq!(dm.effective_value, SettingValue::Bool(true));
-
-    let fs = resolved.iter().find(|s| s.id == "appearance.font_size").unwrap();
-    assert_eq!(fs.effective_value, SettingValue::Number(14));
 }
 
 // -----------------------------------------------------------------------
@@ -603,7 +600,7 @@ fn settings_file_disk_roundtrip() {
     let path = dir.path().join("disk_roundtrip.toml");
     let file = file_with(vec![
         (SETTING_GITHUB_ALLOW, SettingValue::Bool(true)),
-        ("appearance.font_size", SettingValue::Number(16)),
+        ("vm.resources.ram_gb", SettingValue::Number(16)),
     ]);
     write_settings_file(&path, &file).unwrap();
     let loaded = load_settings_file(&path).unwrap();
@@ -660,7 +657,7 @@ fn parse_toml_mixed_value_types() {
 "vm.resources.log_bodies" = { value = true, modified = "2026-01-01T00:00:00Z" }
 "vm.resources.max_body_capture" = { value = 8192, modified = "2026-01-01T00:00:00Z" }
 "security.web.http_upstream_ports" = { value = [80, 3128, 3713, 8080, 11434], modified = "2026-01-01T00:00:00Z" }
-"appearance.font_size" = { value = 16, modified = "2026-01-01T00:00:00Z" }
+"vm.resources.ram_gb" = { value = 16, modified = "2026-01-01T00:00:00Z" }
 "#;
     let file: SettingsFile = toml::from_str(toml_str).expect("should parse mixed types");
     assert_eq!(file.settings["vm.resources.log_bodies"].value, SettingValue::Bool(true));
@@ -672,7 +669,7 @@ fn parse_toml_mixed_value_types() {
         file.settings["security.web.http_upstream_ports"].value,
         SettingValue::IntList(vec![80, 3128, 3713, 8080, 11434])
     );
-    assert_eq!(file.settings["appearance.font_size"].value, SettingValue::Number(16));
+    assert_eq!(file.settings["vm.resources.ram_gb"].value, SettingValue::Number(16));
 }
 
 #[test]

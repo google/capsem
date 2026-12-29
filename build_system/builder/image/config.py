@@ -395,14 +395,12 @@ def generate_defaults_json(config: GuestImageConfig) -> dict:
         "resources": {
             "name": "Resources",
             "description": "Hardware, telemetry, and session limits",
-            "cpu_count": {"name": "CPU cores", "description": "Number of CPU cores allocated to the VM.", "type": "number", "default": res.cpu_count, "meta": {"min": 1, "max": 8}},
-            "ram_gb": {"name": "RAM", "description": "Amount of RAM allocated to the VM in GB.", "type": "number", "default": res.ram_gb, "meta": {"min": 1, "max": 16}},
-            "scratch_disk_size_gb": {"name": "Scratch disk size", "description": "Size of the ephemeral scratch disk in GB.", "type": "number", "default": res.scratch_disk_size_gb, "meta": {"min": 1, "max": 128}},
+            "cpu_count": {"name": "CPU cores", "description": "Number of CPU cores a new VM gets.", "type": "number", "default": res.cpu_count, "meta": {"min": 1, "max": 8}},
+            "ram_gb": {"name": "RAM", "description": "Amount of RAM a new VM gets, in GB.", "type": "number", "default": res.ram_gb, "meta": {"min": 1, "max": 16}},
+            "scratch_disk_size_gb": {"name": "Scratch disk size", "description": "Largest size a new VM's disk can grow to, in GB.", "type": "number", "default": res.scratch_disk_size_gb, "meta": {"min": 1, "max": 128}},
             "log_bodies": {"name": "Log request bodies", "description": "Capture request/response bodies in telemetry.", "type": "bool", "default": res.log_bodies},
             "max_body_capture": {"name": "Max body capture", "description": "Maximum bytes of body to capture in telemetry.", "type": "number", "default": res.max_body_capture, "meta": {"min": 0, "max": 1048576}},
             "retention_days": {"name": "Session retention", "description": "Days of body evidence a persistent VM keeps; failed-session directories older than this are removed at service start.", "type": "number", "default": res.retention_days, "meta": {"min": 1, "max": 365}},
-            "max_sessions": {"name": "Maximum sessions", "description": "Keep at most this many sessions (oldest culled first).", "type": "number", "default": res.max_sessions, "meta": {"min": 1, "max": 10000}},
-            "min_content_sessions": {"name": "Minimum content sessions", "description": "Always keep at least this many sessions that contain AI activity, regardless of age. Empty test sessions are terminated first.", "type": "number", "default": res.min_content_sessions, "meta": {"min": 0, "max": 1000, "step": 1}},
             "disk_reserve_gb": {"name": "Disk reserve", "description": "Free space to keep on the host disk, in GB. Below it, the VM filling the disk is stopped and no new VM can start. The smaller of this and the disk reserve share applies.", "type": "number", "default": res.disk_reserve_gb, "meta": {"min": 1, "max": 1000}},
             "disk_reserve_percent": {"name": "Disk reserve share", "description": "Free space to keep on the host disk, as a percentage of its size. The smaller of this and the disk reserve applies.", "type": "number", "default": res.disk_reserve_percent, "meta": {"min": 1, "max": 50}},
             "disk_check_secs": {"name": "Disk check interval", "description": "Longest time between free-space checks, in seconds. Checks are more frequent near the reserve.", "type": "number", "default": res.disk_check_secs, "meta": {"min": 1, "max": 300}},
@@ -420,13 +418,6 @@ def generate_defaults_json(config: GuestImageConfig) -> dict:
             "type": "bool",
             "default": True,
             "meta": {"side_effect": "toggle_theme"},
-        },
-        "font_size": {
-            "name": "Font size",
-            "description": "Terminal font size in pixels.",
-            "type": "number",
-            "default": 14,
-            "meta": {"min": 8, "max": 32},
         },
     }
 

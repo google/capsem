@@ -15,14 +15,14 @@ fn vm_settings_default_cpu_count() {
 fn vm_settings_default_scratch_size() {
     let resolved = resolve_settings(&empty_file(), &empty_file());
     let vs = settings_to_vm_settings(&resolved);
-    assert_eq!(vs.scratch_disk_size_gb, Some(16));
+    assert_eq!(vs.scratch_disk_size_gb, Some(64));
 }
 
 #[test]
 fn vm_settings_default_ram() {
     let resolved = resolve_settings(&empty_file(), &empty_file());
     let vs = settings_to_vm_settings(&resolved);
-    assert_eq!(vs.ram_gb, Some(4));
+    assert_eq!(vs.ram_gb, Some(12));
 }
 
 #[test]

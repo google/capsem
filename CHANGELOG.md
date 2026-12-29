@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The CPU, RAM and scratch disk settings now decide what a new sandbox gets. They were saved but ignored: every sandbox got 4 CPUs, 12 GB of RAM and a 64 GB disk, while the page showed 4 GB and 16 GB. Those three sizes are now the defaults shown. The New Session dialog offers "Default" for the sizes from your settings.
+
+- Removed: The "Maximum sessions", "Minimum content sessions" and terminal "Font size" settings, which did nothing. The terminal font size that works is in the Appearance page.
+
 - Fixed: Creating a sandbox from a large image no longer fails because the download was slow. The download now has its own limit, and the sandbox gets its full 110 seconds to start once the image has arrived. Reported in #348 by @tholop.
 
 - Fixed: Stopping a kept sandbox no longer loses files it wrote just before. A stop gave up after 3 seconds and reported success even when the sandbox was still saving, and stopping or updating the whole service could end sandboxes without saving at all. A stop now waits for the save to finish, up to 50 seconds; it takes no longer than before when there is little to save.

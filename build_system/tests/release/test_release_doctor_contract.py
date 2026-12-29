@@ -6577,7 +6577,7 @@ def test_linux_vm_launch_preformats_system_overlay_before_boot() -> None:
     assert "session_dir, scratch_disk_size_gb" in process
     assert "fn prewarm_system_overlay_template(" in service
     assert "ensure_preformatted_system_overlay_template(&template_path, size_gb)" in service
-    assert "prewarm_system_overlay_template(&run_dir)" in service
+    assert "prewarm_system_overlay_template(&run_dir, " in service
     assert "fn prewarm_vm_asset_hash_cache" in service
     assert "capsem_core::VmConfig::verify_hash(path, hash)" in service
     assert (

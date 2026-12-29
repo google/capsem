@@ -11,13 +11,10 @@
   import { sessionActionError } from '../../models/session-action-error';
   import { imageInterfaceLabel } from '../../models/image-launch';
 
-  // Mirrors the service's defaults for a session created without explicit resources.
-  const DEFAULT_RAM_MB = 12288;
-  const DEFAULT_CPUS = 4;
-
   let name = $state('');
-  let ramMb = $state(DEFAULT_RAM_MB);
-  let cpus = $state(DEFAULT_CPUS);
+  // null is the size from the settings.
+  let ramMb = $state<number | null>(null);
+  let cpus = $state<number | null>(null);
   let error = $state<string | null>(null);
   let creating = $state(false);
   let images = $state<ImageInfo[]>([]);
@@ -63,8 +60,8 @@
     if (creating || editor) return;
     vmStore.closeCreateModal();
     name = '';
-    ramMb = DEFAULT_RAM_MB;
-    cpus = DEFAULT_CPUS;
+    ramMb = null;
+    cpus = null;
     error = null;
     images = [];
     imageName = '';
@@ -207,6 +204,7 @@
           class="w-full px-3 py-2 rounded-lg bg-background-1 border border-line-2 focus:border-primary outline-hidden text-sm text-foreground"
           disabled={creating}
         >
+          <option value={null}>Default</option>
           <option value={1024}>1024 MB (1 GB)</option>
           <option value={2048}>2048 MB (2 GB)</option>
           <option value={4096}>4096 MB (4 GB)</option>
@@ -224,6 +222,7 @@
           class="w-full px-3 py-2 rounded-lg bg-background-1 border border-line-2 focus:border-primary outline-hidden text-sm text-foreground"
           disabled={creating}
         >
+          <option value={null}>Default</option>
           <option value={1}>1 CPU</option>
           <option value={2}>2 CPUs</option>
           <option value={4}>4 CPUs</option>

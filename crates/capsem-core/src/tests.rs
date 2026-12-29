@@ -204,6 +204,24 @@ fn preformatted_system_overlay_template_clones_session_images() {
     );
 }
 
+/// A copied session brings its own disk. Asking for another size used to put
+/// an empty one in its place.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_formatted_session_disk_is_kept_whatever_size_is_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("sessions/a/system/rootfs.img");
+    let one = dir.path().join("cache/rootfs-ext4-1g.img");
+    preformat_system_overlay_image_from_template_if_needed(&image, &one, 1).unwrap();
+    let before = std::fs::metadata(&image).unwrap();
+
+    let two = dir.path().join("cache/rootfs-ext4-2g.img");
+    assert!(!preformat_system_overlay_image_from_template_if_needed(&image, &two, 2).unwrap());
+
+    let after = std::fs::metadata(&image).unwrap();
+    assert_eq!((before.ino(), before.len()), (after.ino(), after.len()));
+}
+
 /// Compile-time guard: every public re-export from lib.rs must be
 /// reachable. If Phase 1 moves modules and forgets to update the
 /// re-export, this test fails to compile.

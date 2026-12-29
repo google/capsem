@@ -64,7 +64,7 @@ Click through every section (AI Providers, Repositories, Security, VM, Appearanc
   derive the expected settings from that metadata instead of copying a count
 - Provider toggle enables/disables child settings visually
 - API key reveal button works (password <-> text)
-- VM Resources section shows all resource settings including min_content_sessions
+- VM Resources section shows every setting under `vm.resources`
 - Theme toggle switches live
 - Lint warnings display inline
 

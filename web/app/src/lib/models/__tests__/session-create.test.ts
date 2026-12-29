@@ -15,6 +15,7 @@ describe('desktop session creation', () => {
     expect(sessionCreateRequest(' code-dev ', 2048, 2, image)).toEqual({ name: 'code-dev', persistent: true, ram_mb: 2048, cpus: 2, container: { image: image.image, args: [], env: {}, attach: false } });
   });
   it('keeps ordinary VM creation explicit and refuses incompatible image choices', () => {
+    expect(sessionCreateRequest('default size', null, null, null)).toEqual({ name: 'default size', persistent: true });
     expect(sessionCreateRequest('plain', 12288, 4, null)).toEqual({ name: 'plain', persistent: true, ram_mb: 12288, cpus: 4 });
     expect(() => sessionCreateRequest('other', 2048, 2, { ...image, image: null })).toThrow('incompatible');
     expect(() => sessionCreateRequest('  ', 2048, 2, image)).toThrow('Name is required');

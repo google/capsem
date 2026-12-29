@@ -133,8 +133,8 @@ describe('user-facing session language contract', () => {
   });
 
   it('customizes a session from the service defaults', () => {
-    expect(createDialog).toContain('const DEFAULT_RAM_MB = 12288');
-    expect(createDialog).toContain('const DEFAULT_CPUS = 4');
+    expect(createDialog).not.toMatch(/DEFAULT_(RAM_MB|CPUS)/);
+    expect(createDialog.match(/<option value=\{null\}>Default<\/option>/g)).toHaveLength(2);
     expect(createDialog).toContain('disabled={creating}');
   });
 

@@ -246,7 +246,7 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
 
     let asset_status_path = asset_status_path_for_run_dir(&run_dir);
     let asset_reconcile = load_asset_reconcile_state(&asset_status_path);
-    prewarm_system_overlay_template(&run_dir);
+    prewarm_system_overlay_template(&run_dir, vm_resources(None, None).scratch_disk_size_gb);
     prewarm_vm_asset_hash_cache(&assets_base_dir, manifest.as_deref(), &current_version);
     // The home's sessions directory, not the run directory's parent: a run
     // directory placed elsewhere (a short socket path under /tmp) once put

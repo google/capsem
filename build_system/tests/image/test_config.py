@@ -33,13 +33,11 @@ def generated_settings_guest(tmp_path: Path) -> Path:
     (config / "vm" / "resources.toml").write_text("""\
 [resources]
 cpu_count = 4
-ram_gb = 4
-scratch_disk_size_gb = 16
+ram_gb = 12
+scratch_disk_size_gb = 64
 log_bodies = false
 max_body_capture = 4096
 retention_days = 30
-max_sessions = 100
-min_content_sessions = 25
 disk_reserve_gb = 5
 disk_reserve_percent = 5
 disk_check_secs = 10
@@ -155,7 +153,6 @@ scratch_disk_size_gb = 16
 log_bodies = false
 max_body_capture = 4096
 retention_days = 30
-max_sessions = 100
 disk_reserve_gb = 5
 disk_reserve_percent = 5
 disk_check_secs = 10

@@ -481,7 +481,7 @@ description = "Hardware, telemetry, and session limits"
 
 [settings.vm.resources.cpu_count]
 name = "CPU cores"
-description = "Number of CPU cores allocated to the VM."
+description = "Number of CPU cores a new VM gets."
 type = "number"
 default = 4
 
@@ -501,9 +501,9 @@ max = 20
 
 [settings.vm.resources.ram_gb]
 name = "RAM"
-description = "Amount of RAM allocated to the VM in GB."
+description = "Amount of RAM a new VM gets, in GB."
 type = "number"
-default = 4
+default = 12
 
 [settings.vm.resources.ram_gb.meta]
 min = 1
@@ -511,9 +511,9 @@ max = 16
 
 [settings.vm.resources.scratch_disk_size_gb]
 name = "Scratch disk size"
-description = "Size of the ephemeral scratch disk in GB."
+description = "Largest size a new VM's disk can grow to, in GB."
 type = "number"
-default = 16
+default = 64
 
 [settings.vm.resources.scratch_disk_size_gb.meta]
 min = 1
@@ -544,16 +544,6 @@ default = 30
 [settings.vm.resources.retention_days.meta]
 min = 1
 max = 365
-
-[settings.vm.resources.max_sessions]
-name = "Maximum sessions"
-description = "Keep at most this many sessions (oldest culled first)."
-type = "number"
-default = 100
-
-[settings.vm.resources.max_sessions.meta]
-min = 1
-max = 10000
 
 [settings.vm.resources.disk_reserve_gb]
 name = "Disk reserve"
@@ -601,12 +591,3 @@ default = true
 [settings.appearance.dark_mode.meta]
 side_effect = "toggle_theme"
 
-[settings.appearance.font_size]
-name = "Font size"
-description = "Terminal font size in pixels."
-type = "number"
-default = 14
-
-[settings.appearance.font_size.meta]
-min = 8
-max = 32

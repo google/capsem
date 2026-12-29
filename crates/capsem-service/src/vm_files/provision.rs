@@ -84,7 +84,7 @@ async fn provision(
         .admit()
         .map_err(|e| AppError::new(StatusCode::CONFLICT, e.to_string()))?;
 
-    let resources = resolve_vm_resources(payload.ram_mb, payload.cpus);
+    let resources = vm_resources(payload.ram_mb, payload.cpus);
     let ram_mb = resources.ram_mb;
     let cpus = resources.cpus;
     let scratch_disk_size_gb = resources.scratch_disk_size_gb;

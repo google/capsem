@@ -46,6 +46,7 @@ mod instance_reaper;
 mod policy_push;
 #[path = "tests/session_housekeeping.rs"]
 mod session_housekeeping_tests;
+mod vm_resources;
 
 pub(crate) static SETTINGS_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -86,7 +87,7 @@ fn tempdir_test_states_use_distinct_host_ledgers() {
 fn overlay_prewarm_creates_the_default_size_and_reuses_it() {
     let dir = tempfile::tempdir().unwrap();
     let expected = capsem_core::system_overlay_template_path(dir.path(), DEFAULT_SCRATCH_DISK_GB);
-    prewarm_system_overlay_template(dir.path());
+    prewarm_system_overlay_template(dir.path(), DEFAULT_SCRATCH_DISK_GB);
     let found: HashSet<PathBuf> = std::fs::read_dir(expected.parent().unwrap())
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -97,7 +98,7 @@ fn overlay_prewarm_creates_the_default_size_and_reuses_it() {
         "prewarm must not allocate unrequested disk sizes"
     );
     let modified = std::fs::metadata(&expected).unwrap().modified().unwrap();
-    prewarm_system_overlay_template(dir.path());
+    prewarm_system_overlay_template(dir.path(), DEFAULT_SCRATCH_DISK_GB);
     assert_eq!(std::fs::metadata(&expected).unwrap().modified().unwrap(), modified);
 }
 
