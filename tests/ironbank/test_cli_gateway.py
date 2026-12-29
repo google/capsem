@@ -97,7 +97,11 @@ def test_cli_gateway_vm_lifecycle_exit_codes_and_binary_files(tmp_path: Path) ->
         original = tmp_path / "original.bin"
         restored = tmp_path / "restored.bin"
         original.write_bytes(bytes(range(256)) * 17)
-        guest = f"{session_id}:gateway binary %25.bin"
+        # A name the files API cannot carry is refused, not renamed.
+        refused = command(service, "cp", str(original), f"{session_id}:gateway binary %25.bin")
+        assert refused.returncode != 0
+        assert b"unsupported character ' '" in refused.stderr, refused.stderr
+        guest = f"{session_id}:gateway-binary_25.bin"
         success(command(service, "cp", str(original), guest))
         success(command(service, "cp", guest, str(restored)))
         assert restored.read_bytes() == original.read_bytes()
