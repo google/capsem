@@ -58,13 +58,18 @@ async def main() -> None:
             await vm.start()
             await ready(vm)
             assert await vm.files.read("sdk-proof.bin") == data
-            try:
+            if models.VmAction.PAUSE in (await vm.info()).available_actions:
                 await vm.pause()
-            except HttpError as error:
-                assert error.status == 501 and "warm suspend is disabled" in error.body
+                assert (await vm.info()).status == models.VmLifecycleState.SUSPENDED
+                await vm.resume()
             else:
-                raise AssertionError("warm suspend must remain disabled")
-            assert (await vm.info()).status == models.VmLifecycleState.RUNNING
+                try:
+                    await vm.pause()
+                except HttpError as error:
+                    assert error.status == 501 and "warm suspend is disabled" in error.body
+                else:
+                    raise AssertionError("warm suspend must remain disabled")
+                assert (await vm.info()).status == models.VmLifecycleState.RUNNING
             await ready(vm)
             assert await vm.files.read("sdk-proof.bin") == data
             print(f"SDK_LIVE_ACCEPTANCE_OK bytes={len(data)} sha256={digest}")

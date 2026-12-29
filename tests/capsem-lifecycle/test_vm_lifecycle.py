@@ -5,7 +5,7 @@ Tests the full guest-initiated lifecycle:
 - Persistent VM survives guest shutdown + resume with file persistence
 - CAPSEM_VM_ID and CAPSEM_VM_NAME env vars are injected
 - Hostname reflects the VM name
-- Disabled warm suspend preserves the persistent stop/start path
+- Suspend + warm resume round-trip where supported, a harmless refusal elsewhere
 """
 
 import time
@@ -14,6 +14,8 @@ import uuid
 import pytest
 from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB, EXEC_READY_TIMEOUT
 from helpers.service import exec_output_text, vm_name, wait_exec_ready
+from helpers.warm_suspend import AVAILABLE as WARM_SUSPEND
+from helpers.warm_suspend import needs_warm_suspend
 
 pytestmark = pytest.mark.integration
 
@@ -260,6 +262,7 @@ class TestStopResumeE2E:
 
 class TestSuspendResume:
 
+    @pytest.mark.skipif(WARM_SUSPEND, reason="this platform saves a running machine")
     def test_disabled_suspend_preserves_persistent_stop_start(self, client):
         """Warm suspend refuses without mutation; persistent stop/start survives."""
         name = vm_name("susp")
@@ -301,6 +304,47 @@ class TestSuspendResume:
         read_resp = client.download_file(resumed_id, f"/root/{marker}")
         assert read_resp is not None and marker.encode() in read_resp, \
             f"File did not survive persistent stop/start: {read_resp}"
+
+        client.delete(f"/vms/{resumed_id}/delete")
+
+    @needs_warm_suspend
+    def test_suspend_resume_round_trip(self, client):
+        """Suspend a persistent VM, resume it, verify file survives."""
+        name = vm_name("susp")
+        create = client.post("/vms/create", {
+            "name": name, "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS, "persistent": True,
+        })
+        vm_id = create["id"]
+        assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT), \
+            f"VM {name} never became exec-ready"
+
+        # Write a marker file
+        marker = f"suspend-test-{uuid.uuid4().hex[:8]}"
+        client.upload_file(vm_id, f"/root/{marker}", f"hello from {marker}")
+
+        # Suspend via service API
+        suspend_resp = client.post(f"/vms/{vm_id}/pause", {}, timeout=EXEC_READY_TIMEOUT)
+        assert suspend_resp is not None and suspend_resp.get("success") is True, \
+            f"Suspend failed: {suspend_resp}"
+
+        # Verify VM shows as Suspended
+        listing = client.get("/vms/list")
+        vm = next((s for s in listing["sandboxes"] if s["id"] == vm_id), None)
+        assert vm is not None, f"Suspended VM {name} not in list"
+        assert vm["name"] == name
+        assert vm["status"] == "Suspended", f"Expected Suspended, got {vm['status']}"
+
+        # Resume (warm restore)
+        resume_resp = client.post(f"/vms/{vm_id}/resume", {})
+        assert resume_resp is not None
+        resumed_id = resume_resp.get("id", name)
+        assert wait_exec_ready(client, resumed_id, timeout=EXEC_READY_TIMEOUT), \
+            f"VM {resumed_id} never became exec-ready after warm resume"
+
+        # Verify file survived
+        read_resp = client.download_file(resumed_id, f"/root/{marker}")
+        assert read_resp is not None and marker.encode() in read_resp, \
+            f"File did not survive suspend + resume: {read_resp}"
 
         client.delete(f"/vms/{resumed_id}/delete")
 

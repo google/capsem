@@ -197,11 +197,12 @@ impl std::fmt::Display for VmLifecycleState {
 }
 
 impl VmLifecycleState {
-    pub fn available_actions(self, can_resume: bool) -> Vec<VmAction> {
+    /// Only a persistent VM has somewhere to keep a checkpoint.
+    pub fn available_actions(self, persistent: bool, can_resume: bool) -> Vec<VmAction> {
         match self {
             Self::Running => {
                 let mut actions = vec![VmAction::Stop, VmAction::Fork, VmAction::Delete];
-                if capsem_proto::warm_suspend_available() {
+                if persistent && capsem_proto::warm_suspend_available() {
                     actions.insert(0, VmAction::Pause);
                 }
                 actions
@@ -376,7 +377,7 @@ pub struct SandboxInfo {
 impl SandboxInfo {
     /// Construct with only the core fields; all telemetry fields default to None.
     pub fn new(id: String, pid: u32, status: VmLifecycleState, persistent: bool) -> Self {
-        let available_actions = status.available_actions(false);
+        let available_actions = status.available_actions(persistent, false);
         Self {
             environment: None,
             app: None,
@@ -421,7 +422,7 @@ impl SandboxInfo {
     }
 
     pub fn refresh_available_actions(&mut self) {
-        self.available_actions = self.status.available_actions(self.can_resume);
+        self.available_actions = self.status.available_actions(self.persistent, self.can_resume);
     }
 }
 

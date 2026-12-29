@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Suspend and resume are back on Linux x86_64. `capsem suspend` saves a named sandbox with its running programs and frees its memory; `capsem resume` continues where it stopped. macOS and arm64 Linux still refuse it and leave the sandbox running (#378). Temporary sandboxes no longer show a Pause action, which was always refused.
+
 - Fixed: GitHub shows the newest Capsem version as "Latest" again. Each nightly runtime used to take that label.
 
 - Changed: The Antigravity image now carries agy 1.6.5, up from 1.6.3.

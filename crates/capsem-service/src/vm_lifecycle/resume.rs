@@ -89,7 +89,10 @@ async fn resume_owned(
                 error!(id, error = %e, "resume ready-wait failed");
                 // A replacement boot would discard the foreground program
                 // and terminal state while reporting resume success. Retire
-                // this failed owner, retaining the checkpoint for retry.
+                // this failed owner. A restore that failed before the guest ran
+                // keeps its checkpoint; one that ran has already changed its
+                // disk, so its owner consumed the checkpoint and the session
+                // is left stopped with its files.
                 stop_failed_resume_process_under_lock(&state, &resumed_id, generation).await?;
                 return Err(AppError::new(
                     StatusCode::INTERNAL_SERVER_ERROR,

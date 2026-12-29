@@ -21,6 +21,7 @@ from helpers.constants import (
     EXEC_TIMEOUT_SECS,
 )
 from helpers.service import exec_output_text, vm_name, wait_exec_ready
+from helpers.warm_suspend import needs_warm_suspend
 
 pytestmark = pytest.mark.integration
 
@@ -137,7 +138,7 @@ class TestResumePathPersistence:
         finally:
             client.delete(f"/vms/{name}/delete")
 
-    @pytest.mark.skip(reason="Warm suspend disabled for 0.7.1; original warm persistence acceptance retained for P0 #378")
+    @needs_warm_suspend
     def test_files_survive_suspend_resume_across_paths(self, client):
         """Same coverage as the stop test, but using the warm suspend/resume path."""
         name = vm_name("susp")

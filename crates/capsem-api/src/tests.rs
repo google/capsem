@@ -508,15 +508,21 @@ fn lifecycle_values_preserve_the_existing_wire_contract() {
 
 #[test]
 fn action_availability_distinguishes_resume_from_start() {
-    assert!(!VmLifecycleState::Running
-        .available_actions(false)
-        .contains(&VmAction::Pause));
-    assert!(!VmLifecycleState::Suspended
-        .available_actions(true)
-        .contains(&VmAction::Resume));
-    assert_eq!(VmLifecycleState::Stopped.available_actions(true)[0], VmAction::Start);
+    let warm = capsem_proto::warm_suspend_available();
+    let offers =
+        |state: VmLifecycleState, persistent, action| state.available_actions(persistent, true).contains(&action);
+    assert_eq!(offers(VmLifecycleState::Running, true, VmAction::Pause), warm);
+    assert!(
+        !offers(VmLifecycleState::Running, false, VmAction::Pause),
+        "the service refuses to suspend a temporary VM"
+    );
+    assert_eq!(offers(VmLifecycleState::Suspended, true, VmAction::Resume), warm);
     assert_eq!(
-        VmLifecycleState::Defunct.available_actions(true),
+        VmLifecycleState::Stopped.available_actions(true, true)[0],
+        VmAction::Start
+    );
+    assert_eq!(
+        VmLifecycleState::Defunct.available_actions(true, true),
         vec![VmAction::Delete]
     );
 }

@@ -741,16 +741,20 @@ async fn negotiated_dispatcher_covers_stream_jobs_queries_and_lifecycle() {
     }
 
     service_tx.send(ServiceToProcess::Suspend).await.unwrap();
-    let refusal = tokio::time::timeout(std::time::Duration::from_millis(200), service_rx.recv())
-        .await
-        .expect("disabled suspend must reply without reaching guest control")
-        .unwrap();
-    assert!(matches!(refusal, ProcessToService::SuspendRolledBack { error, .. }
-        if error == capsem_proto::WARM_SUSPEND_UNAVAILABLE));
-    assert!(
-        ctrl_rx.try_recv().is_err(),
-        "disabled suspend must not cancel jobs or reach the VM"
-    );
+    if capsem_proto::warm_suspend_available() {
+        assert!(matches!(ctrl_rx.recv().await.unwrap(), ServiceToProcess::Suspend));
+    } else {
+        let refusal = tokio::time::timeout(std::time::Duration::from_millis(200), service_rx.recv())
+            .await
+            .expect("disabled suspend must reply without reaching guest control")
+            .unwrap();
+        assert!(matches!(refusal, ProcessToService::SuspendRolledBack { error, .. }
+            if error == capsem_proto::WARM_SUSPEND_UNAVAILABLE));
+        assert!(
+            ctrl_rx.try_recv().is_err(),
+            "disabled suspend must not cancel jobs or reach the VM"
+        );
+    }
     service_tx
         .send(ServiceToProcess::Shutdown { keep_files: true })
         .await

@@ -1,9 +1,10 @@
 use super::*;
 
 #[test]
-fn warm_suspend_is_unavailable_until_original_workspace_handles_survive_restore() {
-    assert!(!warm_suspend_available());
-    assert!(WARM_SUSPEND_UNAVAILABLE.contains("disabled"));
+fn warm_suspend_is_offered_only_where_open_workspace_files_survive_a_restore() {
+    let restores_open_files = std::env::consts::OS == "linux" && std::env::consts::ARCH == "x86_64";
+    assert_eq!(warm_suspend_available(), restores_open_files, "macOS waits for #378");
+    assert!(WARM_SUSPEND_UNAVAILABLE.contains("stop/start"));
 }
 
 // -------------------------------------------------------------------

@@ -127,7 +127,7 @@ describes virtualization state.
 | `GET` | `/vms/{id}/info` | Session config/runtime info, including resources, resume eligibility, process, and storage diagnostics. |
 | `GET` | `/vms/{id}/status` | In-memory session liveness, readiness, state, and counters. |
 | `POST` | `/vms/{id}/stop` | Stop a running session. |
-| `POST` | `/vms/{id}/pause` | Warm suspend. Refused while [#378](https://github.com/google/capsem/issues/378) is open; the session keeps running. |
+| `POST` | `/vms/{id}/pause` | Warm suspend of a persistent session on a Linux x86_64 host. Refused elsewhere ([#378](https://github.com/google/capsem/issues/378)); the session keeps running. |
 | `POST` | `/vms/{id}/start` | Start a stopped session. |
 | `POST` | `/vms/{id}/resume` | Start a stopped session through the service path. |
 | `DELETE` | `/vms/{id}/delete` | Delete a session. |

@@ -472,32 +472,38 @@ fn sandbox_info_new_defaults_telemetry_to_none() {
 fn vm_lifecycle_available_actions_are_contractual() {
     use api::VmAction;
 
+    let with_warm = |action, mut actions: Vec<VmAction>| {
+        if capsem_proto::warm_suspend_available() {
+            actions.insert(0, action);
+        }
+        actions
+    };
     assert_eq!(
-        VmLifecycleState::Running.available_actions(false),
-        vec![VmAction::Stop, VmAction::Fork, VmAction::Delete]
+        VmLifecycleState::Running.available_actions(true, false),
+        with_warm(VmAction::Pause, vec![VmAction::Stop, VmAction::Fork, VmAction::Delete])
     );
     assert_eq!(
-        VmLifecycleState::Stopped.available_actions(true),
+        VmLifecycleState::Stopped.available_actions(true, true),
         vec![VmAction::Start, VmAction::Fork, VmAction::Delete]
     );
     assert_eq!(
-        VmLifecycleState::Stopped.available_actions(false),
+        VmLifecycleState::Stopped.available_actions(true, false),
         vec![VmAction::Fork, VmAction::Delete]
     );
     assert_eq!(
-        VmLifecycleState::Suspended.available_actions(true),
+        VmLifecycleState::Suspended.available_actions(true, true),
+        with_warm(VmAction::Resume, vec![VmAction::Fork, VmAction::Delete])
+    );
+    assert_eq!(
+        VmLifecycleState::Suspended.available_actions(true, false),
         vec![VmAction::Fork, VmAction::Delete]
     );
     assert_eq!(
-        VmLifecycleState::Suspended.available_actions(false),
-        vec![VmAction::Fork, VmAction::Delete]
-    );
-    assert_eq!(
-        VmLifecycleState::Defunct.available_actions(false),
+        VmLifecycleState::Defunct.available_actions(true, false),
         vec![VmAction::Delete]
     );
     assert_eq!(
-        VmLifecycleState::Incompatible.available_actions(false),
+        VmLifecycleState::Incompatible.available_actions(true, false),
         vec![VmAction::Delete]
     );
 }

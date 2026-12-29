@@ -54,15 +54,16 @@ mod wire_bytes;
 /// workspace at this path.
 pub const GUEST_WORKSPACE: &str = "/root";
 
-/// Warm restore loses original VirtioFS file/directory handles after owner
-/// replacement. Keep all clients and owners on the same release capability
-/// until https://github.com/google/capsem/issues/378 is resolved.
+/// Linux on x86_64 saves and restores the workspace server's open files with
+/// the machine. Apple's server cannot, so a macOS restore would break files
+/// programs hold open (https://github.com/google/capsem/issues/378), and KVM
+/// on arm64 has no checkpoint. Clients and owners share this one answer.
 pub fn warm_suspend_available() -> bool {
-    false
+    cfg!(all(target_os = "linux", target_arch = "x86_64"))
 }
 
 pub const WARM_SUSPEND_UNAVAILABLE: &str =
-    "warm suspend is disabled; use persistent stop/start instead (saved checkpoints are preserved)";
+    "warm suspend is disabled on this platform; use persistent stop/start instead (saved checkpoints are preserved)";
 
 pub use exec_stream::{
     read_exec_input, read_exec_output, write_exec_input, write_exec_output, write_exec_output_data, ExecInputFrame,

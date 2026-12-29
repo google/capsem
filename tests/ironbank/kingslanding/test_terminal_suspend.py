@@ -9,6 +9,8 @@ import msgpack
 import pytest
 from helpers.image_session import image_session, workload_exec
 from helpers.service import exec_output_text, vm_session_dir
+from helpers.warm_suspend import AVAILABLE as WARM_SUSPEND
+from helpers.warm_suspend import needs_warm_suspend
 from ironbank.kingslanding import warm_identity
 from ironbank.kingslanding.test_run import service
 from ironbank.kingslanding.test_terminal_state import next_state, terminal_summary
@@ -73,7 +75,7 @@ finally:
                 invalid_slot.chmod(0o644)
             try:
                 status, error = client.call_json("POST", f"/vms/{vm_id}/pause", {}, timeout=60)
-                assert status == 501 and "warm suspend is disabled" in error["error"], (status, error)
+                assert status == (500 if WARM_SUSPEND else 501), (status, error)
                 assert client.get(f"/vms/{vm_id}/status")["status"] == "Running"
                 assert client.get(f"/vms/{vm_id}/info")["pid"] == original_pid
                 send(socket, b"k")
@@ -96,13 +98,14 @@ finally:
                     invalid_slot.rmdir()
                 else:
                     invalid_slot.unlink()
-        # Correcting the synthetic fault cannot enable the disabled capability.
-        status, error = client.call_json("POST", f"/vms/{vm_id}/pause", {}, timeout=60)
-        assert status == 501 and "warm suspend is disabled" in error["error"], (status, error)
-        assert client.get(f"/vms/{vm_id}/info")["pid"] == original_pid
+        # Correcting the fault must permit a new checkpoint on the same
+        # owner, with fresh viewer/transport authority and actual guest thaw.
+        if WARM_SUSPEND:
+            assert client.post(f"/vms/{vm_id}/pause", {}, timeout=60) == {"success": True}
+            assert client.get(f"/vms/{vm_id}/status")["status"] == "Suspended"
 
 
-@pytest.mark.skip(reason="Warm suspend disabled for 0.7.1; retain original restore regression for P0 #378")
+@needs_warm_suspend
 def test_failed_restore_preserves_suspended_state_without_cold_boot(service, tmp_path):
     client = service.client()
     with image_session(service, tmp_path, "restore-failure") as vm_id:
@@ -139,7 +142,7 @@ def test_failed_restore_preserves_suspended_state_without_cold_boot(service, tmp
         assert not list(checkpoint.parent.glob("*.failed-restore-*"))
 
 
-@pytest.mark.skip(reason="Warm suspend disabled for 0.7.1; original FD/screens/parser acceptance must pass before closing P0 #378")
+@needs_warm_suspend
 def test_suspend_restores_both_screens_parser_modes_and_effect_identity(service, tmp_path):
     client = service.client()
     with image_session(service, tmp_path, "terminal-suspend") as vm_id:
