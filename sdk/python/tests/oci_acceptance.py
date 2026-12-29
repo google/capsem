@@ -52,13 +52,18 @@ async def main() -> None:
                 assert (await vm.info()).status == models.VmLifecycleState.STOPPED
                 await vm.start()
                 await entered(vm)
-                try:
+                if models.VmAction.PAUSE in (await vm.info()).available_actions:
                     await vm.pause()
-                except HttpError as error:
-                    assert error.status == 501 and "warm suspend is disabled" in error.body
+                    assert (await vm.info()).status == models.VmLifecycleState.SUSPENDED
+                    await vm.resume()
                 else:
-                    raise AssertionError("warm suspend must remain disabled")
-                assert (await vm.info()).status == models.VmLifecycleState.RUNNING
+                    try:
+                        await vm.pause()
+                    except HttpError as error:
+                        assert error.status == 501 and "warm suspend is disabled" in error.body
+                    else:
+                        raise AssertionError("warm suspend must remain disabled")
+                    assert (await vm.info()).status == models.VmLifecycleState.RUNNING
                 await entered(vm)
                 assert (await vm.delete()).success
             else:

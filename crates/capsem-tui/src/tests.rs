@@ -428,7 +428,7 @@ fn create_overlay_default_name_lets_service_assign_id() {
 }
 
 #[test]
-fn help_lists_supported_shortcuts_without_disabled_warm_suspend() {
+fn help_lists_suspend_only_where_it_works() {
     let mut app = App::new(fixture_state());
     app.handle_key(key(KeyCode::Char('/'), KeyModifiers::ALT));
 
@@ -438,8 +438,7 @@ fn help_lists_supported_shortcuts_without_disabled_warm_suspend() {
     assert!(snapshot.contains("Action"));
     assert!(snapshot.contains("Alt+?"));
     assert!(snapshot.contains("help"));
-    assert!(!snapshot.contains("Alt+s"));
-    assert!(!snapshot.contains("suspend"));
+    assert_eq!(snapshot.contains("Alt+s"), crate::ui::warm_suspend_offered());
     assert!(!snapshot.contains("Alt+c"));
     assert!(!snapshot.contains("checkpoint"));
     assert!(snapshot.contains("Alt+M"));

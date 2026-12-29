@@ -110,7 +110,7 @@ A persistent VM keeps its files, but its running programs end. Start it again wi
 capsem resume my-work
 ```
 
-Saving running programs too (warm suspend) is disabled pending
-[#378](https://github.com/google/capsem/issues/378). For duplication, image selection, and
+On Linux x86_64, `capsem suspend my-work` or `Alt+S` saves the running programs too.
+macOS does not have this yet ([#378](https://github.com/google/capsem/issues/378)). For duplication, image selection, and
 temporary tasks, see [Configure and reuse your environment](/guides/users/reuse-your-environment/).
 The [CLI reference](/reference/cli/) lists exact options.

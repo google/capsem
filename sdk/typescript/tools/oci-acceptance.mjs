@@ -50,8 +50,14 @@ try {
       assert.equal((await vm.info()).status, VmLifecycleState.STOPPED);
       await vm.start();
       await entered(vm);
-      await assert.rejects(() => vm.pause(), {name: "HttpError", status: 501, body: /warm suspend is disabled/});
-      assert.equal((await vm.info()).status, VmLifecycleState.RUNNING);
+      if ((await vm.info()).available_actions.includes('pause')) {
+        await vm.pause();
+        assert.equal((await vm.info()).status, VmLifecycleState.SUSPENDED);
+        await vm.resume();
+      } else {
+        await assert.rejects(() => vm.pause(), {name: "HttpError", status: 501, body: /warm suspend is disabled/});
+        assert.equal((await vm.info()).status, VmLifecycleState.RUNNING);
+      }
       await entered(vm);
       assert((await vm.delete()).success);
     } else {

@@ -10,6 +10,9 @@ inputs:
   token:
     description: Token with issues write.
     required: true
+  detail:
+    description: What is wrong, kept current in the open issue.
+    default: ""
 
 runs:
   using: composite
@@ -19,6 +22,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         ALERT_TITLE: ${{ inputs.title }}
         OUTCOME: ${{ inputs.outcome }}
+        DETAIL: ${{ inputs.detail }}
       run: |
         set -euo pipefail
         run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -30,5 +34,8 @@ runs:
           fi
         elif [[ -z "$number" ]]; then
           gh issue create --repo "$GITHUB_REPOSITORY" --title "$ALERT_TITLE" \
-            --body "First failing run: $run_url. This issue closes itself when the run passes."
+            --body "${DETAIL:+$DETAIL }First failing run: $run_url. This issue closes itself when the run passes."
+        elif [[ -n "$DETAIL" ]]; then
+          gh issue edit "$number" --repo "$GITHUB_REPOSITORY" \
+            --body "$DETAIL Last failing run: $run_url. This issue closes itself when the run passes."
         fi

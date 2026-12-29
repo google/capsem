@@ -500,6 +500,37 @@ fn args_checkpoint_path_optional() {
     assert!(args.checkpoint_path.is_none());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn args_checkpoint_path_set() {
+    let args = Args::try_parse_from([
+        "capsem-process",
+        "--id",
+        "vm",
+        "--assets-dir",
+        "/a",
+        "--rootfs",
+        "/r",
+        "--session-dir",
+        "/s",
+        "--active-policy",
+        "/tmp/session/vm/active_policy.toml",
+        "--expected-kernel-hash",
+        "aa",
+        "--expected-initrd-hash",
+        "bb",
+        "--expected-rootfs-hash",
+        "cc",
+        "--uds-path",
+        "/u",
+        "--checkpoint-path",
+        "/tmp/cp.vzsave",
+    ])
+    .unwrap();
+    assert_eq!(args.checkpoint_path.unwrap(), PathBuf::from("/tmp/cp.vzsave"));
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 #[test]
 fn args_checkpoint_path_refuses_disabled_warm_restore() {
     let args = Args::try_parse_from([

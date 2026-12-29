@@ -151,19 +151,7 @@ fn apply_plugin_decision_to_emission_labelled(
     boundary: &str,
     emission: &mut SecurityRuleEmission,
 ) {
-    match plugin_decision {
-        SecurityDecisionKind::Allow => {}
-        SecurityDecisionKind::Ask => {
-            if emission.enforcement.is_allowed() {
-                emission.enforcement.action = SecurityEnforcementAction::Ask;
-                emission.enforcement.reason = Some(format!("{boundary} requires plugin approval"));
-            }
-        }
-        SecurityDecisionKind::Block => {
-            emission.enforcement.action = SecurityEnforcementAction::Block;
-            emission.enforcement.reason = Some(format!("{boundary} blocked by plugin"));
-        }
-    }
+    escalate_enforcement_for_plugin(plugin_decision, boundary, &mut emission.enforcement);
 }
 
 fn apply_plugin_decision_to_emission(plugin_decision: SecurityDecisionKind, emission: &mut SecurityRuleEmission) {

@@ -875,7 +875,7 @@ pub(super) async fn handle_vm_status(
             can_resume: false,
             resume_blocked_reason: None,
             storage,
-            available_actions: VmLifecycleState::Running.available_actions(false),
+            available_actions: VmLifecycleState::Running.available_actions(persistent, false),
         }));
     }
 
@@ -911,7 +911,7 @@ pub(super) async fn handle_vm_status(
                     blocked_reason
                 },
                 storage,
-                available_actions: status.available_actions(can_resume),
+                available_actions: status.available_actions(true, can_resume),
             }));
         }
     }

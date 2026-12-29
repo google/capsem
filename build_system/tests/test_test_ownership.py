@@ -42,6 +42,7 @@ BOUNDARY_FILES = frozenset(
         "build_system/tests/gate/test_gate_incomplete_reports.py",
         "build_system/tests/gate/test_install_cleanup_settlement.py",
         "build_system/tests/gate/test_install_system_runs_every_predecessor.py",
+        "build_system/tests/scripts/test_unmaintained_notices.py",
         "build_system/tests/gate/test_native_restart_handoff.py",
         "build_system/tests/gate/test_terminal_acceptance_readiness.py",
         "build_system/tests/gate/test_criterion_collector.py",

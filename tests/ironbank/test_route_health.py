@@ -55,6 +55,7 @@ from helpers.route_health_budget import (
 from helpers.service import ServiceInstance, exec_output_text, vm_name, wait_exec_ready
 from helpers.service_gateway import ServiceGateway
 from helpers.spans import overlapping_span_count
+from helpers.warm_suspend import AVAILABLE as WARM_SUSPEND
 
 from tests.ironbank.test_stats_detail_contract import (
     SESSION_ID as SEEDED_SESSION_ID,
@@ -925,7 +926,9 @@ def test_vm_session_lifecycle_routes_have_state_and_latency_budgets() -> None:
         assert running_status["status"] == "Running"
         assert running_status["persistent"] is True
         assert running_status["can_resume"] is False
-        assert running_status["available_actions"] == ["stop", "fork", "delete"]
+        assert running_status["available_actions"] == [
+            *(["pause"] if WARM_SUSPEND else []), "stop", "fork", "delete",
+        ]
         running_info = operator_client.get(f"/vms/{source_id}/info", timeout=30)
         assert running_info["name"] == source_name
         assert running_info["status"] == "Running"
@@ -993,15 +996,32 @@ def test_vm_session_lifecycle_routes_have_state_and_latency_budgets() -> None:
 
         before_pause = operator_client.get(f"/vms/{source_id}/info", timeout=30)
         pause_payload, timing = _measure_once(
-            "gateway /vms/{id}/pause disabled",
+            "gateway /vms/{id}/pause",
             lambda: operator_client.call_json("POST", f"/vms/{source_id}/pause", {}, timeout=45),
             service_proc=service_proc,
             gateway_proc=gateway_proc,
         )
-        assert pause_payload[0] == 501 and "warm suspend is disabled" in pause_payload[1]["error"]
+        if WARM_SUSPEND:
+            assert pause_payload == (200, {"success": True})
+        else:
+            assert pause_payload[0] == 501 and "warm suspend is disabled" in pause_payload[1]["error"]
         _assert_timing_budget(timing, p95_ms=20_000.0, max_ms=20_000.0, cpu_s=5.0)
-        after_pause = operator_client.get(f"/vms/{source_id}/info", timeout=30)
-        assert after_pause["status"] == "Running" and after_pause["pid"] == before_pause["pid"]
+        if WARM_SUSPEND:
+            suspended_status = operator_client.get(f"/vms/{source_id}/status", timeout=30)
+            assert suspended_status["status"] == "Suspended"
+            assert suspended_status["persistent"] is True
+            assert suspended_status["can_resume"] is True
+            resume_payload, timing = _measure_once(
+                "gateway /vms/{id}/resume from suspended",
+                lambda: operator_client.post(f"/vms/{source_id}/resume", {}, timeout=HTTP_TIMEOUT),
+                service_proc=service_proc,
+                gateway_proc=gateway_proc,
+            )
+            assert resume_payload["id"] == source_id
+            _assert_timing_budget(timing, p95_ms=45_000.0, max_ms=45_000.0, cpu_s=10.0)
+        else:
+            after_pause = operator_client.get(f"/vms/{source_id}/info", timeout=30)
+            assert after_pause["status"] == "Running" and after_pause["pid"] == before_pause["pid"]
         _assert_archived_exec_body(operator_client, source_id, exec_event_id)
 
         stop_payload, timing = _measure_once(

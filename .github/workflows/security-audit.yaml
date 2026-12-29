@@ -37,7 +37,18 @@ jobs:
 
       # The committed lockfiles, exactly as they ship: Rust, Python and Node.
       - name: OSV audit of every shipped lockfile (blocking security signal)
-        run: uv run --project build_system --frozen python build_system/scripts/audit/audit-dependencies.py
+        id: osv
+        run: uv run --project build_system --frozen python build_system/scripts/audit/audit-dependencies.py --github-output "$GITHUB_OUTPUT"
+
+      # Reported, not blocking: such a notice names no flaw and has no fix.
+      - name: Track libraries that are no longer maintained
+        if: ${{ github.event_name == 'schedule' }}
+        uses: ./.github/actions/scheduled-run-alert
+        with:
+          title: Some libraries are no longer maintained
+          outcome: ${{ steps.osv.outputs.unmaintained == '' && 'success' || 'failure' }}
+          detail: "No longer maintained: ${{ steps.osv.outputs.unmaintained }}. This does not block releases. Replace each one, or record why it stays."
+          token: ${{ github.token }}
 
       - name: Strict RustSec audit (runs only after OSV is clean)
         run: uv run --project build_system --frozen python build_system/scripts/audit/check-cargo-audit.py

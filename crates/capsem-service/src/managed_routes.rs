@@ -229,7 +229,7 @@ fn session(
         VmLifecycleState::Running,
         false,
         false,
-        VmLifecycleState::Running.available_actions(false),
+        VmLifecycleState::Running.available_actions(false, false),
     );
     drop(instances);
     response.ownership = Some(ownership(snapshot, policy)?);

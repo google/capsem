@@ -6,6 +6,7 @@ import shlex
 import pytest
 from helpers.image_session import image_session, workload_exec
 from helpers.service import vm_session_dir
+from helpers.warm_suspend import AVAILABLE as WARM_SUSPEND
 
 from tests.ironbank.kingslanding.test_run import service
 from tests.ironbank.kingslanding.test_terminal_state import next_state
@@ -69,7 +70,7 @@ finally:
                 # The foreground cannot drain it until the independent exec.
                 next_state(socket, lambda state: state["title"] == "Input queued")
                 status, error = client.call_json("POST", f"/vms/{vm_id}/pause", {}, timeout=60)
-                assert status == 501 and "warm suspend is disabled" in error["error"], (status, error)
+                assert status == (500 if WARM_SUSPEND else 501), (status, error)
                 assert client.get(f"/vms/{vm_id}/status")["status"] == "Running"
                 assert client.get(f"/vms/{vm_id}/info")["pid"] == original_pid
                 released = workload_exec(client, vm_id, "touch /workspace/read-terminal-input")

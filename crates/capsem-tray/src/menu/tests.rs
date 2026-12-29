@@ -152,7 +152,7 @@ fn with_updates(mut status: StatusResponse, updates: UpdateStatusResponse) -> St
 
 fn vm(id: &str, name: Option<&str>, status: &str, persistent: bool) -> VmSummary {
     serde_json::from_value(serde_json::json!({
-        "id": id, "name": name, "status": status, "persistent": persistent, "available_actions": actions(status)
+        "id": id, "name": name, "status": status, "persistent": persistent, "available_actions": actions(status, persistent)
     }))
     .unwrap()
 }
@@ -165,14 +165,30 @@ fn temp_vm(id: &str, status: &str) -> VmSummary {
     vm(id, None, status, false)
 }
 
-fn actions(status: &str) -> Vec<capsem_sdk::models::VmAction> {
+fn actions(status: &str, persistent: bool) -> Vec<capsem_sdk::models::VmAction> {
     use capsem_sdk::models::VmLifecycleState;
     match status.to_ascii_lowercase().as_str() {
-        "running" => VmLifecycleState::Running.available_actions(false),
-        "suspended" => VmLifecycleState::Suspended.available_actions(true),
-        "stopped" => VmLifecycleState::Stopped.available_actions(false),
-        _ => VmLifecycleState::Defunct.available_actions(false),
+        "running" => VmLifecycleState::Running.available_actions(persistent, false),
+        "suspended" => VmLifecycleState::Suspended.available_actions(persistent, true),
+        "stopped" => VmLifecycleState::Stopped.available_actions(persistent, false),
+        _ => VmLifecycleState::Defunct.available_actions(persistent, false),
     }
+}
+
+/// Whether a named VM can be paused on this platform.
+fn warm() -> bool {
+    use capsem_sdk::models::{VmAction, VmLifecycleState};
+    VmLifecycleState::Running
+        .available_actions(true, false)
+        .contains(&VmAction::Pause)
+}
+
+/// The entries a named VM shows where its memory can be saved, elsewhere without `id`.
+fn with_warm<'a>(id: &'a str, position: usize, mut ids: Vec<&'a str>) -> Vec<&'a str> {
+    if warm() {
+        ids.insert(position, id);
+    }
+    ids
 }
 
 /// Collect all item IDs from a spec, flattening submenus.
@@ -454,7 +470,10 @@ fn persistent_running_vm_has_connect_stop_fork_delete() {
     let spec = menu_spec(&make_status(vec![named_vm("n1", "prod", "Running")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
-    assert_eq!(ids, vec!["connect:n1", "stop:n1", "fork:n1", "delete:n1"]);
+    assert_eq!(
+        ids,
+        with_warm("suspend:n1", 1, vec!["connect:n1", "stop:n1", "fork:n1", "delete:n1"])
+    );
 }
 
 #[test]
@@ -468,22 +487,21 @@ fn ephemeral_running_vm_has_connect_save_delete() {
 }
 
 #[test]
-fn persistent_suspended_vm_has_fork_delete_without_disabled_resume() {
-    // Warm checkpoint restore is disabled (#378); preserve fork and delete.
+fn persistent_suspended_vm_resumes_only_where_memory_can_be_restored() {
     let spec = menu_spec(&make_status(vec![named_vm("s1", "staging", "Suspended")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
-    assert_eq!(ids, vec!["fork:s1", "delete:s1"]);
+    assert_eq!(ids, with_warm("resume:s1", 0, vec!["fork:s1", "delete:s1"]));
 }
 
 #[test]
-fn ephemeral_suspended_vm_has_delete_without_disabled_resume() {
+fn ephemeral_suspended_vm_has_delete() {
     // Edge case: ephemeral VM in a suspended state. No save (ephemeral
     // must be running to save), no fork (fork is persistent-only).
     let spec = menu_spec(&make_status(vec![temp_vm("t2", "Suspended")]));
     let sub = spec.iter().find(|e| matches!(e, MenuEntry::Sub { .. })).unwrap();
     let ids = submenu_child_ids(sub);
-    assert_eq!(ids, vec!["delete:t2"]);
+    assert_eq!(ids, with_warm("resume:t2", 0, vec!["delete:t2"]));
 }
 
 #[test]
@@ -572,12 +590,13 @@ fn a_capitalized_running_vm_still_offers_connect() {
 }
 
 #[test]
-fn a_capitalized_suspended_vm_does_not_offer_disabled_resume() {
+fn a_capitalized_suspended_vm_reads_like_a_lowercase_one() {
     let spec = menu_spec(&make_status(vec![named_vm("vm2", "dev", "Suspended")]));
 
-    assert!(
-        !collect_ids(&spec).iter().any(|id| id == "resume:vm2"),
-        "disabled warm restore must not appear, got {:?}",
+    assert_eq!(
+        collect_ids(&spec).iter().any(|id| id == "resume:vm2"),
+        warm(),
+        "got {:?}",
         collect_ids(&spec)
     );
 }

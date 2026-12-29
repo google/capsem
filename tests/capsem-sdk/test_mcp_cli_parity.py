@@ -89,7 +89,7 @@ CLI_ONLY: dict[str, str] = {
     "network connect": "host-wide network administration",
     "network disconnect": "host-wide network administration",
     "network logs": "host-wide network audit",
-    "suspend": "warm suspend is disabled (#378); a tool could only fail",
+    "suspend": "saves a running VM on Linux x86_64 only (#378); no MCP tool yet",
     "resume": "starting a stopped VM is capsem_vm_start",
     "shell": "interactive terminal -- not an MCP concept",
     "restart": "reboot a persistent session; no MCP tool yet (drift candidate)",

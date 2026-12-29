@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - Fixed: On Linux, different stopped sandboxes can now start at the same time, while sandboxes that are still stopping or whose exit wait was interrupted keep counting toward `max_concurrent_vms` until exit is confirmed (and replacing an interrupted generation reconciles its exited predecessor instead of leaking a slot). Starting the same sandbox twice still starts only one process. macOS keeps its existing startup locking. Reported in #442 by @tarnaub.
+
+- Added: Suspend and resume are back on Linux x86_64. `capsem suspend` saves a named sandbox with its running programs and frees its memory; `capsem resume` continues where it stopped. macOS and arm64 Linux still refuse it and leave the sandbox running (#378). Temporary sandboxes no longer show a Pause action, which was always refused.
+
+- Fixed: Deleting or retiring several sandboxes at the same time no longer fails with "native retirement store is busy" when the retirement store is only briefly in use.
+
+- Fixed: Clear stale `rule_id`, `rule_name`, and `ask_id` when a security plugin escalates a decision to `Block`, preserve `rule_id` and `rule_name` with a plugin-attributed reason when escalating `Allow` to `Ask` so proxy and MCP approval prompts remain active, and leave existing rule metadata intact on non-escalating plugin verdicts.
+
+- Security: On Linux, restoring a saved sandbox obeys the limit on the host memory a sandbox can use for file names. A checkpoint that does not fit is refused.
+
 - Fixed: GitHub shows the newest Capsem version as "Latest" again. Each nightly runtime used to take that label.
 
 - Changed: The Antigravity image now carries agy 1.6.5, up from 1.6.3.
@@ -6768,7 +6777,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proving a release, and a carried step is recorded as `carried` rather than
   `ok` -- the run log has to say which steps this process actually ran, or a
   resumed run reads back as a complete proof of the whole graph.
-
 
 - `capsem.gate.prefix` builds a private per-run copy of the checkout, so a gate
   reads a tree nobody else has a path to. Every other isolation the gate has is

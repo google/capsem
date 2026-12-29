@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import subprocess
@@ -18,6 +19,7 @@ from capsem_builder.cache.verdicts import record_clean, reusable, subject_digest
 from capsem_builder.gate import project_root
 from capsem_builder.gate.buildschema import DependencyAuditConfig
 from capsem_builder.gate.config import for_root
+from capsem_builder.gate.tools.audit import notices
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 Resolve = Callable[..., MaterializedTool]
@@ -39,7 +41,7 @@ def _digest(
     root: Path, policy: DependencyAuditConfig, lockfiles: tuple[Path, ...], day: datetime.date
 ) -> str:
     payload = {
-        "schema": 3,
+        "schema": 4,
         # Advisories publish against unchanged lockfiles, so a clean verdict
         # is evidence for its day only. Keyed on inputs alone it was reused
         # for days while four stable dispatches died on fresh advisories.
@@ -151,6 +153,7 @@ def audit_dependencies(
     runner: Run = subprocess.run,
     resolve: Resolve = materialize,
     today: Callable[[], datetime.date] = _utc_today,
+    github_output: Path | None = None,
 ) -> int:
     """Reuse today's exact clean verdict or scan every configured lockfile once."""
     cache_paths = load_paths(root)
@@ -165,6 +168,7 @@ def audit_dependencies(
     if cached is not None:
         for message in cached.messages:
             print(f"{message} [cached]")
+        notices.publish(tuple(cached.messages), github_output)
         return 0
 
     tool = resolve(cache_paths, policy.tool)
@@ -179,7 +183,9 @@ def audit_dependencies(
         text=True,
         timeout=policy.timeout_seconds,
     )
-    if result.returncode != 0:
+    # A library without a maintainer is reported, not refused: RELEASE.md 8.2.
+    unmaintained = notices.unmaintained(result.stdout or "") if result.returncode == 1 else ()
+    if result.returncode != 0 and not unmaintained:
         sys.stdout.write(result.stdout or "")
         sys.stderr.write(result.stderr or "")
         print(f"OSV-Scanner failed with exit code {result.returncode}", file=sys.stderr)
@@ -195,21 +201,29 @@ def audit_dependencies(
         return 1
 
     origin = "tool cache" if tool.cache_hit else "verified download"
-    message = f"OSV-Scanner {policy.tool.version} clean: {len(lockfiles)} lockfiles ({origin})"
-    print(message)
+    messages = (
+        f"OSV-Scanner {policy.tool.version} clean: {len(lockfiles)} lockfiles ({origin})",
+        *(notices.PREFIX + notice for notice in unmaintained or ()),
+    )
+    print("\n".join(messages))
+    notices.publish(messages, github_output)
     record_clean(
         cache_paths,
         stage_id=policy.cache_stage,
         owner="osv-scanner",
         digest=digest,
-        messages=(message,),
+        messages=messages,
     )
     return 0
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--github-output", type=Path, help="append the unmaintained libraries to this file")
+    arguments = parser.parse_args()
     root = project_root()
-    return audit_dependencies(root, for_root(root).audits.dependency_policy)
+    policy = for_root(root).audits.dependency_policy
+    return audit_dependencies(root, policy, github_output=arguments.github_output)
 
 
 def entrypoint() -> int:

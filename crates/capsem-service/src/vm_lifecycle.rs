@@ -759,7 +759,7 @@ pub(super) fn provision_response_for_running(
         status,
         instance.persistent,
         false,
-        status.available_actions(false),
+        status.available_actions(instance.persistent, false),
     );
     drop(instances);
     Ok(response)

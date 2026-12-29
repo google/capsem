@@ -44,7 +44,7 @@ applies. See [Build your own image](/guides/enterprise/build-an-image/).
 
 | Command | Effect |
 | --- | --- |
-| `capsem suspend VM` | Disabled pending [#378](https://github.com/google/capsem/issues/378); existing checkpoints are preserved. |
+| `capsem suspend VM` | Save a persistent session with its running programs, then free its CPU and memory. Linux x86_64 only; on macOS and arm64 Linux it is refused and the session keeps running ([#378](https://github.com/google/capsem/issues/378)). |
 | `capsem resume NAME` | Start a stopped persistent VM or attach to one already running. Running programs restart after a stop. Alias: `capsem attach`. |
 | `capsem restart NAME` | Reboot a persistent VM. |
 | `capsem fork VM NAME [-d DESCRIPTION]` | Copy files/setup into another persistent VM; does not copy running programs. |

@@ -140,9 +140,16 @@ capsem attach mybox       # alias
 
 ### suspend
 
-Warm suspend is disabled pending [#378](https://github.com/google/capsem/issues/378): the command
-reports that and leaves the session running. To free CPU and memory, use **Stop**
-in Capsem or `Alt+T` in the TUI. Files are kept; running programs end.
+Save a persistent session, including its running programs, and free its CPU and
+memory. `capsem resume` continues where it stopped. The session keeps running
+if it cannot be saved, for example while a program holds a deleted workspace
+file open. Do not replace workspace files from the host while a program in the
+suspended session has them open: the resume is then refused.
+
+This works on Linux x86_64. On macOS and arm64 Linux the command reports that it
+is unavailable and leaves the session running
+([#378](https://github.com/google/capsem/issues/378)); use **Stop** in Capsem
+or `Alt+T` in the TUI instead. Stop keeps files and ends running programs.
 
 ```sh
 capsem suspend mybox

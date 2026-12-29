@@ -288,7 +288,7 @@ plain-HTTP manifest source.
 | Control | Implementation |
 |---------|---------------|
 | Rust toolchain | Rust 1.97.1, pinned consistently in the workspace, workflows, bootstrap, and host builder |
-| Dependency audit | Pinned OSV-Scanner checks every Python and Node lockfile first; only a clean result unlocks the stricter RustSec vulnerability, unsoundness, and yank policy. Exact clean OSV verdicts are reused for one hour when every lockfile and policy byte still matches. |
+| Dependency audit | Pinned OSV-Scanner checks every shipped Rust, Python and Node lockfile first. A library that is only no longer maintained is reported in a GitHub issue; every other finding blocks. Only a passing result unlocks the stricter RustSec vulnerability, unsoundness, and yank policy. Exact clean OSV verdicts are reused for the same day when every lockfile and policy byte still matches. |
 | Docker base images | Pinned by exact child-manifest digest in `config/docker/image/build.toml` |
 | Compiler warnings | Treated as errors, with workspace `dbg_macro` and `todo` lints denied |
 | Auditable builds | `cargo-auditable` embeds dependency info in binaries |

@@ -28,9 +28,10 @@ from helpers.constants import (
     EXEC_TIMEOUT_SECS,
 )
 from helpers.service import exec_output_text, vm_name, wait_exec_ready
+from helpers.warm_suspend import needs_warm_suspend
 
 pytestmark = [pytest.mark.integration,
-              pytest.mark.skip(reason="Warm suspend disabled for 0.7.1; overlay continuity regression retained for P0 #378")]
+              needs_warm_suspend]
 
 
 # Any ext4-level error on the system-overlay device, plus the legacy

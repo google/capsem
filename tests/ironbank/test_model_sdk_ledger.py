@@ -37,6 +37,7 @@ from helpers.session_ledger import (
     open_session_ledger,
     stop_session_for_ledger_read,
 )
+from helpers.warm_suspend import AVAILABLE as WARM_SUSPEND
 from ironbank.model_client_config import (
     HERMETIC_ANTHROPIC_MODEL,
     HERMETIC_OPENAI_COMPAT_MODEL,
@@ -1624,7 +1625,9 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
             status = client.get(f"/vms/{vm_id}/status", timeout=30)
             assert status is not None
             assert status["status"] == "Running"
-            assert status["available_actions"] == ["stop", "fork", "delete"]
+            assert status["available_actions"] == [
+                *(["pause"] if WARM_SUSPEND else []), "stop", "fork", "delete",
+            ]
 
             security_rows = conn.execute(
                 """

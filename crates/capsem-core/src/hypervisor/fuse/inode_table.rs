@@ -379,6 +379,25 @@ impl InodeTable {
         snapshot: &InodeTableSnapshot,
         handle_inodes: &HashSet<u64>,
     ) -> Result<Self> {
+        Self::restore_with_budget(root_path, snapshot, handle_inodes, MAX_TABLE_BYTES)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn restore_with_max_bytes(
+        root_path: &Path,
+        snapshot: &InodeTableSnapshot,
+        handle_inodes: &HashSet<u64>,
+        max_bytes: usize,
+    ) -> Result<Self> {
+        Self::restore_with_budget(root_path, snapshot, handle_inodes, max_bytes)
+    }
+
+    fn restore_with_budget(
+        root_path: &Path,
+        snapshot: &InodeTableSnapshot,
+        handle_inodes: &HashSet<u64>,
+        max_bytes: usize,
+    ) -> Result<Self> {
         ensure!(
             !snapshot.entries.is_empty() && snapshot.entries.len() <= MAX_CHECKPOINT_INODES,
             "invalid VirtioFS inode checkpoint count: {}",
@@ -389,6 +408,7 @@ impl InodeTable {
             .with_context(|| format!("canonicalize VirtioFS root: {}", root_path.display()))?;
         let mut table = Self {
             root_canonical: root_canonical.clone(),
+            max_bytes,
             ..Self::empty()
         };
         let mut max_ino = 0u64;
@@ -427,6 +447,10 @@ impl InodeTable {
             if table.entries.contains_key(&entry.ino) {
                 bail!("VirtioFS inode checkpoint contains duplicate inode {}", entry.ino);
             }
+            ensure!(
+                table.ensure_room_for(entry_bytes(&host_path)).is_ok(),
+                "VirtioFS inode checkpoint exceeds memory limit"
+            );
             table.insert(entry.ino, host_path.into(), entry.refcount);
         }
         let root = table
