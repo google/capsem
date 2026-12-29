@@ -525,15 +525,15 @@ class ServiceInstance:
         """Stop the service and clean up temporary directory.
 
         Gives the service enough time for graceful shutdown to reap every
-        per-VM capsem-process child (SIGTERM -> 500ms grace -> SIGKILL
-        survivors). SIGKILL here would skip that cleanup and orphan VMs.
+        per-VM capsem-process child, which includes a kept sandbox saving its
+        files. SIGKILL here would skip that cleanup and orphan VMs.
         Tests that need to inspect shutdown-flushed state may pass
         ``cleanup=False`` and call ``stop()`` again after their assertions.
         """
         if self.proc:
             self.proc.terminate()
             try:
-                self.proc.wait(timeout=15)
+                self.proc.wait(timeout=90)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()

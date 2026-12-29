@@ -251,8 +251,8 @@ fn child_owner_error(error: anyhow::Error) -> AppError {
 /// the guest agent can `sync()` and bash can save history, then waits for
 /// natural exit. capsem-process stops the VM as soon as the guest reports
 /// `ShutdownComplete` (capsem-process/src/vsock/shutdown.rs), so a clean
-/// stop costs the shell's exit, not a timer; `SHUTDOWN_COMPLETE_TIMEOUT_SECS`
-/// bounds a silent guest. Required for `handle_stop` on persistent VMs
+/// stop costs the shell's exit and the final sync, not a timer;
+/// `SHUTDOWN_COMPLETE_TIMEOUT_SECS` bounds the sync. Required for `handle_stop` on persistent VMs
 /// (preserves workspace state) and `handle_run` (the host ledger records the
 /// session's final counters after exit).
 ///
@@ -289,7 +289,6 @@ pub(super) async fn stop_vm_process(
 
     // Serialize teardown: VZ, WAL checkpoint, and socket cleanup contend; a
     // timeout can SIGKILL capsem-process mid-checkpoint and leave a WAL behind.
-    // See web/docs/src/content/docs/gotchas/serialized-vm-shutdown.md.
     let _shutdown_guard = state.shutdown_lock.lock().await;
 
     let snapshot = {
@@ -371,7 +370,10 @@ pub(super) async fn stop_vm_process(
             Err(error) => Err(error),
         };
         if let Ok((tx, _)) = channel {
-            capsem_core::try_send!("ipc_graceful_shutdown", tx.send(ServiceToProcess::Shutdown).await);
+            capsem_core::try_send!(
+                "ipc_graceful_shutdown",
+                tx.send(ServiceToProcess::Shutdown { keep_files: persistent }).await
+            );
         } else {
             signal_vm_process(state, id, generation, process_control::Signal::Terminate).await?;
         }
@@ -395,7 +397,7 @@ pub(super) async fn stop_vm_process(
         tracing::error!(
             id,
             timeout_secs = mode.exit_timeout().as_secs(),
-            "VM was killed before it finished flushing; writes made just before              stop may be lost"
+            "VM was killed before it finished flushing; writes made just before stop may be lost"
         );
     }
     state.ledger_workers.shutdown(id).await.map_err(|error| {

@@ -72,8 +72,11 @@ pub enum ServiceToProcess {
         cols: u16,
         rows: u16,
     },
-    /// Request the process to gracefully shut down the VM.
-    Shutdown,
+    /// Request the process to gracefully shut down the VM. `keep_files` says the
+    /// sandbox's disk outlives it, so the guest gets the time it needs to save.
+    Shutdown {
+        keep_files: bool,
+    },
     /// Execute a command and wait for completion (structured). `command` is
     /// the caller's own: the VM owner records it and applies policy to it,
     /// then wraps it for `target`.

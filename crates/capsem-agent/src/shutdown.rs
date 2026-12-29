@@ -22,8 +22,9 @@ const CHILD_EXIT_POLL: Duration = Duration::from_millis(5);
 
 /// How long the terminal bridge keeps the connection open after the shell
 /// exits during a host shutdown, waiting for `ShutdownComplete` to be
-/// written: the rest of the grace period plus the final sync and the write.
-pub(crate) const HOLD_FOR_REPORT: Duration = Duration::from_secs(capsem_proto::SHUTDOWN_GRACE_SECS + 1);
+/// written. The final sync comes first and can be slow, so this is as long as the
+/// host itself waits: closing sooner loses the report the host is waiting for.
+pub(crate) const HOLD_FOR_REPORT: Duration = Duration::from_secs(capsem_proto::SHUTDOWN_COMPLETE_TIMEOUT_SECS);
 
 /// How long the control loop waits for the writer to confirm the report
 /// went out before giving up on it.

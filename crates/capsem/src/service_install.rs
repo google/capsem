@@ -110,6 +110,7 @@ impl<'a> ServiceBinaries<'a> {
 /// All paths are absolute and XML-escaped for safe embedding.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn generate_plist(binaries: ServiceBinaries<'_>, assets_dir: &Path, home: &str) -> String {
+    let stop_deadline = SERVICE_STOP_DEADLINE.as_secs();
     let log_dir = xml_escape(&format!("{}/Library/Logs/capsem", home));
     let service_bin = xml_escape(&binaries.service.display().to_string());
     let process_bin = xml_escape(&binaries.process.display().to_string());
@@ -152,6 +153,8 @@ pub fn generate_plist(binaries: ServiceBinaries<'_>, assets_dir: &Path, home: &s
     <true/>
     <key>RunAtLoad</key>
     <true/>
+    <key>ExitTimeOut</key>
+    <integer>{stop_deadline}</integer>
     <key>StandardOutPath</key>
     <string>{log_dir}/service.log</string>
     <key>StandardErrorPath</key>
@@ -164,7 +167,9 @@ pub fn generate_plist(binaries: ServiceBinaries<'_>, assets_dir: &Path, home: &s
 
 /// Generate a systemd user unit file for capsem-service.
 ///
-/// All paths are absolute and escaped per systemd syntax.
+/// All paths are absolute and escaped per systemd syntax. `KillMode=mixed`
+/// signals only the service: by default systemd signals every process of the
+/// unit, which ends each sandbox before the service asks it to save its files.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn generate_systemd_unit(binaries: ServiceBinaries<'_>, assets_dir: &Path) -> String {
     let service_bin = systemd_escape_program(binaries.service);
@@ -174,6 +179,7 @@ pub fn generate_systemd_unit(binaries: ServiceBinaries<'_>, assets_dir: &Path) -
     let gateway_bin = systemd_escape_argument(binaries.gateway);
     let tray_bin = systemd_escape_argument(binaries.tray);
     let assets_dir = systemd_escape_argument(assets_dir);
+    let stop_deadline = SERVICE_STOP_DEADLINE.as_secs();
     format!(
         r#"[Unit]
 Description=Capsem sandbox service
@@ -182,6 +188,8 @@ Description=Capsem sandbox service
 ExecStart={service_bin} --foreground --assets-dir {assets_dir} --process-binary {process_bin} --ledger-binary {ledger_bin} --proxy-binary {proxy_bin} --gateway-binary {gateway_bin} --tray-binary {tray_bin}
 Restart=always
 RestartSec=2
+KillMode=mixed
+TimeoutStopSec={stop_deadline}
 
 [Install]
 WantedBy=default.target
@@ -388,8 +396,10 @@ pub(crate) fn ensure_service_stopped(socket: &std::path::Path) -> Result<()> {
     }
 }
 
-/// How long a directly started service gets to shut down after SIGTERM.
-const DIRECT_SERVICE_STOP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long the service gets to stop. It stops its sandboxes one after another
+/// and each may need up to a minute to save its files on a slow disk, so the
+/// service manager and the CLI both wait this long before they give up.
+const SERVICE_STOP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// A service the CLI started itself has no unit to unload, so it is stopped
 /// through the pid its socket owner recorded. That pid is trusted only while
@@ -441,7 +451,7 @@ pub async fn stop_service(socket: &std::path::Path) -> Result<()> {
         return stop_direct_service(
             &capsem_foundation::paths::service_pidfile_path(),
             socket,
-            DIRECT_SERVICE_STOP_DEADLINE,
+            SERVICE_STOP_DEADLINE,
         )
         .await;
     }
@@ -526,7 +536,8 @@ fn macos_stop_launchagent_plan(uid: u32) -> (LaunchctlCommand, Option<LaunchctlC
 
 #[cfg(target_os = "macos")]
 async fn wait_for_macos_launchagent_unloaded(uid: u32) -> Result<()> {
-    for _ in 0..50 {
+    let started = std::time::Instant::now();
+    while started.elapsed() < SERVICE_STOP_DEADLINE {
         if !macos_launchagent_loaded(uid).await? {
             return Ok(());
         }

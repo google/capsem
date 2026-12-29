@@ -33,12 +33,19 @@ fn a_retaining_stop_waits_far_longer_than_a_discarding_one() {
 }
 
 #[test]
-fn service_stop_keeps_its_original_bounded_guest_grace() {
-    assert!(ShutdownMode::ServiceStop.retains_state());
-    assert_eq!(
-        ShutdownMode::ServiceStop.exit_timeout(),
-        std::time::Duration::from_secs(2)
-    );
+fn a_service_stop_gives_a_kept_sandbox_as_long_as_its_own_stop() {
+    let kept = ShutdownMode::for_service_stop(true);
+    assert_eq!(kept.exit_timeout(), ShutdownMode::Retain.exit_timeout());
+    assert!(kept.retains_state());
+    let temporary = ShutdownMode::for_service_stop(false);
+    assert!(temporary.exit_timeout().as_secs() <= 2);
+}
+
+#[test]
+fn the_sandbox_process_gives_up_before_it_is_killed() {
+    // It still has to stop the VM and close the session ledger after the guest
+    // reports, so its own wait must end well inside the service's.
+    assert!(ShutdownMode::Retain.exit_timeout().as_secs() >= capsem_proto::SHUTDOWN_COMPLETE_TIMEOUT_SECS + 10);
 }
 
 #[test]
@@ -46,7 +53,7 @@ fn failed_create_keeps_evidence_without_a_persistent_guest_flush_wait() {
     assert!(ShutdownMode::FailedCreate.retains_state());
     assert_eq!(
         ShutdownMode::FailedCreate.exit_timeout(),
-        ShutdownMode::ServiceStop.exit_timeout()
+        ShutdownMode::ServiceStopTemporary.exit_timeout()
     );
     assert!(ShutdownMode::FailedCreate.exit_timeout() < ShutdownMode::Retain.exit_timeout());
 }

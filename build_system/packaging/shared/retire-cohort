@@ -136,15 +136,19 @@ capsem_stop_launch_agent() {
     fi
     expected=$(printf 'Bad request.\nCould not find service "com.capsem.service" in domain for user gui: %s' "$uid")
     # Successful bootout can precede job removal for the installed service.
-    # Observe settlement within the existing cohort's five-second budget;
-    # never resubmit bootout or treat an unavailable manager as absence.
-    for attempt in $(seq 1 50); do
+    # The service first lets each sandbox save its files, and launchd allows it
+    # ten minutes (ExitTimeOut), so watch that long: closely for five seconds,
+    # then once a second. Never resubmit bootout or treat an unavailable
+    # manager as absence.
+    local last_attempt=645 pause=0.1
+    for attempt in $(seq 1 "$last_attempt"); do
         if state=$(LC_ALL=C /bin/launchctl print "$domain/com.capsem.service" 2>&1 >/dev/null); then
-            if [ "$attempt" -eq 50 ]; then
+            if [ "$attempt" -eq "$last_attempt" ]; then
                 printf 'capsem: selected LaunchAgent remains loaded (bootout_exit=%s print_exit=0)\n' "$bootout_status" >&2
                 return 1
             fi
-            sleep 0.1
+            if [ "$attempt" -gt 50 ]; then pause=1; fi
+            sleep "$pause"
             continue
         else
             status=$?
@@ -160,8 +164,21 @@ capsem_stop_launch_agent() {
 
 capsem_stop_systemd_service() {
     local target_user="$1" xdg="$2" state line count=0 load="" active="" sub=""
-    su "$target_user" -c 'export LC_ALL=C XDG_RUNTIME_DIR="$1"; exec systemctl --user stop capsem.service' \
-        capsem-quiesce "$xdg" 2>/dev/null || true
+    # A unit written before 0.8.1 lacks KillMode=mixed, so systemd would end
+    # each sandbox before the service can ask it to save its files. Correct it
+    # for this stop only; the new package writes the right unit.
+    su "$target_user" -c 'export LC_ALL=C XDG_RUNTIME_DIR="$1"
+        override="$1/systemd/user/capsem.service.d"
+        mkdir -p "$override" &&
+            printf "[Service]\nKillMode=mixed\nTimeoutStopSec=600\n" >"$override/capsem-upgrade.conf" &&
+            systemctl --user daemon-reload
+        systemctl --user stop capsem.service
+        stopped=$?
+        rm -f "$override/capsem-upgrade.conf"
+        rmdir "$override" 2>/dev/null
+        systemctl --user daemon-reload
+        exit "$stopped"' \
+        capsem-quiesce "$xdg" >/dev/null 2>&1 || true
     state=$(su "$target_user" -c 'export LC_ALL=C XDG_RUNTIME_DIR="$1"; exec systemctl --user show --property=LoadState --property=ActiveState --property=SubState capsem.service' \
         capsem-quiesce "$xdg" 2>/dev/null) || { echo 'capsem: cannot verify selected systemd service state' >&2; return 1; }
     while IFS= read -r line; do

@@ -751,8 +751,14 @@ async fn negotiated_dispatcher_covers_stream_jobs_queries_and_lifecycle() {
         ctrl_rx.try_recv().is_err(),
         "disabled suspend must not cancel jobs or reach the VM"
     );
-    service_tx.send(ServiceToProcess::Shutdown).await.unwrap();
-    assert!(matches!(ctrl_rx.recv().await.unwrap(), ServiceToProcess::Shutdown));
+    service_tx
+        .send(ServiceToProcess::Shutdown { keep_files: true })
+        .await
+        .unwrap();
+    assert!(matches!(
+        ctrl_rx.recv().await.unwrap(),
+        ServiceToProcess::Shutdown { keep_files: true }
+    ));
     handler.await.unwrap().unwrap();
 }
 
@@ -939,7 +945,10 @@ fn classify_reload_config() {
 
 #[test]
 fn classify_shutdown() {
-    assert_eq!(classify_ipc_message(&ServiceToProcess::Shutdown), IpcAction::Lifecycle);
+    assert_eq!(
+        classify_ipc_message(&ServiceToProcess::Shutdown { keep_files: true }),
+        IpcAction::Lifecycle
+    );
 }
 
 #[test]

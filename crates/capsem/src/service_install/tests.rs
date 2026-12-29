@@ -260,6 +260,38 @@ fn test_generate_systemd_unit_restart_policy() {
     assert!(unit.contains("RestartSec=2"));
 }
 
+/// systemd signals every process of a unit by default. That ends each sandbox
+/// directly, before the service can ask it to save its files.
+#[test]
+fn systemd_leaves_the_sandboxes_for_the_service_to_stop() {
+    let path = Path::new("/bin/capsem");
+    let unit = generate_systemd_unit(ServiceBinaries::new(path, path, path, path, path, path), path);
+    assert!(unit.lines().any(|line| line == "KillMode=mixed"), "{unit}");
+    let limit = format!("TimeoutStopSec={}", SERVICE_STOP_DEADLINE.as_secs());
+    assert!(unit.lines().any(|line| line == limit), "{unit}");
+}
+
+#[test]
+fn launchd_waits_for_the_sandboxes_to_save() {
+    let path = Path::new("/bin/capsem");
+    let plist = generate_plist(
+        ServiceBinaries::new(path, path, path, path, path, path),
+        path,
+        "/Users/tester",
+    );
+    let limit = format!(
+        "<key>ExitTimeOut</key>\n    <integer>{}</integer>",
+        SERVICE_STOP_DEADLINE.as_secs()
+    );
+    assert!(plist.contains(&limit), "{plist}");
+}
+
+/// Sandboxes stop one after another, each with its own time to save.
+#[test]
+fn the_service_gets_time_to_stop_several_slow_sandboxes() {
+    assert!(SERVICE_STOP_DEADLINE.as_secs() >= 5 * capsem_proto::SHUTDOWN_COMPLETE_TIMEOUT_SECS);
+}
+
 #[test]
 fn test_generate_systemd_unit_wanted_by() {
     let unit = generate_systemd_unit(

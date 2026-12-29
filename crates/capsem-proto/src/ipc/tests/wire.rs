@@ -58,7 +58,7 @@ fn service_to_process_variant_names_and_roundtrips_are_stable() {
         ServiceToProcess::Ping,
         ServiceToProcess::TerminalInput { data: vec![1] },
         ServiceToProcess::TerminalResize { cols: 80, rows: 24 },
-        ServiceToProcess::Shutdown,
+        ServiceToProcess::Shutdown { keep_files: true },
         ServiceToProcess::Exec {
             id: 1,
             command: "true".into(),

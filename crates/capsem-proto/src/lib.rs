@@ -189,10 +189,14 @@ pub const MAX_BOOT_FILE_BYTES: usize = 10_485_760;
 /// a ceiling, not the usual cost. capsem-sysutil derives its countdown from
 /// this (SHUTDOWN_GRACE_SECS + 1).
 pub const SHUTDOWN_GRACE_SECS: u64 = 2;
-/// How long the host waits for `GuestToHost::ShutdownComplete` after sending
-/// `HostToGuest::Shutdown` before stopping the VM anyway. One second past the
-/// guest's grace covers its final `sync()` and the message round trip.
-pub const SHUTDOWN_COMPLETE_TIMEOUT_SECS: u64 = SHUTDOWN_GRACE_SECS + 1;
+/// How long the host waits for a guest that has nothing left to save, or that
+/// no longer answers. One second past the guest's grace covers the round trip.
+pub const SHUTDOWN_SILENT_SECS: u64 = SHUTDOWN_GRACE_SECS + 1;
+/// How long the host waits for `GuestToHost::ShutdownComplete` from a sandbox
+/// whose files are kept. The guest reports only after its final `sync()`, which
+/// takes as long as the disk needs for everything still in memory: stopping the
+/// VM earlier loses that data. The usual stop reports within milliseconds.
+pub const SHUTDOWN_COMPLETE_TIMEOUT_SECS: u64 = 50;
 
 /// Maximum length of an env var key.
 pub const MAX_ENV_KEY_LEN: usize = 256;

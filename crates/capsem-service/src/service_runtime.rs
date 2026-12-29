@@ -621,11 +621,17 @@ pub(super) async fn kill_all_vm_processes(state: &Arc<ServiceState>) -> Vec<Stri
         .lock()
         .unwrap()
         .values()
-        .map(|instance| (instance.id.clone(), instance.generation))
+        .map(|instance| {
+            (
+                instance.id.clone(),
+                instance.generation,
+                ShutdownMode::for_service_stop(instance.persistent),
+            )
+        })
         .collect();
     let mut deleted_ephemeral = Vec::new();
-    for (id, generation) in targets {
-        match vm_lifecycle::shutdown_vm_process(state, &id, ShutdownMode::ServiceStop, Some(generation)).await {
+    for (id, generation, mode) in targets {
+        match vm_lifecycle::shutdown_vm_process(state, &id, mode, Some(generation)).await {
             Ok(Some((directory, false, _))) => {
                 match state
                     .off_worker(move |state| state.delete_session_dir(&directory))

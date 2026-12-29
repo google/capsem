@@ -30,6 +30,7 @@ capsem_stop_launch_agent gui/12345 /absent-source-plist
         command = f'''
 su() {{
     case "$3" in
+        *'daemon-reload'*) return 0 ;;
         *'systemctl --user stop'*) return {stop} ;;
         *'systemctl --user show'*) printf '%s' {shlex.quote(output)}; printf '%s' {shlex.quote(diagnostic)} >&2; return {status} ;;
         *) return 99 ;;
@@ -45,7 +46,7 @@ def absent(label: str = "com.capsem.service", domain: str = "gui: 12345") -> str
 
 
 @pytest.mark.parametrize("stop", [0, 5])
-@pytest.mark.parametrize("loaded_polls", [1, 3, 50])
+@pytest.mark.parametrize("loaded_polls", [1, 3, 80, 645])
 def test_mac_unload_waits_for_exact_selected_label_absence(tmp_path: Path, stop: int, loaded_polls: int) -> None:
     counter, actions = tmp_path / "queries", tmp_path / "actions"
     counter.write_text("0")
@@ -65,11 +66,12 @@ function /bin/launchctl {{
 capsem_stop_launch_agent gui/12345
 '''
     result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
-    assert result.returncode == (1 if loaded_polls == 50 else 0), result.stderr
+    assert result.returncode == (1 if loaded_polls == 645 else 0), result.stderr
     events = actions.read_text().splitlines()
     assert events.count("bootout gui/12345/com.capsem.service") == 1
-    assert events.count("print gui/12345/com.capsem.service") == min(loaded_polls + 1, 50)
-    assert events.count("sleep 0.1") == min(loaded_polls, 49)
+    assert events.count("print gui/12345/com.capsem.service") == min(loaded_polls + 1, 645)
+    assert events.count("sleep 0.1") == min(loaded_polls, 50)
+    assert events.count("sleep 1") == max(min(loaded_polls, 644) - 50, 0)
 
 
 @pytest.mark.parametrize("stop", [0, 1])
@@ -161,3 +163,34 @@ def test_mac_unverifiable_absence_retains_both_original_exit_codes() -> None:
     assert result.returncode == 1
     assert "bootout_exit=5 print_exit=77" in result.stderr
     assert "private-query-error" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("stop", [0, 1])
+def test_linux_upgrade_corrects_an_older_unit_before_stopping_it(tmp_path: Path, stop: int) -> None:
+    """A unit from before KillMode=mixed signals each sandbox directly, which loses its unsaved files."""
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    override = runtime / "systemd/user/capsem.service.d/capsem-upgrade.conf"
+    actions = tmp_path / "actions"
+    script = f'''
+set -euo pipefail
+source {shlex.quote(str(RETIRE))}
+systemctl() {{
+    local kept=absent
+    if [ -f {shlex.quote(str(override))} ]; then kept=$(grep -c "^KillMode=mixed$" {shlex.quote(str(override))}); fi
+    printf '%s\\n' "$2 override=$kept" >> {shlex.quote(str(actions))}
+    case "$2" in
+        stop) return {stop} ;;
+        show) printf 'LoadState=loaded\\nActiveState=inactive\\nSubState=dead\\n' ;;
+    esac
+}}
+export -f systemctl
+su() {{ local script="${{3/exec systemctl/systemctl}}"; bash -c "$script" "${{@:4}}"; }}
+capsem_stop_systemd_service fixture-user {shlex.quote(str(runtime))}
+'''
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert actions.read_text().splitlines() == [
+        "daemon-reload override=1", "stop override=1", "daemon-reload override=absent", "show override=absent",
+    ]
+    assert not override.parent.exists()

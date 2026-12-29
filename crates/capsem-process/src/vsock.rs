@@ -283,6 +283,7 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
                 control.close().await;
                 continue;
             }
+            js.guest_connected.store(true, std::sync::atomic::Ordering::Release);
 
             loop {
                 tokio::select! {
@@ -379,6 +380,7 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
                     }
                 }
             }
+            js.guest_connected.store(false, std::sync::atomic::Ordering::Release);
             js.publisher.control_lost();
             control.close().await;
         }
@@ -531,7 +533,7 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
                     .run()
                     .await;
                 }
-                ServiceToProcess::Shutdown => {
+                ServiceToProcess::Shutdown { keep_files } => {
                     js_for_cmd.cancel_execs();
                     js_for_cmd.cancel_file_reads();
                     capsem_core::try_send!("hub_shutdown", hub_tx.send(HostToGuest::Shutdown).await);
@@ -539,6 +541,7 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
                         Arc::clone(&js_for_cmd),
                         Arc::clone(&vm_handle_for_cmd),
                         Arc::clone(&shutdown_for_cmd),
+                        shutdown::Patience::for_stop(keep_files),
                     );
                 }
                 ServiceToProcess::Ping => {

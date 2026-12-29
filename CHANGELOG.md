@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Stopping a kept sandbox no longer loses files it wrote just before. A stop gave up after 3 seconds and reported success even when the sandbox was still saving, and stopping or updating the whole service could end sandboxes without saving at all. A stop now waits for the save to finish, up to 50 seconds; it takes no longer than before when there is little to save.
+
 - Fixed: The tray menu says it is disconnected when the gateway stops answering, instead of waiting forever. It now uses the same client as the terminal app, and both show why an action was refused in plain words (#152).
 
 - Fixed: The tray menu no longer says it is connected after the gateway stops. "Save..." now asks for a name and keeps the session, and "New Session" opens the create dialog; before, the first did nothing and the second only brought the app forward.

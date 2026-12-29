@@ -181,7 +181,7 @@ pub(super) fn dispatch_aux_connection(
                         );
                         capsem_core::try_send!(
                             "ctrl_lifecycle_shutdown",
-                            ctx.blocking_send(ServiceToProcess::Shutdown)
+                            ctx.blocking_send(ServiceToProcess::Shutdown { keep_files: true })
                         );
                     }
                     Ok(GuestToHost::SuspendRequest) => {

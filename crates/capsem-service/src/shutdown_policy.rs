@@ -18,15 +18,26 @@ pub(super) fn claim_shutdown_instance(state: &ServiceState, id: &str, generation
 pub(super) enum ShutdownMode {
     Retain,
     Discard,
-    /// Service-wide stop preserves the existing two-second guest grace.
-    ServiceStop,
+    /// A temporary sandbox at a service-wide stop: its files are deleted next,
+    /// so it only gets a moment to end cleanly.
+    ServiceStopTemporary,
     /// Preserve failed-launch evidence without waiting for a guest to boot.
     FailedCreate,
 }
 
 impl ShutdownMode {
+    /// Stopping the service, for an update for example, is no reason to lose
+    /// files: a kept sandbox gets the same time as when it is stopped alone.
+    pub(super) fn for_service_stop(persistent: bool) -> Self {
+        if persistent {
+            Self::Retain
+        } else {
+            Self::ServiceStopTemporary
+        }
+    }
+
     pub(super) fn retains_state(self) -> bool {
-        matches!(self, Self::Retain | Self::ServiceStop | Self::FailedCreate)
+        matches!(self, Self::Retain | Self::ServiceStopTemporary | Self::FailedCreate)
     }
 
     /// How long the guest is given to exit on its own before SIGKILL.
@@ -44,7 +55,7 @@ impl ShutdownMode {
         match self {
             Self::Retain => std::time::Duration::from_secs(60),
             Self::Discard => std::time::Duration::from_secs(1),
-            Self::ServiceStop | Self::FailedCreate => std::time::Duration::from_secs(2),
+            Self::ServiceStopTemporary | Self::FailedCreate => std::time::Duration::from_secs(2),
         }
     }
 }

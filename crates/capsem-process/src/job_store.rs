@@ -51,6 +51,9 @@ pub(crate) struct JobStore {
     /// `Notify` keeps a permit, so a report that lands before the wait
     /// starts is not lost.
     pub(crate) shutdown_complete: Notify,
+    /// Whether the guest's control connection is up, so a stop can tell a guest
+    /// that is still saving its files from one that will never answer.
+    pub(crate) guest_connected: std::sync::atomic::AtomicBool,
     /// This VM's network cables; set with the seat the service asks them on,
     /// absent in fixtures that never bind one.
     pub(crate) cables: std::sync::OnceLock<Arc<crate::cables::Cables>>,
@@ -141,6 +144,7 @@ impl JobStore {
             pending_acks: Mutex::new(HashMap::new()),
             next_control_id: std::sync::atomic::AtomicU64::new(1_u64 << 63),
             shutdown_complete: Notify::new(),
+            guest_connected: std::sync::atomic::AtomicBool::new(false),
             cables: std::sync::OnceLock::new(),
             cable_seat: std::sync::OnceLock::new(),
         }

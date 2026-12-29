@@ -725,8 +725,11 @@ pub(crate) async fn handle_ipc_connection(
                 };
                 capsem_core::try_send!("ipc_reload_result", ipc_tx_out.send(reply).await);
             }
-            ServiceToProcess::Shutdown => {
-                capsem_core::try_send!("ctrl_shutdown", ctrl_tx.send(ServiceToProcess::Shutdown).await);
+            ServiceToProcess::Shutdown { keep_files } => {
+                capsem_core::try_send!(
+                    "ctrl_shutdown",
+                    ctrl_tx.send(ServiceToProcess::Shutdown { keep_files }).await
+                );
                 info!("Received Shutdown command, exiting IPC loop gracefully");
                 break;
             }

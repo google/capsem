@@ -143,3 +143,10 @@ fn host_shutdown_already_reported_does_not_wait() {
     assert!(shutdown.wait_reported(Duration::from_secs(5)));
     assert!(started.elapsed() < Duration::from_secs(1));
 }
+
+/// Closing the connection sooner than the host gives up loses the report the
+/// host is waiting for, however long the final sync took.
+#[test]
+fn the_connection_is_held_as_long_as_the_host_waits() {
+    assert!(HOLD_FOR_REPORT.as_secs() >= capsem_proto::SHUTDOWN_COMPLETE_TIMEOUT_SECS);
+}
