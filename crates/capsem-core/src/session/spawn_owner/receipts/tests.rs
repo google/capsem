@@ -116,3 +116,47 @@ fn retained_exit_pruning_keeps_exact_references_and_validates_all_entries_first(
     std::fs::remove_file(corrupt).unwrap();
     assert_eq!(receipts.prune_unreferenced(&[]).unwrap(), 1);
 }
+
+#[test]
+fn brief_lock_contention_waits_for_store_lease_across_operations() {
+    let directory = tempfile::tempdir().unwrap();
+    let session = directory.path().join("session");
+    std::fs::create_dir(&session).unwrap();
+    let original = binding();
+    prepare(&session, &original, std::process::id()).unwrap();
+    let mut retired = fence(&session, &original).unwrap();
+    retired.confirm_exit().unwrap();
+
+    let store_path = directory.path().join("retired");
+    let receipts = RetirementStore::open(&store_path).unwrap();
+    let lock_path = store_path.join(STORE_LOCK);
+
+    let with_brief_contention = |operation: &mut dyn FnMut() -> Result<()>| {
+        let held = match lock::try_acquire(&lock_path, LockMode::Exclusive).unwrap() {
+            LockAttempt::Acquired(lock) => lock,
+            LockAttempt::Contended => panic!("retirements.lock unexpectedly contended"),
+        };
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let releaser = std::thread::spawn(move || {
+            started_rx.recv().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            drop(held);
+        });
+        started_tx.send(()).unwrap();
+        let result = operation();
+        releaser.join().unwrap();
+        result
+    };
+
+    with_brief_contention(&mut || receipts.retain(&retired)).expect("retain must wait out brief lock contention");
+    with_brief_contention(&mut || {
+        assert!(receipts.contains(&original)?);
+        Ok(())
+    })
+    .expect("contains must wait out brief lock contention");
+    with_brief_contention(&mut || {
+        assert_eq!(receipts.prune_unreferenced(std::slice::from_ref(&original))?, 0);
+        Ok(())
+    })
+    .expect("prune_unreferenced must wait out brief lock contention");
+}
