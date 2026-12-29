@@ -283,6 +283,8 @@ def test_no_collector_asks_for_a_client_before_it_starts_the_service() -> None:
     """
     checked = 0
     for path in sorted((PROJECT_ROOT / SETTINGS.collectors).iterdir()):
+        if path.is_dir():
+            continue  # bytecode, once a collector ran here
         source = path.read_text(encoding="utf-8")
         body = source.partition("def main(")[2]
         if "service.client()" not in body:
