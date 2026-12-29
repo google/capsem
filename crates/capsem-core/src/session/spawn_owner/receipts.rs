@@ -1,8 +1,14 @@
 //! Native exit receipts outlive the ephemeral files they authorize retiring.
 use super::*;
 use capsem_foundation::unix::{contained::EntryKind, fs::ensure_private_dir};
+use std::time::{Duration, Instant};
 
 const STORE_LOCK: &str = "retirements.lock";
+// `retirements.lock` is held only for short metadata I/O (a small fsynced
+// receipt publish or directory prune). A 1 s bounded wait absorbs transient
+// concurrency without stalling callers if the lock is stuck; callers must
+// run off async worker threads.
+const LEASE_WAIT: Duration = Duration::from_secs(1);
 
 pub struct RetirementStore {
     root: ContainedDir,
@@ -115,9 +121,13 @@ impl RetirementStore {
     }
 
     fn lease(&self) -> Result<FileLock> {
-        match lock::try_acquire(&self.root.path().join(STORE_LOCK), LockMode::Exclusive)? {
-            LockAttempt::Acquired(lease) => Ok(lease),
-            LockAttempt::Contended => anyhow::bail!("native retirement store is busy"),
+        let path = self.root.path().join(STORE_LOCK);
+        match lock::acquire_until(&path, LockMode::Exclusive, Instant::now() + LEASE_WAIT) {
+            Ok(lease) => Ok(lease),
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                anyhow::bail!("native retirement store is busy")
+            }
+            Err(error) => Err(error.into()),
         }
     }
 }

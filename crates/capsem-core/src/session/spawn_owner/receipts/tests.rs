@@ -160,3 +160,100 @@ fn brief_lock_contention_waits_for_store_lease_across_operations() {
     })
     .expect("prune_unreferenced must wait out brief lock contention");
 }
+
+#[test]
+fn sustained_lock_contention_times_out_with_busy_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let store_path = directory.path().join("retired");
+    let receipts = RetirementStore::open(&store_path).unwrap();
+    let lock_path = store_path.join(STORE_LOCK);
+    let _held = match lock::try_acquire(&lock_path, LockMode::Exclusive).unwrap() {
+        LockAttempt::Acquired(lock) => lock,
+        LockAttempt::Contended => panic!("retirements.lock unexpectedly contended"),
+    };
+
+    let started = Instant::now();
+    let error = receipts.contains(&binding()).unwrap_err();
+    let elapsed = started.elapsed();
+    assert!(error.to_string().contains("native retirement store is busy"), "{error}");
+    assert!(elapsed >= LEASE_WAIT, "returned before LEASE_WAIT: {elapsed:?}");
+    assert!(
+        elapsed < LEASE_WAIT + Duration::from_secs(1),
+        "waited far beyond LEASE_WAIT: {elapsed:?}"
+    );
+}
+
+#[test]
+fn non_contention_lock_error_fails_immediately_without_waiting() {
+    let directory = tempfile::tempdir().unwrap();
+    let store_path = directory.path().join("retired");
+    let receipts = RetirementStore::open(&store_path).unwrap();
+    let target = directory.path().join("elsewhere");
+    std::fs::write(&target, b"").unwrap();
+    std::os::unix::fs::symlink(&target, store_path.join(STORE_LOCK)).unwrap();
+
+    let started = Instant::now();
+    let error = receipts.contains(&binding()).unwrap_err();
+    let elapsed = started.elapsed();
+    let os_error = error
+        .downcast_ref::<std::io::Error>()
+        .and_then(std::io::Error::raw_os_error);
+    assert_eq!(
+        os_error,
+        Some(libc::ELOOP),
+        "expected ELOOP on symlink lock, got: {error}"
+    );
+    assert!(
+        elapsed < LEASE_WAIT / 2,
+        "non-contention error should not sleep until LEASE_WAIT: {elapsed:?}"
+    );
+}
+
+#[test]
+fn concurrent_threads_sharing_retirement_store_complete_without_busy_errors() {
+    let directory = tempfile::tempdir().unwrap();
+    let store_path = directory.path().join("retired");
+    let _ = RetirementStore::open(&store_path).unwrap();
+
+    let threads = 4usize;
+    let per_thread = 6usize;
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(threads));
+    let mut handles = Vec::with_capacity(threads);
+
+    for worker in 0..threads {
+        let store_path = store_path.clone();
+        let worker_dir = directory.path().join(format!("worker-{worker}"));
+        std::fs::create_dir(&worker_dir).unwrap();
+        let barrier = std::sync::Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            let receipts = RetirementStore::open(&store_path).unwrap();
+            let mut prepared = Vec::with_capacity(per_thread);
+            for index in 0..per_thread {
+                let session = worker_dir.join(format!("s-{index}"));
+                std::fs::create_dir(&session).unwrap();
+                let item = VmBinding::new(format!("vm-{worker}-{index}"), capsem_crypto::uuid_v4()).unwrap();
+                prepare(&session, &item, std::process::id()).unwrap();
+                prepared.push((session, item));
+            }
+            barrier.wait();
+            let mut bindings = Vec::with_capacity(per_thread);
+            for (session, item) in prepared {
+                let mut retired = fence(&session, &item).unwrap();
+                retired.confirm_exit().unwrap();
+                receipts.retain(&retired).unwrap();
+                drop(retired);
+                assert!(receipts.contains(&item).unwrap());
+                bindings.push(item);
+            }
+            bindings
+        }));
+    }
+
+    let mut all_bindings = Vec::with_capacity(threads * per_thread);
+    for handle in handles {
+        all_bindings.extend(handle.join().unwrap());
+    }
+    let receipts = RetirementStore::open(&store_path).unwrap();
+    assert_eq!(receipts.prune_unreferenced(&all_bindings).unwrap(), 0);
+    assert_eq!(receipts.prune_unreferenced(&[]).unwrap(), all_bindings.len());
+}
