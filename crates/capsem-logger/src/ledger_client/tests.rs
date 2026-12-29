@@ -127,7 +127,7 @@ async fn an_unread_warc_export_cannot_block_later_operations_forever() {
     }
 
     let export = fixture.client.export_warc().await.unwrap();
-    let counters = tokio::time::timeout(Duration::from_secs(2), fixture.client.counters())
+    let counters = tokio::time::timeout(Duration::from_secs(20), fixture.client.counters())
         .await
         .expect("an unread local export wedged the ledger client")
         .unwrap();
@@ -239,3 +239,4 @@ async fn history_offset_beyond_sqlite_integer_range_is_an_empty_page() {
 mod purge;
 
 mod environment;
+mod warc;

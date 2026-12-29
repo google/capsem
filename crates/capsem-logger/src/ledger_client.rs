@@ -25,10 +25,13 @@ const EXPORT_CHUNK_CAPACITY: usize = 4;
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(1);
-#[cfg(not(test))]
+/// How long the worker may stay silent in the middle of an export.
 const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long an export nobody reads may hold the channel.
+#[cfg(not(test))]
+const CONSUMER_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
-const STREAM_TIMEOUT: Duration = Duration::from_millis(250);
+const CONSUMER_TIMEOUT: Duration = Duration::from_millis(250);
 #[cfg(not(test))]
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5 * 60 + 5);
 #[cfg(test)]
@@ -572,7 +575,7 @@ async fn export_warc(
 
 async fn forward_export_chunk(chunks: &mpsc::Sender<Result<Vec<u8>, String>>, chunk: Result<Vec<u8>, String>) -> bool {
     matches!(
-        tokio::time::timeout(STREAM_TIMEOUT, chunks.send(chunk)).await,
+        tokio::time::timeout(CONSUMER_TIMEOUT, chunks.send(chunk)).await,
         Ok(Ok(()))
     )
 }
