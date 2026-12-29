@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed: Deleting or retiring several sandboxes at the same time no longer fails with "native retirement store is busy" when the retirement store is only briefly in use.
 
+- Fixed: Clear stale `rule_id`, `rule_name`, and `ask_id` when a security plugin escalates a decision to `Block`, preserve `rule_id` and `rule_name` with a plugin-attributed reason when escalating `Allow` to `Ask` so proxy and MCP approval prompts remain active, and leave existing rule metadata intact on non-escalating plugin verdicts.
+
 - Fixed: GitHub shows the newest Capsem version as "Latest" again. Each nightly runtime used to take that label.
 
 - Changed: The Antigravity image now carries agy 1.6.5, up from 1.6.3.
