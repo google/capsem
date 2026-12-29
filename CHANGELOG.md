@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: On Linux, restoring a saved sandbox obeys the limit on the host memory a sandbox can use for file names. A checkpoint that does not fit is refused.
+
 - Fixed: GitHub shows the newest Capsem version as "Latest" again. Each nightly runtime used to take that label.
 
 - Changed: The Antigravity image now carries agy 1.6.5, up from 1.6.3.

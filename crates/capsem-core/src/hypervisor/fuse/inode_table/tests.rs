@@ -340,3 +340,29 @@ fn restore_refuses_a_changed_name_the_guest_holds_open() {
     let error = InodeTable::restore(&dir, &snapshot, &handles).err().unwrap();
     assert!(error.to_string().contains("identity changed"), "{error:#}");
 }
+
+#[test]
+fn restore_enforces_the_memory_budget() {
+    let dir = temp_share("restore-budget");
+    for name in ["a", "b"] {
+        std::fs::write(dir.join(name), b"").unwrap();
+    }
+    let mut table = InodeTable::new(&dir).unwrap();
+    for name in [b"a", b"b"] {
+        table.lookup(1, name).unwrap();
+    }
+    let handles = HashSet::new();
+    let snapshot = table.checkpoint(&handles).unwrap();
+
+    let restored = InodeTable::restore(&dir, &snapshot, &handles).unwrap();
+    assert_eq!(restored.max_bytes, MAX_TABLE_BYTES);
+    assert_eq!(restored.charged_bytes, table.charged_bytes);
+
+    let error = InodeTable::restore_with_max_bytes(&dir, &snapshot, &handles, table.charged_bytes - 1)
+        .err()
+        .expect("over-budget checkpoint must be refused");
+    assert!(error.to_string().contains("exceeds memory limit"), "{error:#}");
+
+    let exact = InodeTable::restore_with_max_bytes(&dir, &snapshot, &handles, table.charged_bytes).unwrap();
+    assert_eq!(exact.charged_bytes, table.charged_bytes);
+}
