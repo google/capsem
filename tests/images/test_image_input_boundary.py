@@ -1,5 +1,6 @@
 """Producer keys cannot include their own mutable functional digest pins."""
 
+import re
 import shutil
 import tomllib
 from pathlib import Path
@@ -112,16 +113,24 @@ def test_selected_configuration_and_both_arch_tools_invalidate(source: Path, old
     assert key(source) != before
 
 
+def spoil(path: Path, pattern: str, replacement: str) -> None:
+    """Edit the configuration, or fail: an edit that matches nothing tests nothing."""
+    text, edits = re.subn(pattern, replacement, path.read_text())
+    assert edits == 1, f"{pattern} matches {edits} lines of {path.name}"
+    path.write_text(text)
+
+
 @pytest.mark.parametrize("change", ["missing-code", "bad-config", "selector-escape", "selector-symlink"])
 def test_invalid_admission_fails_before_a_cache_key(source: Path, change: str, tmp_path: Path) -> None:
     if change == "missing-code":
         (source / "build_system/builder/release/obom.py").unlink()
     elif change == "bad-config":
-        path = source / "config/gate.toml"
-        path.write_text(path.read_text().replace('minimum_glibc = "2.39"', 'minimum_glibc = false'))
+        spoil(source / "config/gate.toml", r'(?m)^minimum_glibc = ".*"$', "minimum_glibc = false")
     elif change == "selector-escape":
-        path = source / "config/gate.toml"
-        path.write_text(path.read_text().replace('source_config = "config/docker/image"', 'source_config = "../foreign"'))
+        spoil(
+            source / "config/gate.toml",
+            r'source_config = "config/docker/image"', 'source_config = "../foreign"',
+        )
     else:
         path = source / "config/docker/image"
         foreign = source / "held-config"
