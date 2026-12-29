@@ -1,5 +1,11 @@
 use super::*;
 
+mod capacity;
+#[cfg(not(target_os = "macos"))]
+mod clones_and_forks;
+#[cfg(not(target_os = "macos"))]
+mod housekeeping;
+
 /// Stopped VMs whose `capsem-process` is a script: it records its spawn, then
 /// reports ready once the test releases that VM, or exits when told to fail.
 pub(super) struct Starts {
@@ -98,6 +104,17 @@ impl Starts {
         .expect("the VM's process was never spawned");
     }
 
+    pub(super) async fn until_registered(&self, id: &str, start: &mut tokio::task::JoinHandle<Result<(), AppError>>) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !self.state.instances.lock().unwrap().contains_key(id) {
+                assert!(!start.is_finished(), "start finished without registering {id}");
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the VM was never registered");
+    }
+
     pub(super) async fn finish(self, ids: &[&str]) {
         for id in ids {
             let _ = shutdown_vm_process(&self.state, id, ShutdownMode::Discard, None).await;
@@ -110,6 +127,22 @@ pub(super) async fn settled(task: tokio::task::JoinHandle<Result<(), AppError>>)
         .await
         .expect("start did not settle")
         .unwrap()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) async fn until_lock_contended(
+    state: &ServiceState,
+    id: &str,
+    task: &tokio::task::JoinHandle<impl std::fmt::Debug>,
+) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while state.lifecycle.vm_lock_strong_count(id) < 2 {
+            assert!(!task.is_finished(), "operation finished before contending on {id}");
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("operation never reached the VM lock");
 }
 
 /// Neither test fixture process can report ready until both have started, so
@@ -144,9 +177,11 @@ async fn simultaneous_starts_of_one_vm_spawn_it_once() {
     let mut first = starts.start(&id);
     starts.until_spawned(&id, &mut first).await;
     let second = starts.start(&id);
-    // Let the second task enter the runtime and observe it stays blocked while
-    // the first start holds the lifecycle lock.
-    for _ in 0..8 {
+    #[cfg(not(target_os = "macos"))]
+    until_lock_contended(&starts.state, &id, &second).await;
+    #[cfg(target_os = "macos")]
+    {
+        assert!(starts.state.lifecycle.vz.try_read().is_err());
         tokio::task::yield_now().await;
     }
     assert!(!second.is_finished());
@@ -178,11 +213,12 @@ async fn a_failed_start_is_reported_and_releases_its_locks() {
     assert_eq!(starts.spawns(&id), 1);
 
     let released = async {
+        drop(starts.state.lifecycle.start(&id).await);
         drop(starts.state.lifecycle.vz.write().await);
     };
     tokio::time::timeout(std::time::Duration::from_secs(5), released)
         .await
-        .expect("a failed start kept the lifecycle lock");
+        .expect("a failed start kept a lock");
     assert!(!starts.state.instances.lock().unwrap().contains_key(&id));
 
     let mut next = starts.start(&peer);
@@ -193,83 +229,41 @@ async fn a_failed_start_is_reported_and_releases_its_locks() {
     starts.finish(&[&peer]).await;
 }
 
-/// Fill `10 - remaining` of the default 10 `max_concurrent_vms` places through
-/// the reservation path (upstream `ui-metadata.generated.json` does not yet
-/// expose `vm.resources.max_concurrent_vms` to `settings.toml` overrides).
-fn occupy_launch_slots(state: &ServiceState, remaining: usize) -> Vec<capsem_service::lifecycle::LaunchSlot<'_>> {
-    let default_limit = capsem_core::net::policy_config::load_merged_vm_settings()
-        .max_concurrent_vms
-        .unwrap_or(10) as usize;
-    assert_eq!(default_limit, 10);
-    (0..(default_limit - remaining))
-        .map(|index| state.reserve_launch_slot(&format!("occupied-{index}"), None).unwrap())
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn evicted_live_process_still_occupies_its_slot_during_stop() {
+async fn stop_and_delete_wait_for_the_start_of_their_vm() {
     let _env_lock = crate::tests::SETTINGS_ENV_LOCK.lock().await;
     let starts = Starts::new();
-    let occupied = occupy_launch_slots(&starts.state, 1);
-    let vm_a = starts.stopped_vm("cap-evicted-a");
-    let mut start_a = starts.start(&vm_a);
-    starts.until_spawned(&vm_a, &mut start_a).await;
-    starts.tell(&vm_a, "release");
-    settled(start_a).await.unwrap();
-    let gen_a = starts.state.instances.lock().unwrap().get(&vm_a).unwrap().generation;
+    for deleting in [false, true] {
+        let label = if deleting { "delete-waits" } else { "stop-waits" };
+        let id = starts.stopped_vm(label);
+        let mut start = starts.start(&id);
+        starts.until_spawned(&id, &mut start).await;
 
-    let barrier = starts.state.containers.hold_activity_for_tests(&vm_a);
-    let stop_task = tokio::spawn({
         let state = Arc::clone(&starts.state);
-        let vm_a = vm_a.clone();
-        async move { handle_stop(crate::tests::operator_actor(), State(state), Path(vm_a)).await }
-    });
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while starts.state.instances.lock().unwrap().contains_key(&vm_a) {
+        let target = id.clone();
+        let teardown = tokio::spawn(async move {
+            if deleting {
+                handle_delete(crate::tests::operator_actor(), State(state), Path(target))
+                    .await
+                    .map(|_| ())
+            } else {
+                handle_stop(crate::tests::operator_actor(), State(state), Path(target))
+                    .await
+                    .map(|_| ())
+            }
+        });
+        #[cfg(not(target_os = "macos"))]
+        until_lock_contended(&starts.state, &id, &teardown).await;
+        #[cfg(target_os = "macos")]
+        {
+            assert!(starts.state.lifecycle.vz.try_read().is_err());
             tokio::task::yield_now().await;
         }
-    })
-    .await
-    .expect("VM A was never evicted");
-    assert!(!stop_task.is_finished());
-    assert!(starts.state.retirements.is_live(&vm_a, gen_a).unwrap());
-
-    // Even though A is gone from `instances`, its live native process still occupies the sole slot.
-    let err = starts
-        .state
-        .off_worker(|state| {
-            state.provision_sandbox(crate::tests::test_provision_options("cap-evicted-b", "cap-evicted-b"))
-        })
-        .await
-        .unwrap()
-        .expect_err("create must be refused while evicted VM A is still alive");
-    let refusal = crate::vm_files::provision_failure(&err);
-    assert_eq!(refusal.status, StatusCode::CONFLICT);
-    assert!(
-        refusal.body.error.contains("concurrent VMs reached (10)"),
-        "{refusal:?}"
-    );
-    assert_eq!(
-        crate::router_runtime::restart::accept_restart(&starts.state, Some(api::ServiceManager::Systemd))
-            .unwrap_err()
-            .status,
-        StatusCode::CONFLICT
-    );
-
-    drop(barrier);
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(10), stop_task)
-        .await
-        .expect("stop_task did not finish after barrier release")
-        .unwrap()
-        .unwrap();
-    assert!(!starts.state.retirements.has_live());
-
-    // Slot is reclaimed once A's native exit is confirmed.
-    let vm_b = starts.stopped_vm("cap-evicted-b-resume");
-    let mut start_b = starts.start(&vm_b);
-    starts.until_spawned(&vm_b, &mut start_b).await;
-    starts.tell(&vm_b, "release");
-    settled(start_b).await.unwrap();
-    drop(occupied);
-    starts.finish(&[&vm_b]).await;
+        starts.until_registered(&id, &mut start).await;
+        assert!(!teardown.is_finished(), "teardown overlapped the start of its VM");
+        starts.tell(&id, "release");
+        settled(start).await.unwrap();
+        settled(teardown).await.unwrap();
+    }
+    starts.finish(&[]).await;
 }

@@ -199,11 +199,12 @@ async fn cancelling_http_waiter_cannot_release_the_blocking_resume_producers_nat
     let mut body = expectation(&id);
     body["expected"]["generation"] = serde_json::json!("00000000-0000-4000-8000-000000000009");
     let request_state = state.clone();
+    let request_id = id.clone();
     let request = tokio::spawn(async move {
         handle_resume(
             crate::tests::operator_actor(),
             State(request_state),
-            Path(id),
+            Path(request_id),
             axum::body::Bytes::from(serde_json::to_vec(&body).unwrap()),
         )
         .await
@@ -214,7 +215,11 @@ async fn cancelling_http_waiter_cannot_release_the_blocking_resume_producers_nat
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
     assert!(
-        state.lifecycle.vz.try_read().is_err(),
+        if cfg!(target_os = "macos") {
+            state.lifecycle.vz.try_read().is_err()
+        } else {
+            state.lifecycle.try_idle(&id).is_none() && state.lifecycle.vz.try_write().is_err()
+        },
         "HTTP cancellation cannot release native producer exclusion"
     );
     drop(mutation);
@@ -222,6 +227,7 @@ async fn cancelling_http_waiter_cannot_release_the_blocking_resume_producers_nat
         .await
         .unwrap();
     assert!(state.lifecycle.vz.try_read().is_ok());
+    assert!(state.lifecycle.try_idle(&id).is_some());
     assert!(state.instances.lock().unwrap().is_empty());
     assert!(!session.join("spawn-identity.json").exists());
 }
@@ -313,9 +319,13 @@ async fn native_restore_with_completion(completion: Completion) {
     tokio::time::timeout(std::time::Duration::from_secs(5), contended)
         .await
         .unwrap();
-    assert!(state.lifecycle.vz.try_read().is_err());
+    assert!(if cfg!(target_os = "macos") {
+        state.lifecycle.vz.try_read().is_err()
+    } else {
+        state.lifecycle.try_idle(&id).is_none() && state.lifecycle.vz.try_write().is_err()
+    });
     drop(mutation);
-    let read = tokio::time::timeout(std::time::Duration::from_secs(5), state.lifecycle.vz.read())
+    let read = tokio::time::timeout(std::time::Duration::from_secs(5), state.lifecycle.share(&[&id]))
         .await
         .unwrap();
     let host = tokio::time::timeout(

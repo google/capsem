@@ -37,10 +37,31 @@ pub(super) fn claim_persistent_name(state: &ServiceState, entry: PersistentVmEnt
 ///
 /// Blocking: call from `spawn_blocking` on the async side.
 pub(crate) fn settle_persistent_session_dir(state: &ServiceState, name: &str, exited_dir: &StdPath) -> PathBuf {
+    settle_persistent_session_dir_checked(state, name, None, exited_dir)
+}
+
+pub(crate) fn settle_persistent_session_dir_for_vm(
+    state: &ServiceState,
+    name: &str,
+    expected_vm_id: &str,
+    exited_dir: &StdPath,
+) -> PathBuf {
+    settle_persistent_session_dir_checked(state, name, Some(expected_vm_id), exited_dir)
+}
+
+fn settle_persistent_session_dir_checked(
+    state: &ServiceState,
+    name: &str,
+    expected_vm_id: Option<&str>,
+    exited_dir: &StdPath,
+) -> PathBuf {
     let persistent_root = state.run_dir.join("persistent");
     let (saved, from, to, vm_id) = {
         let mut registry = state.persistent_registry.lock().unwrap();
         let (from, vm_id) = match registry.get(name) {
+            Some(entry) if expected_vm_id.is_some_and(|expected| persistent_entry_vm_id(entry) != expected) => {
+                return exited_dir.to_path_buf();
+            }
             Some(entry) if entry.session_dir.parent() == Some(persistent_root.as_path()) => {
                 return entry.session_dir.clone();
             }

@@ -23,6 +23,7 @@ fn stale_source() -> (Arc<ServiceState>, tempfile::TempDir, crate::CloneFrom) {
     let source = crate::CloneFrom {
         source: "source".into(),
         replace_image: false,
+        locked_source_ids: None,
         cancel: None,
         expected: Some(capsem_api::VmLifecycleSelection {
             id,

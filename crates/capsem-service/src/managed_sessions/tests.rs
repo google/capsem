@@ -554,3 +554,143 @@ async fn managed_adapter_never_cleans_up_a_different_actual_generation() {
         generation
     );
 }
+
+/// A managed-session clone waits for an in-flight start of its source VM and
+/// completes end-to-end (selection, `locked_source_ids`, state clone, spawn and
+/// readiness) whether referenced by display name or by canonical UUID.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn managed_session_clone_waits_for_source_start_by_name_and_uuid() {
+    use std::os::unix::fs::PermissionsExt;
+    let _env_lock = crate::tests::SETTINGS_ENV_LOCK.lock().await;
+    for by_uuid in [false, true] {
+        capsem_credentials::CredentialStore::global().clear_for_test();
+        let settings = tempfile::tempdir().unwrap();
+        let _env = crate::tests::install_empty_settings_env(&settings);
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("fake-capsem-process");
+        let root_path = dir.path().display();
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n  case $1 in --uds-path) sock=$2;; esac\n  shift\ndone\n\
+                 printf ready > \"${{sock%.sock}}.ready\"\nwhile [ -d \"{root_path}\" ]; do sleep 0.05; done\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut state = crate::tests::test_state(dir.path().join("run"), dir.path().join("assets"), None);
+        state.process_binary = script;
+        crate::tests::install_test_ledger_worker(&mut state, dir.path());
+        let state = Arc::new(state);
+        crate::tests::install_test_runtime_assets(&state);
+        assert!(crate::vm_asset_block_reason(&state).is_none());
+
+        let mut entry = crate::tests::test_persistent_entry("managed-src", PathBuf::new());
+        entry.session_dir = state.run_dir.join("persistent").join(&entry.id);
+        entry.asset_pins = state.runtime_asset_set().unwrap().pins;
+        std::fs::create_dir_all(entry.session_dir.join("guest/workspace")).unwrap();
+        std::fs::create_dir_all(entry.session_dir.join("system")).unwrap();
+        let overlay = std::fs::File::create(entry.session_dir.join("system/rootfs.img")).unwrap();
+        overlay.set_len(1 << 30).unwrap();
+        std::fs::write(
+            entry.session_dir.join("guest/workspace/notes.txt"),
+            "managed-clone-marker",
+        )
+        .unwrap();
+        let source_id = entry.id.clone();
+        let source_ref = if by_uuid { source_id.clone() } else { entry.name.clone() };
+        state.persistent_registry.lock().unwrap().register(entry).unwrap();
+
+        let adapter = ManagedLifecycle::new(
+            Arc::clone(&state),
+            ProvisionRequest {
+                from: Some(source_ref),
+                ..Default::default()
+            },
+            Arc::new(Arc::new(ControlledGrants {
+                fail: false.into(),
+                calls: 0.into(),
+            })),
+        )
+        .unwrap();
+        let cloned_id = adapter.binding.id().to_owned();
+        let owner = capsem_core::managed_sessions::controller::Controller::new(
+            capsem_core::managed_sessions::Registry::open(&dir.path().join("ownership")).unwrap(),
+            capsem_core::managed_sessions::controller::EffectBounds::new(
+                std::time::Duration::from_secs(20),
+                std::time::Duration::from_secs(20),
+            )
+            .unwrap(),
+        );
+        let request = capsem_crypto::uuid_v4();
+        let cap = capsem_core::managed_sessions::Capability::from_bytes([51; 32]);
+        let start = state.lifecycle.start(&source_id).await;
+        let create_task = tokio::spawn({
+            let owner = owner.clone();
+            let cap = cap.clone();
+            let adapter = adapter.clone();
+            async move {
+                owner
+                    .create(
+                        request,
+                        cap,
+                        capsem_core::managed_sessions::LeasePolicy::new(std::time::Duration::from_secs(30)).unwrap(),
+                        Arc::new(adapter),
+                    )
+                    .await
+            }
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while state.lifecycle.vm_lock_strong_count(&source_id) < 2 {
+                assert!(
+                    !create_task.is_finished(),
+                    "managed clone (by_uuid={by_uuid}) finished before contending on its source lock"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("managed clone never reached the source VM lock");
+        assert!(
+            !create_task.is_finished(),
+            "managed clone (by_uuid={by_uuid}) overlapped the start of its source"
+        );
+        drop(start);
+        let snapshot = tokio::time::timeout(std::time::Duration::from_secs(25), create_task)
+            .await
+            .expect("managed clone timed out after source start released")
+            .expect("managed clone task panicked")
+            .unwrap_or_else(|err| {
+                let instances: Vec<String> = state.instances.lock().unwrap().keys().cloned().collect();
+                let clone_dir = state.run_dir.join("sessions").join(&cloned_id);
+                let process_log = std::fs::read_to_string(clone_dir.join("process.log")).unwrap_or_default();
+                let proxy_log = std::fs::read_to_string(clone_dir.join("proxy.log")).unwrap_or_default();
+                panic!(
+                    "managed clone (by_uuid={by_uuid}) must succeed end-to-end: {err};                      instances={instances:?}; process_log={process_log:?}; proxy_log={proxy_log:?}"
+                )
+            });
+        assert_eq!(snapshot.state(), capsem_core::managed_sessions::State::Active);
+        let cloned_note = state
+            .run_dir
+            .join("sessions")
+            .join(&cloned_id)
+            .join("guest/workspace/notes.txt");
+        assert_eq!(std::fs::read_to_string(cloned_note).unwrap(), "managed-clone-marker");
+        let cloned_gen = state
+            .instances
+            .lock()
+            .unwrap()
+            .get(&cloned_id)
+            .map(|info| info.generation);
+        let _ = owner.close(request, cap).await;
+        let _ = vm_lifecycle::shutdown_vm_process(&state, &cloned_id, ShutdownMode::Discard, None).await;
+        if let Some(gen) = cloned_gen {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                state.retirements.wait_exit(&cloned_id, gen),
+            )
+            .await;
+        }
+    }
+}

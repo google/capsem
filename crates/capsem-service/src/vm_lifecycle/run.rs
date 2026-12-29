@@ -76,7 +76,7 @@ async fn run_owned(
     let version = state.current_version.clone();
     let env = payload.env;
     {
-        let _vz_guard = state.lifecycle.vz.read().await;
+        let _vz_guard = state.lifecycle.share(&[&id_clone]).await;
         let _vz_host_guard = acquire_vz_host_lock(startup::VzHostLockMode::Shared).await?;
         let provision_result = tokio::task::spawn_blocking(move || {
             state_clone.provision_sandbox_generation(

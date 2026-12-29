@@ -69,8 +69,18 @@ service, and the host-wide flock at
 pytest-xdist workers or any other sibling `capsem-service` process owned by
 the same user.
 
-See `crates/capsem-service/src/main.rs`
-(`ServiceState::save_restore_lock`) and
+None of this applies to KVM, whose VMs have independent state. Off macOS the
+start of a persistent VM shares the service-wide lock and is exclusive on that
+VM only (`crates/capsem-service/src/lifecycle/vm_locks.rs`), so different VMs
+start together. Stop, delete, fork, exit cleanup, and creates or managed
+sessions that clone a source (resolved by canonical ID and display name, then
+re-verified under `policy_mutation`) still exclude the start of every VM they
+touch. Stale-instance sweeps skip any VM currently starting, while each start
+always reconciles its own boot failure log without being skipped by the global
+defunct-reconciliation throttle.
+
+See `crates/capsem-service/src/lifecycle.rs`
+(`VmLifecycle::vz`) and
 `crates/capsem-service/src/startup.rs` (`VzHostLock`).
 
 ## Tests

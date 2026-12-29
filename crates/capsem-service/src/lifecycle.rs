@@ -3,11 +3,41 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+mod vm_locks;
+pub use vm_locks::{IdleGuard, SharedGuard, StartGuard};
+
+/// Apple VZ cannot overlap a restore with any sibling VM's lifecycle edge.
+/// KVM VMs are independent.
+#[cfg_attr(not(target_os = "macos"), derive(Default))]
+struct ExclusiveStarts(bool);
+
+#[cfg(target_os = "macos")]
+impl Default for ExclusiveStarts {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
 #[derive(Default)]
 pub struct VmLifecycle {
     pub vz: tokio::sync::RwLock<()>,
+    vms: vm_locks::VmLocks,
+    exclusive_starts: ExclusiveStarts,
     admission: Mutex<Admission>,
     launches_finished: tokio::sync::Notify,
+}
+
+impl VmLifecycle {
+    pub fn starts_are_exclusive(&self) -> bool {
+        self.exclusive_starts.0
+    }
+
+    /// Strong reference count of `id`'s per-VM lock entry, used by binary
+    /// integration tests to wait deterministically until an operation queues.
+    #[doc(hidden)]
+    pub fn vm_lock_strong_count(&self, id: &str) -> usize {
+        self.vms.strong_count(id)
+    }
 }
 
 struct StartingSlot {

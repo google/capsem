@@ -125,6 +125,7 @@ async fn provision(
             expected: payload.expected_source.clone(),
             cancel: None,
             replace_image: payload.container.is_some(),
+            locked_source_ids: None,
         });
         let payload_persistent = persistent;
         let attempt = attempt_num.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;

@@ -140,7 +140,7 @@ pub(super) fn spawn_exit_reaper(
         // Publish the exit before waiting: restore holds the write guard
         // while readiness polls this registry to detect a crashed child.
         // Filesystem/DB cleanup must not overlap the replacement's launch.
-        let _lifecycle_guard = state.lifecycle.vz.read().await;
+        let _lifecycle_guard = state.lifecycle.share(&[&id]).await;
         if state.instances.lock().unwrap().contains_key(&id) {
             tracing::debug!(
                 id,
@@ -156,9 +156,15 @@ pub(super) fn spawn_exit_reaper(
         let session_dir = {
             let settle_state = Arc::clone(&state);
             let settle_name = name.clone();
+            let settle_id = id.clone();
             let exited_dir = session_dir.clone();
             tokio::task::spawn_blocking(move || {
-                crate::vm_lifecycle::settle_persistent_session_dir(&settle_state, &settle_name, &exited_dir)
+                crate::vm_lifecycle::settle_persistent_session_dir_for_vm(
+                    &settle_state,
+                    &settle_name,
+                    &settle_id,
+                    &exited_dir,
+                )
             })
             .await
             .unwrap_or(session_dir)
@@ -181,7 +187,12 @@ pub(super) fn spawn_exit_reaper(
         // the completion marker; a bare checkpoint may be a failed suspend.
         {
             let mut registry = state.persistent_registry.lock().unwrap();
-            if let Some(entry) = registry.data.vms.get_mut(&name) {
+            if let Some(entry) = registry
+                .data
+                .vms
+                .get_mut(&name)
+                .filter(|entry| persistent_entry_vm_id(entry) == id)
+            {
                 let checkpoint_path = session_dir.join(RESUME_CHECKPOINT_NAME);
                 let checkpoint_complete_path = checkpoint_complete_path(&checkpoint_path);
                 if checkpoint_path.exists() && checkpoint_complete_path.exists() {

@@ -59,8 +59,9 @@ async fn resume_owned(
     // See handle_suspend: same lock, same reason. Restore happens in the
     // freshly spawned capsem-process's boot, so the lock must bridge the
     // spawn and the readiness sentinel for a sibling save_state not to
-    // overlap with the restoreMachineStateFromURL call.
-    let _vz_guard = state.lifecycle.vz.write().await;
+    // overlap with the restoreMachineStateFromURL call. Off macOS the guard
+    // is exclusive on this VM only.
+    let _vz_guard = state.lifecycle.start(&id).await;
     let _vz_host_guard = acquire_vz_host_lock(startup::VzHostLockMode::Exclusive).await?;
 
     // resume_sandbox reads the registry and policy files and spawns the

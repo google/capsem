@@ -13,8 +13,8 @@ pub(crate) use resume::handle_resume;
 #[cfg(test)]
 pub(crate) use resume::stop_failed_resume_process_under_lock;
 mod transcript;
-pub(crate) use session_dirs::settle_persistent_session_dir;
 use session_dirs::{claim_persistent_name, remove_purged_session_dir};
+pub(crate) use session_dirs::{settle_persistent_session_dir, settle_persistent_session_dir_for_vm};
 pub(super) use transcript::handle_history_transcript;
 
 /// Wall-clock milliseconds for network membership rows.
@@ -161,6 +161,49 @@ pub(super) fn requires_vz_host_lock() -> bool {
     cfg!(target_os = "macos")
 }
 
+/// Every canonical VM ID a clone `--from` reference may resolve to (matching
+/// either canonical ID or display name), sorted and deduplicated.
+pub(super) fn clone_source_ids(state: &ServiceState, from: &str) -> Vec<String> {
+    let mut ids: Vec<String> = {
+        let registry = state.persistent_registry.lock().unwrap();
+        registry
+            .list()
+            .filter(|entry| persistent_entry_vm_id(entry) == from || entry.name == from)
+            .map(persistent_entry_vm_id)
+            .collect()
+    };
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The shared lifecycle rail for creating `id`, and for every VM its `--from`
+/// reference may resolve to: a source must not start while its disk is copied.
+pub(super) async fn share_for_create<'a>(
+    state: &'a ServiceState,
+    id: &str,
+    from: Option<&str>,
+) -> capsem_service::lifecycle::SharedGuard<'a> {
+    if state.lifecycle.starts_are_exclusive() {
+        return state.lifecycle.share(&[]).await;
+    }
+    loop {
+        let sources = from
+            .map(|reference| clone_source_ids(state, reference))
+            .unwrap_or_default();
+        let ids: Vec<&str> = std::iter::once(id).chain(sources.iter().map(String::as_str)).collect();
+        let guard = state.lifecycle.share(&ids).await;
+        // A name or ID may have been reassigned while waiting on the locks.
+        let current = from
+            .map(|reference| clone_source_ids(state, reference))
+            .unwrap_or_default();
+        if current == sources {
+            return guard;
+        }
+        drop(guard);
+    }
+}
+
 pub(super) async fn acquire_vz_host_lock(
     mode: startup::VzHostLockMode,
 ) -> Result<Option<startup::VzHostLock>, AppError> {
@@ -283,8 +326,9 @@ pub(super) async fn stop_vm_process(
     expected_generation: Option<uuid::Uuid>,
     reason: Option<&str>,
 ) -> Result<Option<(PathBuf, bool, u32)>, AppError> {
-    // Teardown must not overlap save/restore, but independent cold starts may.
-    let _vz_guard = state.lifecycle.vz.read().await;
+    // Teardown must not overlap save/restore or this VM's start, but
+    // independent cold starts may.
+    let _vz_guard = state.lifecycle.share(&[id]).await;
     let _vz_host_guard = acquire_vz_host_lock(startup::VzHostLockMode::Shared).await?;
 
     // Serialize teardown: VZ, WAL checkpoint, and socket cleanup contend; a

@@ -143,6 +143,16 @@ impl ServiceState {
             let admitted = self
                 .lifecycle_selection(&clone.source, capsem_api::VmLifecycleIntent::Clone)
                 .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
+            if let Some(locked) = &clone.locked_source_ids {
+                if !locked.iter().any(|locked_id| locked_id == &admitted.id) {
+                    return Err(anyhow::Error::new(crate::lifecycle_readiness::SelectionRefusal(
+                        AppError::new(
+                            StatusCode::CONFLICT,
+                            "clone source changed while acquiring lifecycle locks; retry".into(),
+                        ),
+                    )));
+                }
+            }
             if let Some(expected) = &clone.expected {
                 self.verify_lifecycle_selection(&clone.source, capsem_api::VmLifecycleIntent::Clone, expected)
                     .map_err(crate::lifecycle_readiness::SelectionRefusal)?;

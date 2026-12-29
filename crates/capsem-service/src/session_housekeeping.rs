@@ -289,11 +289,47 @@ impl ServiceState {
             .with_context(|| format!("delete canonical session directory: {}", canonical_session.display()))
     }
 
-    pub(crate) fn reconcile_persistent_defunct_from_logs(&self) {
-        let now_ms = std::time::SystemTime::now()
+    pub(crate) fn current_epoch_ms() -> u64 {
+        std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn reconcile_persistent_defunct_from_logs(&self) {
+        self.reconcile_persistent_defunct_from_logs_at(Self::current_epoch_ms(), None);
+    }
+
+    /// Reconcile the VM owned by this start unconditionally so another
+    /// concurrent start advancing `last_defunct_reconcile_ms` cannot make this
+    /// start skip its own fatal boot log. The global sweep then skips `owned`
+    /// so its boot log is never read twice even when the throttle allows a sweep.
+    pub(crate) fn reconcile_persistent_defunct_for_start(&self, owned: &str) {
+        self.reconcile_persistent_defunct_for_start_at(owned, Self::current_epoch_ms());
+    }
+
+    pub(crate) fn reconcile_persistent_defunct_for_start_at(&self, owned: &str, now_ms: u64) {
+        let candidate = {
+            let registry = self.persistent_registry.lock().unwrap();
+            let instances = self.instances.lock().unwrap();
+            if instances.contains_key(owned) {
+                None
+            } else {
+                registry
+                    .list()
+                    .find(|entry| !entry.defunct && persistent_entry_vm_id(entry) == owned)
+                    .map(|entry| (owned.to_owned(), entry.name.clone(), entry.session_dir.clone()))
+            }
+        };
+        if let Some((vm_id, name, session_dir)) = candidate {
+            if let Some(tail) = read_boot_failure_tail(&session_dir) {
+                self.apply_defunct_updates(vec![(vm_id, name, tail)]);
+            }
+        }
+        self.reconcile_persistent_defunct_from_logs_at(now_ms, Some(owned));
+    }
+
+    pub(crate) fn reconcile_persistent_defunct_from_logs_at(&self, now_ms: u64, skip: Option<&str>) {
         let last_ms = self.last_defunct_reconcile_ms.load(Ordering::Acquire);
         if now_ms.saturating_sub(last_ms) < 1_000 {
             return;
@@ -306,33 +342,48 @@ impl ServiceState {
             return;
         }
 
-        let candidates: Vec<(String, PathBuf)> = {
+        let mut idle_guards = Vec::new();
+        let candidates: Vec<(String, String, PathBuf)> = {
             let registry = self.persistent_registry.lock().unwrap();
             let instances = self.instances.lock().unwrap();
             registry
                 .list()
                 .filter(|entry| !entry.defunct)
-                .filter(|entry| !instances.contains_key(&persistent_entry_vm_id(entry)))
-                .map(|entry| (entry.name.clone(), entry.session_dir.clone()))
+                .filter_map(|entry| {
+                    let vm_id = persistent_entry_vm_id(entry);
+                    if skip == Some(vm_id.as_str()) || instances.contains_key(&vm_id) {
+                        return None;
+                    }
+                    idle_guards.push(self.lifecycle.try_idle(&vm_id)?);
+                    Some((vm_id, entry.name.clone(), entry.session_dir.clone()))
+                })
                 .collect()
         };
 
-        let updates: Vec<(String, String)> = candidates
+        let updates: Vec<(String, String, String)> = candidates
             .into_iter()
-            .filter_map(|(name, session_dir)| read_boot_failure_tail(&session_dir).map(|tail| (name, tail)))
+            .filter_map(|(vm_id, name, session_dir)| {
+                read_boot_failure_tail(&session_dir).map(|tail| (vm_id, name, tail))
+            })
             .collect();
-        if updates.is_empty() {
-            return;
+        if !updates.is_empty() {
+            self.apply_defunct_updates(updates);
         }
+        drop(idle_guards);
+    }
 
+    fn apply_defunct_updates(&self, updates: Vec<(String, String, String)>) {
         let mut registry = self.persistent_registry.lock().unwrap();
         let instances = self.instances.lock().unwrap();
         let mut changed = false;
-        for (name, tail) in updates {
-            if instances.contains_key(&name) {
+        for (vm_id, name, tail) in updates {
+            if instances.contains_key(&vm_id) {
                 continue;
             }
             if let Some(entry) = registry.get_mut(&name) {
+                if persistent_entry_vm_id(entry) != vm_id {
+                    continue;
+                }
                 if !entry.defunct {
                     warn!(
                         name,

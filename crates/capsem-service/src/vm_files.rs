@@ -693,7 +693,11 @@ pub(super) async fn provision_attempt(
     // Creating/starting a VM is an Apple VZ lifecycle operation too. Cold
     // starts take the shared rail so independent boots can overlap, but they
     // still wait behind any in-flight save/restore checkpoint edge.
-    let _vz_guard = state.lifecycle.vz.read().await;
+    let _vz_guard = vm_lifecycle::share_for_create(state, id, from.as_ref().map(|clone| clone.source.as_str())).await;
+    let from = from.map(|mut clone| {
+        clone.locked_source_ids = _vz_guard.locked_ids().map(<[String]>::to_vec);
+        clone
+    });
     let _vz_host_guard = match acquire_vz_host_lock(startup::VzHostLockMode::Shared).await {
         Ok(guard) => guard,
         Err(e) => {

@@ -30,7 +30,7 @@ async fn fork_owned(
         .lifecycle
         .admit()
         .map_err(|e| AppError::new(StatusCode::CONFLICT, e.to_string()))?;
-    let _native = state.lifecycle.vz.read().await;
+    let _native = state.lifecycle.share(&[&id]).await;
     let _host = acquire_vz_host_lock(startup::VzHostLockMode::Shared).await?;
     let _selection = state.policy_mutation.begin().await;
     let name = &payload.name;

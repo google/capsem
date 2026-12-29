@@ -293,9 +293,10 @@ pub struct ServiceState {
     list_response_cache: IdentityCache<String, (ListResponse, Vec<PathBuf>)>,
     /// Coordinates launch admission and Apple VZ lifecycle edges. Cold starts
     /// and teardown take a VZ read guard; save/restore take a write guard.
+    /// Off macOS a persistent VM's start is exclusive on that VM only.
     /// Blocking launch workers also retain admission through registration,
     /// excluding restart without serializing independent cold boots.
-    /// See web/docs/src/content/docs/gotchas/concurrent-suspend-resume.mdx.
+    /// See web/docs/src/content/docs/gotchas/concurrent-suspend-resume.md.
     lifecycle: capsem_service::lifecycle::VmLifecycle,
     /// Free-space readings, launch refusal and VM growth on the host disk.
     disk_watch: disk_guard::DiskWatch,
@@ -370,6 +371,10 @@ pub struct CloneFrom {
     /// The new session names its own image: the source's staged image is
     /// not launched, while its workspace and image volumes carry over.
     pub replace_image: bool,
+    /// Canonical VM IDs whose shared lifecycle locks are held by the caller
+    /// off macOS. `None` on macOS (where holding the shared `vz` lock excludes
+    /// exclusive starts via `vz.write()`) or in direct unit tests.
+    pub locked_source_ids: Option<Vec<String>>,
 }
 
 impl CloneFrom {
@@ -380,6 +385,7 @@ impl CloneFrom {
             expected: None,
             cancel: None,
             replace_image: false,
+            locked_source_ids: None,
         }
     }
 }
@@ -574,11 +580,11 @@ impl ServiceState {
     /// OUTSIDE the lock, otherwise a concurrent `instances.lock()` caller
     /// would wait for `remove_dir_all` to finish.
     #[must_use = "evicted entries still have filesystem artifacts; pass each to ServiceState::scrub_evicted_instance"]
-    fn drain_dead_instances(&self) -> Vec<(String, InstanceInfo)> {
+    fn drain_dead_instances_if(&self, mut claim: impl FnMut(&str) -> bool) -> Vec<(String, InstanceInfo)> {
         let mut instances = self.instances.lock().unwrap();
         let mut probe = process_control::ProcessProbe::new("drain-dead-instances");
         let dead = instances
-            .extract_if(|_, info| probe.is_gone(info.pid))
+            .extract_if(|id, info| probe.is_gone(info.pid) && claim(id))
             .map(|(id, info)| {
                 tracing::warn!(id, "drain_dead_instances removing instance");
                 info.authority.revoke();
@@ -620,10 +626,26 @@ impl ServiceState {
     }
 
     fn cleanup_stale_instances(&self) {
-        for (id, info) in self.drain_dead_instances() {
+        self.cleanup_stale_instances_except(None);
+    }
+
+    /// The sweep a start runs: it already owns `starting` exclusively.
+    fn cleanup_stale_instances_for_start(&self, starting: &str) {
+        self.cleanup_stale_instances_except(Some(starting));
+    }
+
+    /// Another VM's start owns that VM's record, sockets and exit cleanup;
+    /// scrubbing them here could unlink its replacement's socket.
+    fn cleanup_stale_instances_except(&self, owned: Option<&str>) {
+        let mut idle = Vec::new();
+        let dead = self.drain_dead_instances_if(|id| {
+            owned == Some(id) || self.lifecycle.try_idle(id).map(|guard| idle.push(guard)).is_some()
+        });
+        for (id, info) in dead {
             info!(id, "removing stale instance record");
             self.scrub_evicted_instance(&id, &info);
         }
+        drop(idle);
     }
 
     fn clear_resume_checkpoint(&self, id: &str) {

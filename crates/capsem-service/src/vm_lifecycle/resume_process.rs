@@ -59,8 +59,8 @@ impl ServiceState {
             self.verify_lifecycle_selection(id, capsem_api::VmLifecycleIntent::Start, expected)
                 .map_err(crate::lifecycle_readiness::SelectionRefusal)?;
         }
-        self.cleanup_stale_instances();
-        self.reconcile_persistent_defunct_from_logs();
+        self.cleanup_stale_instances_for_start(id);
+        self.reconcile_persistent_defunct_for_start(id);
         if let Some(expected) = expected {
             self.verify_lifecycle_selection(id, capsem_api::VmLifecycleIntent::Start, expected)
                 .map_err(crate::lifecycle_readiness::SelectionRefusal)?;

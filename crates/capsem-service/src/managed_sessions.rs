@@ -216,7 +216,7 @@ impl ManagedLifecycle {
         let container = request.container.clone();
         let attach = request.attach;
         let request = request.clone();
-        let _vz = self.state.lifecycle.vz.read().await;
+        let _vz = vm_lifecycle::share_for_create(&self.state, binding.id(), request.from.as_deref()).await;
         let _host = vm_lifecycle::acquire_vz_host_lock(startup::VzHostLockMode::Shared)
             .await
             .map_err(app_error)?;
@@ -225,6 +225,7 @@ impl ManagedLifecycle {
             !cancel.is_cancelled() && !self.work.cancel.is_cancelled(),
             "managed creation cancelled before spawn"
         );
+        let locked_source_ids = _vz.locked_ids().map(<[String]>::to_vec);
         let caller_cancel = cancel.clone();
         let owned_cancel = self.work.cancel.clone();
         self.state
@@ -256,6 +257,7 @@ impl ManagedLifecycle {
                             expected: request.expected_source,
                             cancel: Some([caller_cancel, owned_cancel]),
                             replace_image: request.container.is_some(),
+                            locked_source_ids,
                         }),
                         description: None,
                     },

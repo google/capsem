@@ -654,3 +654,145 @@ async fn failed_resume_teardown_clears_running_instance() {
         "stale ready sentinel should be removed"
     );
 }
+
+/// Linux counterpart to `exit_cleanup_waits_for_resume_and_preserves_the_replacement`.
+/// Note: this covers the exit-cleanup lock against `lifecycle.start(&id)`; it
+/// does not change the pre-existing `cancel_and_wait(&id)` ordering before the lock.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn exit_cleanup_waits_for_start_and_preserves_the_replacement() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    let id = "start-replace-vm".to_owned();
+    let session_dir = state.run_dir.join("sessions").join(&id);
+    std::fs::create_dir_all(&session_dir).unwrap();
+    let uds_path = state.run_dir.join(format!("{id}.sock"));
+    let child = tokio::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("sleep 0.05")
+        .spawn()
+        .unwrap();
+    let pid = child.id().unwrap();
+    insert_fake_instance_with_session_dir(&state, &id, pid, session_dir.clone());
+    let generation = state.instances.lock().unwrap().get(&id).unwrap().generation;
+    let retirement = state.retirements.register(&id, generation).unwrap();
+    let start = state.lifecycle.start(&id).await;
+    let reaper = crate::instance_reaper::spawn_exit_reaper(
+        child,
+        id.clone(),
+        "start-replace-vm".into(),
+        Arc::clone(&state),
+        uds_path.clone(),
+        session_dir.clone(),
+        retirement,
+    );
+    assert!(
+        wait_for_process_exit(&state, &id, generation, std::time::Duration::from_secs(5))
+            .await
+            .unwrap()
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while state.lifecycle.vm_lock_strong_count(&id) < 2 {
+            assert!(!reaper.is_finished(), "reaper finished before acquiring start lock");
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("reaper never queued on the VM lock");
+
+    insert_fake_instance_with_session_dir(&state, &id, std::process::id(), session_dir.clone());
+    let db_path = session_dir.join("session.db");
+    tokio::task::spawn_blocking(move || {
+        capsem_logger::DbWriter::open(&db_path, 16).unwrap().shutdown_blocking();
+    })
+    .await
+    .unwrap();
+    let db_handle = state.register_session_db_handle(&id, &session_dir).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&uds_path).unwrap();
+    std::fs::write(uds_path.with_extension("ready"), "replacement").unwrap();
+    drop(start);
+    tokio::time::timeout(std::time::Duration::from_secs(10), reaper)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        state.instances.lock().unwrap().get(&id).unwrap().pid,
+        std::process::id()
+    );
+    assert!(
+        Arc::ptr_eq(state.session_db_handles.lock().unwrap().get(&id).unwrap(), &db_handle),
+        "old cleanup unregistered the replacement's logger-owned DB handle"
+    );
+    assert!(
+        std::os::unix::net::UnixStream::connect(&uds_path).is_ok(),
+        "old cleanup unlinked the replacement socket"
+    );
+    assert_eq!(
+        std::fs::read_to_string(uds_path.with_extension("ready")).unwrap(),
+        "replacement"
+    );
+    drop(listener);
+}
+
+/// When VM A exits and its display name is immediately reused by a new VM B
+/// whose start overlaps A's delayed reaper, A's reaper must neither settle nor
+/// overwrite B's persistent registry entry.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn delayed_reaper_does_not_touch_new_vm_reusing_the_same_name_during_start() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    let old_dir = state.run_dir.join("sessions/old-vm-a");
+    let new_dir = state.run_dir.join("sessions/new-vm-b");
+    std::fs::create_dir_all(&old_dir).unwrap();
+    std::fs::create_dir_all(&new_dir).unwrap();
+
+    let mut entry_b = test_persistent_entry("reused-name", new_dir.clone());
+    entry_b.id = "new-vm-b".into();
+    entry_b.suspended = true;
+    entry_b.checkpoint_path = Some(RESUME_CHECKPOINT_NAME.to_string());
+    state.persistent_registry.lock().unwrap().register(entry_b).unwrap();
+
+    let child_a = tokio::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("sleep 0.05")
+        .spawn()
+        .unwrap();
+    let child_a_pid = child_a.id().unwrap();
+    insert_fake_instance_with_session_dir(&state, "old-vm-a", child_a_pid, old_dir.clone());
+    let generation_a = {
+        let mut instances = state.instances.lock().unwrap();
+        let instance = instances.get_mut("old-vm-a").unwrap();
+        instance.persistent = true;
+        let generation = instance.generation;
+        drop(instances);
+        generation
+    };
+    let retirement_a = state.retirements.register("old-vm-a", generation_a).unwrap();
+
+    let start_b = state.lifecycle.start("new-vm-b").await;
+    let reaper_a = crate::instance_reaper::spawn_exit_reaper(
+        child_a,
+        "old-vm-a".into(),
+        "reused-name".into(),
+        Arc::clone(&state),
+        state.run_dir.join("old-vm-a.sock"),
+        old_dir.clone(),
+        retirement_a,
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(10), reaper_a)
+        .await
+        .expect("old VM A's reaper should not wait on new VM B's start")
+        .unwrap();
+    assert!(
+        old_dir.exists(),
+        "old VM A's dir must not be moved into new VM B's slot"
+    );
+    assert!(new_dir.exists());
+    let registry = state.persistent_registry.lock().unwrap();
+    let entry = registry.get("reused-name").unwrap();
+    assert_eq!(entry.id, "new-vm-b");
+    assert_eq!(entry.session_dir, new_dir);
+    assert!(entry.suspended, "old VM A's reaper cleared new VM B's suspended state");
+    assert_eq!(entry.checkpoint_path.as_deref(), Some(RESUME_CHECKPOINT_NAME));
+    drop(registry);
+    drop(start_b);
+}
