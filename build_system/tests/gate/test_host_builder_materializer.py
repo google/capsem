@@ -128,7 +128,7 @@ def test_host_builder_mutable_tool_inventory_is_closed() -> None:
             "wget": 1,
             "apt": 17,
             "pnpm": 1,
-            "uv": 2,
+            "uv": 4,
         }
     )
 
@@ -208,7 +208,7 @@ def test_warm_identity_skips_build_and_cold_identity_builds_exactly_once() -> No
         action.perform(_context(warm))
 
     assert not warm.ran(r"docker build")
-    assert len(warm.matching(r"docker run --rm --network none")) == 6
+    assert len(warm.matching(r"docker run --rm --network none")) == 7
     cold = RecordingRunner(
         PROJECT_ROOT,
         replies={"index .Config.Labels": identity},
@@ -228,6 +228,12 @@ def test_warm_identity_skips_build_and_cold_identity_builds_exactly_once() -> No
     assert f"--platform {CONFIG.host_arch().docker_platform}" in builds[0]
     assert f"INPUT_IDENTITY={identity}" in builds[0]
     assert f"PNPM_VERSION={CONFIG.hostimage.pnpm_version}" in builds[0]
+    assert f"PYTHON_VERSION={CONFIG.hostimage.python_version}" in builds[0]
+    # A compiler for the image's own architecture is not a cross compiler, and
+    # the oldest supported Ubuntu does not publish it as one.
+    native = set(CONFIG.host_arch().apt_cross_compilers)
+    cross = set(re.findall(r"WORKSPACE_CROSS_APT_PACKAGES=([^'\"]*)", builds[0])[0].split())
+    assert cross and not cross & native
     assert f"RUST_IMAGE={CONFIG.hostimage.rust_image}" in builds[0]
     assert f"UV_IMAGE={CONFIG.hostimage.uv_image}" in builds[0]
     assert f"APT_UPDATE_TIMEOUT_SECONDS={CONFIG.apt_snapshot.update_timeout_seconds}" in builds[0]
@@ -237,7 +243,7 @@ def test_warm_identity_skips_build_and_cold_identity_builds_exactly_once() -> No
     assert f"APT_DOWNLOAD_CONCURRENCY={CONFIG.apt_snapshot.download_concurrency}" in builds[0]
     assert f"RUST_TOOLCHAIN={pinned_toolchain(PROJECT_ROOT)}" in builds[0]
     assert "RUST_TARGETS=" + " ".join(CONFIG.toolchain.rust_targets) in builds[0]
-    assert len(cold.matching(r"docker run --rm --network none")) == 6
+    assert len(cold.matching(r"docker run --rm --network none")) == 7
 
 
 @pytest.mark.parametrize(

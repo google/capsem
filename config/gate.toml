@@ -134,9 +134,9 @@ minimum_release_name = "Sonoma"
 
 [platforms.linux]
 # Derived from the shipped binaries by build_system/packaging/linux/derive-deb-libc-floor.py and
-# declared by the .deb, so apt refuses an install it cannot run. Lowering it is
-# a build-base change, not a source change; see issue #181.
-minimum_glibc = "2.39"
+# declared by the .deb, so apt refuses an install it cannot run. It follows from
+# the build base: the oldest Ubuntu release Capsem supports.
+minimum_glibc = "2.34"
 
 [platforms.linux.probe_inputs]
 dockerfile = "build_system/docker/Dockerfile.platform-probe"
@@ -665,7 +665,9 @@ default_channel = "stable"
 toolchain_pin = "rust-toolchain.toml"
 clock_script = "build_system/scripts/build/sync-container-clock.py"
 cargo_target_mount = "/cargo-target"
-cargo_target_volume = "capsem-package-target-{arch}"
+# Cargo reuses the build scripts it compiled, and one linked on a newer system
+# cannot start on an older one, so each builder image has its own target.
+cargo_target_volume = "capsem-package-target-{arch}-{builder}"
 package_suffix = ".deb"
 # The container the build runs in, kept until its output has been copied out.
 # `--rm` and `docker cp` are mutually exclusive, which is the same constraint
@@ -1803,7 +1805,8 @@ builder_identity_inputs = [
 ]
 materialize_network = "default"
 pnpm_version = "10.34.5"
-rust_image = "rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97"
+python_version = "3.12.13"
+rust_image = "rust:1.97.1-bullseye@sha256:02d78ca3f928195c2a907543de778adfd728ad7e2a24fdc6aef582b7c77842e0"
 uv_image = "ghcr.io/astral-sh/uv:0.12.3@sha256:2d890623d310b57771ce840f0da5eed5fc6d657da05ffaa45d82797b53fa3abc"
 cargo_tool_args = { TAURI_CLI_VERSION = "cargo-tauri", CARGO_NEXTEST_VERSION = "cargo-nextest", CARGO_LLVM_COV_VERSION = "cargo-llvm-cov" }
 script = "build_system/scripts/test/test-linux-rust.sh"

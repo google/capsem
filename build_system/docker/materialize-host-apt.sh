@@ -34,6 +34,10 @@ else
         done
         touch "$marker"
     fi
+    # A cross compiler runs on this image's architecture. Unqualified, apt may
+    # choose the foreign build of it, whose dependencies cannot be installed.
+    native_arch=$(dpkg --print-architecture)
+    cross_packages=("${cross_packages[@]/%/:$native_arch}")
     set -- "${native_packages[@]}" "${cross_packages[@]}" curl wget ca-certificates git sqlite3 python3-venv
 fi
 

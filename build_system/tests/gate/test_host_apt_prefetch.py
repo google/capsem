@@ -27,6 +27,9 @@ def _run(
     sleep = commands / "sleep"
     sleep.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$FIXTURE_ROOT/backoff"\n')
     sleep.chmod(0o755)
+    dpkg = commands / "dpkg"
+    dpkg.write_text("#!/bin/sh\necho arm64\n")
+    dpkg.chmod(0o755)
     manager = commands / "apt-get"
     manager.write_text(
         f"#!{sys.executable}\n"
@@ -119,6 +122,8 @@ def test_archives_download_concurrently_then_install_without_network(tmp_path: P
     assert result.returncode == 0, result.stderr
     counts = [int(value) for value in (tmp_path / "root/concurrency").read_text().split()]
     assert 1 < max(counts) <= 4
+    commands = (tmp_path / "root/commands").read_text()
+    assert "'native-dev', 'cross-dev:arm64'" in commands, "a cross compiler must run on this image"
     assert (tmp_path / "root/installed").exists()
 
 

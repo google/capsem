@@ -17,8 +17,8 @@ requirements, then install the package and verify it before creating a VM.
 | Operating system | Hardware |
 | --- | --- |
 | macOS 14 (Sonoma) or later | Apple Silicon (M1 or newer) |
-| Ubuntu 24.04 or later | x86_64 or arm64 with KVM |
-| Debian 13 or later | x86_64 or arm64 with KVM |
+| Ubuntu 22.04 or later | x86_64 or arm64 with KVM |
+| Debian 12 or later | x86_64 or arm64 with KVM |
 
 You need an internet connection, `curl`, and permission to run `sudo`.
 Linux installation uses `apt` and requires a systemd user session, KVM access,

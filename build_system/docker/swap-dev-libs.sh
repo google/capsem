@@ -59,12 +59,17 @@ fi
 dpkg --add-architecture "$FOREIGN_ARCH"
 # Replace every mutable archive inherited from the host builder before any
 # helper-layer apt operation. The official direct timestamped endpoint is
-# immutable and serves both configured architectures and every Noble pocket.
+# immutable and serves both configured architectures and every pocket of the suite.
 rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*
+# The base image's own suite. Naming one here would install that release's
+# packages, C library included, onto whatever base the image really uses.
+# shellcheck source=/dev/null
+. /etc/os-release
+suite="${UBUNTU_CODENAME:?base image declares no UBUNTU_CODENAME}"
 cat > /etc/apt/sources.list.d/capsem-snapshot.sources << EOF
 Types: deb
 URIs: $SNAPSHOT_URL
-Suites: noble noble-updates noble-backports noble-security
+Suites: $suite $suite-updates $suite-backports $suite-security
 Components: main restricted universe multiverse
 Architectures: $NATIVE_ARCH $FOREIGN_ARCH
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

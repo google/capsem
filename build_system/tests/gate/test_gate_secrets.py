@@ -214,7 +214,7 @@ def _rail_with_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         if source.is_dir():
             shutil.copytree(source, tmp_path / name, dirs_exist_ok=True)
     shutil.copy(PROJECT_ROOT / "rust-toolchain.toml", tmp_path / "rust-toolchain.toml")
-    for name in CONFIG.package.builder.identity_inputs:
+    for name in (*CONFIG.package.builder.identity_inputs, *CONFIG.hostimage.builder_identity_inputs):
         destination = tmp_path / name
         if destination.exists():
             continue

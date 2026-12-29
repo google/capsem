@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import cachetooling, debproof, host, packagebuilder
+from . import cachetooling, debproof, host, hostimage, packagebuilder
 from . import config as gate_config
 from .cachecontrol import CacheControl
 from .config import Arch
@@ -142,7 +142,9 @@ class PackageRail:
             # Docker storage per gate to avoid a mount that was never the race.
             Mount.generated(str(self.content.assets), f"{mount}/{assets_destination}"),
             Mount(
-                self._package.cargo_target_volume.format(arch=self.target.name),
+                self._package.cargo_target_volume.format(
+                    arch=self.target.name, builder=hostimage.input_key(self._config)
+                ),
                 self._package.cargo_target_mount,
             ),
         )

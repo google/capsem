@@ -19,7 +19,7 @@ import pytest
 from capsem_builder.cache.objects import digest_file, verify
 from capsem_builder.cache.runtimemodels import DockerRuntimePolicy
 from capsem_builder.cache.views import ViewReceipt
-from capsem_builder.gate import cachelayout, crosscompile
+from capsem_builder.gate import cachelayout, crosscompile, hostimage
 from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.content import RuntimeContent
 from capsem_builder.gate.context import Context
@@ -65,7 +65,7 @@ def _checkout(tmp_path: Path, *, toolchain: str = "9.99.9") -> Path:
     (tmp_path / "config" / "cache.toml").write_text(
         (PROJECT_ROOT / "config" / "cache.toml").read_text(encoding="utf-8")
     )
-    for name in CONFIG.package.builder.identity_inputs:
+    for name in (*CONFIG.package.builder.identity_inputs, *CONFIG.hostimage.builder_identity_inputs):
         destination = tmp_path / name
         if destination.exists():
             continue
@@ -1032,12 +1032,15 @@ def test_the_lane_reuses_one_accounted_target_volume_per_architecture(
     monkeypatch.setattr("capsem_builder.gate.host.machine", lambda: TARGET.name)
     runner = Building(_checkout(tmp_path), replies={"select-linux": "skip"})
 
-    _run_lane(_rail(runner))
+    rail = _rail(runner)
+    _run_lane(rail)
 
     build = runner.matching(r"docker create")[0]
     assert "capsem-cargo-registry" not in build
     assert "capsem-rustup" not in build
-    volume = CONFIG.package.cargo_target_volume.format(arch=TARGET.name)
+    # Cargo reuses compiled build scripts, and one linked on a newer system
+    # does not start on an older one: each builder image keeps its own.
+    volume = f"capsem-package-target-{TARGET.name}-{hostimage.input_key(rail._config)}"
     assert f"-v {volume}:{CONFIG.package.cargo_target_mount}" in build
     docker = cachelayout.cache_paths(CONFIG).policy.runtimes["docker"]
     assert isinstance(docker, DockerRuntimePolicy)

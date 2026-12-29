@@ -318,7 +318,7 @@ def test_the_package_lane_uses_one_policy_owned_volume_per_architecture(config) 
     assert not hasattr(config.package, "volumes")
     assert config.package.cargo_target_mount.startswith("/")
     names = {
-        config.package.cargo_target_volume.format(arch=arch.name)
+        config.package.cargo_target_volume.format(arch=arch.name, builder="key")
         for arch in config.architectures.values()
     }
     assert len(names) == len(config.architectures)

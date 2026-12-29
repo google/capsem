@@ -1,5 +1,5 @@
 #!/bin/bash
-# Configure apt sources for multiarch cross-compilation on Ubuntu 24.04.
+# Configure apt sources for multiarch cross-compilation on Ubuntu.
 #
 # Both architectures come from one signed timestamped Ubuntu snapshot. The
 # caller must select it explicitly; inheriting a mirror makes a cold rebuild
@@ -53,13 +53,18 @@ snapshot_url="${snapshot_base%/}/${snapshot_id}"
 # one snapshot host, so each suite, component and architecture is a round trip:
 # 32 of them took ~340 s against the Dockerfile's 300 s outage bound on a slow
 # day (2026-09-29); these 12 fit it.
+# The base image's own suite. Naming one here would install that release's
+# packages, C library included, onto whatever base the image really uses.
+# shellcheck source=/dev/null
+. /etc/os-release
+suite="${UBUNTU_CODENAME:?base image declares no UBUNTU_CODENAME}"
 cat > /etc/apt/sources.list.d/ubuntu.sources << EOF
 Types: deb
 URIs: $snapshot_url
-Suites: noble noble-updates noble-security
+Suites: $suite $suite-updates $suite-security
 Components: main universe
 Architectures: $NATIVE_ARCH $FOREIGN_ARCH
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
 
-echo "Configured immutable multiarch snapshot: $snapshot_url ($NATIVE_ARCH $FOREIGN_ARCH)"
+echo "Configured immutable multiarch snapshot: $snapshot_url $suite ($NATIVE_ARCH $FOREIGN_ARCH)"

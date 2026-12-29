@@ -25,10 +25,15 @@ esac
 
 snapshot_url="${snapshot_base%/}/${snapshot_id}"
 rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*
+# The base image's own suite. Naming one here would install that release's
+# packages, C library included, onto whatever base the image really uses.
+# shellcheck source=/dev/null
+. /etc/os-release
+suite="${UBUNTU_CODENAME:?base image declares no UBUNTU_CODENAME}"
 cat > /etc/apt/sources.list.d/capsem-snapshot.sources <<EOF
 Types: deb
 URIs: $snapshot_url
-Suites: noble noble-updates noble-backports noble-security
+Suites: $suite $suite-updates $suite-backports $suite-security
 Components: main restricted universe multiverse
 Architectures: $native_arch
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

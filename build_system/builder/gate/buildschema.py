@@ -76,6 +76,7 @@ class HostImageConfig(Strict):
     builder_identity_inputs: tuple[str, ...]
     materialize_network: Literal[BuildNetwork.DEFAULT]
     pnpm_version: Annotated[str, StringConstraints(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")]
+    python_version: Annotated[str, StringConstraints(pattern=r"^3\.[0-9]+\.[0-9]+$")]
     rust_image: Annotated[str, StringConstraints(pattern=r"^[^\s@]+@sha256:[0-9a-f]{64}$")]
     uv_image: Annotated[str, StringConstraints(pattern=r"^[^\s@]+@sha256:[0-9a-f]{64}$")]
     cargo_tool_args: dict[Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]+$")], str]

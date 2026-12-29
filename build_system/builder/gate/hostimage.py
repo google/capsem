@@ -76,6 +76,7 @@ def input_key(config: GateConfig) -> str:
         str(config.apt_snapshot.retries),
         str(config.apt_snapshot.download_concurrency),
         settings.pnpm_version,
+        settings.python_version,
         settings.rust_image,
         settings.uv_image,
         pinned_toolchain(config.root),
@@ -95,10 +96,11 @@ def input_key(config: GateConfig) -> str:
 
 
 def _cross_apt_packages(config: GateConfig) -> tuple[str, ...]:
-    """Every config-owned GNU compiler needed by either concrete target."""
+    """The GNU compilers for the architecture this image does not run on."""
     return tuple(
         package
         for architecture in config.architectures.values()
+        if architecture != config.host_arch()
         for package in architecture.apt_cross_compilers
     )
 
@@ -116,6 +118,7 @@ def _prove_tools(context: Context, docker: Docker) -> None:
         (("rustc", "--version"), f"rustc {pinned_toolchain(config.root)} "),
         (("uv", "--version"), f"uv {_image_tag(settings.uv_image)}"),
         (("pnpm", "--version"), settings.pnpm_version),
+        (("python3", "--version"), f"Python {settings.python_version}"),
     ]
     for argument in sorted(settings.cargo_tool_args):
         name = settings.cargo_tool_args[argument]
@@ -191,6 +194,7 @@ class _Build(Action, name="host-image-materialize"):
                 f"APT_RETRIES={snapshot.retries}",
                 f"APT_DOWNLOAD_CONCURRENCY={snapshot.download_concurrency}",
                 f"PNPM_VERSION={settings.pnpm_version}",
+                f"PYTHON_VERSION={settings.python_version}",
                 f"RUST_IMAGE={settings.rust_image}",
                 f"UV_IMAGE={settings.uv_image}",
                 f"RUST_TOOLCHAIN={pinned_toolchain(context.config.root)}",

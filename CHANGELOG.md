@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: Capsem now runs on Ubuntu 22.04 and Debian 12. Linux packages are built on Ubuntu 22.04 instead of 24.04, which lowers the C library they need from 2.39 to 2.34.
+
 - Fixed: The CPU, RAM and scratch disk settings now decide what a new sandbox gets. They were saved but ignored: every sandbox got 4 CPUs, 12 GB of RAM and a 64 GB disk, while the page showed 4 GB and 16 GB. Those three sizes are now the defaults shown. The New Session dialog offers "Default" for the sizes from your settings.
 
 - Removed: The "Maximum sessions", "Minimum content sessions" and terminal "Font size" settings, which did nothing. The terminal font size that works is in the Appearance page.
