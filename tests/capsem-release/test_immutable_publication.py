@@ -47,6 +47,7 @@ if args[:2] == ["release", "view"]:
 elif args[:2] == ["release", "create"]:
     marker.touch()
     title.write_text(args[args.index("--title") + 1], encoding="utf-8")
+    (state / "create-args").write_text("\\n".join(args), encoding="utf-8")
 elif args[:2] == ["release", "edit"]:
     title.write_text(args[args.index("--title") + 1], encoding="utf-8")
 elif args[:2] == ["release", "download"]:
@@ -163,6 +164,27 @@ def test_publisher_creates_then_reuses_complete_immutable_release(
         "channel-source-nightly.json",
         "x86_64-rootfs.erofs",
     ]
+
+
+@pytest.mark.parametrize(("tag", "latest"), [
+    ("v9.9.1", True),
+    ("runtime-stable-9.9.1-30bf5796cb34", False),
+    ("runtime-nightly-9.9.1-30bf5796cb34", False),
+])
+def test_only_a_product_version_may_become_the_latest_release(
+    tmp_path: Path, tag: str, latest: bool,
+) -> None:
+    """GitHub shows the newest release as Latest unless told otherwise, so each
+    nightly runtime took that label from the stable version people download."""
+    expected = tmp_path / "expected"
+    _publication(expected)
+    result = subprocess.run(
+        [PUBLISHER, tag, expected], env=_publisher_env(tmp_path),
+        text=True, capture_output=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    created = (tmp_path / "remote" / "create-args").read_text(encoding="utf-8").splitlines()
+    assert ("--latest=false" in created) is not latest, created
 
 
 def test_publisher_uploads_source_manifest_last_and_resumes_interruption(

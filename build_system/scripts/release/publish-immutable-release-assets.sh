@@ -61,6 +61,11 @@ if ! gh release view "$release_tag" >/dev/null 2>&1; then
     if [[ -n "${CAPSEM_RELEASE_CREATE_TARGET:-}" ]]; then
         create_args+=(--target "$CAPSEM_RELEASE_CREATE_TARGET")
     fi
+    # GitHub calls the newest release Latest. Only a product version is one; a
+    # runtime release would take the label from what people download.
+    if [[ ! "$release_tag" =~ ^v[0-9] ]]; then
+        create_args+=(--latest=false)
+    fi
     gh release create "$release_tag" "${create_args[@]}"
 fi
 

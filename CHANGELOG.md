@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: GitHub shows the newest Capsem version as "Latest" again. Each nightly runtime used to take that label.
+
 - Changed: The Antigravity image now carries agy 1.6.5, up from 1.6.3.
 
 - Fixed: Installing the Linux package on a system without `curl` no longer stops halfway. The package now declares `curl` and `ca-certificates`, which its setup needs.
