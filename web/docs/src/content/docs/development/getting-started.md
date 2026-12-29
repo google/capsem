@@ -11,7 +11,7 @@ sidebar:
 
 | Requirement | Detail |
 |-------------|--------|
-| **macOS 13+** (Ventura) | Required for Virtualization.framework |
+| **macOS 14+** (Sonoma) | Required for Virtualization.framework |
 | **Apple Silicon** (arm64) | Intel Macs are not supported |
 | **Xcode Command Line Tools** | Provides `codesign`, `cc`, and system headers. Install: `xcode-select --install` |
 | **Docker (via Colima on macOS)** | Needed for `just build-assets` (kernel + rootfs builds) |

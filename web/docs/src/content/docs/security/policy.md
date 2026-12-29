@@ -41,12 +41,12 @@ refuses an inline `[profiles.rules]` table in `settings.toml` and directs
 the operator to the environment editor.
 
 ```toml
-[profiles.rules.skill_loaded]
-name = "skill_loaded"
+[profiles.rules.skill_changed]
+name = "skill_changed"
 action = "allow"
 detection_level = "informational"
-reason = "Skill markdown was loaded"
-match = 'file.read.path.matches("(^|.*/)skills/.+\\.md$") && file.read.ext == "md"'
+reason = "Skill markdown was changed"
+match = 'file.write.path.matches("(^|.*/)skills/.+\\.md$") && file.write.ext == "md"'
 ```
 
 Referenced files let users and corp policy share the same rule packs.
@@ -277,11 +277,11 @@ The current CEL subset supports:
 |---|---|
 | `&&` and `||` | `http.host == "api.openai.com" || model.provider == "openai"` |
 | equality and inequality | `process.exec.exit_code != "0"` |
-| presence | `has(file.read.content)` |
+| presence | `has(file.import.content)` |
 | contains | `mcp.tool_call.name.contains("email")` |
-| prefix/suffix | `file.read.name.endsWith(".md")` |
+| prefix/suffix | `file.write.name.endsWith(".md")` |
 | regex | `dns.qname.matches("(^|.*\\.)openai\\.com$")` |
-| regex | `file.read.path.matches("(^|.*/)skills/.+\\.md$")` |
+| regex | `file.write.path.matches("(^|.*/)skills/.+\\.md$")` |
 
 Missing roots evaluate as non-matches. That means a cross-root rule can safely
 match HTTP or model events without callback fan-out:
@@ -324,6 +324,11 @@ at all -- `has(http.valid)`, not `has(http)`.
 | `ip` | `ip.valid`, `ip.value`, `ip.version`, `ip.public` |
 | `tcp` | `tcp.valid`, `tcp.port` |
 | `udp` | `udp.valid`, `udp.port` |
+
+`file.read` rules do not match anything yet. Capsem accepts them, but nothing
+reports a program in the sandbox reading a file, so do not use one to protect a
+secret: keep the file out of the sandbox instead. Real enforcement is
+[planned](https://github.com/google/capsem/issues/453).
 
 Rules see the first 64 KiB of an uploaded or downloaded file. When a block or
 ask rule depends on the contents of a larger file, the transfer is refused. Add
@@ -423,12 +428,12 @@ action = "allow"
 detection_level = "informational"
 match = 'http.host.matches("(^|.*\\.)(openai\\.com|chatgpt\\.com|oaistatic\\.com|oaiusercontent\\.com)$")'
 
-[profiles.rules.skill_loaded]
-name = "skill_loaded"
+[profiles.rules.skill_changed]
+name = "skill_changed"
 action = "allow"
 detection_level = "informational"
-reason = "Skill markdown was loaded"
-match = 'file.read.path.matches("(^|.*/)skills/.+\\.md$") && file.read.ext == "md"'
+reason = "Skill markdown was changed"
+match = 'file.write.path.matches("(^|.*/)skills/.+\\.md$") && file.write.ext == "md"'
 ```
 
 These examples are covered by

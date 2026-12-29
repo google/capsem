@@ -36,7 +36,7 @@ graph TD
     F --> G
 ```
 
-**Embedded VMM (macOS, Linux):** All VM management logic runs in-process. On macOS, Apple's Virtualization.framework provides the API. On Linux, the `kvm-ioctls` crate talks directly to `/dev/kvm`, with `vm-memory`, `linux-loader`, and `virtio-queue` crates handling the rest. VirtioFS is also embedded using `vhost-user-backend` + `fuse-backend-rs`. Same approach as Firecracker -- single binary, no dependencies beyond the kernel.
+**Embedded VMM (macOS, Linux):** All VM management logic runs in-process. On macOS, Apple's Virtualization.framework provides the API. On Linux, Capsem's own code talks directly to `/dev/kvm` and implements guest memory, kernel loading, the virtio devices and VirtioFS. Same approach as Firecracker -- single binary, no dependencies beyond the kernel.
 
 **ChromeOS:** Two paths. Initially, Capsem runs inside Crostini and uses nested KVM (same embedded backend as Linux). A future optimization uses ChromeOS's `vm_concierge` D-Bus daemon to create sibling VMs, avoiding double virtualization entirely.
 
@@ -147,7 +147,7 @@ The KVM backend generates an aarch64 Flattened Device Tree at boot. The FDT cont
 VirtioFS provides a POSIX-compatible shared mount between host and guest. The guest's `/root` (workspace) is a VirtioFS mount backed by a host directory.
 
 - **macOS**: `VZVirtioFileSystemDevice` (built into Virtualization.framework)
-- **Linux / ChromeOS**: Embedded VirtioFS server (`vhost-user-backend` + `fuse-backend-rs` -- same crates the standalone `virtiofsd` is built from, running in-process)
+- **Linux / ChromeOS**: Embedded VirtioFS server written for Capsem, running in-process
 - **Windows**: crosvm `--shared-dir` with WHPX
 
 ### Embedded VirtioFS Server
@@ -218,7 +218,7 @@ Guest images are built for both `aarch64` and `x86_64`. The same kernel config, 
 
 ### macOS
 - Apple Silicon Mac (M1+)
-- macOS 13+ (Ventura)
+- macOS 14+ (Sonoma)
 - Xcode command-line tools (for codesigning)
 
 ### Linux
