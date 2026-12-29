@@ -175,3 +175,40 @@ fn a_directory_rename_stays_inside_the_inode_budget() {
     assert_eq!(rename("ten-chars-", "e").0, 0);
     assert!(dir.join("e/99").exists());
 }
+
+/// Restoring a checkpoint rebuilds the inode table from the saved entries, so
+/// the restored paths must obey the same memory budget as live lookups.
+#[test]
+fn checkpoint_restore_stays_inside_the_inode_budget() {
+    let dir = temp_share("restore-inode-budget");
+    let mut proc = test_processor(&dir);
+    for index in 0..32 {
+        let name = format!("entry-{index:02}");
+        std::fs::write(dir.join(&name), b"").unwrap();
+        super::tests::lookup(&mut proc, 1, &name).unwrap();
+    }
+    let charged = proc.inodes.charged_bytes();
+    let encoded = proc.encode_checkpoint().unwrap();
+
+    let restored = FuseProcessor::restore_checkpoint(&dir, false, &encoded).unwrap();
+    assert_eq!(restored.inodes.charged_bytes(), charged);
+
+    let snapshot = VirtioFsBackendSnapshot::decode(&encoded).unwrap();
+    let handles = std::collections::HashSet::new();
+
+    for budget in [0, charged - 1] {
+        let error = InodeTable::restore_with_max_bytes(&dir, &snapshot.inodes, &handles, budget)
+            .err()
+            .expect("over-budget checkpoint must be refused");
+        assert!(error.to_string().contains("exceeds memory limit"), "{error:#}");
+    }
+
+    let exact = InodeTable::restore_with_max_bytes(&dir, &snapshot.inodes, &handles, charged).unwrap();
+    assert_eq!(exact.charged_bytes(), charged);
+
+    // An unheld file removed on the host while suspended is forgotten on restore
+    // and no longer counts against the budget.
+    std::fs::remove_file(dir.join("entry-00")).unwrap();
+    let trimmed = InodeTable::restore_with_max_bytes(&dir, &snapshot.inodes, &handles, charged - 1).unwrap();
+    assert!(trimmed.charged_bytes() < charged);
+}
