@@ -626,6 +626,12 @@ JavaScript type/test/build checks, and blocking Rust, Python, and JavaScript
 dependency-vulnerability audits. These checks MUST NOT be duplicated as a
 smaller smoke-only or workflow-only approximation.
 
+A notice that says only that a library is no longer maintained MUST NOT block:
+it names no flaw and has no fixed version to move to. The daily security audit
+keeps one issue open naming every such library. Vulnerabilities, unsound code
+and withdrawn (yanked) versions block, and so does any finding the audit cannot
+classify.
+
 A blocking advisory is fixed by upgrading whenever a patched release exists;
 a fix that exists is never excepted. An advisory with **no patched release
 anywhere** MAY be excepted without further approval, so a release is not held
