@@ -470,42 +470,22 @@ fn sandbox_info_new_defaults_telemetry_to_none() {
 
 #[test]
 fn vm_lifecycle_available_actions_are_contractual() {
-    use api::VmAction;
+    use api::VmAction::{Delete, Fork, Pause, Resume, Start, Stop};
+    use VmLifecycleState as State;
 
-    let with_warm = |action, mut actions: Vec<VmAction>| {
-        if capsem_proto::warm_suspend_available() {
-            actions.insert(0, action);
-        }
-        actions
-    };
-    assert_eq!(
-        VmLifecycleState::Running.available_actions(true, false),
-        with_warm(VmAction::Pause, vec![VmAction::Stop, VmAction::Fork, VmAction::Delete])
-    );
-    assert_eq!(
-        VmLifecycleState::Stopped.available_actions(true, true),
-        vec![VmAction::Start, VmAction::Fork, VmAction::Delete]
-    );
-    assert_eq!(
-        VmLifecycleState::Stopped.available_actions(true, false),
-        vec![VmAction::Fork, VmAction::Delete]
-    );
-    assert_eq!(
-        VmLifecycleState::Suspended.available_actions(true, true),
-        with_warm(VmAction::Resume, vec![VmAction::Fork, VmAction::Delete])
-    );
-    assert_eq!(
-        VmLifecycleState::Suspended.available_actions(true, false),
-        vec![VmAction::Fork, VmAction::Delete]
-    );
-    assert_eq!(
-        VmLifecycleState::Defunct.available_actions(true, false),
-        vec![VmAction::Delete]
-    );
-    assert_eq!(
-        VmLifecycleState::Incompatible.available_actions(true, false),
-        vec![VmAction::Delete]
-    );
+    let warm = capsem_proto::warm_suspend_available();
+    for (state, can_resume, warm_action, always) in [
+        (State::Running, false, Some(Pause), vec![Stop, Fork, Delete]),
+        (State::Stopped, true, None, vec![Start, Fork, Delete]),
+        (State::Stopped, false, None, vec![Fork, Delete]),
+        (State::Suspended, true, Some(Resume), vec![Fork, Delete]),
+        (State::Suspended, false, None, vec![Fork, Delete]),
+        (State::Defunct, false, None, vec![Delete]),
+        (State::Incompatible, false, None, vec![Delete]),
+    ] {
+        let expected: Vec<_> = warm_action.filter(|_| warm).into_iter().chain(always).collect();
+        assert_eq!(state.available_actions(true, can_resume), expected, "{state:?}");
+    }
 }
 
 #[test]

@@ -589,14 +589,6 @@ fn overlay_height(state: &AppState, overlay: AppOverlay) -> u16 {
     }
 }
 
-/// Whether a running persistent session can be suspended on this platform.
-pub(crate) fn warm_suspend_offered() -> bool {
-    use capsem_sdk::models::{VmAction, VmLifecycleState};
-    VmLifecycleState::Running
-        .available_actions(true, false)
-        .contains(&VmAction::Pause)
-}
-
 fn help_lines() -> Vec<Line<'static>> {
     let mut lines = vec![
         overlay_title("keys"),
@@ -622,13 +614,8 @@ fn help_lines() -> Vec<Line<'static>> {
         help_row("Alt+u", "update", "global", "apply complete verified release"),
         help_row("Alt+q", "quit", "app", "plain q passes through"),
     ];
-    if warm_suspend_offered() {
-        lines.push(help_row(
-            "Alt+s",
-            "suspend",
-            "session",
-            "save programs and memory, then stop",
-        ));
+    if crate::model::warm_suspend_offered() {
+        lines.push(help_row("Alt+s", "suspend", "session", "save programs, then stop"));
     }
     lines
 }

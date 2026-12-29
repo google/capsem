@@ -152,3 +152,11 @@ pub struct SessionStats {
     pub tokens: u64,
     pub cost_micros: u64,
 }
+
+/// Whether a running persistent session can be suspended on this platform.
+pub(crate) fn warm_suspend_offered() -> bool {
+    use capsem_sdk::models::{VmAction, VmLifecycleState};
+    VmLifecycleState::Running
+        .available_actions(true, false)
+        .contains(&VmAction::Pause)
+}

@@ -438,7 +438,7 @@ fn help_lists_suspend_only_where_it_works() {
     assert!(snapshot.contains("Action"));
     assert!(snapshot.contains("Alt+?"));
     assert!(snapshot.contains("help"));
-    assert_eq!(snapshot.contains("Alt+s"), crate::ui::warm_suspend_offered());
+    assert_eq!(snapshot.contains("Alt+s"), crate::model::warm_suspend_offered());
     assert!(!snapshot.contains("Alt+c"));
     assert!(!snapshot.contains("checkpoint"));
     assert!(snapshot.contains("Alt+M"));
