@@ -7,7 +7,7 @@ import process from 'node:process';
 const packageName = '@capsem/sdk';
 /** @type {unknown} */
 const built = await import(packageName);
-const {Hypervisor, ContainerState, ExecTarget, VmLifecycleState} = /** @type {typeof import('../src/index.js')} */ (built);
+const {Hypervisor, ContainerState, ExecTarget, VmAction, VmLifecycleState} = /** @type {typeof import('../src/index.js')} */ (built);
 const url = process.env.SDK_GATEWAY_URL, token = process.env.SDK_GATEWAY_TOKEN;
 const reference = process.env.SDK_IMAGE, certificate = process.env.SDK_REGISTRY_CA;
 assert(url && token && reference && certificate, 'Hermetic gateway/image fixture is required');
@@ -50,7 +50,7 @@ try {
       assert.equal((await vm.info()).status, VmLifecycleState.STOPPED);
       await vm.start();
       await entered(vm);
-      if ((await vm.info()).available_actions.includes('pause')) {
+      if ((await vm.info()).available_actions.includes(VmAction.PAUSE)) {
         await vm.pause();
         assert.equal((await vm.info()).status, VmLifecycleState.SUSPENDED);
         await vm.resume();

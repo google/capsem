@@ -5,7 +5,7 @@ import process from 'node:process';
 const packageName = '@capsem/sdk';
 /** @type {unknown} */
 const built = await import(packageName);
-const {Hypervisor, VmLifecycleState} = /** @type {typeof import('../src/index.js')} */ (built);
+const {Hypervisor, VmAction, VmLifecycleState} = /** @type {typeof import('../src/index.js')} */ (built);
 const url = process.env.SDK_GATEWAY_URL, token = process.env.SDK_GATEWAY_TOKEN;
 assert(url && token, 'Fixture gateway URL and token are required');
 /**
@@ -51,7 +51,7 @@ try {
   await fork.files.write('sdk-proof.bin', new Uint8Array([42]));
   await vm.start();
   assert.deepEqual(await vm.files.read('sdk-proof.bin'), data);
-  if ((await vm.info()).available_actions.includes('pause')) {
+  if ((await vm.info()).available_actions.includes(VmAction.PAUSE)) {
     await vm.pause();
     assert.equal((await vm.info()).status, VmLifecycleState.SUSPENDED);
     await vm.resume();
