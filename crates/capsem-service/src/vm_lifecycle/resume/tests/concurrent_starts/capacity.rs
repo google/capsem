@@ -334,6 +334,7 @@ async fn cancelled_stop_and_delete_keep_slot_until_exit_and_failures_release_it(
     assert_eq!(starts.spawns(&b), 0);
     assert_eq!(
         crate::router_runtime::restart::accept_restart(&starts.state, Some(api::ServiceManager::Systemd))
+            .await
             .unwrap_err()
             .status,
         StatusCode::CONFLICT
@@ -479,6 +480,7 @@ async fn evicted_live_process_still_occupies_its_slot_during_stop() {
     );
     assert_eq!(
         crate::router_runtime::restart::accept_restart(&starts.state, Some(api::ServiceManager::Systemd))
+            .await
             .unwrap_err()
             .status,
         StatusCode::CONFLICT
@@ -593,7 +595,7 @@ async fn interrupted_reaper_keeps_capacity_and_blocks_restart_at_limit() {
     starts.tell(&peer, "release");
     let refused = settled(starts.start(&peer)).await;
     let extra_spawns = starts.spawns(&peer);
-    let restart_err = crate::router_runtime::restart::accept_restart(state, Some(api::ServiceManager::Systemd));
+    let restart_err = crate::router_runtime::restart::accept_restart(state, Some(api::ServiceManager::Systemd)).await;
 
     // Confirm the tenth child is still alive and responsive after the refusal.
     std::fs::write(dir.join("ping"), "").unwrap();
@@ -752,7 +754,11 @@ async fn interrupted_generation_replacement_reconciles_old_slot_and_allows_resta
         "replaced interrupted generation leaked: {:?}",
         state.retirements.live_generations()
     );
-    assert!(crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd)).is_ok());
+    assert!(
+        crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd))
+            .await
+            .is_ok()
+    );
     assert!(state.retirements.wait_exit(&id, old_gen).await.is_err());
 }
 
@@ -819,7 +825,11 @@ async fn saturated_capacity_reconciles_exited_interrupted_generation_and_preserv
         drop(occupied);
         starts.finish(&[&target]).await;
         assert!(state.retirements.live_generations().is_empty());
-        assert!(crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd)).is_ok());
+        assert!(
+            crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd))
+                .await
+                .is_ok()
+        );
     }
 }
 
@@ -856,7 +866,11 @@ async fn repeated_interrupted_generations_do_not_leak_capacity() {
         assert!(store.contains(&binding).unwrap());
         assert!(state.retirements.wait_exit(&id, old_gen).await.is_err());
     }
-    assert!(crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd)).is_ok());
+    assert!(
+        crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd))
+            .await
+            .is_ok()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -905,6 +919,7 @@ async fn pending_durable_receipt_releases_capacity_only_on_interrupted_transitio
     assert!(state.retirements.has_live());
     assert_eq!(
         crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd))
+            .await
             .unwrap_err()
             .status,
         StatusCode::CONFLICT
@@ -914,7 +929,55 @@ async fn pending_durable_receipt_releases_capacity_only_on_interrupted_transitio
     drop(reg);
     assert!(!state.retirements.has_live());
     assert!(state.retirements.live_generations().is_empty());
-    assert!(crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd)).is_ok());
+    assert!(
+        crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd))
+            .await
+            .is_ok()
+    );
     assert!(state.retirements.wait_exit(&id, gen).await.is_err());
     assert!(state.retirements.wait(&id, gen).await.is_err());
+}
+
+/// An interrupted exit must not block `accept_restart` forever on an idle
+/// service with free slots: refuse with `409 Conflict` while the child is still
+/// alive, then reconcile and accept once the child has exited without any
+/// intervening start, stop or replacement.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interrupted_exit_reconciles_on_accept_restart_once_child_exits() {
+    let _env_lock = crate::tests::SETTINGS_ENV_LOCK.lock().await;
+    let starts = Starts::new();
+    let state = Arc::clone(&starts.state);
+    let id = starts.stopped_vm("restart-after-interrupted");
+    let session_dir = state.run_dir.join("persistent").join(&id);
+    let (old_gen, old_binding, stdin, pid) =
+        spawn_owned_aborted_reaper(&state, &id, "restart-after-interrupted", &session_dir).await;
+    assert!(state.instances.lock().unwrap().is_empty());
+    assert!(state.retirements.has_live());
+
+    // While the interrupted child is still alive, restart must still be refused.
+    assert_eq!(
+        crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd))
+            .await
+            .unwrap_err()
+            .status,
+        StatusCode::CONFLICT
+    );
+    assert!(state.retirements.has_live());
+    assert!(state.retirements.has_interrupted());
+    assert!(state.lifecycle.admit().is_ok());
+
+    // Once the child exits, accept_restart must reconcile and succeed without
+    // any other start, stop or replacement.
+    drop(stdin);
+    wait_for_pid_exit(pid).await;
+    let (status, _) = crate::router_runtime::restart::accept_restart(&state, Some(api::ServiceManager::Systemd))
+        .await
+        .expect("accept_restart must reconcile exited interrupted generation");
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert!(!state.retirements.has_live());
+    assert!(!state.retirements.has_interrupted());
+    assert!(state.retirements.live_generations().is_empty());
+    let store = capsem_core::session::spawn_owner::RetirementStore::open(&state.native_retirements_path()).unwrap();
+    assert!(store.contains(&old_binding).unwrap());
+    assert!(state.retirements.wait_exit(&id, old_gen).await.is_err());
 }

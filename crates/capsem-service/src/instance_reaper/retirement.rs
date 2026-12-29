@@ -161,6 +161,18 @@ impl Retirements {
         !self.state.lock().unwrap().unconfirmed_exits.is_empty()
     }
 
+    /// True while any generation whose exit wait was interrupted still lacks
+    /// durable exit confirmation.
+    pub(crate) fn has_interrupted(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        state.unconfirmed_exits.iter().any(|key| {
+            state
+                .entries
+                .get(key)
+                .is_some_and(|entry| matches!(*entry.exited.borrow(), Outcome::Interrupted))
+        })
+    }
+
     /// True while this exact generation still counts against capacity.
     pub(crate) fn is_unconfirmed(&self, binding: &capsem_core::managed_sessions::VmBinding) -> bool {
         self.state

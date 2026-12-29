@@ -148,7 +148,8 @@ impl ServiceState {
 
     /// Reclaim slots held by interrupted generations that have since exited
     /// and can be proven via a durable receipt or a fenced `spawn-owner.json`
-    /// matching that exact generation. Only invoked when admission is full.
+    /// matching that exact generation. Invoked when admission is full or
+    /// before accepting a service restart.
     pub(crate) fn reconcile_interrupted_retirements(&self) {
         use capsem_core::session::spawn_owner::{fence, RetirementStore};
         let interrupted = self.retirements.interrupted_unconfirmed_generations();

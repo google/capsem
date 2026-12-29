@@ -11,11 +11,11 @@ pub(super) async fn handle_restart(
         .try_lock()
         .map_err(|_| AppError::new(StatusCode::CONFLICT, "an update is in progress".to_string()))?;
     let manager = capsem_service::management::managed_service().await;
-    accept_restart(&state, manager)
+    accept_restart(&state, manager).await
 }
 
-pub(crate) fn accept_restart(
-    state: &ServiceState,
+pub(crate) async fn accept_restart(
+    state: &Arc<ServiceState>,
     manager: Option<api::ServiceManager>,
 ) -> Result<(StatusCode, Json<api::RestartResponse>), AppError> {
     let manager = manager.ok_or_else(|| {
@@ -24,6 +24,11 @@ pub(crate) fn accept_restart(
             "restart requires a launchd or systemd service configured to restart clean exits".to_string(),
         )
     })?;
+    if state.retirements.has_interrupted() {
+        state
+            .off_worker(|state| state.reconcile_interrupted_retirements())
+            .await?;
+    }
     state
         .lifecycle
         .begin_restart(|| !state.instances.lock().unwrap().is_empty() || state.retirements.has_live())

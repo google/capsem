@@ -324,12 +324,14 @@ async fn interrupted_exit_keeps_slot_and_blocks_restart_until_durable_receipt() 
     // While observation is pending, a receipt cannot clear the slot.
     assert!(!retirements.confirm_exit_with_receipt(&binding, &receipts).unwrap());
     assert!(retirements.has_live());
+    assert!(!retirements.has_interrupted());
 
     // Dropping the registration before exit confirmation publishes Interrupted
     // and must keep the generation counted as unconfirmed.
     drop(reg);
     assert!(retirements.wait_exit("vm-lost", gen).await.is_err());
     assert!(retirements.has_live());
+    assert!(retirements.has_interrupted());
     assert_eq!(retirements.live_generations(), vec![("vm-lost".into(), gen)]);
     assert!(child.try_wait().unwrap().is_none());
 
@@ -350,6 +352,7 @@ async fn interrupted_exit_keeps_slot_and_blocks_restart_until_durable_receipt() 
     receipts.retain(&fence).unwrap();
     assert!(retirements.confirm_exit_with_receipt(&binding, &receipts).unwrap());
     assert!(!retirements.has_live());
+    assert!(!retirements.has_interrupted());
     assert!(retirements.live_generations().is_empty());
     assert!(retirements.wait_exit("vm-lost", gen).await.is_err());
 }
