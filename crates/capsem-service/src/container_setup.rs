@@ -243,6 +243,14 @@ impl ContainerSetups {
         }
     }
 
+    /// Hold an active container lease so `cancel_and_wait` stays parked during
+    /// deterministic teardown tests.
+    #[cfg(test)]
+    pub(crate) fn hold_activity_for_tests(&self, id: &str) -> impl Drop {
+        let generation = self.stage_for_tests(id, "fixture");
+        self.work_lease(id, generation).unwrap()
+    }
+
     /// A workload already staged for attach, for stream tests.
     #[cfg(test)]
     pub(crate) fn stage_for_tests(&self, id: &str, image: &str) -> u64 {

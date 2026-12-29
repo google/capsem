@@ -102,6 +102,7 @@ mod tests;
 
 /// Host-only durable identity precedes launch. It is a matching fact for
 /// recovery, never authority to signal a PID without live ownership proof.
+#[cfg(test)]
 pub(crate) fn persist_spawn_identity(session_dir: &StdPath, id: &str, generation: uuid::Uuid) -> Result<()> {
     let binding = capsem_core::managed_sessions::VmBinding::new(id.to_owned(), generation)?;
     let session = capsem_foundation::unix::contained::ContainedDir::open_root(session_dir)?;
@@ -120,6 +121,91 @@ impl ServiceState {
         self.run_dir.join("managed-retirements")
     }
 
+    /// Persist a new spawn generation after fencing the previous one. If the
+    /// previous generation still counts against capacity, also retain its
+    /// durable exit receipt and reconcile it in memory, so replacing an
+    /// interrupted generation never leaks a slot.
+    pub(crate) fn persist_spawn_identity(&self, session_dir: &StdPath, id: &str, generation: uuid::Uuid) -> Result<()> {
+        use capsem_core::session::spawn_owner::{fence, prepare, RetirementStore};
+        let binding = capsem_core::managed_sessions::VmBinding::new(id.to_owned(), generation)?;
+        let session = capsem_foundation::unix::contained::ContainedDir::open_root(session_dir)?;
+        if let Some(previous) = capsem_core::session::read_spawn_identity(&session)? {
+            anyhow::ensure!(previous.id() == id, "previous VM spawn owner changed");
+            if previous != binding {
+                let mut previous_fence = fence(session_dir, &previous)?;
+                anyhow::ensure!(previous_fence.confirm_exit()?, "previous native VM exit is unconfirmed");
+                // A confirmed exit holds no slot: an ordinary restart must not
+                // fail because another VM's cleanup holds the store lock.
+                if self.retirements.is_unconfirmed(&previous) {
+                    let receipts = RetirementStore::open(&self.native_retirements_path())?;
+                    self.retirements
+                        .confirm_fenced_exit(&previous, &mut previous_fence, &receipts)?;
+                }
+            }
+        }
+        prepare(session_dir, &binding, std::process::id())
+    }
+
+    /// Reclaim slots held by interrupted generations that have since exited
+    /// and can be proven via a durable receipt or a fenced `spawn-owner.json`
+    /// matching that exact generation. Only invoked when admission is full.
+    pub(crate) fn reconcile_interrupted_retirements(&self) {
+        use capsem_core::session::spawn_owner::{fence, RetirementStore};
+        let interrupted = self.retirements.interrupted_unconfirmed_generations();
+        if interrupted.is_empty() {
+            return;
+        }
+        let receipts = match RetirementStore::open(&self.native_retirements_path()) {
+            Ok(receipts) => receipts,
+            Err(error) => {
+                tracing::warn!(%error, "retirement store unavailable, interrupted VMs keep their slots");
+                return;
+            }
+        };
+        for (vm_id, generation) in interrupted {
+            let Ok(binding) = capsem_core::managed_sessions::VmBinding::new(vm_id.clone(), generation) else {
+                continue;
+            };
+            match self.retirements.check_and_confirm_receipt(&binding, &receipts) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(%vm_id, %error, "interrupted VM exit receipt is unreadable"),
+            }
+            let mut dirs = Vec::new();
+            if let Some(entry) = crate::vm_lifecycle::find_persistent_entry_by_route_id(self, &vm_id) {
+                dirs.push(entry.session_dir);
+            }
+            for candidate in [
+                self.run_dir.join("persistent").join(&vm_id),
+                self.run_dir.join("sessions").join(&vm_id),
+            ] {
+                if !dirs.contains(&candidate) {
+                    dirs.push(candidate);
+                }
+            }
+            for dir in dirs {
+                let Ok(root) = capsem_foundation::unix::contained::ContainedDir::open_root(&dir) else {
+                    continue;
+                };
+                let Ok(Some(on_disk)) = capsem_core::session::read_spawn_identity(&root) else {
+                    continue;
+                };
+                if on_disk != binding {
+                    continue;
+                }
+                let confirmed = fence(&dir, &binding).and_then(|mut generation_fence| {
+                    self.retirements
+                        .confirm_fenced_exit(&binding, &mut generation_fence, &receipts)
+                });
+                if let Err(error) = confirmed {
+                    // Expected while the interrupted child is still alive.
+                    tracing::debug!(%vm_id, %error, "interrupted VM keeps its slot");
+                }
+                break;
+            }
+        }
+    }
+
     /// Preserve exact native exit before directory moves, deletion or reboot.
     /// `never_spawned` is the joined original producer's no-child authority.
     pub(crate) fn persist_native_exit(
@@ -130,7 +216,7 @@ impl ServiceState {
     ) -> Result<()> {
         use capsem_core::session::spawn_owner::{fence, prepare, RetirementStore};
         let receipts = RetirementStore::open(&self.native_retirements_path())?;
-        if receipts.contains(binding)? {
+        if self.retirements.check_and_confirm_receipt(binding, &receipts)? {
             return Ok(());
         }
         if never_spawned {
@@ -142,8 +228,8 @@ impl ServiceState {
             }
         }
         let mut fence = fence(session_dir, binding)?;
-        anyhow::ensure!(fence.confirm_exit()?, "original native VM exit is unconfirmed");
-        receipts.retain(&fence)
+        self.retirements.confirm_fenced_exit(binding, &mut fence, &receipts)?;
+        Ok(())
     }
 
     /// Remove a running instance record. The removal is the ownership token

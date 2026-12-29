@@ -26,7 +26,7 @@ pub(crate) fn accept_restart(
     })?;
     state
         .lifecycle
-        .begin_restart(|| !state.instances.lock().unwrap().is_empty())
+        .begin_restart(|| !state.instances.lock().unwrap().is_empty() || state.retirements.has_live())
         .map_err(|error| AppError::new(StatusCode::CONFLICT, error.to_string()))?;
     state.update_restart.notify_one();
     Ok((

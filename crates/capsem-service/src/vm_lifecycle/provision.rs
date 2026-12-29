@@ -4,24 +4,58 @@ use super::*;
 mod tests;
 
 impl ServiceState {
+    /// Every VM generation that currently occupies a capacity slot: registered
+    /// instances plus evicted generations whose native process has not yet
+    /// confirmed exit (including interrupted exit waits).
+    fn occupied_vm_slots(&self) -> Vec<(String, Option<uuid::Uuid>)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut occupied = Vec::new();
+        for info in self.instances.lock().unwrap().values() {
+            let key = (info.id.clone(), info.generation);
+            if seen.insert(key.clone()) {
+                occupied.push((key.0, Some(key.1)));
+            }
+        }
+        for (id, generation) in self.retirements.live_generations() {
+            let key = (id, generation);
+            if seen.insert(key.clone()) {
+                occupied.push((key.0, Some(key.1)));
+            }
+        }
+        occupied
+    }
+
     /// Claim one of the `max_concurrent_vms` places for a launch.
+    #[cfg(test)]
     pub(super) fn reserve_launch_slot(
         &self,
         id: &str,
         new_name: Option<&str>,
     ) -> Result<capsem_service::lifecycle::LaunchSlot<'_>> {
+        self.reserve_launch_slot_for_generation(id, new_name, None)
+    }
+
+    /// Claim one of the `max_concurrent_vms` places for a specific spawn
+    /// generation so eviction from `instances` cannot free the slot before the
+    /// native process exits.
+    pub(super) fn reserve_launch_slot_for_generation(
+        &self,
+        id: &str,
+        new_name: Option<&str>,
+        generation: Option<uuid::Uuid>,
+    ) -> Result<capsem_service::lifecycle::LaunchSlot<'_>> {
         use capsem_service::lifecycle::SlotDenied;
         let settings = capsem_core::net::policy_config::load_merged_vm_settings();
         let limit = settings.max_concurrent_vms.unwrap_or(10) as usize;
         let reserve = || {
-            self.lifecycle.reserve_slot(id, new_name, limit, || {
-                self.instances.lock().unwrap().keys().cloned().collect()
-            })
+            self.lifecycle
+                .reserve_slot_for_generation(id, generation, new_name, limit, || self.occupied_vm_slots())
         };
         let slot = match reserve() {
             // Records of dead VMs are reclaimed only when they would matter.
             Err(SlotDenied::Full(_)) => {
                 self.cleanup_stale_instances();
+                self.reconcile_interrupted_retirements();
                 reserve()
             }
             slot => slot,
@@ -87,7 +121,7 @@ impl ServiceState {
         }
         // Held to the end: the name and the place are this launch's before
         // the registry is read, so no second launch can pass the same check.
-        let _slot = self.reserve_launch_slot(id, persistent.then_some(name))?;
+        let _slot = self.reserve_launch_slot_for_generation(id, persistent.then_some(name), Some(generation))?;
         if persistent && self.persistent_registry.lock().unwrap().contains(name) {
             return Err(anyhow!(
                 "persistent VM \"{}\" already exists. Use `capsem resume {}` to reconnect.",
@@ -249,7 +283,7 @@ impl ServiceState {
 
         info!(process_binary = %self.process_binary.display(), exists = self.process_binary.exists(), "checking process_binary");
 
-        crate::instance::persist_spawn_identity(&session_dir, id, generation)?;
+        self.persist_spawn_identity(&session_dir, id, generation)?;
         info!(id, version, asset_version = %resolved.asset_version, "spawning capsem-process");
 
         let mut child_cmd = tokio::process::Command::new(&self.process_binary);

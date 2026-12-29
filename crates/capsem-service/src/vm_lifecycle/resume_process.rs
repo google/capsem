@@ -91,7 +91,8 @@ impl ServiceState {
         }
 
         self.ensure_disk_for_launch()?;
-        let _slot = self.reserve_launch_slot(&vm_id, None)?;
+        let generation = capsem_crypto::uuid_v4();
+        let _slot = self.reserve_launch_slot_for_generation(&vm_id, None, Some(generation))?;
 
         // The previous process's reaper may not have moved a session that was
         // persisted while running home yet; settle it here so this launch
@@ -195,8 +196,7 @@ impl ServiceState {
             child_cmd.env(k, v);
         }
 
-        let generation = capsem_crypto::uuid_v4();
-        crate::instance::persist_spawn_identity(&entry.session_dir, &vm_id, generation)?;
+        self.persist_spawn_identity(&entry.session_dir, &vm_id, generation)?;
         let process_spawn_span = tracing::debug_span!(
             target: "capsem.launch",
             capsem_foundation::telemetry::LAUNCH_PROCESS_SPAWN_SPAN,

@@ -167,3 +167,48 @@ fn a_launch_holds_its_name_and_place_until_it_ends() {
     drop((first, second));
     assert!(lifecycle.reserve_slot("c", Some("box"), 2, || vec!["d".into()]).is_ok());
 }
+
+#[test]
+fn generation_slots_dedup_same_generation_and_separate_replaced_generations() {
+    let lifecycle = VmLifecycle::default();
+    let g1 = uuid::Uuid::from_u128(1);
+    let g2 = uuid::Uuid::from_u128(2);
+
+    // Direct limit = 1 check: an evicted live generation blocks any second launch.
+    assert_eq!(
+        lifecycle
+            .reserve_slot_for_generation("vm-b", Some(g2), None, 1, || vec![("vm-a".into(), Some(g1))])
+            .unwrap_err(),
+        SlotDenied::Full(1)
+    );
+
+    // Same (id, g1) present in both starting and active counts once, not twice.
+    let first = lifecycle
+        .reserve_slot_for_generation("vm-a", Some(g1), Some("box"), 2, Vec::new)
+        .unwrap();
+    let second = lifecycle
+        .reserve_slot_for_generation("vm-b", Some(g2), Some("peer"), 2, || vec![("vm-a".into(), Some(g1))])
+        .unwrap();
+    assert_eq!(
+        lifecycle
+            .reserve_slot_for_generation("vm-c", None, None, 2, || {
+                vec![("vm-a".into(), Some(g1)), ("vm-b".into(), Some(g2))]
+            })
+            .unwrap_err(),
+        SlotDenied::Full(2)
+    );
+    drop(second);
+
+    // Older evicted generation (vm-a, g1) still unconfirmed does not absorb a new (vm-a, g2).
+    drop(first);
+    let replaced = lifecycle
+        .reserve_slot_for_generation("vm-a", Some(g2), None, 2, || vec![("vm-a".into(), Some(g1))])
+        .unwrap();
+    assert_eq!(
+        lifecycle
+            .reserve_slot_for_generation("vm-c", None, None, 2, || vec![("vm-a".into(), Some(g1))])
+            .unwrap_err(),
+        SlotDenied::Full(2)
+    );
+    drop(replaced);
+}

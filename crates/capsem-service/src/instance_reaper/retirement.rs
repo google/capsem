@@ -2,7 +2,10 @@
 
 use anyhow::{ensure, Result};
 use capsem_foundation::unix::process::{self, ProcessId, Signal, SignalOutcome};
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+};
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
@@ -14,8 +17,25 @@ enum Outcome {
 }
 
 #[derive(Default)]
+struct RetirementState {
+    entries: HashMap<(String, Uuid), Entry>,
+    /// Generations whose native child has not yet positively confirmed exit.
+    /// Includes `Pending` and `Interrupted` observations until confirmed via
+    /// the original child wait or a durable `RetirementStore` receipt.
+    unconfirmed_exits: HashSet<(String, Uuid)>,
+    /// Generations currently `Pending` whose exit has already been proven by a
+    /// durable `RetirementStore` receipt. Never frees a `Pending` slot early;
+    /// releases atomically when the observation transitions to `Interrupted`.
+    durable_exit_receipts: HashSet<(String, Uuid)>,
+}
+
+#[derive(Default)]
 pub(crate) struct Retirements {
-    entries: Mutex<HashMap<(String, Uuid), Entry>>,
+    state: Arc<Mutex<RetirementState>>,
+    /// Runs once right after a receipt is retained, so a test can take the
+    /// store lock at that exact point.
+    #[cfg(test)]
+    after_retain: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 #[derive(Clone)]
@@ -41,7 +61,9 @@ impl Entry {
 }
 
 pub(crate) struct Registration {
+    id: String,
     generation: Uuid,
+    state: Arc<Mutex<RetirementState>>,
     result: watch::Sender<Outcome>,
     exited: watch::Sender<Outcome>,
     signals: mpsc::Receiver<SignalRequest>,
@@ -62,7 +84,7 @@ impl Retirements {
         match command.spawn() {
             Ok(child) => Ok((child, registration)),
             Err(error) => {
-                registration.exited.send_replace(Outcome::Complete);
+                registration.publish_exit(Outcome::Complete);
                 registration.complete();
                 Err(error.into())
             }
@@ -71,23 +93,29 @@ impl Retirements {
 
     pub(crate) fn register(&self, id: &str, generation: Uuid) -> Result<Registration> {
         ensure!(!generation.is_nil(), "retirement generation is nil");
-        let mut entries = self.entries.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         let key = (id.to_owned(), generation);
-        ensure!(!entries.contains_key(&key), "generation retirement already registered");
+        ensure!(
+            !state.entries.contains_key(&key),
+            "generation retirement already registered"
+        );
         let (result, receiver) = watch::channel(Outcome::Pending);
         let (exited, exit_receiver) = watch::channel(Outcome::Pending);
         let (signals, signal_receiver) = mpsc::channel(8);
-        entries.insert(
-            key,
+        state.entries.insert(
+            key.clone(),
             Entry {
                 retired: receiver,
                 exited: exit_receiver,
                 signals,
             },
         );
-        drop(entries);
+        state.unconfirmed_exits.insert(key);
+        drop(state);
         Ok(Registration {
+            id: id.to_owned(),
             generation,
+            state: Arc::clone(&self.state),
             result,
             exited,
             signals: signal_receiver,
@@ -100,7 +128,7 @@ impl Retirements {
     /// idempotently observable for subsequent generation-bound reconciliation.
     pub(crate) async fn wait(&self, id: &str, generation: Uuid) -> Result<bool> {
         let key = (id.to_owned(), generation);
-        let Some(entry) = self.entries.lock().unwrap().get(&key).cloned() else {
+        let Some(entry) = self.state.lock().unwrap().entries.get(&key).cloned() else {
             return Ok(false);
         };
         wait(entry.retired).await
@@ -115,10 +143,146 @@ impl Retirements {
         Ok(self.entry(id, generation)?.exited()?.is_none())
     }
 
-    fn entry(&self, id: &str, generation: Uuid) -> Result<Entry> {
-        self.entries
+    /// Every `(id, generation)` whose native child has not yet confirmed exit,
+    /// including generations whose waiter was interrupted before exit confirmation.
+    /// Reads only the unconfirmed set, never the completed retirement history.
+    pub(crate) fn live_generations(&self) -> Vec<(String, Uuid)> {
+        self.state
             .lock()
             .unwrap()
+            .unconfirmed_exits
+            .iter()
+            .map(|(id, generation)| (id.clone(), *generation))
+            .collect()
+    }
+
+    /// True while any registered generation still lacks positive exit confirmation.
+    pub(crate) fn has_live(&self) -> bool {
+        !self.state.lock().unwrap().unconfirmed_exits.is_empty()
+    }
+
+    /// True while this exact generation still counts against capacity.
+    pub(crate) fn is_unconfirmed(&self, binding: &capsem_core::managed_sessions::VmBinding) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .unconfirmed_exits
+            .contains(&(binding.id().to_owned(), binding.generation()))
+    }
+
+    /// Generations whose exit wait was interrupted and still lack durable exit
+    /// confirmation. Releases the mutex before callers perform any disk I/O.
+    pub(crate) fn interrupted_unconfirmed_generations(&self) -> Vec<(String, Uuid)> {
+        let state = self.state.lock().unwrap();
+        state
+            .unconfirmed_exits
+            .iter()
+            .filter(|key| {
+                state
+                    .entries
+                    .get(*key)
+                    .is_some_and(|entry| matches!(*entry.exited.borrow(), Outcome::Interrupted))
+            })
+            .map(|(id, generation)| (id.clone(), *generation))
+            .collect()
+    }
+
+    /// Record verified durable exit proof in memory without touching disk.
+    /// Never frees a `Pending` slot early; instead remembers the proof so a
+    /// subsequent `Pending -> Interrupted` transition releases it atomically.
+    fn record_durable_exit_confirmed(&self, binding: &capsem_core::managed_sessions::VmBinding) -> bool {
+        let key = (binding.id().to_owned(), binding.generation());
+        let mut state = self.state.lock().unwrap();
+        let Some(outcome) = state.entries.get(&key).map(|entry| *entry.exited.borrow()) else {
+            state.durable_exit_receipts.remove(&key);
+            return false;
+        };
+        match outcome {
+            Outcome::Complete => {
+                state.durable_exit_receipts.remove(&key);
+                false
+            }
+            Outcome::Interrupted => {
+                state.durable_exit_receipts.remove(&key);
+                state.unconfirmed_exits.remove(&key)
+            }
+            Outcome::Pending => {
+                state.durable_exit_receipts.insert(key);
+                false
+            }
+        }
+    }
+
+    /// Read `RetirementStore` once and apply positive proof in memory without
+    /// re-acquiring the store lock.
+    pub(crate) fn check_and_confirm_receipt(
+        &self,
+        binding: &capsem_core::managed_sessions::VmBinding,
+        receipts: &capsem_core::session::spawn_owner::RetirementStore,
+    ) -> Result<bool> {
+        if !receipts.contains(binding)? {
+            return Ok(false);
+        }
+        self.record_durable_exit_confirmed(binding);
+        Ok(true)
+    }
+
+    /// Confirm `fence`, retain its durable receipt once, and immediately apply
+    /// the positive proof in memory without a second `RetirementStore` lock read.
+    /// The caller must have opened `fence` for this same `binding`.
+    pub(crate) fn confirm_fenced_exit(
+        &self,
+        binding: &capsem_core::managed_sessions::VmBinding,
+        fence: &mut capsem_core::session::spawn_owner::SpawnFence,
+        receipts: &capsem_core::session::spawn_owner::RetirementStore,
+    ) -> Result<bool> {
+        ensure!(fence.confirm_exit()?, "original native VM exit is unconfirmed");
+        receipts.retain(fence)?;
+        #[cfg(test)]
+        {
+            let hook = self.after_retain.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        Ok(self.record_durable_exit_confirmed(binding))
+    }
+
+    /// Reclaim a slot once a durable receipt from `RetirementStore` proves that
+    /// exact generation has exited. Never clears a `Pending` observation (it
+    /// remembers the proof for a later `Pending -> Interrupted` transition) and
+    /// never affects a different generation. Keeps the interrupted `wait_exit()`
+    /// and `wait()` error contract unchanged.
+    #[cfg(test)]
+    pub(crate) fn confirm_exit_with_receipt(
+        &self,
+        binding: &capsem_core::managed_sessions::VmBinding,
+        receipts: &capsem_core::session::spawn_owner::RetirementStore,
+    ) -> Result<bool> {
+        let key = (binding.id().to_owned(), binding.generation());
+        {
+            let state = self.state.lock().unwrap();
+            let Some(entry) = state.entries.get(&key) else {
+                return Ok(false);
+            };
+            match *entry.exited.borrow() {
+                Outcome::Complete => return Ok(false),
+                Outcome::Interrupted if !state.unconfirmed_exits.contains(&key) => return Ok(false),
+                Outcome::Pending if state.durable_exit_receipts.contains(&key) => return Ok(false),
+                Outcome::Interrupted | Outcome::Pending => {}
+            };
+        }
+        if !receipts.contains(binding)? {
+            return Ok(false);
+        }
+        Ok(self.record_durable_exit_confirmed(binding))
+    }
+
+    fn entry(&self, id: &str, generation: Uuid) -> Result<Entry> {
+        self.state
+            .lock()
+            .unwrap()
+            .entries
             .get(&(id.to_owned(), generation))
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("original child owner is unavailable"))
@@ -209,7 +373,7 @@ impl Registration {
         observation?;
         let revoked = before_reap();
         let status = child.wait().await;
-        self.exited.send_replace(if status.is_ok() {
+        self.publish_exit(if status.is_ok() {
             Outcome::Complete
         } else {
             Outcome::Interrupted
@@ -231,6 +395,24 @@ impl Registration {
         }
         status.map(|status| (status, revoked))
     }
+    fn publish_exit(&self, outcome: Outcome) {
+        let mut state = self.state.lock().unwrap();
+        let key = (self.id.clone(), self.generation);
+        self.exited.send_replace(outcome);
+        match outcome {
+            Outcome::Complete => {
+                state.durable_exit_receipts.remove(&key);
+                state.unconfirmed_exits.remove(&key);
+            }
+            Outcome::Interrupted => {
+                if state.durable_exit_receipts.remove(&key) {
+                    state.unconfirmed_exits.remove(&key);
+                }
+            }
+            Outcome::Pending => {}
+        }
+    }
+
     pub(crate) fn complete(mut self) {
         self.completed = true;
         self.result.send_replace(Outcome::Complete);
@@ -243,7 +425,7 @@ impl Drop for Registration {
             self.result.send_replace(Outcome::Interrupted);
         }
         if matches!(*self.exited.borrow(), Outcome::Pending) {
-            self.exited.send_replace(Outcome::Interrupted);
+            self.publish_exit(Outcome::Interrupted);
         }
     }
 }

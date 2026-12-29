@@ -192,3 +192,84 @@ async fn a_failed_start_is_reported_and_releases_its_locks() {
     assert_eq!(starts.spawns(&peer), 1);
     starts.finish(&[&peer]).await;
 }
+
+/// Fill `10 - remaining` of the default 10 `max_concurrent_vms` places through
+/// the reservation path (upstream `ui-metadata.generated.json` does not yet
+/// expose `vm.resources.max_concurrent_vms` to `settings.toml` overrides).
+fn occupy_launch_slots(state: &ServiceState, remaining: usize) -> Vec<capsem_service::lifecycle::LaunchSlot<'_>> {
+    let default_limit = capsem_core::net::policy_config::load_merged_vm_settings()
+        .max_concurrent_vms
+        .unwrap_or(10) as usize;
+    assert_eq!(default_limit, 10);
+    (0..(default_limit - remaining))
+        .map(|index| state.reserve_launch_slot(&format!("occupied-{index}"), None).unwrap())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn evicted_live_process_still_occupies_its_slot_during_stop() {
+    let _env_lock = crate::tests::SETTINGS_ENV_LOCK.lock().await;
+    let starts = Starts::new();
+    let occupied = occupy_launch_slots(&starts.state, 1);
+    let vm_a = starts.stopped_vm("cap-evicted-a");
+    let mut start_a = starts.start(&vm_a);
+    starts.until_spawned(&vm_a, &mut start_a).await;
+    starts.tell(&vm_a, "release");
+    settled(start_a).await.unwrap();
+    let gen_a = starts.state.instances.lock().unwrap().get(&vm_a).unwrap().generation;
+
+    let barrier = starts.state.containers.hold_activity_for_tests(&vm_a);
+    let stop_task = tokio::spawn({
+        let state = Arc::clone(&starts.state);
+        let vm_a = vm_a.clone();
+        async move { handle_stop(crate::tests::operator_actor(), State(state), Path(vm_a)).await }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while starts.state.instances.lock().unwrap().contains_key(&vm_a) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("VM A was never evicted");
+    assert!(!stop_task.is_finished());
+    assert!(starts.state.retirements.is_live(&vm_a, gen_a).unwrap());
+
+    // Even though A is gone from `instances`, its live native process still occupies the sole slot.
+    let err = starts
+        .state
+        .off_worker(|state| {
+            state.provision_sandbox(crate::tests::test_provision_options("cap-evicted-b", "cap-evicted-b"))
+        })
+        .await
+        .unwrap()
+        .expect_err("create must be refused while evicted VM A is still alive");
+    let refusal = crate::vm_files::provision_failure(&err);
+    assert_eq!(refusal.status, StatusCode::CONFLICT);
+    assert!(
+        refusal.body.error.contains("concurrent VMs reached (10)"),
+        "{refusal:?}"
+    );
+    assert_eq!(
+        crate::router_runtime::restart::accept_restart(&starts.state, Some(api::ServiceManager::Systemd))
+            .unwrap_err()
+            .status,
+        StatusCode::CONFLICT
+    );
+
+    drop(barrier);
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(10), stop_task)
+        .await
+        .expect("stop_task did not finish after barrier release")
+        .unwrap()
+        .unwrap();
+    assert!(!starts.state.retirements.has_live());
+
+    // Slot is reclaimed once A's native exit is confirmed.
+    let vm_b = starts.stopped_vm("cap-evicted-b-resume");
+    let mut start_b = starts.start(&vm_b);
+    starts.until_spawned(&vm_b, &mut start_b).await;
+    starts.tell(&vm_b, "release");
+    settled(start_b).await.unwrap();
+    drop(occupied);
+    starts.finish(&[&vm_b]).await;
+}

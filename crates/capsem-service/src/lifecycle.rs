@@ -10,13 +10,18 @@ pub struct VmLifecycle {
     launches_finished: tokio::sync::Notify,
 }
 
+struct StartingSlot {
+    name: Option<String>,
+    generation: Option<uuid::Uuid>,
+}
+
 #[derive(Default)]
 struct Admission {
     launching: usize,
     restarting: bool,
     /// VMs being launched that may not be registered yet, by id, with the
-    /// name a new persistent VM is about to take.
-    starting: HashMap<String, Option<String>>,
+    /// name a new persistent VM is about to take and its spawn generation.
+    starting: HashMap<String, StartingSlot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,22 +112,62 @@ impl VmLifecycle {
         limit: usize,
         running: impl FnOnce() -> Vec<String>,
     ) -> Result<LaunchSlot<'_>, SlotDenied> {
+        self.reserve_slot_for_generation(id, None, name, limit, || {
+            running().into_iter().map(|id| (id, None)).collect()
+        })
+    }
+
+    /// Reserve a launch slot keyed by both VM ID and spawn generation.
+    ///
+    /// `active` lists every VM generation that currently occupies a slot
+    /// (registered instances plus evicted generations whose native process has
+    /// not yet confirmed exit). Matching by `(id, generation)` prevents both
+    /// double counting a launching generation once it registers or spawns and
+    /// undercounting a replacement launched while an older generation still
+    /// lacks exit confirmation.
+    pub fn reserve_slot_for_generation(
+        &self,
+        id: &str,
+        generation: Option<uuid::Uuid>,
+        name: Option<&str>,
+        limit: usize,
+        active: impl FnOnce() -> Vec<(String, Option<uuid::Uuid>)>,
+    ) -> Result<LaunchSlot<'_>, SlotDenied> {
         let mut admission = self.admission.lock().unwrap();
         if admission.starting.contains_key(id) {
             return Err(SlotDenied::Id(id.into()));
         }
         if let Some(name) = name {
-            if admission.starting.values().flatten().any(|taken| taken == name) {
+            if admission
+                .starting
+                .values()
+                .filter_map(|slot| slot.name.as_deref())
+                .any(|taken| taken == name)
+            {
                 return Err(SlotDenied::Name(name.into()));
             }
         }
-        // A launch that has just registered is in both sets until it ends.
-        let registered = running();
-        let unregistered = admission.starting.keys().filter(|id| !registered.contains(id)).count();
-        if registered.len() + unregistered >= limit {
+        let occupied = active();
+        let unregistered = admission
+            .starting
+            .iter()
+            .filter(|(starting_id, slot)| {
+                !occupied.iter().any(|(active_id, active_gen)| {
+                    active_id == *starting_id
+                        && (slot.generation.is_none() || active_gen.is_none() || slot.generation == *active_gen)
+                })
+            })
+            .count();
+        if occupied.len() + unregistered >= limit {
             return Err(SlotDenied::Full(limit));
         }
-        admission.starting.insert(id.into(), name.map(str::to_owned));
+        admission.starting.insert(
+            id.into(),
+            StartingSlot {
+                name: name.map(str::to_owned),
+                generation,
+            },
+        );
         drop(admission);
         Ok(LaunchSlot {
             lifecycle: self,
