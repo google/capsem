@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import crypto as hashlib
-from . import imagecache
+from . import imagecache, installsystem
 from .cachecontrol import CacheControl
 from .config import GateConfig
 from .docker import Docker
@@ -49,7 +49,15 @@ def _identity_files(config: GateConfig) -> tuple[Path, ...]:
 
 
 def _packages(config: GateConfig) -> tuple[str, ...]:
-    packages = config.install.builder.apt_packages
+    """What the package needs at run time, and what compiles the source CLI."""
+    packages = (
+        *config.install.builder.apt_packages,
+        *(
+            name
+            for name in config.toolchain.linux.apt_packages
+            if name not in config.install.builder.apt_packages
+        ),
+    )
     invalid = [name for name in packages if re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", name) is None]
     if not packages or invalid or len(packages) != len(set(packages)):
         raise GateError(
@@ -75,6 +83,7 @@ def image_tag(config: GateConfig, docker: Docker, *, parent_id: str | None = Non
             platform=host_arch.docker_platform,
             subject="install helper dependency",
         ),
+        installsystem.system(config).image(),
         host_arch.name,
         host_arch.docker_platform,
         host_arch.rust_target,
@@ -160,6 +169,7 @@ def materialize(runner: Runner, config: GateConfig) -> InstallBuilderIdentity:
                     context=str(config.root),
                     args=[
                         f"BASE={parent_reference}",
+                        f"SYSTEM={installsystem.system(config).image()}",
                         f"APT_SNAPSHOT_BASE={config.apt_snapshot.base}",
                         f"APT_SNAPSHOT_ID={config.apt_snapshot.id}",
                         f"APT_PACKAGES={' '.join(_packages(config))}",

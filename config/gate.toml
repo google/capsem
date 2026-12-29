@@ -422,6 +422,11 @@ no_proxy = "127.0.0.1,localhost"
 
 [install.builder]
 dockerfile = "build_system/docker/Dockerfile.install-builder"
+# The Ubuntu release the installed proof runs on, one of
+# [[platforms.linux.distributions]]. An upgrade starts by installing the
+# previous release, so this must run the oldest one still upgradable; it does
+# not follow the build image, which may be older.
+system_version = "24.04"
 tag_template = "capsem-install-builder:{digest}"
 source_tag_template = "capsem-install-test:{digest}"
 source_identity_file = "cache/target/build/install-image/receipt.json"
@@ -2845,6 +2850,9 @@ before_dir = "cache/target/release/staging/public-before"
 # The oldest release this one installs over. An earlier predecessor must refuse
 # the update unharmed; the release proves that, then the clean install.
 oldest_upgradable = "0.8.0"
+# The C library its package asks for. Raise `oldest_upgradable` and this
+# together; only then may [install.builder].system_version go lower.
+oldest_upgradable_glibc = "2.39"
 input_cache = "cache/target/release/staging/input-cache"
 
 # How a release lane's qualification is divided between runners. Every proof

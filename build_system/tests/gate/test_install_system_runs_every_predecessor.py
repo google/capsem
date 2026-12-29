@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from capsem_builder.gate import config as gate_config
-from capsem_builder.gate import installbuilder
+from capsem_builder.gate import installbuilder, installsystem
 from capsem_builder.gate.errors import GateError
 from helpers.gate import RecordingRunner
 
@@ -28,7 +28,7 @@ def _on(version: str):
 
 
 def test_the_configured_system_runs_the_oldest_upgradable_release() -> None:
-    system = installbuilder.system(CONFIG)
+    system = installsystem.system(CONFIG)
     floor = tuple(int(part) for part in CONFIG.modules.transition.oldest_upgradable_glibc.split("."))
     assert system.libc_version() >= floor
     assert "@sha256:" in system.image()
@@ -40,7 +40,7 @@ def test_the_configured_system_runs_the_oldest_upgradable_release() -> None:
 ])
 def test_a_system_that_cannot_start_the_upgrade_is_refused(version: str, reason: str) -> None:
     with pytest.raises(GateError, match=reason):
-        installbuilder.system(_on(version))
+        installsystem.system(_on(version))
 
 
 def test_the_system_is_part_of_the_helper_identity() -> None:
