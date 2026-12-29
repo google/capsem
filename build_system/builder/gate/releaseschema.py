@@ -149,4 +149,5 @@ class TransitionSettings(Strict):
     fetch_script: str
     before_dir: str
     oldest_upgradable: str
+    oldest_upgradable_glibc: str
     input_cache: str

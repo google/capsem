@@ -38,7 +38,8 @@ def test_install_test_inherits_uv_through_its_exact_local_helper() -> None:
     assert "FROM ${UV_IMAGE} AS uv-runtime" in parent
     assert "COPY --from=uv-runtime /uv /uvx /usr/local/bin/" in parent
     assert re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", config.hostimage.uv_image)
-    assert helper.count("FROM ${BASE}") == 2
+    assert helper.count("FROM ${BASE} AS dependency-fetch") == 1
+    assert "COPY --from=dependency-fetch /usr/local/ /usr/local/" in helper
     assert "FROM ${BASE}" in child
     assert "astral-sh/uv" not in helper
     assert "astral-sh/uv" not in child

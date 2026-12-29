@@ -55,8 +55,18 @@ def pytest_collection_modifyitems(config, items):
 
 
 def pytest_sessionfinish(session, exitstatus):
+    """A skipped check never qualifies an image; a skip elsewhere is not ours."""
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-    if reporter is not None and reporter.stats.get("skipped") and exitstatus == 0:
+    if reporter is None or exitstatus != 0:
+        return
+    suite = Path(__file__).resolve().parent
+    skipped = [
+        report.nodeid
+        for report in reporter.stats.get("skipped", ())
+        if (session.config.rootpath / report.nodeid.split("::")[0]).resolve().is_relative_to(suite)
+    ]
+    if skipped:
+        reporter.write_line(f"image qualification checks were skipped: {', '.join(skipped)}")
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 

@@ -1,6 +1,7 @@
 # check=skip=InvalidDefaultArgInFrom
 # Network-open, input-keyed dependencies for the install qualification image.
 ARG BASE
+ARG SYSTEM
 FROM ${BASE} AS dependency-fetch
 
 ARG INSTALL_VENV
@@ -31,7 +32,9 @@ RUN mkdir -p /capsem-deps/cargo/registry /capsem-deps/cargo/git \
 RUN UV_PROJECT_ENVIRONMENT="${INSTALL_VENV}" uv sync --project build_system --locked --no-install-project
 RUN cd build_system/release_site && pnpm fetch --frozen-lockfile --store-dir /capsem-deps/pnpm
 
-FROM ${BASE}
+# Not the build image: the proof first installs the previous release, which may
+# need a newer system than the one packages are built on.
+FROM ${SYSTEM}
 
 ARG APT_SNAPSHOT_BASE
 ARG APT_SNAPSHOT_ID
@@ -42,6 +45,9 @@ ARG PNPM_STORE
 ARG APT_LISTS_CACHE_ID
 ARG APT_ARCHIVES_CACHE_ID
 
+# The minimal system trusts no certificate, and its package source is HTTPS.
+COPY --from=dependency-fetch /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+ENV DEBIAN_FRONTEND=noninteractive
 COPY --chmod=555 build_system/scripts/build/configure-apt-snapshot.sh /usr/local/bin/configure-apt-snapshot
 COPY --chmod=555 build_system/docker/materialize-install-os.sh /usr/local/bin/materialize-install-os
 RUN test -n "${APT_SNAPSHOT_BASE}" \
@@ -57,6 +63,15 @@ RUN --mount=type=cache,id=${APT_LISTS_CACHE_ID},target=/var/lib/apt/lists,sharin
     rm -f /etc/apt/apt.conf.d/docker-clean \
     && rm -f /var/lib/apt/lists/lock /var/cache/apt/archives/lock \
     && materialize-install-os "${APT_SNAPSHOT_BASE}" "${APT_SNAPSHOT_ID}" ${APT_PACKAGES}
+
+# Node, Rust, uv and Python come from the build image, whose older system they
+# were chosen for, so they start here too.
+COPY --from=dependency-fetch /usr/local/ /usr/local/
+COPY --from=dependency-fetch /opt/capsem/python/ /opt/capsem/python/
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV PATH="/usr/local/cargo/bin:$PATH"
+ENV UV_PYTHON_INSTALL_DIR=/opt/capsem/python
+ENV UV_PYTHON_DOWNLOADS=never
 
 # The privileged proof needs a real systemd userspace but must not disturb
 # Colima's host-owned Rosetta binfmt registration when PID 1 starts.

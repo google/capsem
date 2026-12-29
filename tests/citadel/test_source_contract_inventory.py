@@ -28,3 +28,17 @@ def test_missing_files_and_directories_are_rejected(tmp_path: Path) -> None:
     assert missing_contracts(tmp_path, ("present.py", "deleted.py", "directory.py")) == [
         "deleted.py", "directory.py",
     ]
+
+
+def test_image_and_fixture_suites_run_before_a_merge() -> None:
+    """Five tests that need no VM once stopped a nightly: only the release
+    lane ran them, so the pull requests that broke them were green."""
+    config = gate_config.load(ROOT)
+    owned = {path for pattern in config.modules.contract_globs for path in ROOT.glob(pattern)}
+    late = [
+        path.relative_to(ROOT).as_posix()
+        for directory in ("tests/images", "tests/fixtures")
+        for path in sorted((ROOT / directory).rglob("test_*.py"))
+        if path not in owned
+    ]
+    assert not late, f"add these to [modules].contract_globs: {late}"

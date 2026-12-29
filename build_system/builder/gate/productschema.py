@@ -90,6 +90,7 @@ class AptSnapshotConfig(Strict):
 
 class InstallBuilderConfig(Strict):
     dockerfile: str
+    system_version: str
     tag_template: str
     source_tag_template: str
     source_identity_file: str

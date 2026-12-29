@@ -2,10 +2,14 @@
 
 import hashlib
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tests.qualification import candidate
+
+ROOT = Path(__file__).resolve().parents[2]
 
 AGENT_EXPECT = '''
 [expect]
@@ -136,3 +140,26 @@ def test_executable_attribution_refuses_invalid_basename_before_fixtures(tmp_pat
     expect = {"turn": ["agent"], "credential_env": "SYNTHETIC_KEY", "provider": "google", "path": "/model", "process_name": process}
     with pytest.raises(ValueError, match="process_name"):
         candidate._validate_agent_expectation(tmp_path / "qualify.toml", expect)
+
+
+@pytest.mark.parametrize(("skipped", "status"), [
+    ("tests/qualification/test_agent.py::test_agent", 1),
+    ("tests/images/test_official_images_boot.py::test_boot", 0),
+])
+def test_only_a_skipped_qualification_check_fails_the_run(skipped: str, status: int) -> None:
+    """The rule once covered every test sharing the run: a skip elsewhere
+    failed 1590 passing tests, and nothing said why."""
+    from tests.qualification import conftest
+
+    lines: list[str] = []
+    reporter = SimpleNamespace(
+        stats={"skipped": [SimpleNamespace(nodeid=skipped)]}, write_line=lines.append,
+    )
+    config = SimpleNamespace(
+        rootpath=ROOT, pluginmanager=SimpleNamespace(get_plugin=lambda _name: reporter),
+    )
+    session = SimpleNamespace(config=config, exitstatus=0)
+    conftest.pytest_sessionfinish(session, 0)
+
+    assert int(session.exitstatus) == status
+    assert any(skipped in line for line in lines) is bool(status), lines

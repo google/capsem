@@ -13,6 +13,8 @@ import pytest
 from helpers.bounded import bounded
 
 ROOT = Path(__file__).resolve().parents[3]
+PRODUCTION_ATTEMPTS = "1000"
+ATTEMPTS = "20"
 
 
 @pytest.fixture
@@ -76,6 +78,11 @@ fi
     section = source.split("# Start kernel audit subsystem for execve recording.\n", 1)[1]
     section = section.split('boot_mark "audit"', 1)[0]
     section = section.replace("/newroot", shlex.quote(str(root)))
+    # Waiting out all the production attempts starts thousands of processes,
+    # which takes longer than any fair deadline on a busy machine. What the
+    # section does after its last attempt does not depend on how many it had.
+    assert section.count(PRODUCTION_ATTEMPTS) == 2, "the attempt budget moved"
+    section = section.replace(PRODUCTION_ATTEMPTS, ATTEMPTS)
 
     def run(*, concurrent_queries=0, **overrides):
         environment = {
@@ -100,7 +107,7 @@ fi
             text=True, capture_output=True, check=False,
         )
         # NUL framing preserves arbitrary argv without starting Python for each
-        # transport call. Real sleeps and the production retry budget stay intact.
+        # transport call. The sleeps are real.
         fields = iter(calls.read_text().split("\0")[:-1])
         recorded = []
         for kind in fields:
@@ -143,6 +150,8 @@ def test_unregistered_or_failed_status_cannot_claim_auditing_ready(audit_startup
     result, calls = audit_startup(STATUS_REPLY=reply, STATUS_EXIT=str(exit_code))
     assert result.returncode != 0
     assert "FATAL" in result.stderr
+    queries = [row for row in calls if row.get("args") == ["/usr/sbin/auditctl", "-s"]]
+    assert len(queries) == int(ATTEMPTS), calls
     assert "auditd started, rules locked" not in result.stdout
     assert not any(row.get("args", [None, None])[1] in {"-a", "-e"} for row in calls)
 
