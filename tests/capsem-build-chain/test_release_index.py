@@ -693,7 +693,7 @@ def test_runtime_release_deploys_generated_preview_only_when_activation_ready() 
     # still runs for a runtime whose activation is deferred.
     workflow = PROJECT_ROOT / ".github/workflows/release-assets.yaml"
     steps = workflow_jobs(workflow)["test-runtime-pairing"]["steps"]
-    preview, = (step for step in steps if step.get("uses") == "./.github/actions/release-pairing-preview")
+    preview, = (step for step in steps if step.get("uses") == "./.github/actions/verify-preview")
     qualify, = (step for step in steps if step.get("run", "").startswith("just qualify-assets"))
     assert preview["if"] == (
         "${{ matrix.shard == 'installed' && "

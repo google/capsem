@@ -876,38 +876,37 @@ def test_runtime_release_builds_one_runtime_against_resolved_binary() -> None:
 
 
 def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifying() -> None:
-    action_path = ".github/actions/release-pairing-preview"
+    verify_path = ".github/actions/verify-preview"
     for workflow, gate in (("release.yaml", "qualify-binaries"), ("release-assets.yaml", "qualify-assets")):
         source = _workflow_text(workflow)
-        assert source.index(f"uses: ./{action_path}") < source.index(f"just {gate}")
+        assert source.index(f"uses: ./{verify_path}") < source.index(f"just {gate}")
+        assert "variable: CAPSEM_RELEASE_PREVIEW_URL" in source
     install_steps = _workflow_job("test-install")["steps"]
-    build = next(step for step in install_steps if step.get("name") == "Build the exact install candidate")
-    preview = next(step for step in install_steps if step.get("uses") == f"./{action_path}")
+    preview = next(step for step in install_steps if step.get("uses") == f"./{verify_path}")
     install = next(step for step in install_steps if step.get("id") == "install_e2e")
-    assert install_steps.index(build) < install_steps.index(preview) < install_steps.index(install)
-    assert "test-glowup --slow --until glowup.install" in build["run"]
-    assert preview["if"] == build["if"]
-    assert preview["if"] == "${{ github.repository == 'google/capsem' && github.event_name != 'pull_request' }}"
-    assert preview["with"]["source-commit"] == "${{ github.sha }}"
-    assert preview["with"]["install-test"] == "true"
-    assert install["env"]["CAPSEM_INSTALL_PREVIEW_URL"] == "${{ steps.install_preview.outputs.install-preview-url }}"
-    assert 'source "$INSTALL_PAIRING_ENVIRONMENT"' in install["run"]
-    assert "capsem-gate install --slow" in install["run"]
+    assert install_steps.index(preview) < install_steps.index(install)
+    assert preview["if"] == "${{ needs.publish-update-fixture.result == 'success' }}"
+    assert preview["with"]["variable"] == "CAPSEM_INSTALL_PREVIEW_URL"
+    assert install["run"] == "uv run --project build_system --frozen capsem-gate test-glowup --slow"
+    fixture = _workflow_job("prepare-update-fixture")
+    assert "github.repository == 'google/capsem' && github.event_name != 'pull_request'" in fixture["if"]
 
-    action = yaml.safe_load((PROJECT_ROOT / action_path / "action.yaml").read_text())
-    prepare, branch, deploy, verify = action["runs"]["steps"]
-    assert set(prepare["env"]) == {"SOURCE_COMMIT", "INSTALL_TEST"}
+    prepare, upload = yaml.safe_load(
+        (PROJECT_ROOT / ".github/actions/prepare-pairing-preview/action.yaml").read_text()
+    )["runs"]["steps"]
+    assert set(prepare["env"]) == {"SOURCE_COMMIT"}
     assert 'test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"' in prepare["run"]
-    assert 'mv "$work/replay/publisher" "$work/publisher$route"' in prepare["run"]
-    assert 'work="$RUNNER_TEMP/$branch"' in prepare["run"]
-    assert '"$work/wrangler"' in prepare["run"]
-    assert "wrangler-directory=%s" in prepare["run"]
+    assert 'mv "$work/replay/publisher" "$prepared/qualification/$branch"' in prepare["run"]
+    assert upload["with"]["if-no-files-found"] == "error"
+
+    branch, deploy = _workflow_job("publish", "publish-preview.yaml")["steps"][-2:]
     assert "--project release --preview-branch" in branch["run"]
-    assert deploy["with"]["workingDirectory"] == "${{ steps.prepare.outputs.wrangler-directory }}"
-    assert "--branch=${{ steps.prepare.outputs.branch }}" in deploy["with"]["command"]
+    assert deploy["with"]["workingDirectory"] == "${{ runner.temp }}/wrangler"
+    assert "--branch=${{ inputs.branch }}" in deploy["with"]["command"]
+
+    verify = yaml.safe_load((PROJECT_ROOT / verify_path / "action.yaml").read_text())["runs"]["steps"][-1]
     assert "immutable_preview_base" in verify["run"]
     assert verify["run"].index("verify_exact_release_preview(site / route") < verify["run"].index("env.write(")
-    assert verify["run"].index("verify_exact_release_preview(site / update_route") < verify["run"].index("outputs.write(")
 
 
 def test_the_candidate_installer_is_proved_from_a_public_https_preview(tmp_path: Path) -> None:
@@ -6731,7 +6730,8 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
     ):
         job = _workflow_job(job_name)
         install_owned = job_name in {"test-install", "test-native-images", "test-kingslanding", "install-assets"}
-        needs = {"test-install": ["scope", "fast-gate", "install-assets"], "install-assets": "scope"}
+        fixture = ["prepare-update-fixture", "publish-update-fixture"]
+        needs = {"test-install": ["scope", "fast-gate", "install-assets", *fixture], "install-assets": "scope"}
         assert job["needs"] == needs.get(job_name, ["scope", "fast-gate"] if install_owned else "scope")
         owner = "test-install" if install_owned else job_name
         assert f"contains(fromJSON(needs.scope.outputs.owners), '{owner}')" in job["if"]

@@ -1,0 +1,49 @@
+name: Prepare exact release pairing preview
+description: Write the qualification publisher metadata a separate job puts online.
+
+inputs:
+  source-commit:
+    description: Exact commit checked out by the caller.
+    required: true
+outputs:
+  branch:
+    description: Pages preview branch reserved for this run.
+    value: ${{ steps.prepare.outputs.branch }}
+  route:
+    description: Path the metadata is written for.
+    value: /qualification/${{ steps.prepare.outputs.branch }}
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare the exact pairing publisher
+      id: prepare
+      shell: bash
+      env:
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
+      run: |
+        set -euo pipefail
+        [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+        test "$GITHUB_SHA" = "$SOURCE_COMMIT"
+        test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+        test "$GITHUB_REF" = "refs/tags/capsem-source-$SOURCE_COMMIT"
+        [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+        branch="capsem-pairing-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        work="$RUNNER_TEMP/$branch"
+        prepared=cache/target/pairing-preview
+        uv run --project build_system --frozen python build_system/scripts/release/local-release-glowup.py \
+          --input-deb "$CAPSEM_RELEASE_PACKAGE" \
+          --prepare-preview "$work/replay" \
+          --preview-url "https://staging.release-eq7.pages.dev/qualification/$branch"
+        mkdir -p "$prepared/qualification"
+        mv "$work/replay/publisher" "$prepared/qualification/$branch"
+        printf 'branch=%s\n' "$branch" >> "$GITHUB_OUTPUT"
+
+    - name: Hand the publisher metadata to the publishing job
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: pairing-preview
+        path: cache/target/pairing-preview/
+        if-no-files-found: error
+        retention-days: 7
+        overwrite: true

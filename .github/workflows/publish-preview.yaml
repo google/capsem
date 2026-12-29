@@ -1,0 +1,72 @@
+name: Publish qualification preview
+
+# The only job that puts qualification metadata online. It runs no build, no
+# test and no third-party package: another job prepares the files, and this
+# one checks what they are before the Pages token appears.
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Artifact holding the prepared site.
+        required: true
+        type: string
+      branch:
+        description: Pages preview branch to publish on.
+        required: true
+        type: string
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
+    outputs:
+      url:
+        description: Immutable HTTPS deployment.
+        value: ${{ jobs.publish.outputs.url }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      url: ${{ steps.deploy.outputs.deployment-url }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/preview/
+
+      - name: Accept only qualification metadata
+        env:
+          PREVIEW_BRANCH: ${{ inputs.branch }}
+          SITE: ${{ runner.temp }}/preview
+        run: |
+          set -euo pipefail
+          [[ "$PREVIEW_BRANCH" =~ ^capsem-pairing-[0-9]+-[0-9]+$ ]]
+          bash build_system/scripts/release/check-preview-site.sh "$SITE"
+          mkdir "$RUNNER_TEMP/wrangler"
+
+      - name: Verify the qualification branch is a Pages preview
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PREVIEW_BRANCH: ${{ inputs.branch }}
+        run: |
+          python3 build_system/scripts/web/check-cloudflare-pages-project.py \
+            --project release --preview-branch "$PREVIEW_BRANCH"
+
+      - name: Deploy qualification metadata to the preview branch
+        id: deploy
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: ${{ runner.temp }}/wrangler
+          command: pages deploy ${{ runner.temp }}/preview --project-name=release --branch=${{ inputs.branch }}

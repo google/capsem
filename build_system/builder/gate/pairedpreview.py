@@ -50,6 +50,18 @@ def preview_pairing_inputs(config: GateConfig) -> tuple[tuple[Path, ...], dict[s
     return _mount_roots(paths), environment
 
 
+def suite_pairing_inputs(config: GateConfig) -> tuple[tuple[Path, ...], dict[str, str]]:
+    """The pairing an install suite was given; main's suite has none.
+
+    It proves updates against synthetic metadata. A release lane also replays
+    its exact packages, and a partial selection is refused, not ignored.
+    """
+    variables = config.modules.release_pairing.variables
+    if not any(os.environ.get(name, "").strip() for name in variables):
+        return (), {}
+    return preview_pairing_inputs(config)
+
+
 def _mount_roots(paths: Iterable[Path]) -> tuple[Path, ...]:
     mounts: list[Path] = []
     for path in sorted(set(paths), key=lambda path: (len(path.parts), path)):

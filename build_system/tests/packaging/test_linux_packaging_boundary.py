@@ -95,8 +95,12 @@ def test_release_workflow_selects_owned_runtime_dependency_helper() -> None:
     owned = "build_system/packaging/linux/install-deb-runtime-dependencies.py"
     legacy = "scr" + "ipts/install-deb-runtime-dependencies.py"
 
-    assert source.count(owned) == 2
-    assert legacy not in source
+    staging = "build_system/scripts/release/stage-binary-pairing.sh"
+    pairing = (ROOT / staging).read_text(encoding="utf-8")
+    assert source.count(owned) == 1
+    assert source.count(f"run: bash {staging}") == 1
+    assert pairing.count(owned) == 1
+    assert legacy not in source + pairing
 
 
 def test_debian_package_owns_immediate_vm_device_access() -> None:

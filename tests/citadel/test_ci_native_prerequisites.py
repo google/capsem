@@ -74,8 +74,10 @@ def test_install_and_native_image_proof_get_independent_runner_budgets() -> None
     jobs = workflow_jobs(ROOT / ".github/workflows/ci.yaml")
     install, native, live = (jobs[name] for name in ("test-install", "test-native-images", "test-kingslanding"))
     assert native["needs"] == live["needs"] == ["scope", "fast-gate"]
-    assert install["needs"] == ["scope", "fast-gate", "install-assets"]
-    assert install["if"] == native["if"] == live["if"]
+    assert install["needs"] == [
+        "scope", "fast-gate", "install-assets", "prepare-update-fixture", "publish-update-fixture",
+    ]
+    assert native["if"] == live["if"]
     assert "Prepare the exact Linux host builder" in {step.get("name") for step in install["steps"]}
     assert "Prove live sibling VM isolation" in {step.get("name") for step in live["steps"]}
     cache = "./.github/actions/private-image-cache"
@@ -107,7 +109,7 @@ def _native_lane_problems(jobs) -> list[str]:
             problems.append("a lane step may fail unnoticed")
     names = [step.get("name") for step in install["steps"]]
     required = "Require both native asset lanes for this exact source"
-    if required not in names or names.index(required) > names.index("Build the exact install candidate"):
+    if required not in names or names.index(required) > names.index("Run install e2e tests"):
         return [*problems, "the proof starts before the lanes are verified"]
     step = install["steps"][names.index(required)]
     if "if" in step or "asset-lane \"$arch\" --require" not in step["run"]:

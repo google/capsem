@@ -544,10 +544,12 @@ def test_binary_lane_pulls_the_runtime_and_never_builds_it() -> None:
     # A runtime publishes no config: the service config is the checkout's.
     assert "--config-root" not in workflow
     assert "CAPSEM_CONFIG_ROOT=" not in workflow
-    assert '--package-file "$package"' in workflow
-    assert 'build_system/packaging/linux/install-deb-runtime-dependencies.py "$package"' in workflow
+    staging = _read("build_system/scripts/release/stage-binary-pairing.sh")
+    assert "bash build_system/scripts/release/stage-binary-pairing.sh" in workflow
+    assert '--package-file "$package"' in staging
+    assert 'build_system/packaging/linux/install-deb-runtime-dependencies.py "$package"' in staging
     assert "cp cache/target/release/staging/package-root/usr/bin/capsem*" not in workflow
-    assert "CAPSEM_TEST_BINARY=$PWD/cache/target/cargo/debug/capsem" in workflow
+    assert "CAPSEM_TEST_BINARY=$PWD/cache/target/cargo/debug/capsem" in staging
 
     for forbidden in (
         "just _build-kernel",
@@ -637,7 +639,8 @@ def test_binary_pairing_uses_exact_public_before_and_candidate_after_cohorts() -
         "Activate exact candidate package binaries for functional tests",
     )
     exported = emitted_assignment_names(
-        str(activation["run"]), origin="release.yaml:test-binary-pairing:activate"
+        (ROOT / activation["run"].removeprefix("bash ").strip()).read_text(encoding="utf-8"),
+        origin="stage-binary-pairing.sh",
     )
     for variable in (
         "CAPSEM_RELEASE_CHANNEL",

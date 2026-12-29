@@ -2066,7 +2066,6 @@ max_lines = 20
 "release-assets.yaml:publish-runtime-release:14:Publish immutable GitHub runtime release" = 27
 "release.yaml:build-app-macos:22:Verify macOS package installation path policy" = 31
 "release.yaml:preflight:3:Import Apple certificate (preflight)" = 23
-"release.yaml:test-binary-pairing:21:Activate exact candidate package binaries for functional tests" = 24
 "release.yaml:test-native-linux-package:4:Install and verify exact release deb" = 27
 "release.yaml:test-native-macos-package:5:Install and verify exact notarized package" = 31
 

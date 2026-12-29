@@ -32,7 +32,7 @@ from .installfixture import PreviewInstallFixture, transition_preview
 from .installpairing import NativePairing
 from .installproof import InstallProof, macos_report
 from .opacity import CallJustification, Effect, OpaqueKind, machine_effects
-from .pairedpreview import preview_pairing_inputs
+from .pairedpreview import suite_pairing_inputs
 from .proc import Runner
 from .releasegraph import ReleaseGraph
 from .sourcecommit import SourceCommit, source_commit_for_checkout
@@ -59,7 +59,7 @@ class InstallGate:
         self._cache = CacheControl(runner)
         self._content = content
         self._preview = preview
-        paths, self._preview_pairing = preview_pairing_inputs(self._config) if preview else ((), {})
+        paths, self._preview_pairing = suite_pairing_inputs(self._config) if preview else ((), {})
         # The installed proof boots the reference image from its verified
         # layout, mounted read-only at its own path.
         self._container = InstallContainer(
@@ -205,11 +205,12 @@ class InstallGate:
         # Recheck owned usage after package installation, before VM fixtures.
         self._cache.enforce("docker", "install")
 
-        installed_updates = self._container.boots_a_guest and self._updates_over_https
+        paired = self._preview is None or bool(self._preview_pairing)
+        installed_updates = self._container.boots_a_guest and self._updates_over_https and paired
         if self._container.boots_a_guest and not installed_updates:
             self._runner.note(
-                "SKIPPED: installed update tests need the staging HTTPS preview; "
-                "main CI and the release lanes run them."
+                "SKIPPED: replaying a release over HTTPS needs an exact release pairing; "
+                "the release lanes run it."
             )
             manifest = self._graph.handed_off
             if manifest is None:

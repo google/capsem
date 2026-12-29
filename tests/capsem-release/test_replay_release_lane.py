@@ -43,7 +43,8 @@ def test_binary_replay_uses_fabricated_content_and_exact_workflow_environment(
         "Activate exact candidate package binaries for functional tests",
     )
     workflow_environment = emitted_assignment_names(
-        str(activation["run"]), origin="release.yaml:test-binary-pairing:activate"
+        (ROOT / activation["run"].removeprefix("bash ").strip()).read_text(encoding="utf-8"),
+        origin="stage-binary-pairing.sh",
     )
     replay_environment = {
         name

@@ -3071,7 +3071,7 @@ def test_ci_install_job_builds_and_qualifies_its_source_runtime() -> None:
     steps = workflow_jobs(PROJECT_ROOT / ".github/workflows/ci.yaml")["test-install"]["steps"]
     cache = next(step for step in steps if step.get("uses") == "./.github/actions/private-image-cache")
     builder = next(step for step in steps if step.get("name") == "Prepare the exact Linux host builder")
-    candidate = next(step for step in steps if step.get("name") == "Build the exact install candidate")
+    candidate = next(step for step in steps if step.get("name") == "Run install e2e tests")
     assert cache["with"]["token"] == "${{ github.token }}"
     assert builder["run"] == "uv run --project build_system --frozen capsem-gate host-image --slow"
     assert not builder.get("if") and not builder.get("continue-on-error")

@@ -34,6 +34,7 @@ from capsem_builder.gate.installfixture import (
     transition_preview,
 )
 from capsem_builder.gate.installproof import InstallProof
+from capsem_builder.gate.pairedpreview import suite_pairing_inputs
 from capsem_builder.gate.releaseauthoring import author_binary_graph, author_native_candidate
 from capsem_builder.gate.releasegraph import ReleaseGraph
 from capsem_builder.gate.sourcecommit import SourceCommit
@@ -955,3 +956,15 @@ def test_neither_present_still_refuses(tmp_path, monkeypatch) -> None:
     config = gate_config.load(PROJECT_ROOT).model_copy(update={"root": tmp_path})
 
     assert macos_report(config, environ={}) is None
+
+
+def test_a_suite_without_a_release_pairing_still_proves_updates_over_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    """main has a published update fixture and no release to replay. A pairing
+    that is only partly named is a mistake, and is refused."""
+    names = CONFIG.modules.release_pairing.variables
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    assert suite_pairing_inputs(CONFIG) == ((), {})
+    monkeypatch.setenv(names[0], "nightly")
+    with pytest.raises(GateError, match=names[1]):
+        suite_pairing_inputs(CONFIG)

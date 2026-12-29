@@ -897,7 +897,7 @@ jobs:
             --timeout 300
 
   test-binary-pairing:
-    needs: [fast-gate, resolve-channel-source, build-app-macos, build-app-linux, author-binary-candidate]
+    needs: [fast-gate, resolve-channel-source, build-app-macos, build-app-linux, author-binary-candidate, prepare-pairing-preview, publish-pairing-preview]
     runs-on: ubuntu-24.04
     name: Binary pairing gate (${{ matrix.shard }})
     # [modules.qualification_shards]: the union is the complete qualification,
@@ -907,12 +907,15 @@ jobs:
       matrix:
         shard: [broad, machine, measured, installed]
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      - &pairing_checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
           ref: ${{ inputs.source_commit }}
 
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
-      - run: uv sync --project build_system --frozen
+      - &pairing_uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - &pairing_gate
+        run: uv sync --project build_system --frozen
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
         with:
@@ -968,24 +971,29 @@ jobs:
           set -euo pipefail
           sudo bash build_system/packaging/shared/install-vm-device-access "$USER" build_system/packaging/linux/99-capsem-vm-devices.rules
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_package
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: release-linux-x86_64
           path: release-test-package/
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_before_packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: binary-public-before-packages
           path: cache/target/binary-public-before/packages/
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_before_runtime
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: binary-public-before-runtime
           path: cache/target/binary-public-before/runtime/
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_candidate
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: binary-channel-candidate
           path: cache/target/binary-channel/
 
-      - name: Verify exact public-before cohorts
+      - &pairing_verify
+        name: Verify exact public-before cohorts
         run: |
           uv run --project build_system --frozen python build_system/scripts/release/verify-release-inputs.py \
             --input-dir cache/target/binary-public-before/packages
@@ -995,7 +1003,8 @@ jobs:
             cache/target/binary-public-before/packages/manifest.json \
             cache/target/binary-public-before/runtime/manifest.json
 
-      - name: Resolve exact candidate-after runtime
+      - &pairing_runtime
+        name: Resolve exact candidate-after runtime
         uses: ./.github/actions/fetch-release-inputs
         with:
           manifest-url: file://${{ github.workspace }}/cache/target/binary-channel/${{ inputs.channel }}/manifest.json
@@ -1003,7 +1012,8 @@ jobs:
           architecture: x86_64
           output: cache/target/candidate-runtime-inputs
 
-      - name: Stage exact candidate-after runtime
+      - &pairing_stage
+        name: Stage exact candidate-after runtime
         run: |
           uv run --project build_system --frozen python build_system/scripts/release/verify-release-inputs.py \
             --input-dir cache/target/candidate-runtime-inputs
@@ -1011,43 +1021,21 @@ jobs:
             --input-dir cache/target/candidate-runtime-inputs \
             --assets-dir cache/target/assets
 
-      - name: Activate exact candidate package binaries for functional tests
+      - &pairing_activate
+        name: Activate exact candidate package binaries for functional tests
         env:
           BASELINE_CHANNEL: ${{ needs.resolve-channel-source.outputs.baseline_channel }}
-        run: |
-          set -euo pipefail
-          package=$(find release-test-package -maxdepth 1 -name '*.deb' -print -quit)
-          test -n "$package"
-          uv run --project build_system --frozen python build_system/packaging/linux/install-deb-runtime-dependencies.py "$package" --config config/gate.toml
-          before_package=$(uv run --project build_system --frozen python build_system/scripts/release/stage-release-test-inputs.py \
-            --input-dir cache/target/binary-public-before/packages \
-            --print-package-path)
-          uv run --project build_system --frozen python build_system/scripts/release/stage-release-test-inputs.py \
-            --package-file "$package" \
-            --binary-dir cache/target/cargo/debug
-          {
-            echo "CAPSEM_RELEASE_PACKAGE=$PWD/$package"
-            echo "CAPSEM_RELEASE_BIN_DIR=$PWD/cache/target/cargo/debug"
-            echo "CAPSEM_RELEASE_INPUT_DIR=$PWD/cache/target/candidate-runtime-inputs"
-            printf 'CAPSEM_RELEASE_CHANNEL=%s\nCAPSEM_RELEASE_BASELINE_CHANNEL=%s\n' "$RELEASE_CHANNEL" "$BASELINE_CHANNEL"
-            echo "CAPSEM_RELEASE_TRANSITION=auto"
-            echo "CAPSEM_RELEASE_BEFORE_MANIFEST=$PWD/cache/target/binary-public-before/runtime/manifest.json"
-            echo "CAPSEM_RELEASE_AFTER_MANIFEST=$PWD/cache/target/binary-channel/$RELEASE_CHANNEL/manifest.json"
-            echo "CAPSEM_RELEASE_BEFORE_PACKAGE=${before_package:+$PWD/$before_package}"
-            echo "CAPSEM_RELEASE_BEFORE_INPUTS=$PWD/cache/target/binary-public-before/runtime"
-            echo "CAPSEM_RELEASE_AFTER_INPUTS=$PWD/cache/target/candidate-runtime-inputs"
-            echo "CAPSEM_TEST_BINARY=$PWD/cache/target/cargo/debug/capsem"
-            echo "CAPSEM_TEST_ASSETS_DIR=$PWD/cache/target/assets"
-          } >> "$GITHUB_ENV"
+        run: bash build_system/scripts/release/stage-binary-pairing.sh
 
       # Only the installed proof updates itself from the preview origin.
-      - name: Publish verified preview metadata for the binary pairing
+      - name: Require the published preview of the binary pairing
         if: ${{ matrix.shard == 'installed' }}
-        uses: ./.github/actions/release-pairing-preview
+        uses: ./.github/actions/verify-preview
         with:
-          source-commit: ${{ inputs.source_commit }}
-          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          preview-url: ${{ needs.publish-pairing-preview.outputs.url }}
+          artifact: pairing-preview
+          route: ${{ needs.prepare-pairing-preview.outputs.route }}
+          variable: CAPSEM_RELEASE_PREVIEW_URL
 
       - name: Qualify the candidate binaries
         env:
@@ -1084,6 +1072,45 @@ jobs:
           retention-days: 7
           include-hidden-files: true
           if-no-files-found: error
+
+  # The preview is written here, published by a job that runs nothing else, and
+  # used by the installed shard. It starts with the builds' results, beside the
+  # fast gate, so the shards do not wait for it.
+  prepare-pairing-preview:
+    needs: [resolve-channel-source, build-app-macos, build-app-linux, author-binary-candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      branch: ${{ steps.preview.outputs.branch }}
+      route: ${{ steps.preview.outputs.route }}
+    steps:
+      - *pairing_checkout
+      - *pairing_uv
+      - *pairing_gate
+      - *pairing_package
+      - *pairing_before_packages
+      - *pairing_before_runtime
+      - *pairing_candidate
+      - *pairing_verify
+      - *pairing_runtime
+      - *pairing_stage
+      - *pairing_activate
+      - name: Prepare the preview of the binary pairing
+        id: preview
+        uses: ./.github/actions/prepare-pairing-preview
+        with:
+          source-commit: ${{ inputs.source_commit }}
+
+  publish-pairing-preview:
+    needs: [fast-gate, prepare-pairing-preview]
+    uses: ./.github/workflows/publish-preview.yaml
+    with:
+      artifact: pairing-preview
+      branch: ${{ needs.prepare-pairing-preview.outputs.branch }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
 
   # A published client version can never be replaced, and the publisher runs
   # only after the native release is public. Run it, and the final client test,

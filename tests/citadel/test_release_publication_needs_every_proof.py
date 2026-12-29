@@ -25,7 +25,7 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 RATIONALE = __doc__ or ""
 LANES = ("release.yaml", "release-assets.yaml")
 FAST_GATE = "./.github/workflows/fast-gate.yaml"
-PREVIEW = "./.github/actions/release-pairing-preview"
+PREVIEW = "./.github/workflows/publish-preview.yaml"
 
 #: Writers that are not part of this lane's publication, each for a reason.
 #: `cleanup` deletes the claim of a version that did *not* ship. `resume`
@@ -91,7 +91,7 @@ def _violations(document: dict) -> list[str]:
         ):
             found.append(f"{name} runs although what it needs failed")
     for name, job in jobs.items():
-        deploys = any(step.get("uses") == PREVIEW for step in job.get("steps", []))
+        deploys = job.get("uses") == PREVIEW
         gates = {gate for gate, other in jobs.items() if other.get("uses") == FAST_GATE}
         if deploys and not gates <= _needs(job):
             found.append(f"{name} deploys a preview before the fast gate")

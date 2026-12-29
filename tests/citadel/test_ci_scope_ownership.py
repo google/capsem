@@ -71,7 +71,7 @@ REQUIRED_VARIABLES = {
 SHARED_OWNERS = {"test-native-images": "test-install", "test-kingslanding": "test-install", "install-assets": "test-install"}
 #: What each job of the install owner waits for. Proofs wait for the fast gate;
 #: a build proves nothing and runs beside it.
-OWNER_NEEDS = {"install-assets": "scope", "test-install": ["scope", "fast-gate", "install-assets"]}
+OWNER_NEEDS = {"install-assets": "scope", "test-install": ["scope", "fast-gate", "install-assets", "prepare-update-fixture", "publish-update-fixture"]}
 
 
 def _workflow_problems(workflow: dict[str, Any]) -> list[str]:
@@ -242,9 +242,13 @@ def test_ci_jobs_are_selected_by_one_fail_closed_owner_stream() -> None:
         owner = SHARED_OWNERS.get(name, name)
         expected = OWNER_NEEDS.get(name, ["scope", "fast-gate"] if owner == "test-install" else "scope")
         assert jobs[name]["needs"] == expected
-        assert jobs[name]["if"] == (
-            f"${{{{ contains(fromJSON(needs.scope.outputs.owners), '{owner}') }}}}"
-        )
+        selected = f"contains(fromJSON(needs.scope.outputs.owners), '{owner}')"
+        if name == "test-install":
+            # Also runs where no update fixture is published; every result it
+            # accepts is pinned by test_preview_publication_is_isolated.py.
+            assert selected in jobs[name]["if"]
+        else:
+            assert jobs[name]["if"] == f"${{{{ {selected} }}}}"
 
 
 def test_pr_gate_receives_owner_selection_and_every_job_result() -> None:

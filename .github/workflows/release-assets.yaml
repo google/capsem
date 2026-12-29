@@ -325,7 +325,14 @@ jobs:
           path: cache/target/assets/${{ matrix.arch }}/
 
   test-runtime-pairing:
-    needs: [fast-gate, author-runtime-release, resolve-current-binary]
+    needs: [fast-gate, author-runtime-release, resolve-current-binary, prepare-pairing-preview, publish-pairing-preview]
+    # A runtime without a package cohort yet has no preview, and still owes its
+    # own proof. Any other missing preview stops the lane.
+    if: >-
+      ${{ !cancelled() && needs.fast-gate.result == 'success' &&
+      needs.author-runtime-release.result == 'success' &&
+      (needs.publish-pairing-preview.result == 'success' ||
+      needs.author-runtime-release.outputs.activation_ready == 'false') }}
     runs-on: ubuntu-24.04
     name: Runtime pairing gate (${{ matrix.shard }})
     # [modules.qualification_shards]: the union is the complete qualification,
@@ -335,11 +342,14 @@ jobs:
       matrix:
         shard: [broad, machine, measured, installed]
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+      - &pairing_checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
           ref: ${{ inputs.source_commit }}
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
-      - run: uv sync --project build_system --frozen
+      - &pairing_uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - &pairing_gate
+        run: uv sync --project build_system --frozen
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
         with:
@@ -390,19 +400,23 @@ jobs:
         run: |
           cargo fetch --locked
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_before_packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: runtime-public-before-packages
           path: cache/target/runtime-public-before/packages/
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_before_runtime
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: runtime-public-before-runtime
           path: cache/target/runtime-public-before/runtime/
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_channel_source
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: authored-runtime-channel-source
           path: cache/target/source-channel/
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &pairing_publication
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: authored-runtime-publication
           path: cache/target/asset-release/
@@ -412,7 +426,8 @@ jobs:
           set -euo pipefail
           sudo bash build_system/packaging/shared/install-vm-device-access "$USER" build_system/packaging/linux/99-capsem-vm-devices.rules
 
-      - name: Prepare exact runtime and pulled binary pairing
+      - &pairing_stage
+        name: Prepare exact runtime and pulled binary pairing
         env:
           PUBLICATION_IDENTITY: ${{ needs.author-runtime-release.outputs.publication_identity }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
@@ -420,13 +435,14 @@ jobs:
           ACTIVATION_READY: ${{ needs.author-runtime-release.outputs.activation_ready }}
         run: bash build_system/scripts/release/stage-runtime-pairing.sh
 
-      - name: Publish verified preview metadata for the runtime pairing
+      - name: Require the published preview of the runtime pairing
         if: ${{ matrix.shard == 'installed' && needs.author-runtime-release.outputs.activation_ready == 'true' }}
-        uses: ./.github/actions/release-pairing-preview
+        uses: ./.github/actions/verify-preview
         with:
-          source-commit: ${{ inputs.source_commit }}
-          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          preview-url: ${{ needs.publish-pairing-preview.outputs.url }}
+          artifact: pairing-preview
+          route: ${{ needs.prepare-pairing-preview.outputs.route }}
+          variable: CAPSEM_RELEASE_PREVIEW_URL
 
       # A channel with no package cohort yet proves the runtime alone. Which
       # shape that is belongs to the lane, so the flag is passed rather than
@@ -492,6 +508,42 @@ jobs:
           fi
           echo "::notice::An activation-ready runtime cannot defer complete pairing gates."
           echo "::notice::Functional and glow-up gates are deferred to release-binaries; public activation remains blocked."
+
+  # The preview is written here, published by a job that runs nothing else, and
+  # used by the installed shard.
+  prepare-pairing-preview:
+    needs: [author-runtime-release, resolve-current-binary]
+    if: ${{ !cancelled() && needs.author-runtime-release.result == 'success' && needs.author-runtime-release.outputs.activation_ready == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      branch: ${{ steps.preview.outputs.branch }}
+      route: ${{ steps.preview.outputs.route }}
+    steps:
+      - *pairing_checkout
+      - *pairing_uv
+      - *pairing_gate
+      - *pairing_before_packages
+      - *pairing_before_runtime
+      - *pairing_channel_source
+      - *pairing_publication
+      - *pairing_stage
+      - name: Prepare the preview of the runtime pairing
+        id: preview
+        uses: ./.github/actions/prepare-pairing-preview
+        with:
+          source-commit: ${{ inputs.source_commit }}
+
+  publish-pairing-preview:
+    needs: [fast-gate, prepare-pairing-preview]
+    if: ${{ !cancelled() && needs.fast-gate.result == 'success' && needs.prepare-pairing-preview.result == 'success' }}
+    uses: ./.github/workflows/publish-preview.yaml
+    with:
+      artifact: pairing-preview
+      branch: ${{ needs.prepare-pairing-preview.outputs.branch }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   author-runtime-release:
     needs: [build-assets, resolve-current-binary]
@@ -630,6 +682,12 @@ jobs:
 
   publish-runtime-release:
     needs: [fast-gate, author-runtime-release, test-runtime-pairing, resolve-current-binary]
+    # Named in full: a skipped preview further up would otherwise skip this too.
+    if: >-
+      ${{ !cancelled() && needs.fast-gate.result == 'success' &&
+      needs.author-runtime-release.result == 'success' &&
+      needs.test-runtime-pairing.result == 'success' &&
+      needs.resolve-current-binary.result == 'success' }}
     runs-on: ubuntu-latest
     name: Publish verified runtime assets
     permissions:

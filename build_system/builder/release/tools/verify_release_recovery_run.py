@@ -45,6 +45,8 @@ QUALIFIED_JOBS = (
     "Install exact candidate macOS package",
     "Install exact candidate Linux package (x86_64)",
     "Install exact candidate Linux package (arm64)",
+    "prepare-pairing-preview",
+    "publish-pairing-preview / publish",
     "rehearse-client-publication",
     "create-release",
 )

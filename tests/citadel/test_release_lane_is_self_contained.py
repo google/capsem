@@ -242,7 +242,9 @@ def test_the_binaries_are_staged_where_the_lane_is_told_to_find_them() -> None:
     they can drift apart, and the failure would be a glow-up installing from
     an empty directory rather than a missing-file error anyone could read.
     """
-    job = _pairing_job()
+    script = "build_system/scripts/release/stage-binary-pairing.sh"
+    assert f"run: bash {script}" in _pairing_job()
+    job = (ROOT / script).read_text(encoding="utf-8")
     staged = [
         line.split("--binary-dir", 1)[1].strip().strip("\\").strip()
         for line in job.splitlines()

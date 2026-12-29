@@ -72,9 +72,17 @@ def workflow() -> dict:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
 
+#: Jobs whose failure already reaches the gate through the required job they
+#: feed, which does not run unless they succeeded.
+#: `test_preview_publication_is_isolated.py` checks that for every result.
+CARRIED = {"prepare-update-fixture": "test-install", "publish-update-fixture": "test-install"}
+
+
 def declared_jobs(document: dict) -> set[str]:
-    """Every job in the workflow except the aggregator."""
-    return set(document[Key.JOBS]) - {AGGREGATOR}
+    """Every job that must report to the aggregator itself."""
+    jobs = document[Key.JOBS]
+    carried = {name for name, by in CARRIED.items() if name in jobs[by][Key.NEEDS]}
+    return set(jobs) - {AGGREGATOR} - carried
 
 
 def gate_step(document: dict) -> dict:

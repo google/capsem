@@ -1,0 +1,47 @@
+name: Verify qualification preview
+description: Require the published preview to serve exactly the prepared metadata, then select it.
+
+inputs:
+  preview-url:
+    description: Immutable HTTPS deployment the publishing job reported.
+    required: true
+  artifact:
+    description: Artifact holding the prepared site.
+    required: true
+  route:
+    description: Qualification path the metadata was prepared for.
+    required: true
+  variable:
+    description: Environment variable that hands the verified address to the proof.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      with:
+        name: ${{ inputs.artifact }}
+        path: cache/target/qualification-preview/
+
+    - name: Verify the deployed metadata
+      shell: bash
+      env:
+        DEPLOYMENT_URL: ${{ inputs.preview-url }}
+        PREVIEW_ROUTE: ${{ inputs.route }}
+        PREVIEW_VARIABLE: ${{ inputs.variable }}
+      run: |
+        set -euo pipefail
+        uv run --project build_system --frozen python - <<'PY'
+        import os
+        from pathlib import Path
+
+        from capsem_builder.release.tools.local_release_glowup import verify_exact_release_preview
+        from capsem_builder.release.tools.staging_fixture_tunnel import immutable_preview_base
+
+        route = os.environ["PREVIEW_ROUTE"]
+        url = immutable_preview_base(os.environ["DEPLOYMENT_URL"].rstrip("/") + route)
+        site = Path("cache/target/qualification-preview")
+        verify_exact_release_preview(site / route.lstrip("/"), url.geturl())
+        with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as env:
+            env.write(f"{os.environ['PREVIEW_VARIABLE']}={url.geturl()}\n")
+        PY
