@@ -111,7 +111,7 @@ async fn restore_outlives_the_transport_deadline_without_replaying() {
 #[test]
 fn preparation_options_preserve_approved_startup_and_a_larger_client_deadline() {
     let transport = crate::transport::Transport::new("http://127.0.0.1:1", "token", Duration::from_secs(30)).unwrap();
-    for (configured, startup, expected) in [(None, 0, 230), (Some(500), 0, 500), (Some(500), 600, 830)] {
+    for (configured, startup, expected) in [(None, 0, 830), (Some(900), 0, 900), (Some(900), 600, 1430)] {
         let options = crate::transport::CallOptions {
             timeout: configured.map(Duration::from_secs),
         };

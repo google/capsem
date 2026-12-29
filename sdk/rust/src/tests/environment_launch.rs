@@ -258,7 +258,7 @@ async fn saved_creation_options_preserve_full_approved_wait_and_larger_explicit_
         let planned = create_call_options(&server.client(), &body, CallOptions::default())
             .await
             .unwrap();
-        assert_eq!(planned.timeout, Some(Duration::from_secs(230 + u64::from(seconds))));
+        assert_eq!(planned.timeout, Some(Duration::from_secs(830 + u64::from(seconds))));
         let larger = Duration::from_secs(10_000_000_000);
         let planned = create_call_options(&server.client(), &body, CallOptions { timeout: Some(larger) })
             .await

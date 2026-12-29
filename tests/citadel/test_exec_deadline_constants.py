@@ -20,7 +20,7 @@ GATEWAY_BUDGET = (
     r"REQUEST_TIMEOUT: Duration = Duration::from_secs\((\d+)\)",
 )
 SERVICE_CREATE_READY = (
-    "crates/capsem-service/src/container_setup.rs",
+    "crates/capsem-service/src/container_setup/ready.rs",
     r"CREATE_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs\((.+?)\)",
 )
 PROVISION_CREATE_WAIT = (
@@ -41,6 +41,12 @@ CLIENT_BUDGETS = (
 CLIENT_CREATE_READY = (
     ("sdk/python/capsem/execution.py", r"CREATE_READY_SECS = (.+)"),
     ("sdk/typescript/src/execution.ts", r"CREATE_READY_SECS = (.+?);"),
+)
+#: The image download a create or start may include, before that wait begins.
+SERVICE_DOWNLOAD = ("crates/capsem-api/src/images.rs", r"IMAGE_DOWNLOAD_TIMEOUT_SECS: u64 = (.+?);")
+CLIENT_DOWNLOADS = (
+    ("sdk/python/capsem/execution.py", r"IMAGE_DOWNLOAD_SECS = (.+)"),
+    ("sdk/typescript/src/execution.ts", r"IMAGE_DOWNLOAD_SECS = (.+?);"),
 )
 CLIENT_BODY_LIMITS = (
     ("sdk/python/capsem/execution.py", r"MAX_REQUEST_BODY_BYTES = (.+)"),
@@ -133,6 +139,18 @@ def test_every_client_waits_for_the_service_create_ready_timeout() -> None:
     assert set(drifted.values()) == {expected}, (
         f"service create-ready timeout is {expected}s: {drifted}.\n\n{DEADLINE_RATIONALE}"
     )
+
+
+def test_every_client_allows_for_the_image_download() -> None:
+    expected = constant(SERVICE_DOWNLOAD)
+    drifted = {path: constant((path, pattern)) for path, pattern in CLIENT_DOWNLOADS}
+    assert set(drifted.values()) == {expected}, (
+        f"service image download limit is {expected}s: {drifted}.\n\n{DEADLINE_RATIONALE}"
+    )
+    for path in ("sdk/rust/src/client.rs", "crates/capsem-gateway/src/proxy/readiness.rs"):
+        assert "capsem_api::IMAGE_DOWNLOAD_TIMEOUT_SECS" in (PROJECT_ROOT / path).read_text(), (
+            f"{path} no longer allows for the download.\n\n{DEADLINE_RATIONALE}"
+        )
 
 
 def test_every_client_mirrors_the_api_request_body_limit() -> None:

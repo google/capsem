@@ -10,9 +10,11 @@ from .models import ExecOutput, ExecOutputEncoding, ExecResponse
 EXEC_TIMEOUT_CEILING_SECS = 60 * 60
 #: The gateway's budget for readiness, boot and teardown around a command.
 GATEWAY_REQUEST_BUDGET_SECS = 120
-#: How long the service waits for a container workload to become ready
-#: before it answers a create; the image pull happens inside this window.
+#: How long the service waits for a container workload to become ready, once
+#: its image is downloaded, before it answers a create.
 CREATE_READY_SECS = 110
+#: How long the service allows for that download before a create or start.
+IMAGE_DOWNLOAD_SECS = 10 * 60
 #: Largest request body and workspace file the HTTP API accepts, in bytes.
 MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
 

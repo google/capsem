@@ -11,6 +11,7 @@ from capsem import VM, Hypervisor, models
 from capsem.execution import (
     CREATE_READY_SECS,
     GATEWAY_REQUEST_BUDGET_SECS,
+    IMAGE_DOWNLOAD_SECS,
     command_deadline,
 )
 
@@ -57,7 +58,7 @@ def test_create_outlives_the_default_deadline_like_exec(monkeypatch: pytest.Monk
             assert (await hv.create(image="docker://busybox:latest")).id == "created-id"
             # 0.7 creates directly against its one runtime: there is no
             # preliminary profile lookup before the create request.
-            assert seen == [CREATE_READY_SECS + GATEWAY_REQUEST_BUDGET_SECS]
+            assert seen == [CREATE_READY_SECS + IMAGE_DOWNLOAD_SECS + GATEWAY_REQUEST_BUDGET_SECS]
             assert [request[1] for request in state.requests] == ["/vms/create"]
     asyncio.run(run())
 
@@ -92,7 +93,7 @@ def test_restore_covers_workload_readiness_without_replay(
 
             monkeypatch.setattr(vm._transport, "request", spy)
             assert isinstance(await getattr(vm, operation)(), models.ProvisionResponse)
-            assert seen == [fallback, max(fallback, CREATE_READY_SECS + GATEWAY_REQUEST_BUDGET_SECS + 600)]
+            assert seen == [fallback, max(fallback, CREATE_READY_SECS + IMAGE_DOWNLOAD_SECS + GATEWAY_REQUEST_BUDGET_SECS + 600)]
             assert state.requests[0] == ("GET", "/vms/vm-0/readiness?intent=start", b"")
             assert len(state.requests) == 2 and state.requests[1][:2] == ("POST", path)
             assert json.loads(state.requests[1][2]) == {"expected": RETAINED_SELECTION}

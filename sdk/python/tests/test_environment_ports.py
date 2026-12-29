@@ -133,7 +133,7 @@ def test_creation_wait_keeps_the_exact_approved_deadline(seconds, follow_image_u
         image_pull_seconds = 900 if follow_image_updates else 0
         async with target_gateway(True, startup_seconds=seconds) as (url, requests):
             async with Transport(url, 'token') as transport:
-                assert await prepare_creation(transport, request) == 230 + seconds + image_pull_seconds
+                assert await prepare_creation(transport, request) == 830 + seconds + image_pull_seconds
             async with Transport(url, 'token', timeout=10_000_000_000) as transport:
                 assert await prepare_creation(transport, request) == 10_000_000_000
             assert len(requests) == 2 and all(path.endswith('/readiness') for path, _ in requests)

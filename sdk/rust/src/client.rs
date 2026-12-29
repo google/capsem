@@ -138,7 +138,9 @@ pub(crate) fn preparation_call_options(
             options
                 .timeout
                 .unwrap_or_else(|| transport.timeout())
-                .max(CallOptions::command_timeout(Some(110 + startup_seconds))),
+                .max(CallOptions::command_timeout(Some(
+                    110 + capsem_api::IMAGE_DOWNLOAD_TIMEOUT_SECS + startup_seconds,
+                ))),
         ),
     }
 }

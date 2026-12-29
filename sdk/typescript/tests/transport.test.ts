@@ -157,7 +157,7 @@ it('links cancellation without AbortSignal.any', async () => {
 
 it('accepts an approved u32-second deadline without overflowing native timers', async () => {
   const seconds = 2 ** 32 - 1;
-  const timeoutMs = (seconds + 230) * 1000;
+  const timeoutMs = (seconds + 830) * 1000;
   vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('ready')));
   const transport = new Transport('http://localhost', 'secret');
   expect(new TextDecoder().decode(await transport.request(Method.GET, '/wait', {timeoutMs}))).toBe('ready');

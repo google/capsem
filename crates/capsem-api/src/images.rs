@@ -9,6 +9,11 @@ use crate::RegistryAccess;
 /// Each registry stage can take five minutes; clients allow gateway headroom.
 pub const IMAGE_PULL_TIMEOUT_SECS: u64 = 15 * 60;
 
+/// The part of a create or start that may be spent downloading: the image and
+/// its published root filesystem, five minutes each. The time a workload gets
+/// to become ready starts only after it.
+pub const IMAGE_DOWNLOAD_TIMEOUT_SECS: u64 = 10 * 60;
+
 /// HTTP budget for image pulls, including the gateway's ordinary request budget.
 pub const IMAGE_PULL_REQUEST_TIMEOUT_MS: u64 = (IMAGE_PULL_TIMEOUT_SECS + 120) * 1000;
 

@@ -48,6 +48,8 @@ impl Mutation {
         body: Bytes,
         fallback: Duration,
     ) -> Result<(Duration, Bytes), Response> {
+        // Either may first download the image.
+        let fallback = fallback.max(preparation_deadline(0));
         match self {
             Self::Create => plan_create(state, headers, body, fallback).await,
             Self::Start(id) => plan_start(state, headers, body, fallback, &id).await,
@@ -256,7 +258,7 @@ async fn lookup<T: serde::de::DeserializeOwned>(
 }
 
 fn preparation_deadline(seconds: u32) -> Duration {
-    Duration::from_secs(110 + u64::from(seconds)) + REQUEST_TIMEOUT
+    Duration::from_secs(110 + capsem_api::IMAGE_DOWNLOAD_TIMEOUT_SECS + u64::from(seconds)) + REQUEST_TIMEOUT
 }
 
 fn lifecycle_unavailable() -> Response {

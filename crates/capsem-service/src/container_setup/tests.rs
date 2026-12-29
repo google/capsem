@@ -3,6 +3,7 @@ use crate::tests::{insert_fake_instance_with_session_dir, spawn_fake_process};
 use capsem_api::RegistryAccess;
 use tokio::sync::Notify;
 
+mod create_ready;
 mod owners;
 use owners::{control_file_names, owner_accepting_stage_and_launch, owner_admitting_pull, setup_message_count};
 
@@ -306,73 +307,6 @@ async fn an_import_refused_during_boot_writes_no_staged_control_bytes() {
     assert!(status.error.as_deref().unwrap().contains("stage import refused"));
     assert!(!fx.workspace.join(".capsem-image/options.json").exists());
     assert!(!fx.workspace.join(".capsem-image/launch.py").exists());
-}
-
-#[tokio::test]
-async fn create_wait_uses_shared_exponential_polling_until_running() {
-    let fx = fixture(images());
-    let generation = fx.state.containers.begin("box", "registry.example/app:1");
-    let state = Arc::clone(&fx.state);
-    let update = tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        state
-            .containers
-            .advance("box", generation, |status| status.state = ContainerState::Running);
-    });
-    let status = wait_observed(
-        &fx.state,
-        "box",
-        capsem_foundation::poll::PollOpts {
-            label: "container-create-test",
-            timeout: std::time::Duration::from_secs(1),
-            initial_delay: std::time::Duration::from_millis(1),
-            max_delay: std::time::Duration::from_millis(4),
-        },
-    )
-    .await
-    .unwrap();
-    update.await.unwrap();
-    assert_eq!(status.state, ContainerState::Running);
-}
-
-#[tokio::test(start_paused = true)]
-async fn create_observes_readiness_without_a_half_second_backoff() {
-    let fx = fixture(images());
-    let generation = fx.state.containers.begin("box", "registry.example/app:1");
-    let state = Arc::clone(&fx.state);
-    let ready_at = tokio::time::Instant::now() + std::time::Duration::from_millis(800);
-    let update = tokio::spawn(async move {
-        tokio::time::sleep_until(ready_at).await;
-        state
-            .containers
-            .advance("box", generation, |status| status.state = ContainerState::Running);
-    });
-    let status = wait_for_create(&fx.state, "box").await.unwrap();
-    update.await.unwrap();
-    assert_eq!(status.state, ContainerState::Running);
-    assert!(
-        tokio::time::Instant::now() - ready_at <= std::time::Duration::from_millis(50),
-        "local workload readiness must be observed within the VM readiness poll budget"
-    );
-}
-
-#[tokio::test]
-async fn create_wait_returns_terminal_failure_without_retrying_setup() {
-    let fx = fixture(images());
-    let generation = fx.state.containers.begin("box", "registry.example/app:1");
-    fx.state.containers.advance("box", generation, |status| {
-        status.state = ContainerState::Failed;
-        status.error = Some("pull refused".into());
-    });
-    let status = wait_observed(
-        &fx.state,
-        "box",
-        capsem_foundation::poll::PollOpts::new("container-create-test", std::time::Duration::from_secs(1)),
-    )
-    .await
-    .unwrap();
-    assert_eq!(status.state, ContainerState::Failed);
-    assert_eq!(status.error.as_deref(), Some("pull refused"));
 }
 
 /// The guest's stage markers (the launcher's `ready`, `running`, `failed`).

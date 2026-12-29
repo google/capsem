@@ -7,7 +7,7 @@ from uuid import UUID
 from . import _operations as api
 from . import models
 from ._transport import HttpError, Transport
-from .execution import CREATE_READY_SECS, command_deadline
+from .execution import CREATE_READY_SECS, IMAGE_DOWNLOAD_SECS, command_deadline
 
 VM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
@@ -25,7 +25,7 @@ def _validate_startup(seconds: int) -> None:
 def startup_timeout(transport: Transport, seconds: int, *, follow_image_updates: bool = False) -> float:
     _validate_startup(seconds)
     image_pull_seconds = 15 * 60 if follow_image_updates else 0
-    return command_deadline(transport.timeout, CREATE_READY_SECS + seconds + image_pull_seconds)
+    return command_deadline(transport.timeout, CREATE_READY_SECS + IMAGE_DOWNLOAD_SECS + seconds + image_pull_seconds)
 
 
 async def lifecycle_readiness(

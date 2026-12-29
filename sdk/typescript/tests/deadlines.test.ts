@@ -34,7 +34,7 @@ it.each([
   expect(MAX_REQUEST_BODY_BYTES).toBe(10 * 1024 * 1024);
 });
 
-it.each([[30_000, 230_000], [500_000, 500_000]])('create deadline preserves readiness and a larger default: %i', (fallback, expected) => {
+it.each([[30_000, 830_000], [900_000, 900_000]])('create deadline preserves readiness and a larger default: %i', (fallback, expected) => {
   expect(createDeadlineMs(fallback)).toBe(expected);
 });
 
@@ -143,8 +143,8 @@ it('refuses a different lifecycle target before sending the mutation', async () 
 });
 
 it.each([0, 600, 2 ** 32 - 1])('creation includes the exact approved %i seconds without timer truncation', seconds => {
-  expect(createDeadlineMs(30_000, seconds)).toBe((230 + seconds) * 1000);
+  expect(createDeadlineMs(30_000, seconds)).toBe((830 + seconds) * 1000);
   expect(createDeadlineMs(10_000_000_000_000, seconds)).toBe(10_000_000_000_000);
-  expect(createDeadlineMs(30_000, seconds, true)).toBe((1130 + seconds) * 1000);
+  expect(createDeadlineMs(30_000, seconds, true)).toBe((1730 + seconds) * 1000);
   expect(createDeadlineMs(10_000_000_000_000, seconds, true)).toBe(10_000_000_000_000);
 });
