@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: The Antigravity image now carries agy 1.6.5, up from 1.6.3.
+
 - Fixed: Installing the Linux package on a system without `curl` no longer stops halfway. The package now declares `curl` and `ca-certificates`, which its setup needs.
 
 - Added: Capsem now runs on Ubuntu 22.04 and Debian 12. Linux packages are built on Ubuntu 22.04 instead of 24.04, which lowers the C library they need from 2.39 to 2.34.

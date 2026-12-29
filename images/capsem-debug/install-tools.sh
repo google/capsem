@@ -11,7 +11,7 @@ NODE_VERSION=24.24.0
 UV_VERSION=0.12.3
 OLLAMA_VERSION=0.40.25
 CLAUDE_VERSION=2.1.352
-AGY_VERSION=1.6.3
+AGY_VERSION=1.6.5
 
 case "$arch" in
     arm64)
@@ -24,7 +24,7 @@ case "$arch" in
         claude_platform=linux-arm64
         claude_sha256=c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588
         agy_asset=agy_cli_linux_arm64.tar.gz
-        agy_sha256=5706f8bdf8214035790e93fd4c334a330c139fe1b1812ec56eb41c0d322e6fac
+        agy_sha256=d6e8f61839a3a4a6fa9e81c2c2621dca02949173f1fa6bc5676f89b8b65abd77
         ;;
     amd64)
         node_asset="node-v$NODE_VERSION-linux-x64.tar.xz"
@@ -36,7 +36,7 @@ case "$arch" in
         claude_platform=linux-x64
         claude_sha256=8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa
         agy_asset=agy_cli_linux_x64.tar.gz
-        agy_sha256=1896de6a1430d1d3d2441dacba76750fa1c525186acb7bdba4fd1a17d727417d
+        agy_sha256=308f1921e3148e6bd0a3414c033b2e131eca530016c633bb3a0283c7c2d5130b
         ;;
     *)
         echo "unsupported architecture: $arch" >&2
