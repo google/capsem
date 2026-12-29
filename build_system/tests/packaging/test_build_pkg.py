@@ -12,6 +12,8 @@ from capsem_builder.cache.config import load_paths
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "build_system" / "packaging" / "macos" / "build-pkg.sh"
+DISTRIBUTION = SCRIPT.with_name("pkg-distribution.xml")
+DECLARED_MACOS = ET.parse(DISTRIBUTION).findall(".//os-version")[0].attrib["min"]
 
 REQUIRED_BINARIES = [
     "capsem",
@@ -65,9 +67,16 @@ def _seed_binaries(bin_dir: Path) -> None:
         path = bin_dir / name
         path.write_text(f"#!/bin/sh\necho {name}\n")
         if name == "capsem-ledger":
-            # Package-format fixture uses an existing signed executable as an
-            # opaque byte resource; this does not execute/admit a candidate.
-            shutil.copyfile("/usr/bin/true", path)
+            # An opaque signed executable, never run. The system's own `true` is
+            # built for the runner's macOS, which this package does not require.
+            path.unlink()
+            subprocess.run(
+                ["cc", f"-mmacosx-version-min={DECLARED_MACOS}", "-x", "c", "-", "-o", str(path)],
+                input="int main(void) { return 0; }\n",
+                text=True,
+                check=True,
+            )
+            subprocess.run(["codesign", "--force", "--sign", "-", str(path)], check=True)
         path.chmod(0o755)
 
 
