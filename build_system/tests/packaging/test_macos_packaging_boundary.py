@@ -67,6 +67,7 @@ EXPECTED_MODES = {
     "macos_tart_glowup.py": 0o755,
     "macos_tart_guest.sh": 0o755,
     "macos_tart_transition_support.py": 0o644,
+    "check-macos-floor.py": 0o644,
     "pkg-distribution.xml": 0o644,
     "pkg-scripts/install-user": 0o755,
     "pkg-scripts/postinstall": 0o755,

@@ -188,9 +188,9 @@ for bin in capsem capsem-service capsem-process capsem-ledger capsem-proxy capse
     fi
 done
 
-if [ -f "$SCRIPT_DIR/entitlements.plist" ]; then
-    cp "$SCRIPT_DIR/entitlements.plist" "$SHARE_DIR/"
-fi
+# macOS refuses to start a program built for a newer release than its own.
+python3 "$SCRIPT_DIR/check-macos-floor.py" "$WORK_DIR/payload" "$SCRIPT_DIR/pkg-distribution.xml"
+[ ! -f "$SCRIPT_DIR/entitlements.plist" ] || cp "$SCRIPT_DIR/entitlements.plist" "$SHARE_DIR/"
 
 python3 "$SCRIPT_DIR/../../scripts/release/package-signing-roles.py" > "$SHARE_DIR/virtualization-roles"
 
