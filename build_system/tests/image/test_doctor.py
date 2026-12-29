@@ -185,6 +185,14 @@ class TestCheckContainerClock:
         assert result is not None
         assert result.passed is True
         assert "ok" in result.detail
+        # The one Alpine build the host builder already pins: a bare tag would
+        # run whatever the registry serves that day.
+        command = mock_run.call_args.args[0]
+        (image,) = [part for part in command if part.startswith("alpine")]
+        dockerfile = Path(__file__).resolve().parents[3] / "build_system/docker/Dockerfile.host-builder"
+        assert f"FROM {image} AS truststore" in dockerfile.read_text(encoding="utf-8")
+        assert "@sha256:" in image
+        assert "--network=none" in command
 
     @patch("capsem_builder.image.doctor.shutil.which")
     @patch("capsem_builder.image.doctor.subprocess.run")

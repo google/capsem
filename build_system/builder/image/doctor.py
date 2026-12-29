@@ -128,6 +128,8 @@ def _check_resources(
 
 # Maximum acceptable clock skew (seconds) between host and container VM.
 MAX_CLOCK_SKEW_SECONDS = 30
+# The Alpine build that Dockerfile.host-builder pins.
+CLOCK_IMAGE = "alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce"
 
 
 def check_container_clock() -> CheckResult | None:
@@ -148,7 +150,7 @@ def check_container_clock() -> CheckResult | None:
 
     try:
         result = subprocess.run(
-            ["docker", "run", "--rm", "alpine", "date", "-u", "+%s"],
+            ["docker", "run", "--rm", "--network=none", CLOCK_IMAGE, "date", "-u", "+%s"],
             capture_output=True, text=True, timeout=15,
         )
         if result.returncode != 0:
