@@ -60,7 +60,7 @@ def test_installs_dependencies_declared_by_exact_package(tmp_path: Path) -> None
     package.write_bytes(b"exact package")
     runner = FakeRunner(
         "libwebkit2gtk-4.1-0, libgtk-3-0, libxdo3 (>= 1:3.20160805.1), "
-        "acl, kmod, udev, libayatana-appindicator3-1, libc6 (>= 2.39)\n"
+        "acl, kmod, udev, libayatana-appindicator3-1, curl, ca-certificates, libc6 (>= 2.39)\n"
     )
 
     dependencies = INSTALL.install_runtime_dependencies(package, runner=runner)
@@ -82,7 +82,7 @@ def test_installs_dependencies_declared_by_exact_package(tmp_path: Path) -> None
 
     assert dependencies == (
         "libwebkit2gtk-4.1-0, libgtk-3-0, libxdo3 (>= 1:3.20160805.1), "
-        "acl, kmod, udev, libayatana-appindicator3-1, libc6 (>= 2.39)"
+        "acl, kmod, udev, libayatana-appindicator3-1, curl, ca-certificates, libc6 (>= 2.39)"
     )
     assert runner.commands == [
         ("dpkg-deb", "--field", str(package.resolve()), "Depends"),
@@ -134,7 +134,7 @@ def test_package_path_is_passed_as_one_argument(tmp_path: Path) -> None:
     package.write_bytes(b"exact package")
     runner = FakeRunner(
         "libwebkit2gtk-4.1-0, libgtk-3-0, libxdo3, acl, kmod, udev, "
-        "libayatana-appindicator3-1, libc6 (>= 2.39)"
+        "libayatana-appindicator3-1, curl, ca-certificates, libc6 (>= 2.39)"
     )
 
     INSTALL.install_runtime_dependencies(package, runner=runner)
@@ -159,7 +159,7 @@ def test_verify_only_uses_the_same_authority_without_mutating_apt(tmp_path: Path
     package.write_bytes(b"exact package")
     declared = (
         "libwebkit2gtk-4.1-0, libgtk-3-0, libxdo3, acl, kmod, udev, "
-        "libayatana-appindicator3-1, libc6 (>= 2.39)"
+        "libayatana-appindicator3-1, curl, ca-certificates, libc6 (>= 2.39)"
     )
     runner = FakeRunner(declared)
 

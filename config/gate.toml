@@ -395,6 +395,8 @@ package_runtime_packages = [
     "kmod",
     "udev",
     "libayatana-appindicator3-1",
+    "curl",
+    "ca-certificates",
     # Derived from the shipped binaries by build_system/packaging/linux/derive-deb-libc-floor.py,
     # not hand-written: the hand-written list above omitted libc entirely, so
     # the package installed on glibc older than it needs and then every binary
@@ -465,6 +467,8 @@ apt_packages = [
     "kmod",
     "udev",
     "libayatana-appindicator3-1",
+    "curl",
+    "ca-certificates",
     "libc6",
 ]
 

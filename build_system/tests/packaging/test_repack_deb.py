@@ -323,6 +323,23 @@ def test_repacked_deb_declares_tray_runtime_dependency(tmp_path):
     assert "libayatana-appindicator3-1" in depends
 
 
+def test_repacked_deb_declares_what_its_install_script_downloads_with(tmp_path):
+    """A fresh desktop has no curl, and setup fetches the release over HTTPS."""
+    fixture = _build_fixture_deb(tmp_path)
+    bin_dir = tmp_path / "bin"
+    _seed_binaries(bin_dir)
+    output = tmp_path / "out.deb"
+
+    res = _run_repack(fixture, bin_dir, output)
+    assert res.returncode == 0, f"repack-deb.sh failed: stdout={res.stdout!r} stderr={res.stderr!r}"
+
+    extracted = _deb_contents(output, tmp_path / "extracted")
+    control = (extracted / "DEBIAN" / "control").read_text()
+    (depends,) = [line for line in control.splitlines() if line.startswith("Depends:")]
+    declared = {item.split()[0] for item in depends.removeprefix("Depends:").split(",")}
+    assert {"curl", "ca-certificates"} <= declared
+
+
 def test_repacked_deb_declares_the_glibc_floor_it_actually_needs(tmp_path):
     """apt must refuse an unusable install instead of completing a broken one.
 
