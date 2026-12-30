@@ -177,6 +177,8 @@ jobs:
         run: |
           if [ -e /dev/kvm ]; then
             echo "KVM is available at /dev/kvm -- KVM-backed tests exercised."
+            grep -m1 "model name" /proc/cpuinfo || true
+            grep -m1 ^flags /proc/cpuinfo | grep -owE "user_shstk|ibt|avx512f|amx_tile" || true
           else
             echo "::warning::/dev/kvm not available on this runner -- compile + non-KVM tests only. Real-KVM coverage runs in release pipeline."
           fi
@@ -815,6 +817,13 @@ jobs:
       - *qualification_vm_devices
       - *qualification_dependencies
       - *qualification_private_images
+
+      # Hosted runners differ, and a guest sees what its host CPU offers: only
+      # one with CET shows that a resumed guest keeps its CET registers.
+      - name: Name the processor
+        run: |
+          grep -m1 "model name" /proc/cpuinfo || true
+          grep -m1 ^flags /proc/cpuinfo | grep -owE "user_shstk|ibt|avx512f|amx_tile" || true
 
       # The unit lane checks the CID filter, but only two live KVM guests can
       # prove a sibling cannot hold the other's listener or see its workspace.
