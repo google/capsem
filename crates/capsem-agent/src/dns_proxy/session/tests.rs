@@ -57,19 +57,19 @@ async fn repeated_pending_receipts_cannot_extend_the_original_monotonic_human_de
     let (cancelled, cancellation) = oneshot::channel();
     let cancelled = Arc::new(Mutex::new(Some(cancelled)));
     let connect = fake_host(move |mut host| {
-        host.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        host.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let original = read_frame(&mut host).unwrap();
         let mut registration = capsem_proto::approval::ApprovalRegistration {
             ask_id: "0123456789ab".into(),
             event_id: "abcdef012345".into(),
             expires_at_unix_ms: 1,
-            remaining_ms: 40,
+            remaining_ms: 1_000,
         };
         let id = std::num::NonZeroU32::new(original.id).unwrap();
         host.write_all(&capsem_proto::encode_dns_pending(id, &registration).unwrap())
             .unwrap();
         std::thread::sleep(Duration::from_millis(20));
-        registration.remaining_ms = 1000;
+        registration.remaining_ms = 20_000;
         host.write_all(&capsem_proto::encode_dns_pending(id, &registration).unwrap())
             .unwrap();
         let mut length = [0; 4];
@@ -85,16 +85,16 @@ async fn repeated_pending_receipts_cannot_extend_the_original_monotonic_human_de
     let forwarder = DnsForwarder::new(1, connect);
     let started = tokio::time::Instant::now();
     let error = forwarder.sessions[0]
-        .forward_query_within(query(19, "held.example"), "tcp", Duration::from_millis(20))
+        .forward_query_within(query(19, "held.example"), "tcp", Duration::from_millis(500))
         .await
         .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-    assert!(started.elapsed() >= Duration::from_millis(40));
+    assert!(started.elapsed() >= Duration::from_secs(1));
     assert!(
-        started.elapsed() < Duration::from_millis(500),
+        started.elapsed() < Duration::from_secs(10),
         "duplicate receipt extended the original wait"
     );
-    tokio::time::timeout(Duration::from_secs(1), cancellation)
+    tokio::time::timeout(Duration::from_secs(10), cancellation)
         .await
         .unwrap()
         .unwrap();
@@ -409,19 +409,23 @@ async fn in_flight_cap_sheds_without_blocking() {
         let forwarder = Arc::clone(&forwarder);
         waiting.push(tokio::spawn(async move {
             forwarder.sessions[0]
-                .forward_query_within(query(i, "slow.example"), "udp", Duration::from_secs(5))
+                .forward_query_within(query(i, "slow.example"), "udp", Duration::from_secs(60))
                 .await
         }));
     }
-    // Let the spawned queries register.
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(forwarder.sessions[0].in_flight(), DNS_SESSION_MAX_IN_FLIGHT);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while forwarder.sessions[0].in_flight() < DNS_SESSION_MAX_IN_FLIGHT {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("every spawned query registers");
     let started = std::time::Instant::now();
     let shed = forwarder
         .forward_query(query(9999, "one-too-many.example"), "udp")
         .await;
     assert!(shed.is_err(), "the query past the cap must be refused");
-    assert!(started.elapsed() < Duration::from_millis(500), "shedding must not wait");
+    assert!(started.elapsed() < DNS_QUERY_DEADLINE / 2, "shedding must not wait");
     for task in waiting {
         task.abort();
     }

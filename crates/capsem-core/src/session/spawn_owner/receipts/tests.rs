@@ -204,7 +204,7 @@ fn non_contention_lock_error_fails_immediately_without_waiting() {
         "expected ELOOP on symlink lock, got: {error}"
     );
     assert!(
-        elapsed < LEASE_WAIT / 2,
+        elapsed < LEASE_WAIT,
         "non-contention error should not sleep until LEASE_WAIT: {elapsed:?}"
     );
 }

@@ -179,13 +179,44 @@ async fn dns_handler_returns_local_nxdomain_for_capsem_bogus_without_upstream() 
     assert!(!result.answer_bytes.is_empty());
 }
 
+/// What a real upstream would answer to `request` with `rcode`.
+fn upstream_answer(request: &Message, rcode: hickory_proto::op::ResponseCode) -> Vec<u8> {
+    use hickory_proto::rr::{rdata, RData, Record};
+    let mut response = Message::new(request.metadata.id, MessageType::Response, OpCode::Query);
+    response.metadata.recursion_available = true;
+    response.metadata.response_code = rcode;
+    response.add_queries(request.queries.iter().cloned());
+    if rcode == hickory_proto::op::ResponseCode::NoError {
+        let name = request.queries[0].name().clone();
+        response.add_answer(Record::from_rdata(
+            name,
+            60,
+            RData::A(rdata::A(std::net::Ipv4Addr::new(192, 0, 2, 7))),
+        ));
+    } else if rcode == hickory_proto::op::ResponseCode::NXDomain {
+        response.add_authority(Record::from_rdata(
+            Name::from_ascii("example.com.").unwrap(),
+            60,
+            RData::SOA(rdata::SOA::new(
+                Name::from_ascii("ns.example.com.").unwrap(),
+                Name::from_ascii("hostmaster.example.com.").unwrap(),
+                1,
+                3600,
+                600,
+                86400,
+                60,
+            )),
+        ));
+    }
+    response.to_vec().unwrap()
+}
+
 /// A fake upstream that answers every query with `rcode` (NoError with one
 /// A record, or NXDOMAIN) after `delay`, counting the datagrams it saw.
 async fn counting_upstream(
     rcode: hickory_proto::op::ResponseCode,
     delay: std::time::Duration,
 ) -> (std::net::SocketAddr, Arc<AtomicUsize>) {
-    use hickory_proto::rr::{rdata, RData, Record};
     let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let addr = socket.local_addr().unwrap();
     let seen = Arc::new(AtomicUsize::new(0));
@@ -195,33 +226,7 @@ async fn counting_upstream(
         while let Ok((n, peer)) = socket.recv_from(&mut buf).await {
             counter.fetch_add(1, Ordering::SeqCst);
             let request = Message::from_vec(&buf[..n]).unwrap();
-            let mut response = Message::new(request.metadata.id, MessageType::Response, OpCode::Query);
-            response.metadata.recursion_available = true;
-            response.metadata.response_code = rcode;
-            response.add_queries(request.queries.iter().cloned());
-            if rcode == hickory_proto::op::ResponseCode::NoError {
-                let name = request.queries[0].name().clone();
-                response.add_answer(Record::from_rdata(
-                    name,
-                    60,
-                    RData::A(rdata::A(std::net::Ipv4Addr::new(192, 0, 2, 7))),
-                ));
-            } else if rcode == hickory_proto::op::ResponseCode::NXDomain {
-                response.add_authority(Record::from_rdata(
-                    Name::from_ascii("example.com.").unwrap(),
-                    60,
-                    RData::SOA(rdata::SOA::new(
-                        Name::from_ascii("ns.example.com.").unwrap(),
-                        Name::from_ascii("hostmaster.example.com.").unwrap(),
-                        1,
-                        3600,
-                        600,
-                        86400,
-                        60,
-                    )),
-                ));
-            }
-            let bytes = response.to_vec().unwrap();
+            let bytes = upstream_answer(&request, rcode);
             let socket_send = socket.send_to(&bytes, peer);
             tokio::time::sleep(delay).await;
             socket_send.await.unwrap();
@@ -335,11 +340,10 @@ async fn different_dns_flags_do_not_reuse_a_cached_answer() {
 
 #[tokio::test]
 async fn a_blocked_query_is_never_joined_to_an_allowed_lookup() {
-    let (upstream, seen) = counting_upstream(
-        hickory_proto::op::ResponseCode::NoError,
-        std::time::Duration::from_millis(80),
-    )
-    .await;
+    // This upstream answers only when the test says so, so the allowed lookup
+    // is certainly still waiting while the blocked query is decided.
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let upstream = socket.local_addr().unwrap();
     // One handler allows the name, another blocks it; both share the
     // upstream. The blocked handler's query must never wait for, or
     // receive, the allowed lookup's answer.
@@ -361,20 +365,23 @@ async fn a_blocked_query_is_never_joined_to_an_allowed_lookup() {
                 .await
         })
     };
-    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    let started = std::time::Instant::now();
+    let mut buf = vec![0u8; 4096];
+    let (n, peer) = socket.recv_from(&mut buf).await.unwrap();
+    let held = Message::from_vec(&buf[..n]).unwrap();
     let denied = blocking
         .handle(&build_query_bytes("joined.example.com.", RecordType::A, 2))
         .await;
     assert_eq!(denied.decision, Decision::Denied);
     assert_eq!(denied.rcode, 3);
-    assert!(
-        started.elapsed() < std::time::Duration::from_millis(60),
-        "a block does not wait on anyone"
-    );
+    assert!(!leader.is_finished(), "a block does not wait on anyone");
+    let answer = upstream_answer(&held, hickory_proto::op::ResponseCode::NoError);
+    socket.send_to(&answer, peer).await.unwrap();
     let allowed = leader.await.unwrap();
     assert_eq!(allowed.decision, Decision::Allowed);
-    assert_eq!(seen.load(Ordering::SeqCst), 1);
+    assert!(
+        socket.try_recv_from(&mut buf).is_err(),
+        "only the allowed lookup reached the upstream"
+    );
 }
 
 #[tokio::test]

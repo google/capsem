@@ -120,7 +120,9 @@ fn query_raw_with_params_does_not_pay_timeout_poll_on_success() {
     let reader = setup_reader_with_data();
     let started = std::time::Instant::now();
 
-    for _ in 0..8 {
+    // Paying the poll 64 times would take 6.4 s, far more than a busy machine
+    // adds to 64 small reads.
+    for _ in 0..64 {
         let json_str = reader
             .query_raw_with_params("SELECT COUNT(*) AS cnt FROM net_events", &[])
             .unwrap();
@@ -130,7 +132,7 @@ fn query_raw_with_params_does_not_pay_timeout_poll_on_success() {
 
     let elapsed = started.elapsed();
     assert!(
-        elapsed < std::time::Duration::from_millis(80),
+        elapsed < std::time::Duration::from_secs(3),
         "successful DB queries must not wait for the 100ms timeout poll; elapsed={elapsed:?}. \
              The route latency contract depends on the DB layer returning immediately when SQLite is done."
     );

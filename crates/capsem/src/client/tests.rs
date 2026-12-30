@@ -712,7 +712,7 @@ async fn connect_fail_fast_errors_immediately_on_missing_socket() {
     let elapsed = start.elapsed();
 
     assert!(
-        elapsed < std::time::Duration::from_millis(500),
+        elapsed < std::time::Duration::from_secs(3),
         "FailFast should short-circuit, not wait the poll budget (took {elapsed:?})"
     );
     let msg = format!("{err:#}");

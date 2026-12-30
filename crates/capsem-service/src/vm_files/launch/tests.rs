@@ -1,7 +1,11 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+
+use tokio::time::Instant;
+
+// Waits run on tokio's paused clock: these tests measure what the code chose
+// to wait, not how busy the machine was.
 
 fn paths() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -9,7 +13,7 @@ fn paths() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
     (dir, uds.with_extension("ready"), uds.with_extension("launched"))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_launch_sentinel_returns_long_before_the_ceiling() {
     let (_dir, ready, launched) = paths();
     let writer = {
@@ -22,11 +26,7 @@ async fn the_launch_sentinel_returns_long_before_the_ceiling() {
     let started = Instant::now();
     let outcome = wait_for_launch(&ready, &launched, || true, LAUNCH_CEILING).await;
     assert_eq!(outcome, LaunchWait::Launched);
-    assert!(
-        started.elapsed() < Duration::from_millis(300),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(started.elapsed() < LAUNCH_CEILING / 2, "{:?}", started.elapsed());
     writer.await.unwrap();
 }
 
@@ -41,7 +41,7 @@ async fn readiness_still_wins_when_the_guest_is_already_up() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_instance_that_vanishes_before_any_sentinel_is_a_crash() {
     let (_dir, ready, launched) = paths();
     let alive = Arc::new(AtomicBool::new(true));
@@ -71,7 +71,7 @@ async fn a_crash_after_launch_is_not_reported_by_create() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn nothing_within_the_ceiling_times_out_at_the_ceiling() {
     let (_dir, ready, launched) = paths();
     let ceiling = Duration::from_millis(120);
@@ -79,10 +79,7 @@ async fn nothing_within_the_ceiling_times_out_at_the_ceiling() {
     let outcome = wait_for_launch(&ready, &launched, || true, ceiling).await;
     let took = started.elapsed();
     assert_eq!(outcome, LaunchWait::TimedOut);
-    assert!(
-        took >= ceiling && took < ceiling + Duration::from_millis(300),
-        "{took:?}"
-    );
+    assert!(took >= ceiling && took < ceiling * 2, "{took:?}");
 }
 
 #[test]

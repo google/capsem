@@ -81,14 +81,11 @@ fn refresh_bridge_keeps_slow_gateway_load_off_input_thread() {
         Ok(offline_state())
     });
 
-    let started = Instant::now();
+    // The loader is held until the end of this test, so a request that ran it
+    // on this thread would never return.
     bridge.request();
-    assert!(
-        started.elapsed() < Duration::from_millis(20),
-        "requesting a refresh must not block the TUI input/render thread"
-    );
     started_rx
-        .recv_timeout(Duration::from_millis(250))
+        .recv_timeout(Duration::from_secs(10))
         .expect("refresh worker should start in the background");
 
     bridge.request();
@@ -185,7 +182,7 @@ fn input_event_batch_stops_on_exit_without_draining_extra_events() {
 }
 
 fn wait_for_refresh_events(bridge: &RefreshBridge) -> Vec<RefreshEvent> {
-    let deadline = Instant::now() + Duration::from_millis(500);
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let events = bridge.drain_events();
         if !events.is_empty() {
