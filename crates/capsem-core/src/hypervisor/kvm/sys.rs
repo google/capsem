@@ -7,6 +7,11 @@ use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
 use anyhow::{bail, Context, Result};
 
+#[cfg(target_arch = "x86_64")]
+mod msrs;
+#[cfg(target_arch = "x86_64")]
+pub(super) use msrs::{KvmMsrEntry, CHECKPOINT_MSR_SLOTS};
+
 /// The type `libc::ioctl` takes its request in, which is not the same on every
 /// libc: glibc declares it `c_ulong`, musl declares it `c_int`.
 ///
@@ -68,9 +73,7 @@ pub(super) const KVM_RUN: u64 = _io(KVMIO, 0x80);
 // ARM64-specific ioctl numbers
 // ---------------------------------------------------------------------------
 
-#[cfg(target_arch = "aarch64")]
 pub(super) const KVM_GET_ONE_REG: u64 = _iow(KVMIO, 0xAB, 16); // sizeof kvm_one_reg
-#[cfg(target_arch = "aarch64")]
 pub(super) const KVM_SET_ONE_REG: u64 = _iow(KVMIO, 0xAC, 16);
 #[cfg(target_arch = "aarch64")]
 pub(super) const KVM_ARM_VCPU_INIT: u64 = _iow(KVMIO, 0xAE, 36); // sizeof kvm_vcpu_init
@@ -250,7 +253,6 @@ pub(super) struct KvmDeviceAttr {
     pub addr: u64,
 }
 
-#[cfg(target_arch = "aarch64")]
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct KvmOneReg {
@@ -446,6 +448,8 @@ impl KvmFd {
         let mmap_size = self.vcpu_mmap_size()?;
         Ok(VmFd {
             fd,
+            #[cfg(target_arch = "x86_64")]
+            checkpoint_msrs: self.checkpoint_msrs()?.into(),
             vcpu_mmap_size: mmap_size,
         })
     }
@@ -466,6 +470,8 @@ impl KvmFd {
 /// Owned handle to a KVM VM.
 pub(super) struct VmFd {
     fd: OwnedFd,
+    #[cfg(target_arch = "x86_64")]
+    checkpoint_msrs: std::sync::Arc<[u32]>,
     vcpu_mmap_size: usize,
 }
 
@@ -550,6 +556,8 @@ impl VmFd {
 
         Ok(VcpuFd {
             fd,
+            #[cfg(target_arch = "x86_64")]
+            checkpoint_msrs: self.checkpoint_msrs.clone(),
             run: run_ptr as *mut u8,
             run_size: self.vcpu_mmap_size,
             id,
@@ -711,6 +719,8 @@ fn set_device_attr(dev_fd: RawFd, group: u32, attr: u64, addr: u64) -> Result<()
 /// Owned handle to a KVM vCPU with mmap'd run region.
 pub(super) struct VcpuFd {
     fd: OwnedFd,
+    #[cfg(target_arch = "x86_64")]
+    checkpoint_msrs: std::sync::Arc<[u32]>,
     run: *mut u8,
     run_size: usize,
     id: u32,
@@ -919,10 +929,6 @@ pub(super) const KVM_SET_REGS: u64 = _iow(KVMIO, 0x82, 144); // sizeof kvm_regs
 pub(super) const KVM_GET_SREGS: u64 = _ior(KVMIO, 0x83, 312); // sizeof kvm_sregs
 #[cfg(target_arch = "x86_64")]
 pub(super) const KVM_SET_SREGS: u64 = _iow(KVMIO, 0x84, 312); // sizeof kvm_sregs
-#[cfg(target_arch = "x86_64")]
-pub(super) const KVM_GET_MSRS: u64 = _iowr(KVMIO, 0x88, 8); // sizeof kvm_msrs header
-#[cfg(target_arch = "x86_64")]
-pub(super) const KVM_SET_MSRS: u64 = _iow(KVMIO, 0x89, 8); // sizeof kvm_msrs header
 #[cfg(target_arch = "x86_64")]
 pub(super) const KVM_GET_FPU: u64 = _ior(KVMIO, 0x8c, 416); // sizeof kvm_fpu
 #[cfg(target_arch = "x86_64")]
@@ -1149,15 +1155,6 @@ impl Default for KvmEnableCap {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct KvmMpState {
     pub mp_state: u32,
-}
-
-#[cfg(target_arch = "x86_64")]
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct KvmMsrEntry {
-    pub index: u32,
-    pub reserved: u32,
-    pub data: u64,
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -1563,70 +1560,6 @@ impl VcpuFd {
         };
         if ret < 0 {
             bail!("KVM_SET_SREGS failed: {}", std::io::Error::last_os_error());
-        }
-        Ok(())
-    }
-
-    pub fn get_msrs(&self, indexes: &[u32]) -> Result<Vec<KvmMsrEntry>> {
-        let header_len = 8usize;
-        let entry_len = std::mem::size_of::<KvmMsrEntry>();
-        let mut buf = vec![0u8; header_len + indexes.len() * entry_len];
-        buf[0..4].copy_from_slice(&(indexes.len() as u32).to_ne_bytes());
-        for (i, index) in indexes.iter().enumerate() {
-            let offset = header_len + i * entry_len;
-            buf[offset..offset + 4].copy_from_slice(&index.to_ne_bytes());
-        }
-
-        let ret = unsafe {
-            libc::ioctl(
-                self.fd.as_raw_fd(),
-                KVM_GET_MSRS as IoctlRequest,
-                buf.as_mut_ptr() as u64,
-            )
-        };
-        if ret < 0 {
-            bail!("KVM_GET_MSRS failed: {}", std::io::Error::last_os_error());
-        }
-        let count = ret as usize;
-        if count > indexes.len() {
-            bail!(
-                "KVM_GET_MSRS returned more entries than requested: returned={}, requested={}",
-                count,
-                indexes.len()
-            );
-        }
-
-        let mut entries = Vec::with_capacity(count);
-        for i in 0..count {
-            let offset = header_len + i * entry_len;
-            let entry = unsafe { std::ptr::read_unaligned(buf[offset..].as_ptr() as *const KvmMsrEntry) };
-            entries.push(entry);
-        }
-        Ok(entries)
-    }
-
-    pub fn set_msrs(&self, entries: &[KvmMsrEntry]) -> Result<()> {
-        if entries.is_empty() {
-            return Ok(());
-        }
-        let header_len = 8usize;
-        let entry_len = std::mem::size_of::<KvmMsrEntry>();
-        let mut buf = vec![0u8; header_len + std::mem::size_of_val(entries)];
-        buf[0..4].copy_from_slice(&(entries.len() as u32).to_ne_bytes());
-        for (i, entry) in entries.iter().enumerate() {
-            let offset = header_len + i * entry_len;
-            unsafe {
-                std::ptr::write_unaligned(buf[offset..].as_mut_ptr() as *mut KvmMsrEntry, *entry);
-            }
-        }
-
-        let ret = unsafe { libc::ioctl(self.fd.as_raw_fd(), KVM_SET_MSRS as IoctlRequest, buf.as_ptr() as u64) };
-        if ret < 0 {
-            bail!("KVM_SET_MSRS failed: {}", std::io::Error::last_os_error());
-        }
-        let count = ret as usize;
-        if count != entries.len() {
-            bail!("KVM_SET_MSRS restored only {count}/{} entries", entries.len());
         }
         Ok(())
     }

@@ -54,6 +54,7 @@ fn snapshot(id: u32) -> checkpoint::VcpuSnapshot {
         fpu: sys::KvmFpu::default(),
         xcrs: sys::KvmXcrs::default(),
         xsave: sys::KvmXsave::default(),
+        shadow_stack_pointer: None,
     }
 }
 

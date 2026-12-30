@@ -77,6 +77,7 @@ DOMAIN_ABI_FILES = {
     Path("crates/capsem-core/src/hypervisor/kvm/memory.rs"),
     Path("crates/capsem-core/src/hypervisor/kvm/mod.rs"),
     Path("crates/capsem-core/src/hypervisor/kvm/sys.rs"),
+    Path("crates/capsem-core/src/hypervisor/kvm/sys/msrs.rs"),
     Path("crates/capsem-core/src/hypervisor/kvm/vcpu.rs"),
     Path("crates/capsem-core/src/hypervisor/kvm/virtio_blk.rs"),
     Path("crates/capsem-core/src/hypervisor/kvm/virtio_blk/fd_util.rs"),

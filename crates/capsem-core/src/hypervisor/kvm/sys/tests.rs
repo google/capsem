@@ -81,8 +81,6 @@ fn kvm_x86_64_checkpoint_ioctl_values() {
     assert_eq!(KVM_SET_PIT2, 0x4070_AEA0);
     assert_eq!(KVM_GET_CLOCK, 0x8030_AE7C);
     assert_eq!(KVM_SET_CLOCK, 0x4030_AE7B);
-    assert_eq!(KVM_GET_MSRS, 0xC008_AE88);
-    assert_eq!(KVM_SET_MSRS, 0x4008_AE89);
     assert_eq!(KVM_GET_VCPU_EVENTS, 0x8040_AE9F);
     assert_eq!(KVM_SET_VCPU_EVENTS, 0x4040_AEA0);
     assert_eq!(KVM_GET_FPU, 0x81A0_AE8C);

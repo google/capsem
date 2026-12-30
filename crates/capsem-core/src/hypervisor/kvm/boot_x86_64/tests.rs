@@ -53,6 +53,57 @@ fn checkpoint_restore_preserves_a_guests_disabled_fast_strings() {
     assert_eq!(restored[0].get_msrs(&[0x1a0]).unwrap(), msrs);
 }
 
+/// A guest turns processor features on through registers that are not part of
+/// its memory. One left behind makes the resumed kernel fault: a CPU with CET
+/// lost IA32_XSS, and the first XRSTORS after resume ended in a panic.
+#[test]
+fn checkpoint_restore_preserves_the_feature_registers_a_guest_set() {
+    if std::env::var_os("CAPSEM_SKIP_KVM_TESTS").is_some() {
+        return;
+    }
+    let Ok(kvm) = sys::KvmFd::open() else { return };
+    let fresh = || {
+        let vm = kvm.create_vm().unwrap();
+        vm.create_irqchip().unwrap();
+        let vcpu = vm.create_vcpu(0).unwrap();
+        setup_cpuid(&kvm, &vcpu, 0, 1).unwrap();
+        setup_boot_regs(&vcpu, KERNEL_LOAD_ADDR, BOOT_PARAMS_ADDR).unwrap();
+        (vm, vcpu)
+    };
+    let (_original_vm, original) = fresh();
+    // The host's CPU decides which of these exist; TSC_ADJUST always does.
+    let written: Vec<_> = [
+        (0x3b, 0x1000),            // IA32_TSC_ADJUST
+        (0x48, 1),                 // IA32_SPEC_CTRL: IBRS
+        (0xda0, 0x1800),           // IA32_XSS: CET user and supervisor state
+        (0x6a0, 1),                // IA32_U_CET: user shadow stack
+        (0x6a2, 4),                // IA32_S_CET: kernel indirect branch tracking
+        (0x6a7, 0x7fff_0000_1000), // IA32_PL3_SSP
+    ]
+    .into_iter()
+    .map(|(index, data)| sys::KvmMsrEntry {
+        index,
+        reserved: 0,
+        data,
+    })
+    .filter(|entry| original.set_msrs(std::slice::from_ref(entry)).is_ok())
+    .collect();
+    assert!(written.iter().any(|entry| entry.index == 0x3b), "{written:x?}");
+    let snapshot = super::super::checkpoint::snapshot_vcpu(&original).unwrap();
+
+    let (_restored_vm, restored) = fresh();
+    let restored = [restored];
+    super::super::checkpoint::restore_vcpus(&restored, &[snapshot]).unwrap();
+    for entry in &written {
+        assert_eq!(
+            restored[0].get_msrs(&[entry.index]).unwrap(),
+            [*entry],
+            "register {:#x} did not survive",
+            entry.index
+        );
+    }
+}
+
 #[test]
 fn gdt_entries_correct_size() {
     // 4 entries * 8 bytes = 32 bytes

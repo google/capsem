@@ -14,16 +14,17 @@ use super::sys::KVM_MP_STATE_RUNNABLE;
 #[cfg(target_arch = "x86_64")]
 use super::sys::{
     KvmClockData, KvmDebugRegs, KvmFpu, KvmIrqchip, KvmLapicState, KvmMpState, KvmMsrEntry, KvmPitState2, KvmRegs,
-    KvmSregs, KvmVcpuEvents, KvmXcrs, KvmXsave, VcpuFd, VmFd, KVM_IRQCHIP_IOAPIC, KVM_IRQCHIP_PIC_MASTER,
-    KVM_IRQCHIP_PIC_SLAVE,
+    KvmSregs, KvmVcpuEvents, KvmXcrs, KvmXsave, VcpuFd, VmFd, CHECKPOINT_MSR_SLOTS, KVM_IRQCHIP_IOAPIC,
+    KVM_IRQCHIP_PIC_MASTER, KVM_IRQCHIP_PIC_SLAVE,
 };
 #[cfg(target_arch = "x86_64")]
 use super::virtio_mmio::{QueueSnapshot, VirtioMmioSnapshot};
 
 const MAGIC: &[u8; 16] = b"CAPSEM-KVM-CKPT\0";
-const VERSION: u32 = 10;
+const VERSION: u32 = 11;
+/// CR4.CET: the guest kernel turned control-flow enforcement on.
 #[cfg(target_arch = "x86_64")]
-const PREVIOUS_VERSION: u32 = 9;
+const CR4_CET: u64 = 1 << 23;
 const HEADER_LEN: u64 = 16 + 4 + 4 + 8 + 4 + 4 + 4;
 const COPY_CHUNK_SIZE: usize = 1024 * 1024;
 const CHECKPOINT_PROGRESS_INTERVAL: u64 = 1024 * 1024 * 1024;
@@ -31,46 +32,58 @@ const MAX_DEVICE_STATE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_TOTAL_DEVICE_STATE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_QUEUES_PER_DEVICE: usize = 256;
 #[cfg(target_arch = "x86_64")]
-const SELECTED_MSR_INDEXES: &[u32] = &[
-    0x0000_0010, // IA32_TSC
-    0x0000_0011, // KVM_WALL_CLOCK
-    0x0000_0012, // KVM_SYSTEM_TIME
-    0x0000_001b, // IA32_APIC_BASE
-    0x0000_0174, // IA32_SYSENTER_CS
-    0x0000_0175, // IA32_SYSENTER_ESP
-    0x0000_0176, // IA32_SYSENTER_EIP
-    super::boot_x86_64::IA32_MISC_ENABLE,
-    0x0000_0277, // IA32_PAT
-    0x0000_06e0, // IA32_TSC_DEADLINE
-    0xc000_0081, // IA32_STAR
-    0xc000_0082, // IA32_LSTAR
-    0xc000_0083, // IA32_CSTAR
-    0xc000_0084, // IA32_FMASK
-    0xc000_0100, // FS.base
-    0xc000_0101, // GS.base
-    0xc000_0102, // KernelGSBase
-    0xc000_0103, // TSC_AUX
-    0x4b56_4d00, // KVM_WALL_CLOCK_NEW
-    0x4b56_4d01, // KVM_SYSTEM_TIME_NEW
-    0x4b56_4d02, // KVM_ASYNC_PF_EN
-    0x4b56_4d03, // KVM_STEAL_TIME
-    0x4b56_4d04, // KVM_PV_EOI_EN
-    0x4b56_4d05, // KVM_PV_UNHALT
-];
+const X86_VCPU_STATE_LEN: u32 = vcpu_state_len(CHECKPOINT_MSR_SLOTS) + SHADOW_STACK_POINTER_LEN;
+/// Presence flag and value.
 #[cfg(target_arch = "x86_64")]
-const X86_VCPU_STATE_LEN: u32 = (std::mem::size_of::<KvmRegs>()
-    + std::mem::size_of::<KvmSregs>()
-    + std::mem::size_of::<KvmMpState>()
-    + std::mem::size_of::<u32>()
-    + SELECTED_MSR_INDEXES.len() * std::mem::size_of::<KvmMsrEntry>()
-    + std::mem::size_of::<KvmLapicState>()
-    + std::mem::size_of::<KvmVcpuEvents>()
-    + std::mem::size_of::<KvmDebugRegs>()
-    + std::mem::size_of::<KvmFpu>()
-    + std::mem::size_of::<KvmXcrs>()
-    + std::mem::size_of::<KvmXsave>()) as u32;
+const SHADOW_STACK_POINTER_LEN: u32 = 4 + 8;
+
 #[cfg(target_arch = "x86_64")]
-const PREVIOUS_X86_VCPU_STATE_LEN: u32 = X86_VCPU_STATE_LEN - std::mem::size_of::<KvmMsrEntry>() as u32;
+const fn vcpu_state_len(msr_slots: usize) -> u32 {
+    (std::mem::size_of::<KvmRegs>()
+        + std::mem::size_of::<KvmSregs>()
+        + std::mem::size_of::<KvmMpState>()
+        + std::mem::size_of::<u32>()
+        + msr_slots * std::mem::size_of::<KvmMsrEntry>()
+        + std::mem::size_of::<KvmLapicState>()
+        + std::mem::size_of::<KvmVcpuEvents>()
+        + std::mem::size_of::<KvmDebugRegs>()
+        + std::mem::size_of::<KvmFpu>()
+        + std::mem::size_of::<KvmXcrs>()
+        + std::mem::size_of::<KvmXsave>()) as u32
+}
+
+/// How a checkpoint version lays out one vCPU.
+#[cfg(target_arch = "x86_64")]
+#[derive(Debug, Clone, Copy)]
+struct VcpuLayout {
+    msr_slots: usize,
+    state_len: u32,
+    /// v9 and v10 kept a fixed list of registers without the CET ones.
+    carries_cet: bool,
+}
+
+#[cfg(target_arch = "x86_64")]
+impl VcpuLayout {
+    fn of(version: u32) -> Option<Self> {
+        let msr_slots = match version {
+            9 => 23,
+            10 => 24,
+            VERSION => {
+                return Some(Self {
+                    msr_slots: CHECKPOINT_MSR_SLOTS,
+                    state_len: X86_VCPU_STATE_LEN,
+                    carries_cet: true,
+                })
+            }
+            _ => return None,
+        };
+        Some(Self {
+            msr_slots,
+            state_len: vcpu_state_len(msr_slots),
+            carries_cet: false,
+        })
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CheckpointHeader {
@@ -145,6 +158,8 @@ pub(super) struct VcpuSnapshot {
     pub fpu: KvmFpu,
     pub xcrs: KvmXcrs,
     pub xsave: KvmXsave,
+    /// Where the vCPU stands on its shadow stack, on a host with CET.
+    pub shadow_stack_pointer: Option<u64>,
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -201,13 +216,14 @@ pub(super) fn snapshot_vcpu(vcpu: &VcpuFd) -> Result<VcpuSnapshot> {
         regs: vcpu.get_regs()?,
         sregs: vcpu.get_sregs()?,
         mp_state: vcpu.get_mp_state()?,
-        msrs: vcpu.get_msrs(SELECTED_MSR_INDEXES)?,
+        msrs: vcpu.checkpoint_msrs()?,
         lapic: vcpu.get_lapic()?,
         events: vcpu.get_vcpu_events()?,
         debugregs: vcpu.get_debugregs()?,
         fpu: vcpu.get_fpu()?,
         xcrs: vcpu.get_xcrs()?,
         xsave: vcpu.get_xsave()?,
+        shadow_stack_pointer: vcpu.shadow_stack_pointer(),
     })
 }
 
@@ -236,7 +252,10 @@ pub(super) fn restore_vcpus(vcpu_fds: &[VcpuFd], snapshots: &[VcpuSnapshot]) -> 
         vcpu.set_sregs(&snapshot.sregs)?;
         vcpu.set_regs(&snapshot.regs)?;
         vcpu.set_vcpu_events(&snapshot.events)?;
-        vcpu.set_msrs(&snapshot.msrs)?;
+        vcpu.restore_msrs(&snapshot.msrs)?;
+        if let Some(pointer) = snapshot.shadow_stack_pointer {
+            vcpu.set_shadow_stack_pointer(pointer)?;
+        }
         vcpu.set_mp_state(snapshot.mp_state)?;
     }
     Ok(())
@@ -306,16 +325,11 @@ pub(super) fn read_checkpoint(
     let mut header_bytes = [0u8; HEADER_LEN as usize];
     reader.read_exact(&mut header_bytes).context("read checkpoint header")?;
     let header = CheckpointHeader::decode(&header_bytes)?;
-    validate_header(&header, memory.size(), expected_vcpu_count, expected_mmio_device_count)?;
+    let layout = validate_header(&header, memory.size(), expected_vcpu_count, expected_mmio_device_count)?;
 
     let mut vcpus = Vec::with_capacity(header.vcpu_count as usize);
-    let msr_slots = if header.version == PREVIOUS_VERSION {
-        SELECTED_MSR_INDEXES.len() - 1
-    } else {
-        SELECTED_MSR_INDEXES.len()
-    };
     for id in 0..header.vcpu_count {
-        vcpus.push(read_vcpu_snapshot(&mut reader, id, msr_slots)?);
+        vcpus.push(read_vcpu_snapshot(&mut reader, id, layout)?);
     }
 
     let vm = read_vm_snapshot(&mut reader)?;
@@ -486,14 +500,19 @@ fn write_checkpoint_inner(
 }
 
 #[cfg(target_arch = "x86_64")]
-fn validate_header(header: &CheckpointHeader, ram_bytes: u64, vcpu_count: u32, mmio_device_count: u32) -> Result<()> {
-    if header.version != VERSION && header.version != PREVIOUS_VERSION {
+fn validate_header(
+    header: &CheckpointHeader,
+    ram_bytes: u64,
+    vcpu_count: u32,
+    mmio_device_count: u32,
+) -> Result<VcpuLayout> {
+    let Some(layout) = VcpuLayout::of(header.version) else {
         bail!(
             "unsupported KVM checkpoint version: got {}, expected {}",
             header.version,
             VERSION
         );
-    }
+    };
     if header.arch != arch_tag() {
         bail!("KVM checkpoint architecture does not match this host");
     }
@@ -518,19 +537,14 @@ fn validate_header(header: &CheckpointHeader, ram_bytes: u64, vcpu_count: u32, m
             mmio_device_count
         );
     }
-    let expected_state_len = if header.version == PREVIOUS_VERSION {
-        PREVIOUS_X86_VCPU_STATE_LEN
-    } else {
-        X86_VCPU_STATE_LEN
-    };
-    if header.vcpu_state_len != expected_state_len {
+    if header.vcpu_state_len != layout.state_len {
         bail!(
             "checkpoint vCPU state size mismatch: checkpoint={}, expected={}",
             header.vcpu_state_len,
-            expected_state_len
+            layout.state_len
         );
     }
-    Ok(())
+    Ok(layout)
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -541,11 +555,11 @@ fn write_vcpu_snapshot(writer: &mut impl Write, snapshot: &VcpuSnapshot) -> Resu
     write_pod(writer, &snapshot.regs).context("write checkpoint vCPU regs")?;
     write_pod(writer, &snapshot.sregs).context("write checkpoint vCPU sregs")?;
     write_pod(writer, &snapshot.mp_state).context("write checkpoint vCPU mp_state")?;
-    if snapshot.msrs.len() > SELECTED_MSR_INDEXES.len() {
+    if snapshot.msrs.len() > CHECKPOINT_MSR_SLOTS {
         bail!(
-            "checkpoint vCPU MSR count exceeds selected set: {} > {}",
+            "checkpoint vCPU MSR count exceeds its slots: {} > {}",
             snapshot.msrs.len(),
-            SELECTED_MSR_INDEXES.len()
+            CHECKPOINT_MSR_SLOTS
         );
     }
     writer
@@ -554,7 +568,7 @@ fn write_vcpu_snapshot(writer: &mut impl Write, snapshot: &VcpuSnapshot) -> Resu
     for entry in &snapshot.msrs {
         write_pod(writer, entry).context("write checkpoint vCPU MSR entry")?;
     }
-    for _ in snapshot.msrs.len()..SELECTED_MSR_INDEXES.len() {
+    for _ in snapshot.msrs.len()..CHECKPOINT_MSR_SLOTS {
         write_pod(writer, &KvmMsrEntry::default()).context("write checkpoint vCPU MSR padding")?;
     }
     write_pod(writer, &snapshot.lapic).context("write checkpoint vCPU LAPIC state")?;
@@ -563,18 +577,36 @@ fn write_vcpu_snapshot(writer: &mut impl Write, snapshot: &VcpuSnapshot) -> Resu
     write_pod(writer, &snapshot.fpu).context("write checkpoint vCPU FPU state")?;
     write_pod(writer, &snapshot.xcrs).context("write checkpoint vCPU XCR state")?;
     write_pod(writer, &snapshot.xsave).context("write checkpoint vCPU XSAVE state")?;
+    let pointer = snapshot.shadow_stack_pointer;
+    writer
+        .write_all(&u32::from(pointer.is_some()).to_le_bytes())
+        .and_then(|()| writer.write_all(&pointer.unwrap_or_default().to_le_bytes()))
+        .context("write checkpoint vCPU shadow stack pointer")?;
     Ok(())
 }
 
 #[cfg(target_arch = "x86_64")]
-fn read_vcpu_snapshot(reader: &mut impl Read, expected_id: u32, msr_slots: usize) -> Result<VcpuSnapshot> {
+fn read_shadow_stack_pointer(reader: &mut impl Read) -> Result<Option<u64>> {
+    let mut present = [0u8; 4];
+    let mut value = [0u8; 8];
+    reader.read_exact(&mut present)?;
+    reader.read_exact(&mut value)?;
+    match u32::from_le_bytes(present) {
+        0 => Ok(None),
+        1 => Ok(Some(u64::from_le_bytes(value))),
+        other => bail!("invalid presence flag {other}"),
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn read_vcpu_snapshot(reader: &mut impl Read, expected_id: u32, layout: VcpuLayout) -> Result<VcpuSnapshot> {
     let mut id_bytes = [0u8; 4];
     reader.read_exact(&mut id_bytes).context("read checkpoint vCPU id")?;
     let id = u32::from_le_bytes(id_bytes);
     if id != expected_id {
         bail!("checkpoint vCPU id out of order: got {id}, expected {expected_id}");
     }
-    Ok(VcpuSnapshot {
+    let snapshot = VcpuSnapshot {
         id,
         regs: read_pod(reader).context("read checkpoint vCPU regs")?,
         sregs: read_pod(reader).context("read checkpoint vCPU sregs")?,
@@ -585,15 +617,15 @@ fn read_vcpu_snapshot(reader: &mut impl Read, expected_id: u32, msr_slots: usize
                 .read_exact(&mut count_bytes)
                 .context("read checkpoint vCPU MSR count")?;
             let count = u32::from_le_bytes(count_bytes) as usize;
-            if count > msr_slots {
+            if count > layout.msr_slots {
                 bail!(
-                    "checkpoint vCPU MSR count exceeds selected set: {} > {}",
+                    "checkpoint vCPU MSR count exceeds its slots: {} > {}",
                     count,
-                    msr_slots
+                    layout.msr_slots
                 );
             }
             let mut entries = Vec::with_capacity(count);
-            for i in 0..msr_slots {
+            for i in 0..layout.msr_slots {
                 let entry: KvmMsrEntry = read_pod(reader).context("read checkpoint vCPU MSR entry")?;
                 if i < count {
                     entries.push(entry);
@@ -607,7 +639,17 @@ fn read_vcpu_snapshot(reader: &mut impl Read, expected_id: u32, msr_slots: usize
         fpu: read_pod(reader).context("read checkpoint vCPU FPU state")?,
         xcrs: read_pod(reader).context("read checkpoint vCPU XCR state")?,
         xsave: read_pod(reader).context("read checkpoint vCPU XSAVE state")?,
-    })
+        shadow_stack_pointer: if layout.carries_cet {
+            read_shadow_stack_pointer(reader).context("read checkpoint vCPU shadow stack pointer")?
+        } else {
+            None
+        },
+    };
+    // Resuming it would crash the guest on its first use of the lost registers.
+    if !layout.carries_cet && snapshot.sregs.cr4 & CR4_CET != 0 {
+        bail!("this checkpoint was saved by an older Capsem without the guest's CET registers and cannot be resumed");
+    }
+    Ok(snapshot)
 }
 
 #[cfg(target_arch = "x86_64")]

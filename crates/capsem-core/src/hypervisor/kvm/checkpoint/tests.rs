@@ -1,14 +1,5 @@
 use super::*;
 
-#[cfg(target_arch = "x86_64")]
-#[test]
-fn checkpoint_preserves_fast_string_msr() {
-    assert!(
-        SELECTED_MSR_INDEXES.contains(&0x1a0),
-        "IA32_MISC_ENABLE must survive checkpoint restore"
-    );
-}
-
 fn test_header() -> CheckpointHeader {
     #[cfg(target_arch = "x86_64")]
     let vcpu_state_len = X86_VCPU_STATE_LEN;
@@ -39,7 +30,7 @@ fn header_roundtrips() {
     let decoded = CheckpointHeader::decode(&header.encode()).unwrap();
     assert_eq!(decoded, header);
     assert_eq!(decoded.version, VERSION);
-    assert_eq!(decoded.version, 10, "v10 preserves the guest's fast-string MSR");
+    assert_eq!(decoded.version, 11, "v11 carries every register KVM lists");
     assert_eq!(decoded.ram_bytes, 4096);
     assert_eq!(decoded.vcpu_count, 2);
     #[cfg(target_arch = "x86_64")]
@@ -67,7 +58,7 @@ fn restore_rejects_version_8_checkpoint() {
 
     assert!(
         err.to_string()
-            .contains("unsupported KVM checkpoint version: got 8, expected 10"),
+            .contains("unsupported KVM checkpoint version: got 8, expected 11"),
         "{err:#}"
     );
 }
@@ -102,6 +93,7 @@ fn snapshot(id: u32) -> VcpuSnapshot {
         fpu: KvmFpu::default(),
         xcrs: KvmXcrs::default(),
         xsave: KvmXsave::default(),
+        shadow_stack_pointer: None,
     }
 }
 
@@ -182,6 +174,14 @@ fn restores_previous_v9_checkpoint_without_changing_its_memory_or_registers() {
     restored_mem.read_at(0, &mut actual).unwrap();
     assert_eq!(actual, memory);
 
+    // The same file from a guest that had CET on lacks what it needs to resume.
+    let cr4 = HEADER_LEN as usize + 4 + std::mem::size_of::<KvmRegs>() + std::mem::offset_of!(KvmSregs, cr4);
+    let mut with_cet = bytes.clone();
+    with_cet[cr4..cr4 + 8].copy_from_slice(&CR4_CET.to_le_bytes());
+    std::fs::write(&path, &with_cet).unwrap();
+    let error = read_checkpoint(&path, &restored_mem, 1, 0).unwrap_err();
+    assert!(error.to_string().contains("older Capsem"), "{error:#}");
+
     let mut invalid = header;
     invalid.vcpu_state_len += std::mem::size_of::<KvmMsrEntry>() as u32;
     bytes[..HEADER_LEN as usize].copy_from_slice(&invalid.encode());
@@ -194,22 +194,27 @@ fn restores_previous_v9_checkpoint_without_changing_its_memory_or_registers() {
 
 #[cfg(target_arch = "x86_64")]
 #[test]
-fn current_checkpoint_roundtrips_every_msr_including_disabled_fast_strings() {
+fn current_checkpoint_roundtrips_every_msr_and_the_shadow_stack_pointer() {
     let dir = temp_dir("restore-all-msrs");
     let path = dir.join("state.kvm");
     let mem = GuestMemory::new(4096).unwrap();
     let mut original = snapshot(0);
-    original.msrs = SELECTED_MSR_INDEXES
-        .iter()
+    original.msrs = (1..=CHECKPOINT_MSR_SLOTS as u32)
         .map(|index| KvmMsrEntry {
-            index: *index,
+            index,
             reserved: 0,
-            data: if *index == 0x1a0 { 0x1800 } else { u64::from(*index) },
+            data: u64::from(index) << 32,
         })
         .collect();
+    original.shadow_stack_pointer = Some(0x7fff_0000_1000);
     write_checkpoint(&path, &mem, &[original.clone()], &vm_snapshot(), &[]).unwrap();
     let restored = read_checkpoint(&path, &mem, 1, 0).unwrap();
     assert_eq!(restored.vcpus[0].msrs, original.msrs);
+    assert_eq!(restored.vcpus[0].shadow_stack_pointer, original.shadow_stack_pointer);
+
+    original.msrs.push(KvmMsrEntry::default());
+    let error = write_checkpoint(&path, &mem, &[original], &vm_snapshot(), &[]).unwrap_err();
+    assert!(format!("{error:#}").contains("exceeds its slots"), "{error:#}");
 }
 
 #[cfg(target_arch = "x86_64")]

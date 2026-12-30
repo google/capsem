@@ -76,6 +76,10 @@ When changing KVM checkpoint or VirtioFS state:
 
 - prove backend state is captured after queue drain and restored before queue
   activation;
+- save the vCPU registers that `KVM_GET_MSR_INDEX_LIST` names, never a
+  hand-written list: a register that a new CPU adds comes back as zero, and the
+  resumed kernel faults on its first use. A pass on one CPU says nothing about
+  another, so read which processor the CI job names;
 - keep checkpoint lengths/counts bounded before allocation and reject changed
   device/share identity;
 - permit a deleted cache-only inode to leave the snapshot only when no open
