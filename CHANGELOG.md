@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Update the TypeScript SDK and MCP lint tooling to `minimatch` 11.0.25 (GHSA-p9q2-3w37-w9wr). A crafted file pattern could keep the linter busy for a very long time. Nothing Capsem ships contains it.
+
 - Fixed: On Linux, different stopped sandboxes can now start at the same time, while sandboxes that are still stopping or whose exit wait was interrupted keep counting toward `max_concurrent_vms` until exit is confirmed (and replacing an interrupted generation reconciles its exited predecessor instead of leaking a slot). Starting the same sandbox twice still starts only one process. macOS keeps its existing startup locking. Reported in #442 by @tarnaub.
 
 - Added: Suspend and resume are back on Linux x86_64. `capsem suspend` saves a named sandbox with its running programs and frees its memory; `capsem resume` continues where it stopped. macOS and arm64 Linux still refuse it and leave the sandbox running (#378). Temporary sandboxes no longer show a Pause action, which was always refused.

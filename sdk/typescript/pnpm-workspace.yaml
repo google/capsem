@@ -10,5 +10,5 @@ onlyBuiltDependencies:
 overrides:
   cross-spawn: 7.1.1
   esbuild: 0.28.1
-  minimatch: 11.0.10
+  minimatch: 11.0.25
   vite: 8.3.7
