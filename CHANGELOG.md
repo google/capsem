@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Update the TypeScript SDK and MCP lint tooling to `minimatch` 11.0.25 (GHSA-p9q2-3w37-w9wr). A crafted file pattern could keep the linter busy for a very long time. Nothing Capsem ships contains it.
+
 - Fixed: GitHub shows the newest Capsem version as "Latest" again. Each nightly runtime used to take that label.
 
 - Changed: The Antigravity image now carries agy 1.6.5, up from 1.6.3.

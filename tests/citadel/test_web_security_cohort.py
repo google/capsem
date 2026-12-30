@@ -18,6 +18,7 @@ SECURITY_FLOORS = {
     "svgo": "4.1.0",  # GHSA-w27v-7q3p-w38r; this repo uses v4
     "vite": "8.3.7",  # GHSA-p4f5-76q4-ffq7
     "hono": "4.13.26",  # GHSA-fchq-xxfc-3c5m
+    "minimatch": "11.0.25",  # GHSA-p9q2-3w37-w9wr
     "parse5": "8.1.1",  # GHSA-wp8c-jm64-5g84
     "postcss-selector-parser": "7.1.8",  # GHSA-67xj-gfww-g738; this repo uses v7
     "semver": "7.8.6",  # GHSA-rfgr-cjwv-66j6
