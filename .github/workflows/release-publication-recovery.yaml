@@ -41,7 +41,54 @@ env:
   ASSET_MANIFEST_URL: https://release.capsem.org/assets/${{ inputs.channel }}/manifest.json
 
 jobs:
+  # The release lock orders runs but not their age: recovering an old failed run
+  # after a later release would put the channel back to the older one.
+  require-latest-candidate:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: main
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - run: uv sync --project build_system --frozen
+      - name: Prove the failed run stopped only at publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_RUN_ID: ${{ inputs.failed_run_id }}
+          FAILED_JOB: ${{ inputs.deployment_only && 'deploy-release-channel / Publish generated channel' || 'assemble-release-channel' }}
+        run: |
+          mkdir -p cache/target/release/staging/recovery
+          gh run view "$FAILED_RUN_ID" \
+            --json databaseId,headSha,headBranch,event,workflowName,status,conclusion,jobs \
+            > cache/target/release/staging/recovery/source-run.json
+          python3 build_system/scripts/release/verify-release-recovery-run.py \
+            --run cache/target/release/staging/recovery/source-run.json \
+            --run-id "$FAILED_RUN_ID" \
+            --source-commit "$SOURCE_COMMIT" \
+            --failed-job "$FAILED_JOB"
+      - name: Fetch the failed run's candidate
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: binary-channel-candidate
+          path: cache/target/binary-channel/
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.failed_run_id }}
+      - name: Require no newer release on this channel
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 build_system/scripts/release/fetch-channel-source-manifest.py \
+            --channel "$RELEASE_CHANNEL" \
+            --output cache/target/channel-source/manifest.json
+          build_system/scripts/release/require-latest-recovery-candidate.sh \
+            cache/target/channel-source/manifest.json \
+            "cache/target/binary-channel/$RELEASE_CHANNEL"
+
   deploy-qualified-channel:
+    needs: [require-latest-candidate]
     if: ${{ inputs.deployment_only }}
     permissions:
       actions: read
@@ -58,6 +105,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   recover-release-channel:
+    needs: [require-latest-candidate]
     if: ${{ !inputs.deployment_only }}
     runs-on: ubuntu-24.04
     # Attaches the recovered source manifest to the existing release.

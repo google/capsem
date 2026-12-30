@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
 from helpers.gate import plan_ancestors
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -565,6 +567,14 @@ def test_deployment_recovery_reuses_verified_site_without_rebuilding_or_vm_tests
         "source_commit": "${{ inputs.source_commit }}",
     }
     assert "steps" not in deploy
+    # Both ways to republish first prove no newer release would be undone.
+    assert deploy["needs"] == ["require-latest-candidate"]
+    assert jobs["recover-release-channel"]["needs"] == ["require-latest-candidate"]
+    guard = _job_block(
+        _read(".github/workflows/release-publication-recovery.yaml"), "require-latest-candidate"
+    )
+    assert "build_system/scripts/release/fetch-channel-source-manifest.py" in guard
+    assert "build_system/scripts/release/require-latest-recovery-candidate.sh" in guard
     # Assembly and its expensive post-install proof remain a separate branch.
     assert jobs["deploy-release-channel"]["needs"] == ["recover-release-channel"]
     assert jobs["verify-release-downloads"]["needs"] == ["deploy-release-channel"]
@@ -573,4 +583,38 @@ def test_deployment_recovery_reuses_verified_site_without_rebuilding_or_vm_tests
         "deploy-release-channel",
         "verify-release-downloads",
         "deploy-qualified-channel",
+        "require-latest-candidate",
     }
+
+
+@pytest.mark.parametrize(
+    ("latest", "accepted"),
+    [("before", True), ("own", True), ("newer", False), ("", False)],
+)
+def test_recovery_refuses_to_replace_a_newer_release(
+    tmp_path: Path, latest: str, accepted: bool
+) -> None:
+    """An old failed run must not roll a channel back to its own candidate."""
+    candidate = tmp_path / "candidate"
+    candidate.mkdir()
+    (candidate / "manifest.before.json").write_text("before")
+    (candidate / "manifest.json").write_text("own")
+    current = tmp_path / "latest.json"
+    current.write_text(latest)
+
+    result = subprocess.run(
+        [
+            "bash",
+            "build_system/scripts/release/require-latest-recovery-candidate.sh",
+            str(current),
+            str(candidate),
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert (result.returncode == 0) is accepted, result.stderr
+    if latest == "newer":
+        assert "newer release" in result.stderr
