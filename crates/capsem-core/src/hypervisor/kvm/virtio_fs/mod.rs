@@ -767,6 +767,9 @@ mod containment_tests;
 #[path = "tests/metadata.rs"]
 mod metadata_tests;
 #[cfg(test)]
+#[path = "tests/open_deleted.rs"]
+mod open_deleted_tests;
+#[cfg(test)]
 #[path = "tests/ownership.rs"]
 mod ownership_tests;
 #[cfg(test)]

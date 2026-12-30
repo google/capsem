@@ -152,6 +152,23 @@ impl FileHandleTable {
         }
     }
 
+    /// Any open file of `inode`. Nodeids are never reused, so this is the same
+    /// file the guest looked up, even after its name is gone.
+    pub(crate) fn file_of_inode(&self, inode: u64) -> Option<&std::fs::File> {
+        self.handles.values().find_map(|handle| match handle {
+            OpenHandle::File(handle) if handle.inode == inode => Some(&handle.file),
+            _ => None,
+        })
+    }
+
+    /// The file behind `fh`, only if the guest opened `inode` with it for writing.
+    pub(crate) fn writable_file_of_inode(&self, fh: u64, inode: u64) -> Option<&std::fs::File> {
+        match self.handles.get(&fh)? {
+            OpenHandle::File(handle) if handle.inode == inode && handle.writable => Some(&handle.file),
+            _ => None,
+        }
+    }
+
     pub fn get_dir(&self, fh: u64) -> Option<&DirListing> {
         match self.handles.get(&fh)? {
             OpenHandle::Dir(handle) => Some(&handle.entries),

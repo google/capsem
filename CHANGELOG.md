@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: On Linux, a program in a sandbox can keep using a workspace file it deleted or replaced while it was open, as on any Linux system. Reading its size, reading past the part already read, and truncating it failed with "No such file or directory".
+
 - Security: Update the TypeScript SDK and MCP lint tooling to `minimatch` 11.0.25 (GHSA-p9q2-3w37-w9wr). A crafted file pattern could keep the linter busy for a very long time. Nothing Capsem ships contains it.
 
 - Fixed: On Linux, different stopped sandboxes can now start at the same time, while sandboxes that are still stopping or whose exit wait was interrupted keep counting toward `max_concurrent_vms` until exit is confirmed (and replacing an interrupted generation reconciles its exited predecessor instead of leaking a slot). Starting the same sandbox twice still starts only one process. macOS keeps its existing startup locking. Reported in #442 by @tarnaub.

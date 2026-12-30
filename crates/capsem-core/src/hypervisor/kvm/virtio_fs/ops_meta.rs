@@ -84,16 +84,16 @@ impl FuseProcessor {
     }
 
     pub(super) fn do_getattr(&self, header: &FuseInHeader) -> Vec<u8> {
-        let path = match self.inodes.get(header.nodeid) {
-            Some(p) => p.clone(),
-            None => return fuse::error_response(header.unique, -libc::ENOENT),
-        };
-        if !self.inodes.is_contained_entry(&path) {
-            return fuse::error_response(header.unique, -libc::EACCES);
-        }
-        let meta = match std::fs::symlink_metadata(&path) {
-            Ok(m) => m,
-            Err(e) => return fuse::error_response(header.unique, -fuse::io_error_to_errno(&e)),
+        // A file deleted or replaced while the guest holds it open has no name
+        // left to stat. The guest still asks: fstat(2) does, and so does every
+        // read past the size it cached.
+        let open_file = || self.file_handles.file_of_inode(header.nodeid)?.metadata().ok();
+        let meta = match self.named_metadata(header.nodeid) {
+            Ok(meta) => meta,
+            Err(errno) => match open_file() {
+                Some(meta) => meta,
+                None => return fuse::error_response(header.unique, -errno),
+            },
         };
 
         let attr_out = FuseAttrOut {
@@ -103,6 +103,35 @@ impl FuseProcessor {
             attr: fuse::metadata_to_fuse_attr(header.nodeid, &meta, header),
         };
         fuse::success_response(header.unique, fuse::as_bytes(&attr_out))
+    }
+
+    /// The attributes of the entry at the inode's name, never of what a guest
+    /// symlink there points at.
+    fn named_metadata(&self, nodeid: u64) -> Result<std::fs::Metadata, i32> {
+        let path = self.inodes.get(nodeid).ok_or(libc::ENOENT)?;
+        if !self.inodes.is_contained_entry(path) {
+            return Err(libc::EACCES);
+        }
+        std::fs::symlink_metadata(path).map_err(|error| fuse::io_error_to_errno(&error))
+    }
+
+    /// SETATTR for a file with no name left that the guest holds open. Only
+    /// ftruncate(2) works: modes and times are set by path, through the
+    /// metadata authority. A request asking for those is refused whole.
+    fn set_nameless_attributes(&self, header: &FuseInHeader, attr_in: &FuseSetAttrIn) -> Vec<u8> {
+        // Changing the size sets the modification time to now by itself.
+        let exact_mtime = attr_in.valid & FATTR_MTIME != 0 && attr_in.valid & FATTR_MTIME_NOW == 0;
+        let resizes = attr_in.valid & FATTR_SIZE != 0 && attr_in.valid & FATTR_FH != 0;
+        if !resizes || exact_mtime || attr_in.valid & (FATTR_MODE | FATTR_ATIME | FATTR_ATIME_NOW) != 0 {
+            return fuse::error_response(header.unique, -libc::ENOENT);
+        }
+        let Some(file) = self.file_handles.writable_file_of_inode(attr_in.fh, header.nodeid) else {
+            return fuse::error_response(header.unique, -libc::EBADF);
+        };
+        if let Err(e) = file.set_len(attr_in.size) {
+            return fuse::error_response(header.unique, -fuse::io_error_to_errno(&e));
+        }
+        self.do_getattr(header)
     }
 
     pub(super) fn do_setattr(&mut self, header: &FuseInHeader, body: &[u8]) -> Vec<u8> {
@@ -115,6 +144,9 @@ impl FuseProcessor {
         };
         let path = match self.inodes.get(header.nodeid) {
             Some(p) => p.clone(),
+            None if self.file_handles.file_of_inode(header.nodeid).is_some() => {
+                return self.set_nameless_attributes(header, &attr_in)
+            }
             None => return fuse::error_response(header.unique, -libc::ENOENT),
         };
         // Attributes are set on the inode itself, never on what a guest
