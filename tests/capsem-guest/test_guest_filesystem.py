@@ -1,9 +1,25 @@
 """Verify guest filesystem layout and permissions after boot."""
 
+import shlex
+
 import pytest
 from helpers.service import exec_output_text
 
 pytestmark = pytest.mark.guest
+
+# What databases, editors and package managers do with temporary files.
+USE_A_DELETED_FILE = """
+import os
+fd = os.open("/root/deleted-while-open", os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+os.write(fd, b"contents")
+os.unlink("/root/deleted-while-open")
+print("size", os.fstat(fd).st_size)
+print("read", os.pread(fd, 100, 0))
+os.write(fd, b" and more")
+print("grown", os.fstat(fd).st_size, os.pread(fd, 100, 0))
+os.ftruncate(fd, 3)
+print("cut", os.fstat(fd).st_size, os.pread(fd, 100, 0))
+"""
 
 
 class TestGuestFilesystem:
@@ -35,3 +51,15 @@ class TestGuestFilesystem:
         resp = client.post(f"/vms/{name}/exec", {"command": "touch /bin/test-write 2>&1; echo exit=$?"})
         stdout = exec_output_text(resp) if resp else ""
         assert "exit=0" in stdout, f"Unexpected stdout: {stdout}"
+
+    def test_workspace_file_works_after_it_is_deleted_while_open(self, guest_env):
+        """A program keeps using a workspace file it deleted, as on any Linux filesystem."""
+        client, name = guest_env
+        command = f"python3 -c {shlex.quote(USE_A_DELETED_FILE)} 2>&1"
+        resp = client.post(f"/vms/{name}/exec", {"command": command})
+        assert exec_output_text(resp).splitlines() == [
+            "size 8",
+            "read b'contents'",
+            "grown 17 b'contents and more'",
+            "cut 3 b'con'",
+        ]
