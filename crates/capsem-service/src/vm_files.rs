@@ -169,11 +169,38 @@ pub(super) fn is_launchd_cleanup_transient(process_log_tail: &str) -> bool {
     process_log_tail.contains("com.apple.security.virtualization") && process_log_tail.contains("entitlement")
 }
 
+/// Whether a log tail proves the VM cannot start.
+///
+/// `serial.log` is guest-controlled console output: a detached workload's
+/// stdout lands there, so any substring search lets guest output that
+/// merely mentions a panic mark its own persistent VM defunct -- refused
+/// every later start and deleted by a plain purge. Match the shape the
+/// kernel and capsem-init actually emit instead: a panic at the start of
+/// a line (after the kernel's optional timestamp), init's overlayfs
+/// FATAL, or an overlayfs line carrying the stale/origin failure. This
+/// narrows accidental matches; it is not provenance -- a guest can still
+/// print an exact signature line to its console, so a host-written
+/// boot-failure witness remains the complete fix.
 pub(super) fn is_boot_fatal_log_tail(tail: &str) -> bool {
-    tail.contains("FATAL: overlayfs")
-        || tail.contains("Stale file handle")
-        || tail.contains("failed to verify upper root origin")
-        || tail.contains("Kernel panic")
+    tail.lines().any(|line| {
+        let line = line.trim_start();
+        // Kernel printk prefix: "[   12.345678] Kernel panic - not syncing: ..."
+        let line = match line.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+            Some((stamp, rest)) if stamp.trim().chars().all(|c| c.is_ascii_digit() || c == '.') => {
+                rest.trim_start()
+            }
+            _ => line,
+        };
+        let kernel_panic = line
+            .strip_prefix("Kernel panic")
+            .is_some_and(|rest| rest.is_empty() || !rest.starts_with(|c: char| c.is_alphanumeric()));
+        let init_overlay_fatal = line.starts_with("[capsem-init] FATAL: overlayfs")
+            || line.starts_with("FATAL: overlayfs");
+        let overlay_failure = line.contains("overlayfs")
+            && (line.contains("Stale file handle")
+                || line.contains("failed to verify upper root origin"));
+        kernel_panic || init_overlay_fatal || overlay_failure
+    })
 }
 
 /// Last `n` lines of a session log stream.

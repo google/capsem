@@ -831,3 +831,26 @@ async fn delayed_reaper_does_not_touch_new_vm_reusing_the_same_name_during_start
     drop(registry);
     drop(start_b);
 }
+
+#[test]
+fn boot_fatal_matching_ignores_guest_output_that_merely_mentions_a_panic() {
+    // serial.log is guest-controlled: workload output discussing a panic
+    // must not mark the VM defunct (start refused, plain purge deletes).
+    for tail in [
+        "agent: investigating a Kernel panic in the docs\nall tests passed\n",
+        "grep found: Stale file handle\n",
+        "notes on failed to verify upper root origin handling\n",
+        "vsock: listener ready\n",
+    ] {
+        assert!(!is_boot_fatal_log_tail(tail), "must not match: {tail:?}");
+    }
+    for tail in [
+        "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000001\n",
+        "[   12.345678] Kernel panic - not syncing: No working init found\n",
+        "[capsem-init] FATAL: overlayfs mount failed -- aborting\n",
+        "FATAL: overlayfs mount failed: Stale file handle\n",
+        "overlayfs: failed to verify upper root origin\n",
+    ] {
+        assert!(is_boot_fatal_log_tail(tail), "must match: {tail:?}");
+    }
+}
