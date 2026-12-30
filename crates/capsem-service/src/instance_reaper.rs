@@ -19,8 +19,8 @@ pub(super) fn kill_and_reap(
 /// The one child reaper: every `capsem-process` exit, from a fresh provision
 /// or a resume, passes through here. The resume path used to have its own
 /// that removed the instance and nothing else, so a resumed persistent VM
-/// that suspended again was never marked suspended and one that crashed was
-/// never marked defunct.
+/// that suspended again was never marked suspended and one that crashed never
+/// recorded why.
 pub(super) fn spawn_exit_reaper(
     mut child: tokio::process::Child,
     id: String,
@@ -234,6 +234,12 @@ impl ServiceState {
     ///
     /// A checkpoint is registry truth only after save_state + fsync wrote the
     /// completion marker; a bare checkpoint may be a failed suspend.
+    ///
+    /// A crash alone does not make a VM defunct: that state refuses every
+    /// later start and offers the session to a plain purge, and an owner
+    /// killed from outside leaves a sound disk. Only a boot log that proves
+    /// the VM cannot start does; any other crash leaves it stopped, with the
+    /// reason in `last_error`.
     fn record_persistent_exit(&self, id: &str, name: &str, session_dir: &StdPath, unexpected_exit: bool) {
         let mut registry = self.persistent_registry.lock().unwrap();
         let Some(entry) = registry
@@ -247,16 +253,19 @@ impl ServiceState {
         let checkpoint_path = session_dir.join(RESUME_CHECKPOINT_NAME);
         entry.suspended = checkpoint_path.exists() && checkpoint_complete_path(&checkpoint_path).exists();
         entry.checkpoint_path = entry.suspended.then(|| RESUME_CHECKPOINT_NAME.to_string());
-        entry.defunct = !entry.suspended && unexpected_exit;
+        entry.defunct = false;
         entry.last_error = None;
         if entry.suspended {
             info!(id, "Checkpoint file found, marking VM as suspended");
-        } else if entry.defunct {
-            let tail = read_process_log_tail(session_dir, 20);
+        } else if unexpected_exit {
+            let fatal = read_boot_failure_tail(session_dir);
+            entry.defunct = fatal.is_some();
+            let tail = fatal.unwrap_or_else(|| read_process_log_tail(session_dir, 20));
             warn!(
                 id,
+                defunct = entry.defunct,
                 cause = capsem_core::session::boot_failure_summary(&tail),
-                "persistent VM marked defunct after unexpected exit"
+                "persistent VM exited unexpectedly"
             );
             entry.last_error = Some(tail);
         }

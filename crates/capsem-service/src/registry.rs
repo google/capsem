@@ -42,12 +42,10 @@ pub struct PersistentVmEntry {
     pub description: Option<String>,
     #[serde(default)]
     pub suspended: bool,
-    /// `true` when the most recent boot of this VM died before reaching
-    /// ready (e.g. signed-manifest mismatch, asset hash drift, Apple VZ
-    /// entitlement missing). Cleared on the next successful boot. Used
-    /// by `capsem list` / `capsem status` to mark the VM `Defunct`
-    /// instead of the misleading `Stopped`, and by `capsem logs <id>`
-    /// to surface the preserved process.log. A crashed ephemeral VM has
+    /// `true` when the boot log proves this VM cannot start (a kernel
+    /// panic, a stale overlay). A defunct VM refuses every later start and
+    /// a plain purge deletes it, so a crash without that proof leaves the
+    /// VM stopped with its reason in `last_error`. A crashed ephemeral VM has
     /// no registry entry; for those the `-failed-*` session dir is the
     /// only signal.
     #[serde(default)]

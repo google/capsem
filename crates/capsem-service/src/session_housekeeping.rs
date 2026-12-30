@@ -296,6 +296,38 @@ impl ServiceState {
             .unwrap_or_default()
     }
 
+    /// Give back the VMs an earlier service marked defunct for any crash at
+    /// all. Only a fatal boot log proves a VM cannot start; the rest are
+    /// stopped sessions whose files a plain purge would have deleted.
+    pub(crate) fn release_unproven_defunct(&self) {
+        let marked: Vec<(String, PathBuf)> = {
+            let registry = self.persistent_registry.lock().unwrap();
+            registry
+                .list()
+                .filter(|entry| entry.defunct)
+                .map(|entry| (entry.name.clone(), entry.session_dir.clone()))
+                .collect()
+        };
+        let unproven: Vec<String> = marked
+            .into_iter()
+            .filter(|(_, session_dir)| read_boot_failure_tail(session_dir).is_none())
+            .map(|(name, _)| name)
+            .collect();
+        if unproven.is_empty() {
+            return;
+        }
+        let mut registry = self.persistent_registry.lock().unwrap();
+        for name in unproven {
+            if let Some(entry) = registry.get_mut(&name) {
+                info!(name, "no fatal boot log; persistent VM is stopped, not defunct");
+                entry.defunct = false;
+            }
+        }
+        if let Err(error) = registry.save() {
+            error!(error = %error, "failed to save persistent registry after releasing defunct VMs");
+        }
+    }
+
     pub(crate) fn reconcile_persistent_defunct_from_logs(&self) {
         self.reconcile_persistent_defunct_from_logs_at(Self::current_epoch_ms(), None);
     }

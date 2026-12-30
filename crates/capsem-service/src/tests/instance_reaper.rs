@@ -299,38 +299,28 @@ fn the_resume_path_has_no_reaper_of_its_own() {
     );
 }
 
-#[tokio::test]
-async fn the_reaper_marks_a_crashed_persistent_vm_defunct() {
+/// Run one crashing owner of a named VM through the reaper and return the
+/// registry entry it leaves.
+async fn registry_entry_after_crash(script: &str, logs: &[(&str, &str)]) -> PersistentVmEntry {
     let (state, _dir) = make_test_state_with_tempdir();
     let session_dir = state.run_dir.join("persistent").join("crash-vm");
-    std::fs::create_dir_all(&session_dir).unwrap();
-    std::fs::write(session_dir.join("process.log"), "boot: kernel panic\n").unwrap();
+    for (name, content) in logs {
+        let path = session_dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
     let entry = test_persistent_entry("crashy", session_dir.clone());
     let id = entry.id.clone();
-    state
-        .persistent_registry
-        .lock()
-        .unwrap()
-        .data
-        .vms
-        .insert("crashy".to_string(), entry);
+    state.persistent_registry.lock().unwrap().register(entry).unwrap();
     let uds_path = state.run_dir.join("instances").join(format!("{id}.sock"));
 
     let child = tokio::process::Command::new("sh")
-        .args(["-c", "exit 3"])
+        .args(["-c", script])
         .spawn()
         .expect("spawn a child that crashes");
     insert_fake_instance_with_session_dir(&state, &id, child.id().unwrap(), session_dir.clone());
-    let retirement_id: &str = id.as_ref();
-    let generation = state
-        .instances
-        .lock()
-        .unwrap()
-        .get(retirement_id)
-        .filter(|instance| Some(instance.pid) == child.id())
-        .map(|instance| instance.generation)
-        .unwrap_or_else(uuid::Uuid::new_v4);
-    let retirement = state.retirements.register(retirement_id, generation).unwrap();
+    let generation = state.instances.lock().unwrap()[&id].generation;
+    let retirement = state.retirements.register(&id, generation).unwrap();
     let reaper = crate::instance_reaper::spawn_exit_reaper(
         child,
         id.clone(),
@@ -340,25 +330,70 @@ async fn the_reaper_marks_a_crashed_persistent_vm_defunct() {
         session_dir,
         retirement,
     );
-
     tokio::time::timeout(std::time::Duration::from_secs(10), reaper)
         .await
         .unwrap()
         .unwrap();
     assert!(!state.instances.lock().unwrap().contains_key(&id));
-    let (defunct, suspended, last_error) = state
-        .persistent_registry
-        .lock()
-        .unwrap()
-        .get("crashy")
-        .map(|entry| (entry.defunct, entry.suspended, entry.last_error.clone()))
-        .expect("entry survives the crash");
-    assert!(defunct, "an unexpected exit must mark the persistent VM defunct");
-    assert!(!suspended);
+    let entry = state.persistent_registry.lock().unwrap().get("crashy").cloned();
+    entry.expect("entry survives the crash")
+}
+
+#[tokio::test]
+async fn the_reaper_marks_a_vm_whose_boot_log_is_fatal_defunct() {
+    let entry = registry_entry_after_crash("exit 3", &[("process.log", "Kernel panic - not syncing\n")]).await;
+    assert!(entry.defunct, "a boot that cannot succeed must mark the VM defunct");
+    assert!(!entry.suspended);
     assert!(
-        last_error.as_deref().is_some_and(|tail| tail.contains("kernel panic")),
-        "last_error carries the process log tail: {last_error:?}"
+        entry
+            .last_error
+            .as_deref()
+            .is_some_and(|tail| tail.contains("Kernel panic")),
+        "last_error carries the fatal log: {:?}",
+        entry.last_error
     );
+}
+
+/// Killing the owner of a healthy VM, as the kernel does when memory runs out,
+/// says nothing against its disk. Defunct cannot start again and a plain purge
+/// deletes it, so only a fatal boot log may set it.
+#[tokio::test]
+async fn a_killed_vm_owner_leaves_its_session_stopped_and_says_why() {
+    let entry = registry_entry_after_crash("kill -9 $$", &[("process.log", "vsock: listener ready\n")]).await;
+    assert!(!entry.defunct, "a killed owner must leave the VM startable");
+    assert!(!entry.suspended);
+    assert!(
+        entry
+            .last_error
+            .as_deref()
+            .is_some_and(|tail| tail.contains("listener ready")),
+        "last_error carries the process log tail: {:?}",
+        entry.last_error
+    );
+}
+
+/// 0.8.0 marked every crashed VM defunct. A service that starts over such a
+/// registry keeps only the marks the boot log proves.
+#[test]
+fn startup_releases_vms_marked_defunct_without_a_fatal_boot_log() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    for (name, log) in [("killed", "vsock: listener ready\n"), ("panicked", "Kernel panic\n")] {
+        let session_dir = state.run_dir.join("persistent").join(name);
+        std::fs::create_dir_all(&session_dir).unwrap();
+        std::fs::write(session_dir.join("process.log"), log).unwrap();
+        let mut entry = test_persistent_entry(name, session_dir);
+        entry.id = name.into();
+        entry.defunct = true;
+        entry.last_error = Some(log.into());
+        state.persistent_registry.lock().unwrap().register(entry).unwrap();
+    }
+
+    state.release_unproven_defunct();
+
+    let saved = PersistentRegistry::load(state.run_dir.join("persistent_registry.json")).unwrap();
+    assert!(!saved.get("killed").unwrap().defunct);
+    assert!(saved.get("killed").unwrap().last_error.is_some(), "the reason is kept");
+    assert!(saved.get("panicked").unwrap().defunct);
 }
 
 #[tokio::test]

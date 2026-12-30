@@ -172,6 +172,18 @@ def test_host_edits_while_suspended_are_visible_after_resume(client, vm_id, sess
     assert names.split() == ["elsewhere/child"]
 
 
+def test_killing_a_running_owner_keeps_the_session_startable(client, vm_id):
+    _exec(client, vm_id, "echo durable > /root/durable; sync")
+    os.kill(client.get(f"/vms/{vm_id}/info")["pid"], signal.SIGKILL)
+    deadline = time.monotonic() + 20
+    while (status := client.get(f"/vms/{vm_id}/status"))["status"] == "Running" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert status["status"] == "Stopped", status
+    client.post("/purge", {})
+    _resume(client, vm_id)
+    assert _exec(client, vm_id, "cat /root/durable").split() == ["durable"]
+
+
 @pytest.mark.parametrize("phase", ["suspend", "resume"])
 def test_owner_killed_midway_never_corrupts_the_session(client, vm_id, busy, phase):
     _exec(client, vm_id, "echo durable | tee /root/durable /var/durable; sync")

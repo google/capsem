@@ -313,16 +313,16 @@ async fn a_failed_settle_keeps_the_entry_on_the_live_dir() {
     );
     assert!(live_dir.join("marker").is_file());
     assert!(occupied.join("squatter").is_file(), "the occupant is not overwritten");
-    let defunct = state
+    let last_error = state
         .persistent_registry
         .lock()
         .unwrap()
         .get("blocked")
-        .map(|entry| entry.defunct)
-        .unwrap();
+        .and_then(|entry| entry.last_error.clone())
+        .expect("a crash records why");
     assert!(
-        defunct,
-        "crash bookkeeping still runs against the directory that exists"
+        last_error.contains(&live_dir.display().to_string()),
+        "crash bookkeeping still reads the directory that exists: {last_error}"
     );
 }
 

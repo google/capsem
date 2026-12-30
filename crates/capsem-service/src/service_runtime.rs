@@ -374,6 +374,7 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
         Ok(culled) => info!(culled, "culled failed session dirs past the retention period"),
         Err(error) => warn!(error = %error, "failed to cull old failed session dirs at startup"),
     }
+    state.release_unproven_defunct();
     state.reconcile_persistent_defunct_from_logs();
 
     asset_background::start_asset_ensure(&state);
