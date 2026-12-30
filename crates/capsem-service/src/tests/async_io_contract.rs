@@ -68,6 +68,7 @@ const BLOCKING_HELPERS: &[&str] = &[
     "ensure_disk_for_launch(",
     "read_host_disk(",
     "record_stop_reason(",
+    "cleanup_stale_instances(",
 ];
 
 /// Startup runs before the service accepts a request; a stall there delays
@@ -105,6 +106,15 @@ fn brace_body(source: &str, from: usize) -> Option<&str> {
         }
     }
     None
+}
+
+/// Every `async { ... }` and `async move { ... }` block, with its position.
+fn async_blocks(source: &str) -> Vec<(usize, &str)> {
+    ["async {", "async move {"]
+        .iter()
+        .flat_map(|opening| source.match_indices(opening))
+        .filter_map(|(start, _)| Some((start, brace_body(source, start)?)))
+        .collect()
 }
 
 /// `body` with every `spawn_blocking(...)` and `off_worker(...)` argument
@@ -154,6 +164,18 @@ fn async_functions_do_not_block_the_runtime() {
     let mut offences = Vec::new();
     for path in &files {
         let source = std::fs::read_to_string(path).unwrap();
+        let mut report = |place: &str, body: &str| {
+            // tokio::fs is the async door; only the std spellings block.
+            let visible = without_tokio_fs_calls(&without_blocking_closures(body));
+            for token in DIRECT_BLOCKING.iter().chain(BLOCKING_HELPERS) {
+                if visible.contains(token) {
+                    offences.push(format!(
+                        "{}: {place} calls {token} on the runtime",
+                        path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().display()
+                    ));
+                }
+            }
+        };
         let mut search = 0;
         while let Some(found) = source[search..].find("async fn ") {
             let start = search + found + "async fn ".len();
@@ -165,19 +187,14 @@ fn async_functions_do_not_block_the_runtime() {
             if EXEMPT_FUNCTIONS.contains(&name) {
                 continue;
             }
-            let Some(body) = brace_body(&source, name_end) else {
-                continue;
-            };
-            // tokio::fs is the async door; only the std spellings block.
-            let visible = without_tokio_fs_calls(&without_blocking_closures(body));
-            for token in DIRECT_BLOCKING.iter().chain(BLOCKING_HELPERS) {
-                if visible.contains(token) {
-                    offences.push(format!(
-                        "{}: async fn {name} calls {token} on the runtime",
-                        path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().display()
-                    ));
-                }
+            if let Some(body) = brace_body(&source, name_end) {
+                report(&format!("async fn {name}"), body);
             }
+        }
+        // A spawned task runs on the same workers, whatever function starts it.
+        for (start, block) in async_blocks(&source) {
+            let line = source[..start].matches('\n').count() + 1;
+            report(&format!("the async block at line {line}"), block);
         }
     }
     assert!(

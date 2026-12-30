@@ -183,45 +183,13 @@ pub(super) fn spawn_exit_reaper(
             }
         }
 
-        // A checkpoint is registry truth only after save_state + fsync wrote
-        // the completion marker; a bare checkpoint may be a failed suspend.
+        let exited_id = id.clone();
+        let exited_dir = session_dir.clone();
+        if let Err(error) = state
+            .off_worker(move |state| state.record_persistent_exit(&exited_id, &name, &exited_dir, unexpected_exit))
+            .await
         {
-            let mut registry = state.persistent_registry.lock().unwrap();
-            if let Some(entry) = registry
-                .data
-                .vms
-                .get_mut(&name)
-                .filter(|entry| persistent_entry_vm_id(entry) == id)
-            {
-                let checkpoint_path = session_dir.join(RESUME_CHECKPOINT_NAME);
-                let checkpoint_complete_path = checkpoint_complete_path(&checkpoint_path);
-                if checkpoint_path.exists() && checkpoint_complete_path.exists() {
-                    info!(id, "Checkpoint file found, marking VM as suspended");
-                    entry.suspended = true;
-                    entry.checkpoint_path = Some(RESUME_CHECKPOINT_NAME.to_string());
-                    entry.defunct = false;
-                    entry.last_error = None;
-                } else {
-                    entry.suspended = false;
-                    entry.checkpoint_path = None;
-                    if unexpected_exit {
-                        entry.defunct = true;
-                        let tail = read_process_log_tail(&session_dir, 20);
-                        warn!(
-                            id,
-                            cause = capsem_core::session::boot_failure_summary(&tail),
-                            "persistent VM marked defunct after unexpected exit"
-                        );
-                        entry.last_error = Some(tail);
-                    } else {
-                        entry.defunct = false;
-                        entry.last_error = None;
-                    }
-                }
-                if let Err(error) = registry.save() {
-                    error!(id, error = %error, "failed to save persistent registry");
-                }
-            }
+            warn!(id, error = %error.body.error, "persistent exit record worker interrupted");
         }
 
         // Preserve ephemeral crash evidence for `capsem logs`; successful or
@@ -230,7 +198,13 @@ pub(super) fn spawn_exit_reaper(
             if unexpected_exit {
                 tracing::warn!(id, ?exit_status, "child exited unexpectedly, preserving session dir");
                 if !info.persistent {
-                    let _ = state.preserve_failed_session_dir(&info.session_dir, &id);
+                    let failed_id = id.clone();
+                    let preserved = state
+                        .off_worker(move |state| state.preserve_failed_session_dir(&info.session_dir, &failed_id))
+                        .await;
+                    if let Err(error) = preserved {
+                        warn!(id, error = %error.body.error, "failed session preservation worker interrupted");
+                    }
                 }
             } else {
                 tracing::info!(id, "child exited cleanly (guest-initiated shutdown)");
@@ -253,4 +227,41 @@ pub(super) fn spawn_exit_reaper(
         let _ = std::fs::remove_file(uds_path.with_extension("ready"));
         retirement.complete();
     })
+}
+
+impl ServiceState {
+    /// Record in the registry how a persistent VM's process ended.
+    ///
+    /// A checkpoint is registry truth only after save_state + fsync wrote the
+    /// completion marker; a bare checkpoint may be a failed suspend.
+    fn record_persistent_exit(&self, id: &str, name: &str, session_dir: &StdPath, unexpected_exit: bool) {
+        let mut registry = self.persistent_registry.lock().unwrap();
+        let Some(entry) = registry
+            .data
+            .vms
+            .get_mut(name)
+            .filter(|entry| persistent_entry_vm_id(entry) == id)
+        else {
+            return;
+        };
+        let checkpoint_path = session_dir.join(RESUME_CHECKPOINT_NAME);
+        entry.suspended = checkpoint_path.exists() && checkpoint_complete_path(&checkpoint_path).exists();
+        entry.checkpoint_path = entry.suspended.then(|| RESUME_CHECKPOINT_NAME.to_string());
+        entry.defunct = !entry.suspended && unexpected_exit;
+        entry.last_error = None;
+        if entry.suspended {
+            info!(id, "Checkpoint file found, marking VM as suspended");
+        } else if entry.defunct {
+            let tail = read_process_log_tail(session_dir, 20);
+            warn!(
+                id,
+                cause = capsem_core::session::boot_failure_summary(&tail),
+                "persistent VM marked defunct after unexpected exit"
+            );
+            entry.last_error = Some(tail);
+        }
+        if let Err(error) = registry.save() {
+            error!(id, error = %error, "failed to save persistent registry");
+        }
+    }
 }

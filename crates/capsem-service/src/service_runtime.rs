@@ -409,7 +409,12 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
             loop {
                 interval.tick().await;
-                state_for_cleanup.cleanup_stale_instances();
+                if let Err(error) = state_for_cleanup
+                    .off_worker(|state| state.cleanup_stale_instances())
+                    .await
+                {
+                    warn!(error = %error.body.error, "stale instance sweep interrupted");
+                }
             }
         });
     }

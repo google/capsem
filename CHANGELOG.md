@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: The service no longer pauses other requests while it records that a sandbox ended or clears up after one that crashed.
+
 - Fixed: On Linux, a program in a sandbox can keep using a workspace file it deleted or replaced while it was open, as on any Linux system. Reading its size, reading past the part already read, and truncating it failed with "No such file or directory".
 
 - Security: Update the TypeScript SDK and MCP lint tooling to `minimatch` 11.0.25 (GHSA-p9q2-3w37-w9wr). A crafted file pattern could keep the linter busy for a very long time. Nothing Capsem ships contains it.
