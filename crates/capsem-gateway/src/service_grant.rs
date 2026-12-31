@@ -88,42 +88,36 @@ impl GatewayGrantClient {
             .as_bytes()
             .try_into()
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid operator credential length"))?;
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::RegisterOperator {
-                token: GatewayAuthSecret::from_bytes(bytes),
-                reply,
-            })
-            .await
-            .map_err(|_| closed())?;
-        result.await.map_err(|_| closed())?
+        self.ask(|reply| Command::RegisterOperator {
+            token: GatewayAuthSecret::from_bytes(bytes),
+            reply,
+        })
+        .await
     }
 
     pub(crate) async fn open_service(&self) -> io::Result<tokio::net::UnixStream> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::Service(reply))
-            .await
-            .map_err(|_| closed())?;
-        into_tokio(result.await.map_err(|_| closed())??)
+        into_tokio(self.ask(Command::Service).await?)
     }
 
     pub(crate) async fn open_metrics(&self) -> io::Result<UnixStream> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::Metrics(reply))
-            .await
-            .map_err(|_| closed())?;
-        Ok(UnixStream::from(result.await.map_err(|_| closed())??))
+        Ok(UnixStream::from(self.ask(Command::Metrics).await?))
     }
 
     pub(crate) async fn open_owner(&self, vm_id: String) -> io::Result<tokio::net::UnixStream> {
+        into_tokio(self.ask(|reply| Command::Owner { vm_id, reply }).await?)
+    }
+
+    /// Queue one request and wait a bounded time for its answer. Giving up is
+    /// the caller's alone: `run` still collects the late answer and closes any
+    /// descriptor in it, so the channel serves the next request.
+    async fn ask<T>(&self, command: impl FnOnce(oneshot::Sender<io::Result<T>>) -> Command) -> io::Result<T> {
         let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::Owner { vm_id, reply })
-            .await
-            .map_err(|_| closed())?;
-        into_tokio(result.await.map_err(|_| closed())??)
+        tokio::time::timeout(WIRE_TIMEOUT, async {
+            self.commands.send(command(reply)).await.map_err(|_| closed())?;
+            result.await.map_err(|_| closed())?
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "gateway request timed out"))?
     }
 }
 
@@ -258,9 +252,7 @@ async fn exchange(
     tokio::time::timeout(WIRE_TIMEOUT, sender.send(&frame, &[]))
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "gateway grant request timed out"))??;
-    let response = tokio::time::timeout(WIRE_TIMEOUT, receiver.recv())
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "gateway grant response timed out"))??;
+    let response = receiver.recv().await?;
     let decoded = decode_gateway_grant_response(&response.bytes).map_err(io::Error::other)?;
     if decoded.request_id() != request_id {
         return Err(io::Error::new(
@@ -300,9 +292,7 @@ async fn exchange_auth(
     tokio::time::timeout(WIRE_TIMEOUT, sender.send(&frame, &[]))
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "gateway authentication request timed out"))??;
-    let response = tokio::time::timeout(WIRE_TIMEOUT, receiver.recv())
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "gateway authentication response timed out"))??;
+    let response = receiver.recv().await?;
     if !response.fds.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

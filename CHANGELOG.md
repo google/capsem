@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: One slow answer from the service, for example on a busy machine, no longer cuts the gateway off from it until both restart. Only the request that waited too long fails.
+
 - Security: Capsem refuses to save a block or ask rule on `file.read`, and `capsem-admin enforcement compile` rejects one. Such a rule was accepted and never took effect, so it protected nothing. Rules saved earlier still load, with a warning in the service log (#507).
 - Fixed: On Linux, a sandbox with 4096 workspace files open no longer leaves an empty file behind when it is refused another.
 

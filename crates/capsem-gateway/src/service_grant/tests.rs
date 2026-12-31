@@ -165,6 +165,38 @@ async fn a_refused_connection_does_not_stop_later_ones() {
     broker.await.unwrap();
 }
 
+/// A service that answers late once, on a busy machine, fails that request
+/// alone. The gateway used to give up the channel, and nothing restored it.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_fails_one_request_and_not_the_channel() {
+    let (client, server) = UnixStream::pair().unwrap();
+    let grants = GatewayGrantClient::start(client).unwrap();
+    let broker = tokio::spawn(async move {
+        let requests = WireReceiver::new(server.try_clone().unwrap()).unwrap();
+        let responses = WireSender::new(server).unwrap();
+        for (request_id, delay) in [(1, WIRE_TIMEOUT * 2), (2, Duration::ZERO)] {
+            let request = decode_gateway_grant_request(&requests.recv().await.unwrap().bytes).unwrap();
+            assert_eq!(request, GatewayGrantRequest::OpenService { request_id });
+            tokio::time::sleep(delay).await;
+            let (_peer, descriptor) = UnixStream::pair().unwrap();
+            let granted = GatewayGrantResponse::Granted {
+                request_id,
+                kind: GatewayGrantKind::Service,
+            };
+            responses
+                .send(&encode_gateway_grant_response(granted), &[descriptor.as_raw_fd()])
+                .await
+                .unwrap();
+            let receipt = decode_gateway_grant_request(&requests.recv().await.unwrap().bytes).unwrap();
+            assert_eq!(receipt, GatewayGrantRequest::Adopted { request_id });
+        }
+    });
+    assert_eq!(grants.open_service().await.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    tokio::time::sleep(WIRE_TIMEOUT * 2).await;
+    grants.open_service().await.unwrap();
+    broker.await.unwrap();
+}
+
 #[tokio::test]
 async fn metrics_descriptor_is_adopted_from_the_authenticated_service_peer() {
     let (client, server) = UnixStream::pair().unwrap();
