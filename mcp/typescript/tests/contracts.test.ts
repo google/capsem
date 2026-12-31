@@ -38,9 +38,11 @@ describe('contracts', () => {
   const ruleDefinition = {kind: 'access', rule: {name: 'Reviewed endpoint', action: 'allow', match: 'http.host == "review.example.test"'}};
   const toolCallPath = `/vms/${vmId}/mcps/local/tools/echo/call`;
   const toolResult = {content: [{type: 'text', text: 'ordinary tool result'}], structuredContent: {echoed: true}};
+  let toolResponse: unknown;
 
   beforeEach(async () => {
     requests.length = 0;
+    toolResponse = {jsonrpc: '2.0', id: 1, result: toolResult};
     const gateway = createHttpServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -79,7 +81,7 @@ describe('contracts', () => {
         [vmMcps]: {...scope, servers: [{name: 'local', kind: 'builtin', enabled: true, connected: true, tool_count: 1}]},
         [`${vmMcps}/local/tools`]: {...scope, server_id: 'local', tools: []},
         [`/vms/${vmId}/mcps/local/refresh`]: {vm_id: vmId, owner_generation: vmId, server_id: 'local'},
-        [toolCallPath]: {jsonrpc: '2.0', id: 1, result: toolResult},
+        [toolCallPath]: toolResponse,
       };
       if (!(path in fixtures)) return response.writeHead(404).end();
       response.setHeader('content-type', 'application/json');
@@ -280,5 +282,42 @@ describe('contracts', () => {
     expect(requests[0]?.method).toBe('POST');
     expect(requests[0]?.url).toBe(toolCallPath);
     expect(JSON.parse(requests[0]!.body.toString())).toEqual({text: 'hello'});
+  });
+
+  it('reports a tool that failed as a failure, with what the server said', async () => {
+    const error = {code: -32602, message: 'unknown argument'};
+    for (const response of [{error}, {result: null, error}]) {
+      toolResponse = response;
+      const result = await client.callTool({name: 'capsem_mcp_tool_call', arguments: {
+        vm_id: vmId, server_id: 'local', tool_id: 'echo', arguments: {},
+      }});
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toEqual({error});
+      expect(result.content).toEqual([{type: 'text', text: JSON.stringify(error)}]);
+    }
+  });
+
+  it('never presents a malformed tool answer as a success, or quotes it', async () => {
+    const malformed = [
+      {}, null, 'private-body', {error: null}, {result: null, error: null},
+      {result: {content: 'private-body'}}, {result: {content: [{type: 'unknown', text: 'private-body'}]}},
+    ];
+    for (const response of malformed) {
+      toolResponse = response;
+      const result = await client.callTool({name: 'capsem_mcp_tool_call', arguments: {
+        vm_id: vmId, server_id: 'local', tool_id: 'echo', arguments: {},
+      }});
+      expect(result.isError, JSON.stringify(response)).toBe(true);
+      expect(JSON.stringify(result)).not.toContain('private-body');
+    }
+  });
+
+  it('asks for a credential by one identity, never two or none', async () => {
+    for (const choice of [{}, {binding_id: bindingId, binding: bindings[0]!.binding}]) {
+      const result = await client.callTool({name: 'capsem_credential_request', arguments: {vm_id: vmId, ...choice}});
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toEqual({error: {kind: 'invalid_input'}});
+    }
+    expect(requests).toEqual([]);
   });
 });
