@@ -74,6 +74,13 @@ def test_required_option_is_built_in(arch: str, option: str) -> None:
 
 
 @pytest.mark.parametrize("arch", ARCHES)
+@pytest.mark.parametrize("option", ("NO_HZ_IDLE", "HIGH_RES_TIMERS"))
+def test_an_idle_guest_stops_its_timer(arch: str, option: str) -> None:
+    """allnoconfig picks a 250 Hz tick that wakes the host for every idle guest CPU (#461)."""
+    assert defconfig(arch).get(option) == "y", f"defconfig.{arch} must set CONFIG_{option}=y"
+
+
+@pytest.mark.parametrize("arch", ARCHES)
 @pytest.mark.parametrize("option", FORBIDDEN)
 def test_forbidden_option_is_compiled_out(arch: str, option: str) -> None:
     assert defconfig(arch).get(option, "n") == "n", (

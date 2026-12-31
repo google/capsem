@@ -163,6 +163,10 @@ CONFIG_SIGNALFD=y
 CONFIG_TIMERFD=y
 CONFIG_EVENTFD=y
 CONFIG_POSIX_TIMERS=y
+# Stop the 250 Hz tick on an idle CPU, and let a short sleep end on time
+# instead of at the next tick. An idle sandbox must not keep the host busy.
+CONFIG_NO_HZ_IDLE=y
+CONFIG_HIGH_RES_TIMERS=y
 CONFIG_INOTIFY_USER=y
 CONFIG_AIO=y
 CONFIG_ADVISE_SYSCALLS=y
