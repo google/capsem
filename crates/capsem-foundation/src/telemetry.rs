@@ -304,6 +304,58 @@ fn capped_rotation_name(name: &std::ffi::OsStr) -> std::ffi::OsString {
     format!("{stem}.1.{ext}").into()
 }
 
+/// Bytes a worker's stderr log may reach before it starts over.
+const STDERR_LOG_MAX_BYTES: u64 = SERIAL_LOG_MAX_BYTES;
+
+/// A worker's stderr, which its parent appends to a file.
+///
+/// A sandbox decides how often some lines are logged, so the file needs a
+/// bound. The worker holds only this descriptor and cannot rename the file, so
+/// it empties it. Anything that is not a regular file is written through.
+struct CappedStderr<W> {
+    output: W,
+    max_bytes: u64,
+    unchecked: u64,
+}
+
+impl<W: std::io::Write + std::os::fd::AsFd> CappedStderr<W> {
+    fn new(output: W, max_bytes: u64) -> Self {
+        Self {
+            output,
+            max_bytes,
+            // The file may be full already: a sandbox restarts into its log.
+            unchecked: max_bytes,
+        }
+    }
+
+    fn start_over_when_full(&mut self) -> std::io::Result<()> {
+        if self.unchecked < self.max_bytes / 8 {
+            return Ok(());
+        }
+        self.unchecked = 0;
+        let file = std::fs::File::from(self.output.as_fd().try_clone_to_owned()?);
+        let metadata = file.metadata()?;
+        if metadata.is_file() && metadata.len() > self.max_bytes {
+            file.set_len(0)?;
+        }
+        Ok(())
+    }
+}
+
+impl<W: std::io::Write + std::os::fd::AsFd> std::io::Write for CappedStderr<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        // Losing the bound for a moment is better than losing the line.
+        let _ = self.start_over_when_full();
+        let written = self.output.write(bytes)?;
+        self.unchecked += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.output.flush()
+    }
+}
+
 /// Cloneable access to one bounded diagnostic stream, never independent rotators.
 #[derive(Clone, Debug)]
 pub struct SharedLogWriter(std::sync::Arc<std::sync::Mutex<CappedLogWriter>>);
@@ -532,8 +584,9 @@ pub fn init(cfg: TelemetryConfig) -> std::io::Result<TelemetryGuard> {
 
     match cfg.sink {
         LogSink::Stderr => {
+            let stderr = CappedStderr::new(std::io::stderr(), STDERR_LOG_MAX_BYTES);
             registry
-                .with(fmt::layer().json().with_writer(std::io::stderr).boxed())
+                .with(fmt::layer().json().with_writer(std::sync::Mutex::new(stderr)).boxed())
                 .init();
         }
         LogSink::File { path } => {

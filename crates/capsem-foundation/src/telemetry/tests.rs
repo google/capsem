@@ -365,3 +365,34 @@ fn a_rotated_serial_file_stays_inside_its_stream() {
         "rotated file must remain in the stream the readers enumerate"
     );
 }
+
+#[test]
+fn a_worker_log_on_stderr_starts_over_instead_of_growing_without_bound() {
+    use std::io::Write as _;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("process.log");
+    std::fs::write(&path, vec![b'x'; 10_000]).unwrap();
+    let file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let mut log = CappedStderr::new(file, 4096);
+    for line in 0..5_000 {
+        writeln!(log, "guest-driven line {line}").unwrap();
+        assert!(std::fs::metadata(&path).unwrap().len() <= 2 * 4096);
+    }
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        kept.ends_with("guest-driven line 4999\n"),
+        "the newest lines are the ones kept"
+    );
+}
+
+#[test]
+fn a_worker_log_that_is_not_a_file_is_written_through() {
+    use std::io::{Read as _, Write as _};
+    let (mut reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let mut log = CappedStderr::new(writer, 4);
+    log.write_all(b"longer than the cap").unwrap();
+    drop(log);
+    let mut seen = String::new();
+    reader.read_to_string(&mut seen).unwrap();
+    assert_eq!(seen, "longer than the cap");
+}
