@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - Fixed: One slow answer from the service, for example on a busy machine, no longer cuts the gateway off from it until both restart. Only the request that waited too long fails.
+- Fixed: A rule condition with more than 64 groups nested in each other is refused at once. Reading one could take seconds.
+
 - Security: A block or ask rule on `http.body` now holds for every request body. It was only checked for some JSON requests, so the ledger could show the rule on a request that went through. A body the rule cannot read, larger than 16 MiB or in an encoding other than gzip, is refused.
 
 - Fixed: Opening a preview of a sandbox that is stopping no longer cuts the desktop app and other gateway clients off from Capsem until the service restarts.

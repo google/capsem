@@ -4,6 +4,9 @@ use crate::types::PolicySubject;
 // before cloning atoms: a short imported rule can otherwise exhaust the host.
 const MAX_COMPILED_CLAUSES: usize = 1024;
 const MAX_COMPILED_ATOMS: usize = 16 * 1024;
+/// Groups inside each other. Each level parses recursively and scans the rest
+/// of the condition again.
+const MAX_NESTED_GROUPS: usize = 64;
 
 fn check_complexity(clauses: usize, atoms: usize) -> Result<(), String> {
     if clauses > MAX_COMPILED_CLAUSES || atoms > MAX_COMPILED_ATOMS {
@@ -55,7 +58,7 @@ impl CompiledCondition {
     where
         F: Fn(&str) -> Result<(), String>,
     {
-        let clauses = parse_clauses(condition, &validate)?;
+        let clauses = parse_clauses(condition, &validate, 0)?;
         if clauses.is_empty() {
             return Err("policy condition must not be empty".into());
         }
@@ -125,16 +128,21 @@ impl CompiledCondition {
     }
 }
 
-fn parse_clauses<F>(condition: &str, validate: &F) -> Result<Vec<ConditionClause>, String>
+fn parse_clauses<F>(condition: &str, validate: &F, depth: usize) -> Result<Vec<ConditionClause>, String>
 where
     F: Fn(&str) -> Result<(), String>,
 {
+    if depth > MAX_NESTED_GROUPS {
+        return Err(format!(
+            "policy condition has more than {MAX_NESTED_GROUPS} groups nested in each other"
+        ));
+    }
     let condition = strip_outer_grouping(condition.trim())?;
     let raw_clauses = split_disjunction(condition)?;
     if raw_clauses.len() > 1 {
         let mut clauses = Vec::new();
         for clause in raw_clauses {
-            let nested = parse_clauses(clause, validate)?;
+            let nested = parse_clauses(clause, validate, depth + 1)?;
             check_complexity(
                 clauses.len() + nested.len(),
                 clauses
@@ -156,7 +164,7 @@ where
     for term in raw_terms {
         let term = strip_outer_grouping(term.trim())?;
         if contains_top_level_operator(term, "||")? || contains_top_level_operator(term, "&&")? {
-            let nested = parse_clauses(term, validate)?;
+            let nested = parse_clauses(term, validate, depth + 1)?;
             check_complexity(
                 clauses.len().saturating_mul(nested.len()),
                 clauses

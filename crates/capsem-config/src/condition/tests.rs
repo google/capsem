@@ -181,6 +181,33 @@ fn malformed_conditions_fail_to_compile_without_panicking() {
     assert!(deep_cond.evaluate(&json!({ "http": { "path": "x" } })).unwrap());
 }
 
+/// `a && (a || (a && ...` with `depth` groups inside each other.
+fn nested_groups(depth: usize) -> String {
+    let mut condition = String::new();
+    for level in 0..depth {
+        condition.push_str(r#"has(http.path)"#);
+        condition.push_str(if level % 2 == 0 { " && (" } else { " || (" });
+    }
+    condition.push_str("has(http.path)");
+    condition.push_str(&")".repeat(depth));
+    condition
+}
+
+/// Rules are imported and edited by others, and are compiled on worker
+/// threads with the default 2 MiB stack.
+#[test]
+fn nested_groups_are_refused_before_they_exhaust_the_stack() {
+    let worker = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(|| {
+            assert!(CompiledCondition::parse_with(&nested_groups(32), |_| Ok(())).is_ok());
+            CompiledCondition::parse_with(&nested_groups(3400), |_| Ok(())).err()
+        })
+        .unwrap();
+    let refused = worker.join().unwrap().expect("a condition this deep must not compile");
+    assert!(refused.contains("nested"), "{refused}");
+}
+
 #[test]
 fn operators_inside_string_literals_do_not_split_the_condition() {
     assert!(path_matches(r#"http.path == "a || b""#, "a || b"));
