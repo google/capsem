@@ -407,12 +407,11 @@ fi
 # Must happen after /root is mounted (scratch disk or tmpfs).
 mkdir -p /newroot/root/.local/bin
 
-# Keep the default Python venv out of the host-backed workspace.  The public
-# contract remains /root/.venv, but the mutable interpreter environment lives
-# on guest tmpfs so VM forks do not clone Python package-manager churn.
-rm -rf /newroot/run/capsem-venv /newroot/run/capsem-venv-ready
+# Keep the default Python venv out of the host-backed workspace. The public
+# contract is /root/.venv; the image carries the venv itself, and packages
+# installed into it land on this VM's system disk like apt's.
 rm -rf /newroot/root/.venv
-ln -sfn /run/capsem-venv /newroot/root/.venv
+ln -sfn /usr/local/lib/capsem-venv /newroot/root/.venv
 
 chroot /newroot /bin/chmod 755 /
 
@@ -731,18 +730,6 @@ export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Create Python virtualenv in the background so it doesn't block the PTY agent.
-# The venv is only needed when the user runs Python, not for the initial shell prompt.
-# uv venv is ~100ms; fall back to stdlib venv if uv is missing.
-(chroot /newroot uv venv --system-site-packages /run/capsem-venv 2>/dev/null || \
-    chroot /newroot python3 -m venv --system-site-packages /run/capsem-venv 2>/dev/null || true
- if [ -x /newroot/run/capsem-venv/bin/python ]; then
-     touch /newroot/run/capsem-venv-ready
- else
-     echo "[capsem-init] WARNING: failed to create /run/capsem-venv" >&2
- fi) &
-boot_mark "venv"
-
 # Ensure PATH and venv survive login shells (tmux panes).
 # /etc/profile resets PATH, so we must restore the host-injected dirs here.
 # Source of truth for the base PATH is config/docker/image/vm/environment.toml.
@@ -756,14 +743,6 @@ export TERM=xterm-256color
 export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
-# Wait briefly for background venv creation if not ready yet.
-if [ ! -f /run/capsem-venv-ready ] && [ ! -f /root/.venv/bin/activate ]; then
-    _i=0
-    while [ ! -f /run/capsem-venv-ready ] && [ "$_i" -lt 30 ]; do
-        sleep 0.1
-        _i=$((_i + 1))
-    done
-fi
 if [ -f /root/.venv/bin/activate ]; then
     . /root/.venv/bin/activate
 fi

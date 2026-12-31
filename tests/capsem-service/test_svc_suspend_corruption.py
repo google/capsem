@@ -126,7 +126,7 @@ class TestSuspendOverlayDurability:
             link = _exec(client, resumed, "readlink /root/.venv")
             assert link.get("exit_code") == 0, \
                 f".venv readlink failed after resume: {link}"
-            assert exec_output_text(link).strip() == "/run/capsem-venv", \
+            assert exec_output_text(link).strip() == "/usr/local/lib/capsem-venv", \
                 f".venv target corrupted after resume: {link}"
         finally:
             client.delete(f"/vms/{name}/delete")

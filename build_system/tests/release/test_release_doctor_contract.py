@@ -6363,15 +6363,14 @@ def test_guest_runtime_doctor_package_probes_are_hermetic() -> None:
     assert "dpkg-deb --build" in source
 
 
-def test_capsem_init_keeps_default_venv_out_of_workspace() -> None:
-    """The boot venv must not become forked /root workspace state."""
+def test_the_default_venv_is_built_into_the_image_and_only_linked_at_boot() -> None:
+    """Building it cost 3.5 s of CPU per start, and commands ran before it was done."""
     init = (PROJECT_ROOT / "guest" / "artifacts" / "capsem-init").read_text()
+    image = (PROJECT_ROOT / "config" / "docker" / "Dockerfile.rootfs-dependencies.j2").read_text()
 
-    assert "ln -sfn /run/capsem-venv /newroot/root/.venv" in init
-    assert "uv venv --system-site-packages /run/capsem-venv" in init
-    assert "python3 -m venv --system-site-packages /run/capsem-venv" in init
-    assert "uv venv --system-site-packages /root/.venv" not in init
-    assert "python3 -m venv --system-site-packages /root/.venv" not in init
+    assert "python3 -m venv --system-site-packages /usr/local/lib/capsem-venv" in image
+    assert "ln -sfn /usr/local/lib/capsem-venv /newroot/root/.venv" in init
+    assert "-m venv" not in init and "uv venv" not in init
 
 
 def test_boot_timing_gate_attributes_regressions_to_one_stage() -> None:
@@ -6476,20 +6475,6 @@ def test_capsem_init_records_steal_per_boot_stage() -> None:
     assert "/proc/stat" in init
     assert init.count('"duration_ms":%d') == init.count('"steal_ms":%d') == 1
     assert 'boot_mark "kernel"' in init, "the kernel line goes through the same mark"
-
-
-def test_capsem_agent_repairs_missing_default_venv() -> None:
-    """The guest agent must not leave VIRTUAL_ENV unset if init venv races."""
-    source = (PROJECT_ROOT / "crates" / "capsem-agent" / "src" / "venv.rs").read_text()
-
-    assert 'const VENV_TARGET: &str = "/run/capsem-venv"' in source
-    assert "std::thread::spawn(move ||" in source
-    assert "std::fs::remove_dir_all(VENV_TARGET)" in source
-    assert '.args(["venv", "--system-site-packages", VENV_TARGET])' in source
-    assert '.args(["-m", "venv", "--system-site-packages", VENV_TARGET])' in source
-    assert 'boot_env.push(("VIRTUAL_ENV".into(), VENV_DIR.into()))' in source
-    assert "venv missing after init wait; creating fallback" in source
-    assert "venv activated in boot_env" not in source
 
 
 def test_suspend_snapshot_freezes_ext4_upper_before_ack_and_thaws_first_on_restore() -> None:

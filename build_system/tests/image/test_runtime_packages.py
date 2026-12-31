@@ -63,7 +63,7 @@ SHARED_WITH_DEBUG_IMAGE = {
     "python3": "the container launcher and capsem-doctor",
     "python3-pytest": "capsem-doctor, the `capsem doctor` diagnostic users run",
     "python3-rich": "capsem-bench's report",
-    "python3-venv": "capsem-doctor's hermetic pip probe",
+    "python3-venv": "the default venv at /root/.venv",
 }
 
 RUNTIME_TOOLING_RATIONALE = """\

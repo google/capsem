@@ -26,7 +26,6 @@ fi
 # Python venv is activated by capsem-pty-agent at boot (VIRTUAL_ENV + PATH).
 # Both the PTY shell and exec commands see the venv without sourcing here.
 
-# PATH is set by the host via BootConfig SetEnv (source of truth: config/defaults.toml).
 # Do NOT set PATH here -- it creates duplicates and hides bugs.
 
 # Source user-editable bashrc (prompt, aliases, functions).

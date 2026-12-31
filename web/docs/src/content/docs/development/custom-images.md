@@ -95,7 +95,7 @@ match = 'http.host.matches("(^|.*\\.)banned-domain\\.com$")'
 Edit `guest/artifacts/tips.txt` -- one tip per line, `#` lines are ignored. A random tip is shown each time a user opens a session:
 
 ```
-pip install and uv pip install work out of the box.
+pip install works out of the box.
 Run capsem-doctor to verify sandbox integrity.
 Your custom tip here.
 ```

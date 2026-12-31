@@ -11,6 +11,7 @@ use control_reader::control_loop;
 mod exec;
 mod host_state;
 mod port_bridge;
+mod python_env;
 mod resume_workspace;
 use boot_timing::{parse_boot_timing, BOOT_TIMING_PATH};
 mod shell_exit;
@@ -19,7 +20,7 @@ mod snapshot;
 use snapshot::thaw_system_filesystem;
 mod terminal_bridge;
 mod tun_supervisor;
-mod venv;
+
 #[cfg(test)]
 use control_writer::SharedCtrlReceiver;
 use control_writer::{control_writer_loop, heartbeat_loop, BridgeShared, CtrlSender, PendingResponses};
@@ -405,12 +406,8 @@ fn main() {
         }
     }
 
-    // Step 4b: Publish the default Python venv path without blocking boot.
-    // capsem-init creates the venv in the background and touches a ready flag
-    // when done. The shell environment should point at the stable /root/.venv
-    // contract immediately, but BootReady must not wait for Python packaging
-    // setup when the first command is often a simple readiness probe.
-    venv::activate(&mut boot_env);
+    // Step 4b: Put the default Python venv on the path.
+    python_env::activate(&mut boot_env, &std::env::var("PATH").unwrap_or_default());
     blog_line(&mut blog, "venv path activated in boot_env");
 
     // Step 4c: Set hostname from CAPSEM_VM_NAME if present.

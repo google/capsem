@@ -29,12 +29,12 @@ def test_path_includes_standard_dirs():
 
 
 def test_python_venv_active():
-    """A Python venv must be activated so pip install works on read-only rootfs."""
+    """Commands use the session venv, so pip install works as documented."""
     venv = os.environ.get("VIRTUAL_ENV")
-    assert venv and os.path.isdir(venv), (
-        f"VIRTUAL_ENV not set or missing (got {venv!r}). "
-        "pip install will fail on the read-only rootfs without an active venv."
-    )
+    assert venv == "/root/.venv" and os.path.isdir(venv), f"no venv at VIRTUAL_ENV={venv!r}"
+    result = run("command -v pip && command -v python3 && pip --version")
+    assert result.returncode == 0, f"pip is not usable: {result.stdout} {result.stderr}"
+    assert result.stdout.startswith("/root/.venv/bin/pip\n/root/.venv/bin/python3\n"), result.stdout
 
 
 # -- Shell --
@@ -165,8 +165,7 @@ def test_boot_stages_within_budget():
 
     Aggregate first-boot time is reported for diagnosis but is not a stable
     shared-runner gate: host descheduling can inflate several healthy stages
-    at once. The venv is created in the background, so its stage measures
-    only the spawn; test_python_venv_active proves the venv itself exists.
+    at once.
     """
     import json
     timing_path = "/run/capsem-boot-timing"

@@ -38,6 +38,10 @@ RUN set -eux; \
     rm -f /tmp/runtime-debian.sources /etc/apt/sources.list; \
     grep -F 'URIs: https://deb.debian.org' /etc/apt/sources.list.d/debian.sources
 
+# The venv capsem-init links at /root/.venv. Building it takes seconds of CPU,
+# which every VM start used to pay.
+RUN python3 -m venv --system-site-packages /usr/local/lib/capsem-venv
+
 RUN rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* && \
     rm -rf /root && mkdir -p /root
 
