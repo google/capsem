@@ -11,6 +11,7 @@ import os
 import subprocess
 
 import pytest
+from helpers.constants import BIN_DIR
 from helpers.service import (
     PROCESS_BINARY,
     SERVICE_BINARY,
@@ -23,7 +24,7 @@ from log_streams import read_log_stream
 pytestmark = pytest.mark.integration
 
 
-def test_a_startup_error_is_written_to_the_service_log() -> None:
+def test_a_startup_error_reaches_the_service_log_and_the_cli() -> None:
     home_dir, run_dir = make_service_home_run_dirs()
     sessions = home_dir / "sessions"
     sessions.mkdir()
@@ -64,6 +65,13 @@ def test_a_startup_error_is_written_to_the_service_log() -> None:
     assert "file is not a database" in text, (
         "the cause of a failed start must reach the service log, not only stderr"
     )
+    for command in ("status", "list"):
+        shown = subprocess.run(
+            [str(BIN_DIR / "capsem"), "--uds-path", str(run_dir / "service.sock"), command],
+            env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False,
+        )
+        output = shown.stdout + shown.stderr
+        assert "file is not a database" in output and "sessions/host.db" in output, (command, output)
 
 
 def test_fixture_preserves_actual_startup_stderr_before_cleanup(tmp_path, monkeypatch, capsys):

@@ -20,9 +20,17 @@ pub(super) async fn run_service() -> Result<()> {
     capsem_foundation::telemetry::install_panic_logger("capsem-service");
     // A detached service's stderr reaches nobody, and the gate and installer
     // send whoever diagnoses a failed start to this log: write the cause here.
-    start_and_serve(args, run_dir, |_| {})
+    let owns_start = std::sync::atomic::AtomicBool::new(false);
+    start_and_serve(args, run_dir.clone(), &owns_start, |_| {})
         .await
-        .inspect_err(|error| error!(error = format!("{error:#}"), "capsem-service failed"))
+        .inspect_err(|error| {
+            let reason = format!("{error:#}");
+            error!(error = reason, "capsem-service failed");
+            // A start that lost to a running service says nothing about it.
+            if owns_start.load(std::sync::atomic::Ordering::Relaxed) {
+                capsem_foundation::startup_failure::record(&run_dir, &reason);
+            }
+        })
 }
 
 fn private_run_dir(path: &std::path::Path) -> Result<PathBuf> {
@@ -32,7 +40,13 @@ fn private_run_dir(path: &std::path::Path) -> Result<PathBuf> {
         .with_context(|| format!("resolve service runtime directory {}", path.display()))
 }
 
-async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc<ServiceState>) + Send) -> Result<()> {
+/// `owns_start` is set once this process, and no peer, is the one starting.
+async fn start_and_serve(
+    args: Args,
+    run_dir: PathBuf,
+    owns_start: &std::sync::atomic::AtomicBool,
+    on_ready: impl FnOnce(Arc<ServiceState>) + Send,
+) -> Result<()> {
     let service_launch_span = tracing::info_span!(
         target: "capsem.launch",
         capsem_foundation::telemetry::LAUNCH_SERVICE_SPAN,
@@ -149,6 +163,8 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
     // Keep `startup_lock` alive until after UnixListener::bind below. Released
     // where we explicitly drop it, right after bind succeeds.
     let startup_lock_guard = startup_lock;
+    owns_start.store(true, std::sync::atomic::Ordering::Relaxed);
+    capsem_foundation::startup_failure::clear(&run_dir);
 
     let process_binary = args
         .process_binary

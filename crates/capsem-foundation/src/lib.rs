@@ -17,6 +17,8 @@ pub mod paths;
 pub mod poll;
 pub mod proctable;
 #[cfg(feature = "runtime")]
+pub mod startup_failure;
+#[cfg(feature = "runtime")]
 pub mod telemetry;
 #[cfg(feature = "runtime")]
 pub mod time;

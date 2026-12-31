@@ -3,6 +3,8 @@
 use super::*;
 use capsem_api::VmAction;
 
+mod startup_failure;
+
 /// Shared with every command's tests that talk to the service.
 pub(crate) mod fake_service;
 

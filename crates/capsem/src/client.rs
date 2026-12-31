@@ -118,6 +118,20 @@ pub fn validate_id(id: &str) -> Result<()> {
 // UDS Client
 // ---------------------------------------------------------------------------
 
+/// Why the service of this socket is not there, when it left a reason.
+fn last_startup_failure(socket: &std::path::Path) -> Option<String> {
+    let reason = capsem_foundation::startup_failure::read(socket.parent()?)?;
+    Some(format!("The service failed to start: {reason}"))
+}
+
+/// The `Running:` line of `capsem status`, with the reason when it is not.
+pub(crate) fn running_line(socket: &std::path::Path, running: bool) -> String {
+    match last_startup_failure(socket) {
+        Some(reason) if !running => format!("Running:   false\n{reason}"),
+        _ => format!("Running:   {running}"),
+    }
+}
+
 /// How `ServiceAdminClient::connect_with_timeout` should interpret socket-absent
 /// errors (`NotFound` / `ConnectionRefused`).
 ///
@@ -243,6 +257,10 @@ impl ServiceAdminClient {
     async fn connect_with_timeout(&self, mode: ConnectMode) -> Result<UnixStream> {
         self.connect_with_timeout_for_test(mode, std::time::Duration::from_secs(5))
             .await
+            .map_err(|error| match last_startup_failure(&self.uds_path) {
+                Some(reason) => anyhow::anyhow!("{error}\n{reason}"),
+                None => error,
+            })
     }
 
     /// Same as `connect_with_timeout` but lets tests override the

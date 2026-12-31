@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: When the service cannot start, `capsem status` and every command that needs it now say why, for example that a database file is damaged and which one. They only said that the service was not running or that its socket was missing.
+
 - Security: A rule on `http.host` or `dns.qname` now holds however the host is written. A rule for `API.example.com` or `api.example.com.` never matched anything, so a block rule written that way blocked nothing.
 
 - Security: A rule on `http.path` now holds for every spelling of a path. A request for `//admin` or `/%61dmin` passed a rule that blocks `/admin`, and `/public/../admin` passed one that allows only `/public/`.

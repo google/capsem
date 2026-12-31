@@ -921,7 +921,7 @@ async fn main() -> Result<()> {
             let status = service_install::service_status().await?;
             println!("Version:   {}", env!("CARGO_PKG_VERSION"));
             println!("Installed: {}", status.installed);
-            println!("Running:   {}", status.running);
+            println!("{}", client::running_line(&cli_service_socket_path(), status.running));
             if let Some(pid) = status.pid {
                 println!("PID:       {}", pid);
             }

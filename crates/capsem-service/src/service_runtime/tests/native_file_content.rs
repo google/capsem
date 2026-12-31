@@ -48,9 +48,14 @@ async fn original_guest_file_content_approve_deny_and_cancel() {
         parent_pid: None,
     };
     let (ready, observed) = tokio::sync::oneshot::channel();
-    let service = tokio::spawn(start_and_serve(args, run.clone(), |state| {
-        let _ = ready.send(state);
-    }));
+    let service_run = run.clone();
+    let service = tokio::spawn(async move {
+        let owns_start = std::sync::atomic::AtomicBool::new(false);
+        start_and_serve(args, service_run, &owns_start, |state| {
+            let _ = ready.send(state);
+        })
+        .await
+    });
     let state = match observed.await {
         Ok(state) => state,
         Err(_) => panic!("production startup ended before readiness: {:#?}", service.await),
