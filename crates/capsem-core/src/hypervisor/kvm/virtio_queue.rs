@@ -233,8 +233,12 @@ impl VirtQueue {
         }
         fence(Ordering::Acquire);
         let avail_idx = self.read_avail_idx();
-        if self.next_avail == avail_idx {
-            return None; // ring empty
+        // A driver has at most one ring of chains outstanding. An index further
+        // ahead, or behind, is a broken ring: serving it would replay old
+        // chains, up to 65535 of them for one notification.
+        let waiting = avail_idx.wrapping_sub(self.next_avail);
+        if waiting == 0 || waiting > self.size {
+            return None;
         }
 
         // Read the descriptor head index from the avail ring

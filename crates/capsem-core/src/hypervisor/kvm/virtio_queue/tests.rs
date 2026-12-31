@@ -3,6 +3,7 @@ use super::*;
 
 #[cfg(target_arch = "x86_64")]
 mod bounds;
+mod hostile;
 
 // Helper: set up guest memory with a virtqueue at known offsets.
 // Returns (GuestMemory, desc_table_gpa, avail_ring_gpa, used_ring_gpa).
