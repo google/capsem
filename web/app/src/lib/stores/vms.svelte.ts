@@ -32,12 +32,25 @@ class VmStore {
 
   #interval: ReturnType<typeof setInterval> | null = null;
   #statsGeneration = 0;
+  /** Polls started, and the newest one whose answer is shown. */
+  #started = 0;
+  #shown = 0;
   /** Listed sessions, with how many polls in a row have not listed them. */
   #unlisted = new Map<string, number>();
 
+  /** A slow poll can answer after a later one. Its older news is dropped, or a
+   * deleted session would come back and a passed failure would be reported. */
+  private supersedes(poll: number): boolean {
+    if (poll < this.#shown) return false;
+    this.#shown = poll;
+    return true;
+  }
+
   async refresh(): Promise<void> {
+    const poll = ++this.#started;
     try {
       const status = await api.getStatus();
+      if (!this.supersedes(poll)) return;
       const prevCount = this.vms.length;
       const prevService = this.serviceStatus;
       this.vms = status.vms;
@@ -51,6 +64,7 @@ class VmStore {
         console.log('[vmStore] state change vms=%d service=%s', this.vms.length, this.serviceStatus);
       }
     } catch (e) {
+      if (!this.supersedes(poll)) return;
       this.error = e instanceof Error ? e.message : 'Failed to fetch status';
       this.polled = true;
       console.error('[vmStore] refresh FAIL:', this.error);

@@ -128,3 +128,35 @@ it('replaces the last tab with the dashboard when its session is deleted', () =>
   expect(tabStore.tabs.map(tab => tab.view)).toEqual(['new-tab']);
   expect(tabStore.active).toBe(tabStore.tabs[0]);
 });
+
+it('never lets a slow older list bring back what a newer one no longer has', async () => {
+  const kept = { ...session(VmLifecycleState.RUNNING, []), id: 'kept' };
+  const deleted = session(VmLifecycleState.RUNNING, [VmAction.DELETE]);
+  const list = (vms: VmSummary[]) => ({ service: 'running', vms, resource_summary: null });
+  let answerSlowPoll!: (status: unknown) => void;
+  api.getStatus.mockReturnValueOnce(new Promise(resolve => { answerSlowPoll = resolve; }));
+  const slowPoll = vmStore.refresh();
+
+  vmStore.vms = [deleted, kept];
+  api.getStatus.mockResolvedValue(list([kept]));
+  await vmStore.delete(deleted.id);
+  expect(vmStore.vms).toEqual([kept]);
+
+  answerSlowPoll(list([deleted, kept]));
+  await slowPoll;
+  expect(vmStore.vms).toEqual([kept]);
+});
+
+it('keeps a confirmed list when an older poll fails late', async () => {
+  let failSlowPoll!: (error: Error) => void;
+  api.getStatus.mockReturnValueOnce(new Promise((_, reject) => { failSlowPoll = reject; }));
+  const slowPoll = vmStore.refresh();
+  await vmStore.refresh();
+  failSlowPoll(new Error('request timed out'));
+  await slowPoll;
+  expect(vmStore.error).toBeNull();
+  // A failure that is the latest news still shows.
+  api.getStatus.mockRejectedValue(new Error('gateway is gone'));
+  await vmStore.refresh();
+  expect(vmStore.error).toBe('gateway is gone');
+});
