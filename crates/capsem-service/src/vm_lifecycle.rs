@@ -13,7 +13,8 @@ pub(crate) use resume::handle_resume;
 #[cfg(test)]
 pub(crate) use resume::stop_failed_resume_process_under_lock;
 mod transcript;
-use session_dirs::{claim_persistent_name, remove_purged_session_dir};
+pub(crate) use session_dirs::claim_persistent_name;
+use session_dirs::{current_session_dir, remove_purged_session_dir};
 pub(crate) use session_dirs::{settle_persistent_session_dir, settle_persistent_session_dir_for_vm};
 pub(super) use transcript::handle_history_transcript;
 
@@ -351,7 +352,6 @@ pub(super) async fn stop_vm_process(
                 i.uds_path.clone(),
                 i.session_dir.clone(),
                 i.pid,
-                i.persistent,
                 i.generation,
                 owner_connection::OwnerConnection::capture(i),
             )
@@ -359,7 +359,7 @@ pub(super) async fn stop_vm_process(
         drop(instances);
         result
     };
-    let Some((uds_path, session_dir, pid, persistent, generation, owner)) = snapshot else {
+    let Some((uds_path, session_dir, pid, generation, owner)) = snapshot else {
         drop(_shutdown_guard);
         drop(_vz_host_guard);
         drop(_vz_guard);
@@ -377,20 +377,24 @@ pub(super) async fn stop_vm_process(
     // which exited independently; otherwise this intentional shutdown owns
     // the record and the watcher must not preserve it as a crash.
     state.retirements.is_live(id, generation).map_err(child_owner_error)?;
-    let shutdown_claimed = claim_shutdown_instance(state, id, generation);
-    if !shutdown_claimed {
+    let Some(claimed) = claim_shutdown_instance(state, id, generation, mode) else {
         // A watcher or replacement owns this ID now. A stale observation has
         // no authority over its workload, ledger, process or socket paths.
         drop(_shutdown_guard);
         drop(_vz_host_guard);
         drop(_vz_guard);
+        if mode == ShutdownMode::DiscardTemporary && state.instances.lock().unwrap().contains_key(id) {
+            return Ok(None);
+        }
         state
             .retirements
             .wait(id, generation)
             .await
             .map_err(|error| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
         return Ok(None);
-    }
+    };
+    let persistent = claimed.persistent;
+    let mode = mode.for_claimed(persistent);
     state.containers.cancel_and_wait(id).await;
     state.unregister_session_db_handle(id);
 
@@ -428,7 +432,7 @@ pub(super) async fn stop_vm_process(
         signal_vm_process(state, id, generation, process_control::Signal::Kill).await?;
     }
 
-    tracing::debug!(id, shutdown_claimed, "shutdown_vm_process removing instance");
+    tracing::debug!(id, "shutdown_vm_process removing instance");
 
     // Await original child exit (owned SIGKILL fallback), then clean up
     // sockets. Synchronous: callers must not see "shutdown returned" while
@@ -710,6 +714,7 @@ async fn delete_owned(state: Arc<ServiceState>, id: String) -> Result<Json<api::
         };
 
     let _deletion_guard = connection_routes::lifecycle::deletion(&state, &id).await?;
+    let session_dir = current_session_dir(&state, &id, session_dir);
 
     // DELETE is a destructive contract. Validate registry-derived paths,
     // perform the blocking removal off the async runtime, and do not report
@@ -862,7 +867,7 @@ pub(super) async fn handle_persist(
                 .as_secs()
         ),
         session_dir: live_session_dir,
-        forked_from: forked_from.clone(),
+        forked_from,
         description: None,
         suspended: false,
         defunct: false,
@@ -872,19 +877,9 @@ pub(super) async fn handle_persist(
         labels,
     };
     let claim_state = Arc::clone(&state);
-    tokio::task::spawn_blocking(move || claim_persistent_name(&claim_state, entry))
+    tokio::task::spawn_blocking(move || claim_persistent_name(&claim_state, entry, generation))
         .await
         .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("persist task failed: {e}")))??;
-
-    // Update instance info in-place; the session dir and its DB handle stay.
-    {
-        let mut instances = state.instances.lock().unwrap();
-        if let Some(info) = instances.get_mut(&id) {
-            info.name = name.clone();
-            info.persistent = true;
-            info.forked_from = forked_from;
-        }
-    }
 
     Ok(Json(PersistResponse {
         success: true,
@@ -910,21 +905,26 @@ async fn purge_owned(state: Arc<ServiceState>, payload: PurgeRequest) -> Result<
         instances
             .values()
             .filter(|i| !i.persistent || payload.all)
-            .map(|i| (i.id.clone(), i.persistent))
+            .map(|i| (i.id.clone(), payload.all))
             .collect()
     };
 
-    let results = futures::future::join_all(to_purge.iter().map(|(id, persistent)| {
+    let results = futures::future::join_all(to_purge.iter().map(|(id, all)| {
         let state_ref = &state;
         let id = id.clone();
-        let persistent = *persistent;
+        let all = *all;
         async move {
             // Purge fast-paths for the same reason as delete: every VM
             // here is being destroyed, so the 2.5s graceful floor is pure
             // waste per VM. join_all still runs them concurrently.
-            shutdown_vm_process(state_ref, &id, ShutdownMode::Discard, None)
+            let mode = if all {
+                ShutdownMode::Discard
+            } else {
+                ShutdownMode::DiscardTemporary
+            };
+            shutdown_vm_process(state_ref, &id, mode, None)
                 .await
-                .map(|result| result.map(|(session_dir, _, _pid)| (id, session_dir, persistent)))
+                .map(|result| result.map(|(session_dir, persistent, _pid)| (id, session_dir, persistent)))
         }
     }))
     .await;

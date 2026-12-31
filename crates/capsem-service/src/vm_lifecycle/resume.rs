@@ -172,7 +172,7 @@ pub(crate) async fn stop_failed_resume_process_under_lock(
     signal_vm_process(state, id, generation, process_control::Signal::Terminate).await?;
 
     tracing::warn!(id, "retiring failed resume owner; preserving saved session state");
-    claim_shutdown_instance(state, id, generation);
+    let _ = claim_shutdown_instance(state, id, generation, ShutdownMode::Retain);
     state.unregister_session_db_handle(id);
     wait_for_process_exit(state, id, generation, std::time::Duration::from_secs(1)).await?;
     state

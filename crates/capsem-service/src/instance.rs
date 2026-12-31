@@ -237,8 +237,38 @@ impl ServiceState {
     /// for teardown: of two callers racing to evict one VM, only one gets
     /// the record back.
     pub(crate) fn evict_instance(&self, id: &str, generation: uuid::Uuid) -> Option<InstanceInfo> {
+        self.evict_instance_if(id, generation, |_| true)
+    }
+
+    /// Set the name of the running `generation` and whether it is kept.
+    /// Returns its former name, or `None` once a teardown has claimed it.
+    pub(crate) fn rename_instance(
+        &self,
+        id: &str,
+        generation: uuid::Uuid,
+        name: &str,
+        persistent: bool,
+    ) -> Option<String> {
         let mut instances = self.instances.lock().unwrap();
-        if instances.get(id)?.generation != generation {
+        let info = instances.get_mut(id).filter(|info| info.generation == generation)?;
+        info.persistent = persistent;
+        let former = std::mem::replace(&mut info.name, name.to_string());
+        drop(instances);
+        Some(former)
+    }
+
+    /// `evict_instance` for a caller that only wants a record it accepts.
+    pub(crate) fn evict_instance_if(
+        &self,
+        id: &str,
+        generation: uuid::Uuid,
+        accept: impl FnOnce(&InstanceInfo) -> bool,
+    ) -> Option<InstanceInfo> {
+        let mut instances = self.instances.lock().unwrap();
+        if !instances
+            .get(id)
+            .is_some_and(|info| info.generation == generation && accept(info))
+        {
             return None;
         }
         let removed = instances.remove(id)?;

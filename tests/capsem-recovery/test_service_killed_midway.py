@@ -53,6 +53,43 @@ def _require_suspend(client, vm_id: str) -> None:
         pytest.skip("this platform does not offer warm suspend (#378)")
 
 
+def test_deleting_a_sandbox_saved_while_it_ran_removes_its_files(
+    service: ServiceInstance,
+) -> None:
+    client = service.client()
+    vm_id = _create(service, persistent=False)
+    assert client.post(f"/vms/{vm_id}/save", {"name": vm_name("saved")})["success"]
+
+    assert client.delete(f"/vms/{vm_id}/delete")["success"]
+
+    left = [
+        str(path)
+        for root in ("sessions", "persistent")
+        for path in (service.tmp_dir / root).glob(f"{vm_id}*")
+    ]
+    assert left == []
+
+
+def test_a_sandbox_saved_while_it_ran_says_why_it_crashed(
+    service: ServiceInstance,
+) -> None:
+    client = service.client()
+    vm_id = _create(service, persistent=False)
+    assert client.post(f"/vms/{vm_id}/save", {"name": vm_name("saved")})["success"]
+    _exec(client, vm_id, "echo kept > /root/kept; sync")
+
+    os.kill(client.get(f"/vms/{vm_id}/info")["pid"], signal.SIGKILL)
+    deadline = time.monotonic() + STEP_TIMEOUT
+    while (info := client.get(f"/vms/{vm_id}/info"))[
+        "status"
+    ] == "Running" or not info.get("last_error"):
+        assert time.monotonic() < deadline, info
+        time.sleep(0.05)
+
+    _resume(client, vm_id)
+    assert _exec(client, vm_id, "cat /root/kept").split() == ["kept"]
+
+
 def test_a_suspended_sandbox_runs_every_command_after_a_service_restart(
     service: ServiceInstance,
 ) -> None:

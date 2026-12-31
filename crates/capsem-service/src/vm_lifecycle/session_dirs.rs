@@ -11,17 +11,53 @@ use super::*;
 /// the process has exited.
 ///
 /// Blocking (the registry saves to disk): call from `spawn_blocking`.
-pub(super) fn claim_persistent_name(state: &ServiceState, entry: PersistentVmEntry) -> Result<(), AppError> {
+///
+/// The running instance `generation` becomes persistent in the same step,
+/// before the registry is written. A stop, purge or exit claims that record,
+/// so it either finds the sandbox saved and keeps its files, or has claimed it
+/// already and the save is refused: never "saved" over files being deleted.
+pub(crate) fn claim_persistent_name(
+    state: &ServiceState,
+    entry: PersistentVmEntry,
+    generation: uuid::Uuid,
+) -> Result<(), AppError> {
+    let (id, name) = (entry.id.clone(), entry.name.clone());
     let registry = state.persistent_registry.lock().unwrap();
-    if registry.contains(&entry.name) {
+    if registry.contains(&name) {
         return Err(AppError::new(
             StatusCode::CONFLICT,
-            format!("persistent VM \"{}\" already exists", entry.name),
+            format!("persistent VM \"{name}\" already exists"),
         ));
     }
-    registry
-        .register(entry)
-        .map_err(|error| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
+    if registry.list().any(|known| known.id == id) {
+        return Err(AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("persistent VM id \"{id}\" already exists"),
+        ));
+    }
+    let Some(former_name) = state.rename_instance(&id, generation, &name, true) else {
+        return Err(AppError::vm_not_found(&id));
+    };
+    registry.register(entry).map_err(|error| {
+        take_back_name(state, &id, generation, &name, &former_name);
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+    })
+}
+
+/// Undo a claim the disk refused, so the caller can try again. A stop that
+/// claimed the sandbox as saved meanwhile has kept its files; then the entry
+/// stays to name them.
+fn take_back_name(state: &ServiceState, id: &str, generation: uuid::Uuid, name: &str, former_name: &str) {
+    let mut registry = state.persistent_registry.lock().unwrap();
+    if state.rename_instance(id, generation, former_name, false).is_some() {
+        registry.data.vms.remove(name);
+    }
+}
+
+/// Where `id`'s files are now. `observed` was read before its process exited,
+/// and the exit moves a sandbox that was saved while it ran.
+pub(super) fn current_session_dir(state: &ServiceState, id: &str, observed: PathBuf) -> PathBuf {
+    find_persistent_entry_by_route_id(state, id).map_or(observed, |entry| entry.session_dir)
 }
 
 /// Move a persisted session that still lives where it ran to
@@ -107,6 +143,7 @@ pub(super) async fn remove_purged_session_dir(state: &Arc<ServiceState>, vm_id: 
             return false;
         }
     };
+    let session_dir = current_session_dir(state, vm_id, session_dir);
     state.unregister_session_db_handle(vm_id);
     if let Err(error) = state.ledger_workers.shutdown(vm_id).await {
         warn!(vm_id, error = %error, "purge could not stop the session ledger worker");

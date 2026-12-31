@@ -1,23 +1,33 @@
-use super::ServiceState;
+use super::{InstanceInfo, ServiceState};
 
 /// Atomically claim teardown ownership for an instance. The child watcher
 /// uses the same map removal as its ownership token, so only one side wins.
-pub(super) fn claim_shutdown_instance(state: &ServiceState, id: &str, generation: uuid::Uuid) -> bool {
-    let Some(info) = state.evict_instance(id, generation) else {
-        return false;
-    };
+///
+/// Returns the claimed record. Whether the sandbox is kept is decided here and
+/// not by an earlier look at it: a user can save it while its stop is queued.
+pub(super) fn claim_shutdown_instance(
+    state: &ServiceState,
+    id: &str,
+    generation: uuid::Uuid,
+    mode: ShutdownMode,
+) -> Option<InstanceInfo> {
+    let info = state.evict_instance_if(id, generation, |info| {
+        !(info.persistent && mode == ShutdownMode::DiscardTemporary)
+    })?;
     state.connections.fence_runtime(
         id,
         generation,
         super::connection_routes::lifecycle::stop_policy(info.persistent, true),
     );
-    true
+    Some(info)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ShutdownMode {
     Retain,
     Discard,
+    /// `Discard` for a plain purge, which leaves saved sandboxes running.
+    DiscardTemporary,
     /// A temporary sandbox at a service-wide stop: its files are deleted next,
     /// so it only gets a moment to end cleanly.
     ServiceStopTemporary,
@@ -33,6 +43,15 @@ impl ShutdownMode {
             Self::Retain
         } else {
             Self::ServiceStopTemporary
+        }
+    }
+
+    /// The mode for the record actually claimed: a sandbox saved after a
+    /// service stop listed it as temporary still gets its time to save.
+    pub(super) fn for_claimed(self, persistent: bool) -> Self {
+        match self {
+            Self::ServiceStopTemporary if persistent => Self::Retain,
+            mode => mode,
         }
     }
 
@@ -54,7 +73,7 @@ impl ShutdownMode {
     pub(super) fn exit_timeout(self) -> std::time::Duration {
         match self {
             Self::Retain => std::time::Duration::from_secs(60),
-            Self::Discard => std::time::Duration::from_secs(1),
+            Self::Discard | Self::DiscardTemporary => std::time::Duration::from_secs(1),
             Self::ServiceStopTemporary | Self::FailedCreate => std::time::Duration::from_secs(2),
         }
     }

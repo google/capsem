@@ -493,6 +493,61 @@ fn insert_running_ephemeral(state: &Arc<ServiceState>, id: &str) -> (PathBuf, to
     (session_dir, reaper)
 }
 
+fn saved_marker(state: &ServiceState, name: &str) -> Vec<u8> {
+    let dir = registry_entry_dir(state, name).expect("the sandbox stays saved");
+    std::fs::read(dir.join("marker")).unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+}
+
+#[tokio::test]
+async fn a_plain_purge_keeps_a_sandbox_saved_while_the_purge_was_waiting() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    install_test_runtime_assets(&state);
+    let (_, reaper) = insert_running_ephemeral(&state, "saved-late");
+
+    // Another sandbox is being torn down; the purge has listed its targets.
+    let teardown = state.shutdown_lock.lock().await;
+    let purge_state = Arc::clone(&state);
+    let purge = tokio::spawn(async move { purge_all(&purge_state, false).await });
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!purge.is_finished());
+    let _ = persist(&state, "saved-late", "kept").await.expect("save succeeds");
+    drop(teardown);
+    let response = purge.await.unwrap();
+
+    assert_eq!(response.purged, 0);
+    assert_eq!(saved_marker(&state, "kept"), b"saved-late");
+    assert!(
+        state.instances.lock().unwrap().contains_key("saved-late"),
+        "a plain purge does not stop a saved sandbox"
+    );
+    reaper.abort();
+}
+
+#[tokio::test]
+async fn a_sandbox_saved_while_it_ran_moves_home_when_it_stops() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    install_test_runtime_assets(&state);
+    let (live_dir, reaper) = insert_running_ephemeral(&state, "stop-saved");
+    let _ = persist(&state, "stop-saved", "kept").await.expect("save succeeds");
+
+    let response = handle_stop(
+        crate::tests::operator_actor(),
+        State(Arc::clone(&state)),
+        Path("stop-saved".into()),
+    )
+    .await
+    .expect("stop succeeds")
+    .0;
+    reaper.await.unwrap();
+
+    assert!(response.persistent);
+    assert_eq!(saved_marker(&state, "kept"), b"stop-saved");
+    // The reaper started under the sandbox's first name and must still find it.
+    assert!(!live_dir.exists(), "an exited saved sandbox moves under persistent/");
+}
+
 /// Start `request`, drop it once it has claimed the sandbox, as a client that
 /// hangs up does.
 async fn hang_up_midway<T>(state: &Arc<ServiceState>, id: &str, request: impl std::future::Future<Output = T>) {
@@ -547,4 +602,68 @@ async fn a_client_that_hangs_up_during_a_delete_still_deletes_the_sandbox() {
     })
     .await;
     assert!(!state.run_dir.join("persistent").join("delete-hangup").exists());
+}
+
+#[tokio::test]
+async fn a_save_is_refused_once_a_stop_has_claimed_the_sandbox() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    install_test_runtime_assets(&state);
+    let session_dir = insert_ephemeral_instance(&state, "claimed");
+    let generation = state.instances.lock().unwrap().get("claimed").unwrap().generation;
+    let mut entry = test_persistent_entry("too-late", session_dir);
+    entry.id = "claimed".into();
+    state.evict_instance("claimed", generation).unwrap();
+
+    let refused = crate::vm_lifecycle::claim_persistent_name(&state, entry, generation).unwrap_err();
+
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+    assert!(registry_entry_dir(&state, "too-late").is_none());
+}
+
+#[tokio::test]
+async fn deleting_a_sandbox_saved_while_it_ran_leaves_no_files() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    install_test_runtime_assets(&state);
+    let (live_dir, reaper) = insert_running_ephemeral(&state, "delete-saved");
+    let _ = persist(&state, "delete-saved", "doomed").await.expect("save succeeds");
+
+    let _ = handle_delete(
+        crate::tests::operator_actor(),
+        State(Arc::clone(&state)),
+        Path("delete-saved".into()),
+    )
+    .await
+    .expect("delete succeeds");
+    reaper.await.unwrap();
+
+    assert!(registry_entry_dir(&state, "doomed").is_none());
+    assert!(!live_dir.exists());
+    assert!(
+        !state.run_dir.join("persistent").join("delete-saved").exists(),
+        "delete must follow the directory its own exit moved"
+    );
+}
+
+#[tokio::test]
+async fn a_save_the_disk_refuses_can_be_tried_again() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    install_test_runtime_assets(&state);
+    let session_dir = insert_ephemeral_instance(&state, "retry");
+    let registry_file = state.run_dir.join("persistent_registry.json");
+    let _ = std::fs::remove_file(&registry_file);
+    std::fs::create_dir(&registry_file).unwrap();
+
+    let refused = persist(&state, "retry", "kept").await.unwrap_err();
+    assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_still_ephemeral(&state, "retry", &session_dir);
+    assert!(registry_entry_dir(&state, "kept").is_none());
+
+    std::fs::remove_dir(&registry_file).unwrap();
+    let _ = persist(&state, "retry", "kept")
+        .await
+        .expect("the second save succeeds");
+    assert_eq!(
+        registry_entry_dir(&state, "kept").as_deref(),
+        Some(session_dir.as_path())
+    );
 }

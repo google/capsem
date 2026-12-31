@@ -32,12 +32,12 @@ async fn failed_run_preservation_noops_when_watcher_wins_after_shutdown_snapshot
     .await
     .unwrap();
 
-    let shutdown_claimed = claim_shutdown_instance(&state, "code-1", generation);
-    assert!(!shutdown_claimed, "a stale snapshot is not shutdown ownership");
+    let shutdown_claimed = claim_shutdown_instance(&state, "code-1", generation, ShutdownMode::Retain);
+    assert!(shutdown_claimed.is_none(), "a stale snapshot is not shutdown ownership");
     let result = preserve_failed_run_shutdown_result(
         Arc::clone(&state),
         "code-1".to_string(),
-        shutdown_claimed.then_some(shutdown_snapshot),
+        shutdown_claimed.map(|_| shutdown_snapshot),
     )
     .await
     .unwrap();

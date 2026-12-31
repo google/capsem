@@ -150,6 +150,15 @@ pub(super) fn spawn_exit_reaper(
             return;
         }
         state.unregister_session_db_handle(&id);
+        if removed.is_some() {
+            // Nobody else stops the ledger worker of a VM that exited on its
+            // own. It holds the database by path, and the session may move.
+            if let Err(error) = state.ledger_workers.shutdown(&id).await {
+                warn!(id, %error, "failed to stop the ledger worker of an exited session");
+            }
+        }
+        // A sandbox saved while it ran was renamed after this reaper started.
+        let name = crate::vm_lifecycle::persistent_registry_key_for_route_id(&state, &id).unwrap_or(name);
         // A session persisted while it ran still lives under sessions/; now
         // that nothing holds it by path, move it home. The bookkeeping below
         // looks for the checkpoint and the process log where the dir is now.

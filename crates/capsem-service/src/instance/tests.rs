@@ -202,13 +202,13 @@ fn teardown_claim_is_bound_to_generation_even_when_id_and_pid_are_reused() {
     let replacement_generation = replacement.generation;
     assert_ne!(generation, replacement_generation);
     state.instances.lock().unwrap().insert("vm".into(), replacement);
-    assert!(!claim_shutdown_instance(&state, "vm", generation));
+    assert!(claim_shutdown_instance(&state, "vm", generation, ShutdownMode::Retain).is_none());
     assert_eq!(
         state.instances.lock().unwrap().get("vm").unwrap().generation,
         replacement_generation
     );
-    assert!(claim_shutdown_instance(&state, "vm", replacement_generation));
-    assert!(!claim_shutdown_instance(&state, "vm", replacement_generation));
+    assert!(claim_shutdown_instance(&state, "vm", replacement_generation, ShutdownMode::Retain).is_some());
+    assert!(claim_shutdown_instance(&state, "vm", replacement_generation, ShutdownMode::Retain).is_none());
 }
 
 #[tokio::test]
