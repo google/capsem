@@ -1,4 +1,5 @@
 //! Shared compiled rule evaluation; observations carry no access action.
+use super::plain_path::PlainPath;
 use super::*;
 
 impl SecurityRuleSet {
@@ -75,6 +76,22 @@ impl SecurityRuleSet {
     where
         S: PolicySubject + ?Sized,
     {
+        if let Some(plain) = PlainPath::of(subject) {
+            if let Some(rule) = self.undecided_as_spelled(&plain, &unread)? {
+                return Ok(Some(rule));
+            }
+        }
+        self.undecided_as_spelled(subject, &unread)
+    }
+
+    fn undecided_as_spelled<S>(
+        &self,
+        subject: &S,
+        unread: &impl Fn(&str) -> bool,
+    ) -> Result<Option<&CompiledSecurityRule>, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
         for rule in self.rules.iter().filter(|rule| rule.enabled) {
             let restricts = match rule.action {
                 SecurityRuleAction::Ask | SecurityRuleAction::Block => true,
@@ -86,7 +103,7 @@ impl SecurityRuleSet {
             if rule.matches_security_event(subject)? {
                 return Ok(None);
             }
-            if restricts && rule.compiled_condition.could_match(subject, &unread)? {
+            if restricts && rule.compiled_condition.could_match(subject, unread)? {
                 return Ok(Some(rule));
             }
         }
@@ -97,6 +114,18 @@ impl SecurityRuleSet {
     /// response, of which everything but the body is known. A rule ahead of it
     /// that decides settles the answer, as it does in [`Self::evaluate`].
     pub fn status_rule_may_apply<S>(&self, head: &S) -> Result<bool, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
+        if let Some(plain) = PlainPath::of(head) {
+            if self.status_rule_may_apply_as_spelled(&plain)? {
+                return Ok(true);
+            }
+        }
+        self.status_rule_may_apply_as_spelled(head)
+    }
+
+    fn status_rule_may_apply_as_spelled<S>(&self, head: &S) -> Result<bool, String>
     where
         S: PolicySubject + ?Sized,
     {
@@ -122,7 +151,40 @@ impl SecurityRuleSet {
         Ok(false)
     }
 
+    /// Match every rule. A path can be spelled so that a rule misses it and the
+    /// server does not, such as `//admin` or `/%61dmin`. Such a request is
+    /// judged as sent and as the server may read it, and the stricter verdict
+    /// holds, so a second spelling never loosens what a rule says of the first.
     pub fn evaluate<S>(&self, subject: &S) -> Result<SecurityRuleEvaluation<'_>, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
+        let sent = self.evaluate_as_spelled(subject)?;
+        let Some(plain) = PlainPath::of(subject) else {
+            return Ok(sent);
+        };
+        let plain = self.evaluate_as_spelled(&plain)?;
+        let (mut strict, other) = if plain.strictness() > sent.strictness() {
+            (plain, sent)
+        } else {
+            (sent, plain)
+        };
+        // What only the other spelling matched is still recorded and detected.
+        // Behind the first deciding rule, it decides nothing.
+        for rule in other.matched_rules {
+            if !strict.matched_rules.iter().any(|known| known.rule_id == rule.rule_id) {
+                strict.matched_rules.push(rule);
+            }
+        }
+        for rule in other.observations {
+            if !strict.observations.iter().any(|known| known.rule_id == rule.rule_id) {
+                strict.observations.push(rule);
+            }
+        }
+        Ok(strict)
+    }
+
+    fn evaluate_as_spelled<S>(&self, subject: &S) -> Result<SecurityRuleEvaluation<'_>, String>
     where
         S: PolicySubject + ?Sized,
     {
@@ -149,6 +211,19 @@ impl SecurityRuleSet {
 }
 
 impl<'a> SecurityRuleEvaluation<'a> {
+    /// How much the deciding rule, the first that allows, asks or blocks, holds back.
+    fn strictness(&self) -> u8 {
+        self.matched_rules
+            .iter()
+            .find_map(|rule| match rule.action {
+                SecurityRuleAction::Allow => Some(0),
+                SecurityRuleAction::Ask => Some(1),
+                SecurityRuleAction::Block => Some(2),
+                SecurityRuleAction::Preprocess | SecurityRuleAction::Rewrite | SecurityRuleAction::Postprocess => None,
+            })
+            .unwrap_or(0)
+    }
+
     pub fn observations(&self) -> &[&'a CompiledEnvironmentDetectionRule] {
         &self.observations
     }

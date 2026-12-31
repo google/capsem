@@ -293,3 +293,97 @@ fn only_an_enabled_block_or_ask_rule_restricts_on_a_field() {
     assert!(!restricts("block", false, reads));
     assert!(!restricts("block", true, r#"http.host == "http.body""#));
 }
+
+fn decide(rules: &str, path: &str) -> Option<SecurityRuleAction> {
+    let rules = SecurityRuleProfile::parse_toml(rules).unwrap();
+    let rules = SecurityRuleSet::compile_profile(&rules, SecurityRuleSource::User).unwrap();
+    let request = serde_json::json!({"http": {"host": "example.com", "path": path}});
+    let evaluation = rules.evaluate(&request).unwrap();
+    evaluation.enforcement_rules().first().map(|rule| rule.action)
+}
+
+#[test]
+fn a_path_rule_holds_for_every_spelling_of_the_path() {
+    let rules = r#"
+[profiles.rules.no_admin]
+name = "no_admin"
+action = "block"
+match = 'http.path.matches("^/admin(/|$)")'
+"#;
+    for path in [
+        "/admin",
+        "//admin",
+        "/%61dmin",
+        "/%61%64min/users",
+        "/a/../admin",
+        "/a/%2e%2e/admin",
+        "/a/..%2Fadmin",
+        "/./admin/",
+        "/\\\\admin",
+        "/a\\..\\admin",
+        "/../../admin",
+    ] {
+        assert_eq!(decide(rules, path), Some(SecurityRuleAction::Block), "{path}");
+    }
+    for path in [
+        "/",
+        "/administrator",
+        "/a//b",
+        "/100%",
+        "/%zz",
+        "/a/admin/../..",
+        "/%2561dmin",
+        "*",
+        "",
+    ] {
+        assert_eq!(decide(rules, path), None, "{path}");
+    }
+}
+
+/// Judging a second spelling must never open what the first one closed.
+#[test]
+fn a_second_spelling_only_ever_makes_the_verdict_stricter() {
+    let rules = r#"
+[profiles.rules.public]
+name = "public"
+action = "allow"
+match = 'http.path.startsWith("/public/")'
+
+[profiles.rules.raw]
+name = "raw"
+action = "ask"
+priority = 11
+match = 'http.path.contains("%2F")'
+
+[profiles.rules.rest]
+name = "rest"
+action = "block"
+priority = 12
+match = 'http.path != "/"'
+"#;
+    assert_eq!(decide(rules, "/public/page"), Some(SecurityRuleAction::Allow));
+    assert_eq!(decide(rules, "/public/a%20page"), Some(SecurityRuleAction::Allow));
+    assert_eq!(decide(rules, "/public/../secret"), Some(SecurityRuleAction::Block));
+    assert_eq!(decide(rules, "//public/page"), Some(SecurityRuleAction::Block));
+    // A rule written for the escaped spelling still sees it.
+    let escaped = &rules[..rules.find("[profiles.rules.rest]").unwrap()];
+    assert_eq!(decide(escaped, "/a%2Fb"), Some(SecurityRuleAction::Ask));
+}
+
+#[test]
+fn a_rule_waiting_for_more_waits_for_every_spelling() {
+    let rules = r#"
+[profiles.rules.late]
+name = "late"
+action = "block"
+match = 'http.path == "/admin" && http.status == "200" && http.body.contains("x")'
+"#;
+    let rules = SecurityRuleProfile::parse_toml(rules).unwrap();
+    let rules = SecurityRuleSet::compile_profile(&rules, SecurityRuleSource::User).unwrap();
+    for (path, waits) in [("/admin", true), ("//admin", true), ("//other", false)] {
+        let head = serde_json::json!({"http": {"path": path, "status": "200"}});
+        let undecided = rules.undecided(&head, |field| field == "http.body").unwrap();
+        assert_eq!(undecided.is_some(), waits, "{path}");
+        assert_eq!(rules.status_rule_may_apply(&head).unwrap(), waits, "{path}");
+    }
+}

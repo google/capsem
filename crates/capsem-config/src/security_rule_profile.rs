@@ -10,6 +10,7 @@ mod environment;
 pub use environment::{
     compile_environment_mcp_permissions, CompiledEnvironmentDetectionRule, MCP_TOOL_DEFINITION_FIELD,
 };
+mod plain_path;
 mod rule_set;
 mod sigma;
 use sigma::SigmaRule;

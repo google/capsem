@@ -346,6 +346,11 @@ decoding and up to 16 MiB. A larger body, or one in another encoding, is refused
 when the rule depends on it. Add a condition on the host or path to keep other
 uploads out of the rule.
 
+A path can be spelled in several ways that a server treats alike, such as
+`/admin`, `//admin`, `/%61dmin` and `/a/../admin`. Rules on `http.path` see the
+path as sent and in its plain form, and the stricter verdict holds. The request
+is forwarded as sent.
+
 A block or ask rule on `http.status` is checked when the server answers. The
 request has reached the server by then: the rule keeps the answer from the
 sandbox, and does not undo the request.

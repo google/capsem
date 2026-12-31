@@ -15,6 +15,7 @@ mod mcp_gateway_route;
 mod mcp_over_http;
 mod mcp_response_approval;
 mod request_body_rules;
+mod request_path_rules;
 mod resolved_upstream;
 mod response_status_rules;
 mod semantic_body;
