@@ -82,6 +82,10 @@ use serde::{Deserialize, Serialize};
 pub const MAX_FRAME_SIZE: u32 = 2 * 1024 * 1024;
 /// Maximum number of env vars allowed during boot handshake.
 pub const MAX_BOOT_ENV_VARS: usize = 128;
+/// Maximum number of env vars one request may set. Capsem adds up to two of its
+/// own, the time zone and the workload marker, and the guest drops what comes
+/// after `MAX_BOOT_ENV_VARS`.
+pub const MAX_REQUEST_ENV_VARS: usize = MAX_BOOT_ENV_VARS - 2;
 
 /// Maximum number of files allowed during boot handshake.
 pub const MAX_BOOT_FILES: usize = 64;
@@ -963,6 +967,25 @@ pub fn validate_env_key(key: &str) -> Result<()> {
     }
     if is_blocked_env_var(key) {
         bail!("env var key is blocked: {key:?}");
+    }
+    Ok(())
+}
+
+/// Validate the variables of a create or run request, which the guest would
+/// otherwise drop with only a line in its own log. The error names the variable
+/// and never quotes its value.
+pub fn validate_request_env(env: &std::collections::HashMap<String, String>) -> Result<()> {
+    if env.len() > MAX_REQUEST_ENV_VARS {
+        bail!(
+            "{} environment variables were given; the limit is {MAX_REQUEST_ENV_VARS}",
+            env.len()
+        );
+    }
+    for (key, value) in env {
+        validate_env_key(key)?;
+        if let Err(error) = validate_env_value(value) {
+            bail!("{key}: {error}");
+        }
     }
     Ok(())
 }

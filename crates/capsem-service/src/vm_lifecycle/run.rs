@@ -12,6 +12,7 @@ pub(crate) async fn handle_run(
     payload
         .validate_environment()
         .map_err(|error| AppError::new(StatusCode::BAD_REQUEST, error.into()))?;
+    crate::vm_files::refuse_dropped_env(payload.env.as_ref())?;
     let timeout_secs =
         capsem_api::exec_timeout_secs(payload.timeout_secs).map_err(|e| AppError::new(StatusCode::BAD_REQUEST, e))?;
     if let Some(reference) = &payload.environment {

@@ -8,7 +8,7 @@ pub(super) use readiness::{vm_ready_poll_opts, wait_for_vm_ready};
 mod provision;
 use super::*;
 pub(super) use crate::sandbox_info::handle_list;
-pub(crate) use provision::{complete_create, handle_provision, provision_failure};
+pub(crate) use provision::{complete_create, handle_provision, provision_failure, refuse_dropped_env};
 
 mod diagnostics;
 pub(crate) mod launch;

@@ -275,3 +275,34 @@ async fn exec_timeout_and_missing_vm_routes_return_structured_error_codes() {
         assert_eq!(err.body.vm_id.as_deref(), Some("missing-vm"));
     }
 }
+
+/// The guest drops a variable it does not accept, and only its log says so.
+#[tokio::test]
+async fn a_variable_the_guest_would_drop_is_refused_by_name() {
+    let state = Arc::new(make_test_state_owned());
+    let many: HashMap<String, String> = (0..127).map(|n| (format!("V{n}"), "s3cret".to_string())).collect();
+    let one = |key: &str, value: &str| HashMap::from([(key.to_string(), value.to_string())]);
+    for (env, named) in [
+        (one("LD_PRELOAD", "s3cret"), "LD_PRELOAD"),
+        (one("A=B", "s3cret"), "A=B"),
+        (one("", "s3cret"), "empty"),
+        (one("NUL", "s3cret\0"), "NUL"),
+        (one("BIG", &"s3cret".repeat(30_000)), "BIG"),
+        (many, "126"),
+    ] {
+        let run: RunRequest = serde_json::from_value(json!({"command": "true", "env": env})).unwrap();
+        let refused = handle_run(operator_actor(), State(Arc::clone(&state)), Json(run))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{named}: {refused:?}");
+        assert!(refused.body.error.contains(named), "{named}: {refused:?}");
+        assert!(!refused.body.error.contains("s3cret"), "the value may be a secret");
+
+        let create = ProvisionRequest {
+            env: Some(env),
+            ..Default::default()
+        };
+        let response = handle_provision(operator_actor(), State(Arc::clone(&state)), Ok(Json(create))).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{named}");
+    }
+}

@@ -16,6 +16,9 @@ pub(crate) async fn handle_provision(
     if let Err(error) = payload.validate_environment() {
         return AppError::new(StatusCode::BAD_REQUEST, error.into()).into_response();
     }
+    if let Err(error) = refuse_dropped_env(payload.env.as_ref()) {
+        return error.into_response();
+    }
     if let Err(error) = state.lifecycle.check_accepting_launches() {
         return AppError::new(StatusCode::CONFLICT, error.to_string()).into_response();
     }
@@ -48,6 +51,12 @@ pub(crate) async fn handle_provision(
             AppError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("provision task: {error}")).into_response()
         }
     }
+}
+
+/// Refuse a variable the guest would drop, instead of starting without it.
+pub(crate) fn refuse_dropped_env(env: Option<&HashMap<String, String>>) -> Result<(), AppError> {
+    env.map_or(Ok(()), capsem_proto::validate_request_env)
+        .map_err(|error| AppError::new(StatusCode::BAD_REQUEST, error.to_string()))
 }
 
 async fn provision(
