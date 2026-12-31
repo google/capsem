@@ -18,13 +18,13 @@ const VIRTIO_ID_CONSOLE: u32 = 3;
 /// Maximum queue size.
 const QUEUE_SIZE: u16 = 256;
 
-/// Virtio console device backed by pipe I/O.
-/// Most bytes copied out of one guest descriptor. A descriptor can declare
-/// any length inside guest RAM; copying gigabytes into a host buffer on the
-/// vCPU thread, under the transport lock, is not something console output
-/// needs. Longer descriptors are truncated at the cap.
+/// Most bytes copied for one guest request. Its descriptors can declare any
+/// length inside guest RAM; copying gigabytes to the host on the vCPU thread,
+/// under the transport lock, is not something console output needs. Longer
+/// requests are truncated at the cap.
 pub(super) const MAX_CONSOLE_TX_BYTES: usize = 64 * 1024;
 
+/// Virtio console device backed by pipe I/O.
 pub(super) struct VirtioConsoleDevice {
     /// Write end of the output pipe (guest output -> host reads).
     tx_fd: RawFd,
@@ -134,13 +134,13 @@ impl VirtioDevice for VirtioConsoleDevice {
                     // host memory: a boundary descriptor with a large len must
                     // never write host heap past the guest-RAM mmap to the fd.
                     buf.clear();
-                    let len = (desc.len as usize).min(MAX_CONSOLE_TX_BYTES);
+                    let len = (desc.len as usize).min(MAX_CONSOLE_TX_BYTES - written as usize);
                     if len < desc.len as usize {
                         tracing::debug!(
                             event_name = "virtio.console.tx_truncated",
                             declared = desc.len,
                             copied = len,
-                            "console descriptor longer than the copy cap; truncated"
+                            "console request longer than the copy cap; truncated"
                         );
                     }
                     if !mem.read_guest_buffer(desc.addr, len, &mut buf) {

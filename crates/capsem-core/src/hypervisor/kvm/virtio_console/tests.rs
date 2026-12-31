@@ -143,3 +143,36 @@ fn console_reset_forgets_the_transmit_queue() {
     assert!(dev.transmitq.is_none() && dev.mem.is_none());
     assert!(!dev.queue_notify(1), "a notify after reset has no queue to serve");
 }
+
+#[test]
+fn one_request_copies_at_most_the_console_cap_however_many_descriptors_it_has() {
+    const DESCRIPTORS: u16 = 8;
+    let (mut dev, console) = VirtioConsoleDevice::new().unwrap();
+    let mem = GuestMemory::new(1024 * 1024).unwrap();
+    let (desc, avail, used) = (RAM_BASE, RAM_BASE + 0x1000, RAM_BASE + 0x2000);
+    for index in 0..DESCRIPTORS {
+        let mut raw = [0u8; 16];
+        raw[0..8].copy_from_slice(&(RAM_BASE + 0x1_0000).to_le_bytes());
+        raw[8..12].copy_from_slice(&(MAX_CONSOLE_TX_BYTES as u32).to_le_bytes());
+        raw[12..14].copy_from_slice(&u16::from(index + 1 < DESCRIPTORS).to_le_bytes());
+        raw[14..16].copy_from_slice(&(index + 1).to_le_bytes());
+        mem.write_at(u64::from(index) * 16, &raw).unwrap();
+    }
+    mem.write_at(avail - RAM_BASE + 2, &1u16.to_le_bytes()).unwrap();
+    let queue = |size| QueueConfig {
+        desc_addr: desc,
+        driver_addr: avail,
+        device_addr: used,
+        size,
+        warm_restore: false,
+        event_idx: false,
+    };
+    dev.activate(mem.clone_ref(RAM_BASE), &[queue(0), queue(DESCRIPTORS)]);
+    console.spawn_reader();
+    dev.queue_notify(1);
+
+    let mut completion = [0u8; 8];
+    mem.read_at(used - RAM_BASE + 4, &mut completion).unwrap();
+    let copied = u32::from_le_bytes(completion[4..].try_into().unwrap());
+    assert_eq!(copied as usize, MAX_CONSOLE_TX_BYTES);
+}
