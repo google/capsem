@@ -30,6 +30,8 @@ pub enum EnvironmentMutationError {
     Conflict,
     /// The fork carries a secret its parent does not: named, never adopted.
     UnreviewedBinding(String),
+    /// The fork carries an access rule that would never be enforced.
+    UnenforcedRule(String),
     Archived,
     Resolution(EnvironmentResolutionError),
     LedgerFailure,
@@ -49,6 +51,9 @@ impl std::fmt::Display for EnvironmentMutationError {
                     "the fork's secret \"{name}\" is not an approved binding of the parent environment; \
                      add it to the parent or remove it from the fork, then promote again"
                 )
+            }
+            Self::UnenforcedRule(refusal) => {
+                return write!(f, "{refusal}; remove the rule from the fork, then promote again")
             }
             Self::Archived => "environment is archived",
             Self::Resolution(error @ EnvironmentResolutionError::CatalogChanged) => {

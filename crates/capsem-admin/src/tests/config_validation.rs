@@ -172,3 +172,25 @@ fn compiles_checked_in_corp_rule_files() {
     assert_eq!(detection.compiled_rules, 1);
     assert_eq!(detection.rules[0].detection_level, Some("informational"));
 }
+
+#[test]
+fn enforcement_compile_refuses_a_rule_that_cannot_stop_a_file_read() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let path = temp.path().join("read.toml");
+    let write = |action: &str| {
+        let rule = format!(
+            "[corp.rules.keep_secret]\nname = \"keep_secret\"\naction = \"{action}\"\n\
+             match = 'file.read.path == \"secret.txt\"'\n"
+        );
+        fs::write(&path, rule).expect("rule file");
+        compile_rule_file("enforcement", &path, RuleFileSourceArg::Corp)
+    };
+    for action in ["block", "ask"] {
+        let error = format!("{:#}", write(action).expect_err("read rule refused"));
+        assert!(
+            error.contains("corp.rules.keep_secret") && error.contains("reads a file"),
+            "{error}"
+        );
+    }
+    assert_eq!(write("allow").expect("allow rule compiles").compiled_rules, 1);
+}

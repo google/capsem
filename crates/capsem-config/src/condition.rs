@@ -81,6 +81,14 @@ impl CompiledCondition {
         Ok(false)
     }
 
+    /// Whether any test reads a field under `prefix`.
+    pub(crate) fn tests_field_under(&self, prefix: &str) -> bool {
+        self.clauses
+            .iter()
+            .flat_map(|clause| &clause.atoms)
+            .any(|atom| atom.field().starts_with(prefix))
+    }
+
     /// Whether every test on a field under `prefix` gives both subjects the
     /// same answer. If the subjects differ only there, so does the condition.
     pub(crate) fn tests_agree<S>(&self, prefix: &str, left: &S, right: &S) -> Result<bool, String>

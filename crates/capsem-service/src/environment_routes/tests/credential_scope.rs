@@ -274,3 +274,36 @@ async fn promotion_keeps_the_parents_bindings_and_never_adopts_the_forks() {
     let promoted = state.environments.load_current(&id(1)).await.unwrap().document;
     assert_eq!(promoted.specification.secrets["api"].binding_id, id(40));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_saved_rule_that_cannot_stop_a_file_read_is_reported_and_never_promoted() {
+    let _lock = SETTINGS_ENV_LOCK.lock().await;
+    let directory = tempfile::tempdir().unwrap();
+    let (_paths, _, _) = install_empty_settings_env(&directory);
+    let rules = "[access.custom.keep-secret]\nname='Keep secret'\naction='block'\n\
+                 match='file.read.path == \"secret.txt\"'\n\
+                 [access.custom.keep-host]\nname='Keep host'\naction='block'\nmatch='http.host == \"a.example\"'\n";
+    let state = make_test_state();
+    parent_and_fork(&state, "", rules).await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+
+    let list = format!("/environments/{}/rules/list", id(5));
+    let (status, body) = route_request(app.clone(), Method::GET, &list, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed: capsem_api::environments::EnvironmentRuleListResponse = serde_json::from_value(body).unwrap();
+    let unenforced: Vec<_> = listed
+        .access
+        .iter()
+        .filter_map(|rule| Some((rule.id.as_str(), rule.unenforced_reason.as_deref()?)))
+        .collect();
+    assert_eq!(unenforced.len(), 1, "{unenforced:?}");
+    assert_eq!(unenforced[0].0, "environment.access.keep-secret");
+    assert!(unenforced[0].1.contains("reads a file"), "{unenforced:?}");
+
+    let promote = format!("/environments/{}/promote", id(1));
+    let (status, body) = route_request(app, Method::POST, &promote, Some(promotion(713))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("keep-secret"), "{body}");
+    let parent = state.environments.load_current(&id(1)).await.unwrap().document;
+    assert_eq!(parent.identity.revision_id, id(2));
+}

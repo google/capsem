@@ -38,6 +38,10 @@ pub struct EnvironmentEffectiveAccessRule {
     pub locked: bool,
     #[schema(required = true)]
     pub detection_level: Option<DetectionLevel>,
+    /// Why the rule cannot do what its action promises, for a rule saved before
+    /// such rules were refused.
+    #[schema(required = true)]
+    pub unenforced_reason: Option<String>,
     /// A direct custom rule's key in the saved specification, when editable.
     #[schema(required = true)]
     pub editable_key: Option<String>,

@@ -720,6 +720,21 @@ impl SecurityRule {
 }
 
 impl CompiledSecurityRule {
+    /// Why this rule cannot do what its action promises, if it cannot.
+    ///
+    /// Nothing reports a program in the sandbox reading a file, so a rule that
+    /// blocks or asks before a read never runs. Saving one is refused. A rule
+    /// saved before that check still loads, so whoever shows or starts it must
+    /// report this reason.
+    pub fn unenforced_reason(&self) -> Option<&'static str> {
+        (matches!(self.action, SecurityRuleAction::Ask | SecurityRuleAction::Block)
+            && self.compiled_condition.tests_field_under("file.read."))
+        .then_some(
+            "Capsem cannot block or ask before a program in the sandbox reads a file, because nothing reports the read \
+             yet; keep the file out of the sandbox instead",
+        )
+    }
+
     pub fn matches_security_event<S>(&self, subject: &S) -> Result<bool, String>
     where
         S: PolicySubject + ?Sized,

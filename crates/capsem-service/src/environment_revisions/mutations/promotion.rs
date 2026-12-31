@@ -15,6 +15,7 @@ pub(super) fn for_parent(
     promoted
         .validate()
         .map_err(|_| Error::Resolution(EnvironmentResolutionError::InvalidIntent))?;
+    promoted.access.refuse_unenforced().map_err(Error::UnenforcedRule)?;
     Ok(Box::new(promoted))
 }
 

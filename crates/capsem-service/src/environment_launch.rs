@@ -160,6 +160,11 @@ impl ServiceState {
         let policy = runtime
             .block_on(crate::environment_routes::launch_policy(self, &inputs))
             .context("admit and compile selected environment rule catalogs")?;
+        for rule in policy.compile_security_rule_set().map_err(anyhow::Error::msg)?.rules() {
+            if let Some(reason) = rule.unenforced_reason().filter(|_| rule.enabled) {
+                tracing::warn!(rule_id = %rule.rule_id, reason, "the sandbox starts with a rule that is not enforced");
+            }
+        }
         Ok(EnvironmentLaunch {
             policy: crate::active_policy::publish_active_policy(session_dir, &policy)?,
             variables,

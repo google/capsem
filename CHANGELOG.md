@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Capsem refuses a `block` or `ask` rule on `file.read.*` when it is saved, proposed, promoted from a fork or checked with `capsem-admin`, and says why. It accepted such a rule and never applied it, so a secret could look protected when it was not. An environment that already has one still starts; its rule list marks the rule "Not enforced" and the service log names it (#507).
+
 - Security: Update the documentation site's build tooling to `js-yaml` 4.3.3 (GHSA-2xrw-5p2q-h55j). A crafted YAML file could crash the site build. Nothing Capsem ships contains it.
 
 - Fixed: A named sandbox whose process is killed, for example when the machine runs out of memory, is now left stopped with its files, and starts again. It could be marked "Defunct", which refused every later start and let a plain `capsem purge` delete it. Only a boot log showing that the sandbox cannot start marks it Defunct now, and sandboxes that 0.8.0 marked without that proof become startable again after the update.

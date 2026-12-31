@@ -176,6 +176,7 @@ pub(crate) async fn readiness(
 /// Tell the author at save, instead of failing every later launch.
 fn savable(draft: &capsem_config::environment::EnvironmentDraft) -> Result<(), AppError> {
     capsem_core::environment::refuse_mcp_credential_bindings(draft)
+        .and_then(|()| draft.access.refuse_unenforced())
         .map_err(|error| AppError::new(StatusCode::BAD_REQUEST, error))
 }
 
@@ -279,6 +280,7 @@ pub(crate) fn mutation_error(error: EnvironmentMutationError) -> AppError {
         Mutation::Refused => StatusCode::FORBIDDEN,
         Mutation::Conflict
         | Mutation::UnreviewedBinding(_)
+        | Mutation::UnenforcedRule(_)
         | Mutation::Archived
         | Mutation::Publication(EnvironmentFileError::Changed | EnvironmentFileError::RecoveryRequired) => {
             StatusCode::CONFLICT

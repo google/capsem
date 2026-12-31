@@ -208,3 +208,53 @@ fn standalone_selected_rule_sections_use_the_canonical_pin_and_parameter_validat
     access.parameters.insert("missing".into(), Default::default());
     assert!(access.validate().is_err());
 }
+
+/// The network rule of `RULES` with another action and condition.
+fn access_rule(action: &str, condition: &str) -> String {
+    RULES
+        .replace("action = \"allow\"", &format!("action = \"{action}\""))
+        .replacen("http.host == \"approved.example\"", condition, 1)
+}
+
+#[test]
+fn a_draft_refuses_a_rule_that_blocks_or_asks_before_a_file_read() {
+    for (action, condition) in [
+        ("block", r#"file.read.path == "secret.txt""#),
+        ("ask", r#"file.read.path == "secret.txt""#),
+        ("block", "has(file.read.path)"),
+        ("block", r#"file.read.content.contains("key")"#),
+        ("block", r#"file.write.path == "a" || file.read.path == "a""#),
+        (
+            "block",
+            r#"file.valid == "true" && (http.host == "a" || file.read.ext == "pem")"#,
+        ),
+    ] {
+        let rules = access_rule(action, condition);
+        let draft: EnvironmentDraft = toml::from_str(&format!("name='development'\n{rules}")).unwrap();
+        let error = draft.validate().unwrap_err();
+        assert!(
+            error.contains("\"network\"") && error.contains("reads a file"),
+            "{error}"
+        );
+
+        // A revision saved before the check still loads, and its draft is refused.
+        let saved = EnvironmentDocument::from_toml(&format!("{BASE}{rules}")).unwrap();
+        assert!(saved.draft_from_toml(&saved.to_toml().unwrap()).unwrap_err() == error);
+    }
+}
+
+#[test]
+fn a_draft_keeps_file_rules_that_capsem_can_honor() {
+    let draft = |rules: &str| toml::from_str::<EnvironmentDraft>(&format!("name='development'\n{rules}")).unwrap();
+    for (action, condition) in [
+        ("allow", r#"file.read.path == "secret.txt""#),
+        ("block", r#"file.write.path == "secret.txt""#),
+        ("ask", r#"file.import.path == "secret.txt""#),
+        ("block", r#"http.body.contains("file.read.path")"#),
+    ] {
+        draft(&access_rule(action, condition)).validate().unwrap();
+    }
+    let (access, detection) = RULES.split_once("[detection").unwrap();
+    let detection = detection.replace("http.host == \"approved.example\"", r#"file.read.path == "secret.txt""#);
+    draft(&format!("{access}[detection{detection}")).validate().unwrap();
+}

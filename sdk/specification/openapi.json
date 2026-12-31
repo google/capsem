@@ -8243,6 +8243,7 @@
           "source",
           "locked",
           "detection_level",
+          "unenforced_reason",
           "editable_key"
         ],
         "properties": {
@@ -8287,6 +8288,13 @@
           },
           "source": {
             "$ref": "#/components/schemas/EnvironmentRuleSource"
+          },
+          "unenforced_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the rule cannot do what its action promises, for a rule saved before\nsuch rules were refused."
           }
         },
         "additionalProperties": false

@@ -743,3 +743,49 @@ async fn saving_refuses_mcp_credential_bindings_and_names_the_server_and_field()
     let response = app.operator_request(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn saving_and_proposing_refuse_a_rule_that_cannot_stop_a_file_read() {
+    use crate::tests::OperatorRequestExt;
+    let state = make_test_state();
+    seed(&state).await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let with_rule = |request| {
+        let mut change = intent(request);
+        change["specification"]["access"] = json!({"custom": {"keep-secret": {
+            "name": "Keep secret", "action": "block", "match": "file.read.path == \"secret.txt\"",
+        }}});
+        change
+    };
+    let change = with_rule(740);
+    let mut create = with_rule(741);
+    create.as_object_mut().unwrap().remove("base_revision_id");
+    for (path, body) in [
+        (format!("/environments/{}/changes", id(1)), change),
+        ("/environments/create".to_string(), create),
+    ] {
+        let request_id = body["request_id"].as_str().unwrap().to_owned();
+        let (status, body) = route_request(app.clone(), Method::POST, &path, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        let message = body.to_string();
+        assert!(
+            message.contains("keep-secret") && message.contains("reads a file"),
+            "{path}: {message}"
+        );
+        assert!(state
+            .host_ledger
+            .environment_request_snapshot(&request_id)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    let bearer = super::request_lifetime::sandbox(&state);
+    let request = axum::http::Request::post(format!("/environments/{}/changes", id(1)))
+        .header("authorization", bearer)
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(with_rule(742).to_string()))
+        .unwrap();
+    let response = app.operator_request(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
