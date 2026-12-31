@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: The desktop app is about 1.7 MB smaller before compression. It carried a test database and two copies of a SQLite WebAssembly file that it never used (#521).
+
 - Fixed: A command that waits more than 30 seconds for input keeps its input open. It was told the input had ended, so agents and relays driven over standard input stopped early. From #500 by @tarnaub.
 
 - Fixed: A sandbox that prints a line such as "Kernel panic" can no longer make itself "Defunct", which refused its next start and let a plain `capsem purge` delete it. Capsem now records when a sandbox finishes booting, and only judges the boot log of one that did not. Reported in #503 by @Bhavesh189.
