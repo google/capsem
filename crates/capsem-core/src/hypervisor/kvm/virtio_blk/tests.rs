@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 mod checkpoint;
 mod control;
 mod discard;
+mod hostile;
 mod pool;
 
 // -----------------------------------------------------------------------

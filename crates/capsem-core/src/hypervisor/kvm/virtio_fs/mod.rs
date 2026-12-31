@@ -816,6 +816,9 @@ mod open_deleted_tests;
 #[path = "tests/ownership.rs"]
 mod ownership_tests;
 #[cfg(test)]
+#[path = "tests/random_requests.rs"]
+mod random_request_tests;
+#[cfg(test)]
 #[path = "tests/read_only.rs"]
 mod read_only_tests;
 #[cfg(test)]

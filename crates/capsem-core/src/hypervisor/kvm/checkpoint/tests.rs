@@ -565,3 +565,34 @@ fn restore_rejects_trailing_bytes() {
 
     assert!(err.to_string().contains("checkpoint has trailing bytes"));
 }
+
+// The file is on the user's disk between suspend and resume. Whatever it holds
+// then, reading it back ends in an answer.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn a_damaged_or_cut_checkpoint_is_an_error_or_a_state_of_the_expected_shape() {
+    let dir = temp_dir("damaged");
+    let path = dir.join("state.kvm");
+    let mem = GuestMemory::new(4096).unwrap();
+    write_checkpoint(&path, &mem, &[snapshot(0)], &vm_snapshot(), &[mmio(3)]).unwrap();
+    let good = std::fs::read(&path).unwrap();
+    let state_len = good.len() - 4096;
+
+    for length in (0..state_len).step_by(97).chain([state_len, good.len() - 1]) {
+        std::fs::write(&path, &good[..length]).unwrap();
+        assert!(read_checkpoint(&path, &mem, 1, 1).is_err(), "cut at {length}");
+    }
+    // Every byte of the header, and of the last kilobyte of state, where the
+    // counts and lengths of the device records are; a sample of the registers.
+    let positions = (0..64)
+        .chain((64..state_len).step_by(31))
+        .chain(state_len.saturating_sub(1024)..state_len);
+    for position in positions {
+        let mut damaged = good.clone();
+        damaged[position] ^= 0xff;
+        std::fs::write(&path, &damaged).unwrap();
+        if let Ok(restored) = read_checkpoint(&path, &mem, 1, 1) {
+            assert_eq!((restored.vcpus.len(), restored.mmio_devices.len()), (1, 1));
+        }
+    }
+}
