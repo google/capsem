@@ -1,5 +1,6 @@
 use super::*;
 use crate::session::spawn_owner::{enter, fence, prepare};
+use capsem_foundation::unix::lock::LockAttempt;
 use capsem_foundation::unix::process::parent_process_id;
 
 fn binding() -> VmBinding {

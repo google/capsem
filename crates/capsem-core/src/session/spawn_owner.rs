@@ -6,15 +6,23 @@ use crate::managed_sessions::VmBinding;
 use anyhow::{ensure, Context, Result};
 use capsem_foundation::unix::{
     contained::ContainedDir,
-    lock::{self, FileLock, LockAttempt, LockMode},
+    lock::{self, FileLock, LockMode},
     process::{parent_process_id, probe, ProcessHandle, ProcessId, ProcessScope, ProcessState},
 };
 use serde::{Deserialize, Serialize};
-use std::{io::Read, path::Path};
+use std::{
+    io::Read,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const RECORD: &str = "spawn-owner.json";
 const LOCK: &str = "spawn-owner.lock";
 const LIMIT: u64 = 4096;
+// A live VM owns the lock for its whole life. The service also takes it for a
+// moment to record an exit, and a start sent right after must not be refused
+// for that. Callers must run off async worker threads.
+const RECORD_WAIT: Duration = Duration::from_secs(1);
 
 mod receipts;
 pub use receipts::RetirementStore;
@@ -179,14 +187,18 @@ pub fn fence(path: &Path, binding: &VmBinding) -> Result<SpawnFence> {
 
 fn acquire(path: &Path, create: bool) -> Result<FileLock> {
     let lock_path = path.join(LOCK);
-    let attempt = if create {
-        lock::try_acquire(&lock_path, LockMode::Exclusive)
+    let deadline = Instant::now() + RECORD_WAIT;
+    let lock = if create {
+        lock::acquire_until(&lock_path, LockMode::Exclusive, deadline)
     } else {
-        lock::try_acquire_existing(&lock_path, LockMode::Exclusive)
-    }?;
-    match attempt {
-        LockAttempt::Acquired(lock) => Ok(lock),
-        LockAttempt::Contended => anyhow::bail!("original spawn lifetime is still owned"),
+        lock::acquire_existing_until(&lock_path, LockMode::Exclusive, deadline)
+    };
+    match lock {
+        Ok(lock) => Ok(lock),
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+            anyhow::bail!("original spawn lifetime is still owned")
+        }
+        Err(error) => Err(error.into()),
     }
 }
 

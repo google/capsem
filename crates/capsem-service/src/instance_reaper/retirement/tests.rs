@@ -835,3 +835,45 @@ async fn concurrent_receipt_confirmations_are_idempotent_and_isolated() {
     c2.kill().await.unwrap();
     let _ = c2.wait().await;
 }
+
+/// Suspend answers once the VM has exited, while the reaper is still recording
+/// that exit. A resume sent right then waits for the record.
+#[tokio::test]
+async fn a_new_spawn_waits_while_the_last_exit_is_being_recorded() {
+    let state = crate::tests::make_test_state();
+    let session_dir = state.run_dir.join("sessions/vm-resumed");
+    std::fs::create_dir_all(&session_dir).unwrap();
+    let first = Uuid::from_u128(0xabe0);
+    state.persist_spawn_identity(&session_dir, "vm-resumed", first).unwrap();
+    let (mut child, registration) = state
+        .retirements
+        .spawn("vm-resumed", first, &mut tokio::process::Command::new("true"))
+        .unwrap();
+    assert!(child.wait().await.unwrap().success());
+    drop(registration);
+
+    let (started, resume) = std::sync::mpsc::channel();
+    let resume_state = Arc::clone(&state);
+    let resume_dir = session_dir.clone();
+    *state.retirements.after_retain.lock().unwrap() = Some(Box::new(move || {
+        let (running, ready) = std::sync::mpsc::channel();
+        let spawn = std::thread::spawn(move || {
+            running.send(()).unwrap();
+            resume_state.persist_spawn_identity(&resume_dir, "vm-resumed", Uuid::from_u128(0xabe1))
+        });
+        ready.recv().unwrap();
+        // Room for a spawn that does not wait to be refused; one that waits
+        // passes however the threads are scheduled.
+        for _ in 0..100_000 {
+            if spawn.is_finished() {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        started.send(spawn).unwrap();
+    }));
+    let binding = capsem_core::managed_sessions::VmBinding::new("vm-resumed".into(), first).unwrap();
+    state.persist_native_exit(&session_dir, &binding, false).unwrap();
+
+    resume.recv().unwrap().join().unwrap().unwrap();
+}
