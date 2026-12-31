@@ -499,6 +499,7 @@ fn main() -> Result<()> {
         capsem_core::terminal::SessionTerminal::new(capsem_proto::TERMINAL_SUBSCRIBER_UPDATES)
     };
     let (vm, vsock_rx, sm) = prepared_vm.boot()?;
+    let guest_stop = vm.guest_stop();
 
     // Delete checkpoint file if we just restored from it, so we don't accidentally suspend on normal shutdown
     if args.checkpoint_path.is_some() {
@@ -545,6 +546,27 @@ fn main() -> Result<()> {
     let shutdown_for_loop_error = Arc::clone(&shutdown);
     let vm_for_signal = Arc::clone(&vm_arc);
     let vm_for_exit = Arc::clone(&vm_arc);
+    // A guest that panics or resets ends the VM without telling anyone. The
+    // owner must end with it and say why, or the sandbox stays listed as
+    // running and every command in it times out.
+    if let Some(mut guest_stop) = guest_stop {
+        let vm = Arc::clone(&vm_arc);
+        let shutdown = Arc::clone(&shutdown);
+        rt.spawn(async move {
+            let reason = match guest_stop.wait_for(Option::is_some).await {
+                Ok(reason) => reason.clone().unwrap_or_default(),
+                Err(_) => return,
+            };
+            // Returns once the guest's last console lines are in the log.
+            if let Err(error) = vm.lock().await.stop() {
+                warn!(%error, "VM stop failed after the guest ended");
+            }
+            drain_background_owners(&shutdown).await;
+            error!(reason, "the VM ended unexpectedly");
+            std::process::exit(1);
+        });
+    }
+
     rt.spawn(async move {
         if let Err(e) = Box::pin(run_async_main_loop(
             args,

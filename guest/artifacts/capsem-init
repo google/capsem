@@ -515,6 +515,15 @@ net_tune net/ipv4/conf/all/arp_ignore 1
 init_log "network ready"
 boot_mark "network"
 
+# Without its agent the host can neither run a command nor stop the guest, so
+# the VM must end for the host to see it. On x86 the panic of a lost PID 1
+# resets the VM (panic=-1); elsewhere the kernel can power itself off.
+end_vm() {
+    sync
+    [ "$(uname -m)" = x86_64 ] || poweroff -f
+    exit 1
+}
+
 # Launch net proxy (TCP->vsock bridge) as background process.
 # Publish the selected binary into /run so the guest-visible contract is stable.
 NET_PROXY_PATH=""
@@ -777,8 +786,7 @@ elif [ -x /newroot/usr/local/bin/capsem-pty-agent ]; then
 else
     echo "[capsem-init] FATAL: capsem-pty-agent not found" >&2
     echo "[capsem-init] Rebuild with 'just build' or 'just repack'" >&2
-    # Keep PID 1 alive to prevent kernel panic, but no shell is started.
-    while true; do sleep 60; done
+    end_vm
 fi
 
 # A configured container is session state, so existing cold restart/fork boots
@@ -898,6 +906,11 @@ init_log "starting PTY agent (vsock mode): $AGENT_PATH"
 chroot /newroot "$AGENT_PATH" >> "$AGENT_STDIO_LOG" 2>&1
 AGENT_STATUS=$?
 init_log "PTY agent exited with status $AGENT_STATUS" >&2
+if [ "$AGENT_STATUS" -ne 0 ]; then
+    echo "[capsem-init] FATAL: the Capsem agent died (status $AGENT_STATUS); ending the VM" >&2
+    end_vm
+fi
 
-# If bash exits (e.g. user types 'exit'), keep PID 1 alive to prevent kernel panic.
+# The host asked for the shutdown and stops the VM itself; until then PID 1 must
+# stay, because the kernel panics without it.
 while true; do sleep 1; done

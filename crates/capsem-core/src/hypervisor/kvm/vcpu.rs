@@ -11,6 +11,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
+use tokio::sync::watch;
 use tracing::{debug, info, warn};
 
 #[cfg(target_arch = "x86_64")]
@@ -59,6 +60,8 @@ pub(super) struct VcpuControl {
     captures: Mutex<Option<Vec<Option<checkpoint::VcpuSnapshot>>>>,
     pause_cv: Condvar,
     vcpu_count: u32,
+    /// Why the VM ended without the host asking, once it has.
+    guest_stop: watch::Sender<Option<String>>,
 }
 
 impl VcpuControl {
@@ -72,7 +75,29 @@ impl VcpuControl {
             captures: Mutex::new(None),
             pause_cv: Condvar::new(),
             vcpu_count,
+            guest_stop: watch::Sender::new(None),
         }
+    }
+
+    /// The VM ended from the inside. Nothing else tells its owner: the vCPU
+    /// threads just return, and the sandbox would stay listed as running.
+    /// A stop the host asked for is not one of these, and the first reason
+    /// wins, because the other vCPUs stop as a consequence.
+    pub fn stop_from_guest(&self, reason: impl Into<String>) {
+        if !self.is_stopped() {
+            self.guest_stop.send_if_modified(|current| {
+                let first = current.is_none();
+                if first {
+                    *current = Some(reason.into());
+                }
+                first
+            });
+        }
+        self.request_stop();
+    }
+
+    pub fn guest_stop(&self) -> watch::Receiver<Option<String>> {
+        self.guest_stop.subscribe()
     }
 
     pub fn request_stop(&self) {
@@ -323,6 +348,7 @@ pub(super) fn run_vcpu(
             );
             if let Err(error) = &result {
                 warn!(vcpu_id, error = %error, "vCPU thread failed");
+                control.stop_from_guest(format!("vCPU {vcpu_id} failed: {error:#}"));
             }
             drop(registration);
             info!(vcpu_id, "vCPU thread exiting");
@@ -402,8 +428,9 @@ fn vcpu_loop(
 
             #[cfg(target_arch = "x86_64")]
             VcpuExit::Shutdown => {
+                // Also how the x86 guest kernel resets itself after a panic.
                 warn!("guest triple-fault (shutdown) on vCPU {}", vcpu.id());
-                control.request_stop();
+                control.stop_from_guest("the guest kernel panicked or reset; its console log has the cause");
                 return Ok(());
             }
 
@@ -422,12 +449,12 @@ fn vcpu_loop(
             VcpuExit::SystemEvent { event_type } => match event_type {
                 KVM_SYSTEM_EVENT_SHUTDOWN => {
                     info!("guest requested shutdown (PSCI SYSTEM_OFF)");
-                    control.request_stop();
+                    control.stop_from_guest("the guest powered itself off");
                     return Ok(());
                 }
                 KVM_SYSTEM_EVENT_RESET => {
                     info!("guest requested reset (PSCI SYSTEM_RESET)");
-                    control.request_stop();
+                    control.stop_from_guest("the guest kernel panicked or reset; its console log has the cause");
                     return Ok(());
                 }
                 other => {

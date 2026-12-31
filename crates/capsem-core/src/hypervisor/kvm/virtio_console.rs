@@ -195,10 +195,12 @@ impl Drop for VirtioConsoleDevice {
     }
 }
 
-fn make_pipe() -> Result<(RawFd, RawFd)> {
+/// Close-on-exec: a helper process holding the write end would keep the
+/// console reader, and so the VM's stop, waiting for its end of file.
+pub(super) fn make_pipe() -> Result<(RawFd, RawFd)> {
     let mut fds = [0i32; 2];
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        bail!("pipe() failed: {}", std::io::Error::last_os_error());
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        bail!("pipe2() failed: {}", std::io::Error::last_os_error());
     }
     Ok((fds[0], fds[1]))
 }

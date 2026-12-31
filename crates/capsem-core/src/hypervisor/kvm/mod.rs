@@ -374,16 +374,8 @@ impl KvmHypervisor {
         let (serial_console, uart_output_write, uart_input_read) = {
             // On x86_64, create separate pipes for the 16550 UART and use those
             // for the serial console (boot output goes through ttyS0, not hvc0).
-            let (output_read, output_write) = {
-                let mut fds = [0i32; 2];
-                anyhow::ensure!(unsafe { libc::pipe(fds.as_mut_ptr()) } == 0, "pipe() failed");
-                (fds[0], fds[1])
-            };
-            let (input_read, input_write) = {
-                let mut fds = [0i32; 2];
-                anyhow::ensure!(unsafe { libc::pipe(fds.as_mut_ptr()) } == 0, "pipe() failed");
-                (fds[0], fds[1])
-            };
+            let (output_read, output_write) = virtio_console::make_pipe()?;
+            let (input_read, input_write) = virtio_console::make_pipe()?;
             (
                 serial::KvmSerialConsole::new(output_read, input_write),
                 output_write,
@@ -682,6 +674,10 @@ impl KvmHandle {
                 Err(_) => failures.push("vCPU worker panicked".to_string()),
             }
         }
+        // The UART died with the last vCPU, so the console reader is at its end
+        // of file. Its last lines are the only record of a guest panic.
+        #[cfg(target_arch = "x86_64")]
+        self.serial.join_reader();
         for handle in vsock_listener_handles {
             if handle.join().is_err() {
                 failures.push("vsock listener worker panicked".to_string());
@@ -718,6 +714,10 @@ impl VmHandle for KvmHandle {
 
     fn state(&self) -> VmState {
         state_from_u8(self.state.load(Ordering::SeqCst))
+    }
+
+    fn guest_stop(&self) -> Option<tokio::sync::watch::Receiver<Option<String>>> {
+        Some(self.control.guest_stop())
     }
 
     fn serial(&self) -> &dyn SerialConsole {

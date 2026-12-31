@@ -18,7 +18,7 @@ pub(crate) mod fuse;
 use std::os::unix::io::RawFd;
 
 use anyhow::Result;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::vm::config::VmConfig;
 pub use crate::vm::VmState;
@@ -51,6 +51,12 @@ pub trait VmHandle: Send {
     /// Why the hypervisor stopped the VM on its own, once it has; the
     /// owner learns of a VM that ended underneath it only through this.
     fn stop_reason(&self) -> Option<String> {
+        None
+    }
+
+    /// Becomes the stop reason when the VM ends without the host asking.
+    /// `None` when the backend ends the owner's run loop itself instead.
+    fn guest_stop(&self) -> Option<watch::Receiver<Option<String>>> {
         None
     }
 

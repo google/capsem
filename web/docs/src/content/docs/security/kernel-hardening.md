@@ -134,6 +134,7 @@ console={hvc0|ttyS0} root=/dev/vda ro loglevel=4 quiet init_on_alloc=1 init_on_f
 | `slab_nomerge` | Prevents kernel from merging slab caches; isolates allocations by type |
 | `page_alloc.shuffle=1` | Randomizes page allocator at boot (complements `SHUFFLE_PAGE_ALLOCATOR`) |
 | `oops=panic` | A kernel oops ends the VM instead of leaving it on a kernel in an unknown state, where a failed exploit could be retried |
+| `panic=-1 reboot=t` (x86_64) | A panic resets the VM at once, which ends the sandbox and records why instead of leaving it spinning |
 | `loglevel=4 quiet` | Kernel warnings and errors still reach the serial console kept for diagnosis |
 | `random.trust_cpu=1` | The CPU's RNG seeds the entropy pool at boot |
 

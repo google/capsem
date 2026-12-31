@@ -19,6 +19,7 @@ pub(super) struct KvmSerialConsole {
     tx: broadcast::Sender<Vec<u8>>,
     read_fd: RawFd,
     input_fd: RawFd,
+    reader: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 // Safety: fds are plain integers usable from any thread.
@@ -32,7 +33,12 @@ impl KvmSerialConsole {
     /// - `input_fd`: write end of the input pipe (host -> guest input)
     pub fn new(read_fd: RawFd, input_fd: RawFd) -> Self {
         let (tx, _rx) = broadcast::channel(256);
-        Self { tx, read_fd, input_fd }
+        Self {
+            tx,
+            read_fd,
+            input_fd,
+            reader: std::sync::Mutex::new(None),
+        }
     }
 
     /// Subscribe to serial output bytes.
@@ -50,12 +56,22 @@ impl KvmSerialConsole {
     pub fn spawn_reader_with_log(&self, log: Option<SharedLogWriter>) {
         let read_fd = self.read_fd;
         let tx = self.tx.clone();
-        std::thread::Builder::new()
+        let reader = std::thread::Builder::new()
             .name("kvm-serial-reader".to_string())
             .spawn(move || {
                 read_loop(read_fd, &tx, log);
             })
             .expect("failed to spawn serial reader thread");
+        *self.reader.lock().unwrap_or_else(|error| error.into_inner()) = Some(reader);
+    }
+
+    /// Wait until everything the guest wrote is in the log. Call it only once
+    /// every writer of the output pipe is gone, or it never returns.
+    pub fn join_reader(&self) {
+        let reader = self.reader.lock().unwrap_or_else(|error| error.into_inner()).take();
+        if reader.is_some_and(|reader| reader.join().is_err()) {
+            warn!("KVM serial reader panicked");
+        }
     }
 }
 

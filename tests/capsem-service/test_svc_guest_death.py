@@ -1,0 +1,88 @@
+"""A sandbox whose guest dies must say so, and start again.
+
+The guest can end without the host asking: its kernel panics, or the agent the
+host talks to is killed. The sandbox used to stay "Running" with a vCPU spinning
+while every command timed out, and the reason was only in the console log.
+"""
+
+import base64
+import contextlib
+import time
+
+import pytest
+from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB, EXEC_READY_TIMEOUT
+from helpers.service import exec_output_text, vm_name, wait_exec_ready
+
+pytestmark = pytest.mark.integration
+
+# Overwrite the code PID 1 runs, so that its next instruction is illegal.
+PANIC = """
+import os
+code = [line.split()[0] for line in open("/proc/1/maps") if "r-xp" in line and "[" not in line]
+memory = os.open("/proc/1/mem", os.O_RDWR)
+for start, end in (tuple(int(x, 16) for x in span.split("-")) for span in code):
+    os.pwrite(memory, b"\\x0f\\x0b" * ((end - start) // 2), start)
+"""
+
+
+@pytest.fixture
+def vm_id(client):
+    created = client.post(
+        "/vms/create",
+        {"name": vm_name("death"), "ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS, "persistent": True},
+    )
+    vm_id = created["id"]
+    try:
+        assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+        yield vm_id
+    finally:
+        with contextlib.suppress(Exception):
+            client.delete(f"/vms/{vm_id}/delete")
+
+
+def _exec(client, vm_id, command):
+    return exec_output_text(client.post(f"/vms/{vm_id}/exec", {"command": command, "timeout_secs": 30}, timeout=45))
+
+
+def _status(client, vm_id):
+    return client.get(f"/vms/{vm_id}/status")
+
+
+def _wait_until(ready, message, timeout=30):
+    deadline = time.monotonic() + timeout
+    while not (result := ready()):
+        assert time.monotonic() < deadline, message
+        time.sleep(0.2)
+    return result
+
+
+def _wait_stopped(client, vm_id):
+    def stopped():
+        status = _status(client, vm_id)
+        return status if status["status"] == "Stopped" else None
+
+    return _wait_until(stopped, "the dead sandbox is still listed as running")
+
+
+@pytest.mark.parametrize("death", ["kernel", "agent"])
+def test_a_dead_guest_ends_the_sandbox_and_says_why(client, vm_id, death):
+    _exec(client, vm_id, "echo kept > /root/kept && sync")
+    if death == "kernel":
+        program = base64.b64encode(PANIC.encode()).decode()
+        kill = f"echo {program} | base64 -d | python3 -"
+        cause = "Attempted to kill init"
+    else:
+        kill = "kill -9 $(cat /run/capsem-pty-agent.lock)"
+        cause = "the Capsem agent died (status 137)"
+    _exec(client, vm_id, f"(sleep 1; {kill}) >/dev/null 2>&1 & echo started")
+
+    status = _wait_stopped(client, vm_id)
+
+    assert "the VM ended unexpectedly" in status["last_error"], status
+    # The cause is the last thing the guest wrote: none of it may be lost.
+    assert cause in client.get(f"/vms/{vm_id}/logs")["serial_logs"]
+
+    # What was saved survives, and the sandbox starts again.
+    assert client.post(f"/vms/{vm_id}/resume", {}, timeout=60).get("id") == vm_id
+    assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+    assert _exec(client, vm_id, "cat /root/kept").strip() == "kept"

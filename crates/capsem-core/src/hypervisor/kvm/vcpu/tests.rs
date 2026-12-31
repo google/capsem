@@ -281,3 +281,24 @@ fn dispatch_pio_respects_count() {
 
     assert_eq!(dev.writes.load(Ordering::SeqCst), 4, "PIO dispatch ignored count > 1");
 }
+
+#[test]
+fn the_first_guest_side_end_is_the_reason_and_stops_the_vm() {
+    let control = VcpuControl::new(2);
+    let reason = control.guest_stop();
+    assert_eq!(*reason.borrow(), None);
+
+    control.stop_from_guest("the guest kernel panicked");
+    control.stop_from_guest("vCPU 1 failed");
+
+    assert_eq!(reason.borrow().as_deref(), Some("the guest kernel panicked"));
+    assert!(control.is_stopped());
+}
+
+#[test]
+fn a_stop_the_host_asked_for_is_not_blamed_on_the_guest() {
+    let control = VcpuControl::new(1);
+    control.request_stop();
+    control.stop_from_guest("vCPU 0 failed");
+    assert_eq!(*control.guest_stop().borrow(), None);
+}

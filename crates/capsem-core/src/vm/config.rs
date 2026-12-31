@@ -34,10 +34,14 @@ macro_rules! guest_kernel_flags {
 }
 
 /// The guest kernel command line: the one every Capsem VM boots with.
+///
+/// `panic=-1 reboot=t`: a panic resets the VM at once, by triple fault, which
+/// is what KVM reports to the owner. Without it a panicked guest spins its
+/// vCPU forever and the sandbox still looks alive.
 #[cfg(target_arch = "x86_64")]
 // 2048 two-KiB slabs: 4 MiB initially, with CONFIG_SWIOTLB_DYNAMIC growth.
 // The x86 guest's 64-bit VirtIO devices normally need no bouncing.
-pub const KERNEL_CMDLINE: &str = concat!("console=ttyS0 swiotlb=2048 ", guest_kernel_flags!());
+pub const KERNEL_CMDLINE: &str = concat!("console=ttyS0 swiotlb=2048 panic=-1 reboot=t ", guest_kernel_flags!());
 /// The guest kernel command line: the one every Capsem VM boots with.
 #[cfg(not(target_arch = "x86_64"))]
 pub const KERNEL_CMDLINE: &str = concat!("console=hvc0 ", guest_kernel_flags!());

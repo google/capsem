@@ -656,7 +656,9 @@ fn kernel_cmdline_carries_every_hardening_flag() {
         assert!(flags.contains(&flag), "{flag} missing from {KERNEL_CMDLINE}");
     }
     #[cfg(target_arch = "x86_64")]
-    assert!(flags.contains(&"console=ttyS0"));
+    for flag in ["console=ttyS0", "panic=-1", "reboot=t"] {
+        assert!(flags.contains(&flag), "{flag} missing from {KERNEL_CMDLINE}");
+    }
     #[cfg(not(target_arch = "x86_64"))]
     assert!(flags.contains(&"console=hvc0"));
 }
