@@ -445,6 +445,9 @@ class ServiceInstance:
 
         log_path = self.tmp_dir / "service.log"
         print(f"SERVICE LOG: {log_path}")
+        if self._log_file:
+            # A test that killed the service starts it again on this instance.
+            self._log_file.close()
         self._log_file = open(log_path, "w")  # noqa: SIM115 -- handed to Popen; must outlive this statement
 
         # Omitting --tray-binary does NOT suppress the tray: the service falls
