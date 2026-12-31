@@ -63,6 +63,7 @@ def _kill_service_when(service: ServiceInstance, request: str, reached) -> None:
         assert time.monotonic() < deadline, (
             f"{request} never reached the step to interrupt"
         )
+    assert service.proc is not None
     service.proc.kill()
     service.proc.wait()
     sender.join()
@@ -182,6 +183,7 @@ def test_a_suspended_sandbox_runs_every_command_after_a_service_restart(
         "success"
     ]
 
+    assert service.proc is not None
     service.proc.terminate()
     service.proc.wait(timeout=STEP_TIMEOUT)
     service.start()
