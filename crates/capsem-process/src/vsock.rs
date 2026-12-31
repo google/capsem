@@ -83,6 +83,8 @@ pub(crate) struct VsockOptions {
     pub(crate) is_restore: bool,
     pub(crate) vm_ready: Arc<AtomicBool>,
     pub(crate) ready: std::fs::File,
+    /// Proof for the service that this boot succeeded; outlives the process.
+    pub(crate) boot_completed: std::fs::File,
     pub(crate) db: Arc<capsem_logger::DbWriter>,
     pub(crate) pty_log: Option<capsem_core::pty_log::PtyRecorder>,
     pub(crate) serial_log: capsem_foundation::telemetry::SharedLogWriter,
@@ -112,6 +114,7 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
         is_restore,
         vm_ready,
         mut ready,
+        mut boot_completed,
         db,
         pty_log,
         serial_log,
@@ -192,6 +195,12 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
             trigger: "booted".into()
         })
     );
+    if let Err(e) = boot_completed
+        .write_all(b"booted\n")
+        .and_then(|()| boot_completed.sync_data())
+    {
+        warn!(error = %e, "failed to record the completed boot");
+    }
     vm_ready.store(true, Ordering::Release);
     let ready_for_reader = ready.try_clone().context("clone ready sentinel")?;
     if let Err(e) = ready.write_all(b"ready\n").and_then(|()| ready.sync_data()) {

@@ -64,6 +64,7 @@ struct PreparedOwnerResources {
     ipc_listener: std::os::unix::net::UnixListener,
     launched: std::fs::File,
     ready: std::fs::File,
+    boot_completed: std::fs::File,
     pty_log: Option<capsem_core::pty_log::PtyLog>,
     serial_log: capsem_foundation::telemetry::SharedLogWriter,
     checkpoint: Arc<vsock::SuspendFiles>,
@@ -464,6 +465,7 @@ fn main() -> Result<()> {
     let launched_path = args.uds_path.with_extension("launched");
     let launched = prepare_sentinel(&launched_path)?;
     let ready = prepare_sentinel(&args.uds_path.with_extension("ready"))?;
+    let boot_completed = prepare_sentinel(&capsem_core::session::boot_completed_path(&session_dir))?;
     // The grant response proves the supervised ledger worker has opened and
     // initialized session.db. Acquire it before confinement so the denial
     // attestation below always tests an existing ledger, then carry only the
@@ -514,6 +516,7 @@ fn main() -> Result<()> {
         ipc_listener,
         launched,
         ready,
+        boot_completed,
         pty_log,
         serial_log,
         checkpoint,
@@ -646,6 +649,7 @@ async fn run_async_main_loop(
         ipc_listener,
         mut launched,
         ready,
+        boot_completed,
         pty_log,
         serial_log,
         checkpoint,
@@ -900,6 +904,7 @@ async fn run_async_main_loop(
             is_restore,
             vm_ready: vm_ready_vsock,
             ready,
+            boot_completed,
             db: db_for_vsock,
             pty_log,
             serial_log,

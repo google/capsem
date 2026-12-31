@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A sandbox that prints a line such as "Kernel panic" can no longer make itself "Defunct", which refused its next start and let a plain `capsem purge` delete it. Capsem now records when a sandbox finishes booting, and only judges the boot log of one that did not. Reported in #503 by @Bhavesh189.
+
 - Security: Update the documentation site's build tooling to `js-yaml` 4.3.3 (GHSA-2xrw-5p2q-h55j). A crafted YAML file could crash the site build. Nothing Capsem ships contains it.
 
 - Fixed: A named sandbox whose process is killed, for example when the machine runs out of memory, is now left stopped with its files, and starts again. It could be marked "Defunct", which refused every later start and let a plain `capsem purge` delete it. Only a boot log showing that the sandbox cannot start marks it Defunct now, and sandboxes that 0.8.0 marked without that proof become startable again after the update.
