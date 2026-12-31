@@ -8,12 +8,25 @@ from secrets import token_hex
 from types import TracebackType
 from uuid import UUID, uuid4
 
+import aiohttp
+
 from . import _operations as api
 from . import models
 from ._transport import HttpError, Transport
 from .execution import CREATE_READY_SECS, GATEWAY_REQUEST_BUDGET_SECS
 from .readiness import prepare_creation
 from .vm import VM
+
+# Between attempts while the gateway cannot answer a renewal.
+RENEWAL_RETRY_SECS = 1.0
+
+
+def _unanswered(error: Exception) -> bool:
+    """The gateway gave no verdict on the lease: unreachable, restarting or busy."""
+    if isinstance(error, HttpError):
+        return error.status in (408, 429) or error.status >= 500
+    return isinstance(error, (aiohttp.ClientError, TimeoutError))
+
 
 class ManagedSession:
     """Use ``async with hv.managed(...) as vm`` for an owned ephemeral VM.
@@ -140,11 +153,14 @@ class ManagedSession:
             raise self.__failure
 
     async def __maintain(self) -> None:
+        unanswered = False
         try:
             while True:
                 self.__changed.clear()
                 ownership = self.__ownership
                 delay = 0.05 if ownership is None else float(ownership.renew_after_seconds)
+                if unanswered:
+                    delay = RENEWAL_RETRY_SECS
                 try:
                     await asyncio.wait_for(self.__changed.wait(), delay)
                     continue
@@ -153,10 +169,16 @@ class ManagedSession:
                 try:
                     claim = await api.claim_managed_session(self.__transport, request_id=self.__request_id,
                         body=models.ManagedSessionClaimRequest(ownership_token=self.__token))
-                except HttpError as error:
-                    if error.status == 404 and self.__generation is None and self.__create is not None and not self.__create.done():
+                except Exception as error:
+                    # A repeated claim is safe, and the lease outlives a short
+                    # outage; the expiry watch ends one that lasts longer.
+                    unanswered = _unanswered(error)
+                    if unanswered:
+                        continue
+                    if isinstance(error, HttpError) and error.status == 404 and self.__generation is None and self.__create is not None and not self.__create.done():
                         continue  # Admission can race the first safe claim; never repeat create.
                     raise
+                unanswered = False
                 if claim.state not in (models.ManagedSessionState.PENDING, models.ManagedSessionState.ACTIVE):
                     raise RuntimeError("managed ownership is no longer live")
                 self.__adopt(claim.ownership)

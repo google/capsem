@@ -33,6 +33,9 @@ class Service:
         self.claim_generation: str | None = None
         self.fail_close = 0
         self.initial_missing = 0
+        self.claim_outages: list[int | None] = []
+        self.unavailable = False
+        self.recovered = asyncio.Event()
         self.invalid_create_reply = False
         self.expiry_seconds = 4.0
         self.release_claim = asyncio.Event()
@@ -73,6 +76,14 @@ class Service:
                 return web.json_response({"code": "not_found", "error": "pending admission"}, status=404)
             self.claim_seen.set()
             await self.release_claim.wait()
+            if self.claim_outages or self.unavailable:
+                status = self.claim_outages.pop(0) if self.claim_outages else 503
+                if status is None:
+                    assert request.transport is not None
+                    request.transport.close()
+                    return web.Response()
+                return web.json_response({"code": "unavailable", "error": "restarting"}, status=status)
+            self.recovered.set()
             return web.json_response({"ownership": self.ownership(self.claim_generation or GENERATION),
                                       "state": self.state, "session": self.session() if self.state == "active" else None})
         assert request.path.endswith("/close")
@@ -293,6 +304,50 @@ def test_failed_renewal_closes_even_when_the_body_handles_cancellation() -> None
             assert body_observed_close, "cleanup was deferred until the body timed out"
             assert service.state == "closed"
             assert sum(path.endswith("/close") for path, _, _ in service.requests) == 1
+    asyncio.run(run())
+
+
+def test_a_short_gateway_outage_does_not_end_an_owned_session() -> None:
+    async def run() -> None:
+        service = Service()
+        service.expiry_seconds = 30.0
+        service.claim_outages = [503, None, 429]
+        async with gateway(service) as url, Hypervisor(url, "gateway-bearer") as hv:
+            async with hv.managed() as vm:
+                assert vm.id == VM_ID
+                await asyncio.wait_for(service.recovered.wait(), 20)
+                assert not service.close_seen.is_set()
+            assert service.requests[-1][1]["outcome"] == "completed"
+            assert sum(path == "/vms/create" for path, _, _ in service.requests) == 1
+    asyncio.run(run())
+
+
+def test_an_outage_longer_than_the_lease_still_ends_the_session() -> None:
+    async def run() -> None:
+        service = Service()
+        service.expiry_seconds = 2.5
+        service.unavailable = True
+        async with gateway(service) as url, Hypervisor(url, "gateway-bearer") as hv:
+            with pytest.raises(RuntimeError, match="expired"):
+                async with hv.managed():
+                    await asyncio.wait_for(asyncio.Event().wait(), 20)
+            assert service.requests[-1][1]["outcome"] == "failed"
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 409])
+def test_a_refused_renewal_ends_the_session_at_once(status: int) -> None:
+    async def run() -> None:
+        service = Service()
+        service.expiry_seconds = 60.0
+        service.claim_outages = [status]
+        async with gateway(service) as url, Hypervisor(url, "gateway-bearer") as hv:
+            with pytest.raises(HttpError) as failure:
+                async with hv.managed():
+                    await asyncio.wait_for(asyncio.Event().wait(), 20)
+            assert failure.value.status == status
+            assert not service.recovered.is_set()
+            assert service.state == "closed"
     asyncio.run(run())
 
 

@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Security: A sandbox can no longer fill the disk through the log of its host process. `process.log` starts over when it passes 32 MB.
 
 - Security: On Linux, a sandbox that writes invalid device queues can no longer make its host process use ever more memory, or do far more work than was asked for.
+- Fixed: In the Python, TypeScript and Rust SDKs, a managed session survives a short gateway outage or restart. One failed renewal used to end the session and delete its sandbox although its lease was still valid. A refused renewal, or an outage longer than the lease, still ends it.
+
 - Fixed: In the Python SDK, a managed session that ends early no longer leaves its caller marked as cancelled, which could break a later `asyncio.TaskGroup` or timeout.
 
 - Fixed: In the app, a sandbox you just deleted no longer comes back in the list for a moment, and its buttons no longer stop working, when an earlier status request answers late.
