@@ -743,3 +743,29 @@ async fn saving_refuses_mcp_credential_bindings_and_names_the_server_and_field()
     let response = app.operator_request(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+/// Nothing reports a program reading a file, so a rule that stops one would
+/// protect nothing. Its author hears that at save, not after a leak.
+#[tokio::test]
+async fn a_rule_that_cannot_stop_a_read_is_refused_at_save() {
+    let state = make_test_state();
+    seed(&state).await;
+    let app = crate::router_runtime::build_service_router(state.clone());
+    let path = format!("/environments/{}/changes", id(1));
+    let save = |n: u64, action: &str, condition: &str, enabled: bool| {
+        let mut body = intent(n);
+        body["specification"]["access"] = json!({"custom": {"secret": {
+            "name": "secret", "enabled": enabled, "match": condition, "action": action}}});
+        route_request(app.clone(), Method::POST, &path, Some(body))
+    };
+    let read = r#"file.read.path == "secret.txt""#;
+    let mixed = r#"file.write.path == "a" || file.read.name.endsWith(".pem")"#;
+    for (n, action, condition) in [(120, "block", read), (121, "ask", mixed)] {
+        let (status, body) = save(n, action, condition, true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{action} {condition}: {body}");
+        let shown = body.to_string();
+        assert!(shown.contains("secret") && shown.contains("file.read"), "{shown}");
+    }
+    let (status, body) = save(122, "block", read, false).await;
+    assert_eq!(status, StatusCode::OK, "a rule that is off claims nothing: {body}");
+}

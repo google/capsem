@@ -54,6 +54,9 @@ pub(super) fn compile_rule_file(kind: &'static str, path: &Path, source: RuleFil
     let source = source.into_security_rule_source();
     let rule_set = SecurityRuleSet::compile_profile(&profile, source)
         .map_err(|error| anyhow!("compile {kind} {}: {error}", path.display()))?;
+    if let Some(reason) = rule_set.rules().iter().find_map(CompiledSecurityRule::unenforceable) {
+        return Err(anyhow!("compile {kind} {}: {reason}", path.display()));
+    }
     let rules = rule_set.rules().iter().map(compiled_rule_report).collect::<Vec<_>>();
     Ok(RuleFileReport {
         schema: "capsem.admin.rule_file_report.v1",

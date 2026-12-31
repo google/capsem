@@ -94,6 +94,22 @@ decision = "block"
 }
 
 #[test]
+fn enforcement_compile_refuses_a_rule_that_cannot_stop_a_read() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let path = temp.path().join("read.toml");
+    let rule = |action: &str| {
+        let text = format!(
+            "[corp.rules.keep_secret]\nname = \"keep_secret\"\naction = \"{action}\"\nmatch = 'file.read.path == \"secret.txt\"'\n"
+        );
+        fs::write(&path, text).expect("rule");
+        compile_rule_file("enforcement", &path, RuleFileSourceArg::Corp)
+    };
+    let error = format!("{:#}", rule("block").expect_err("the rule would protect nothing"));
+    assert!(error.contains("keep_secret") && error.contains("file.read"), "{error}");
+    rule("allow").expect("an allow rule promises no protection");
+}
+
+#[test]
 fn checks_manifest_contract() {
     let temp = tempfile::tempdir().expect("tempdir");
     let path = temp.path().join("manifest.json");

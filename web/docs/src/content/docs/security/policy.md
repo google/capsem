@@ -325,9 +325,10 @@ at all -- `has(http.valid)`, not `has(http)`.
 | `tcp` | `tcp.valid`, `tcp.port` |
 | `udp` | `udp.valid`, `udp.port` |
 
-`file.read` rules do not match anything yet. Capsem accepts them, but nothing
-reports a program in the sandbox reading a file, so do not use one to protect a
-secret: keep the file out of the sandbox instead. Real enforcement is
+`file.read` rules do not match anything yet, because nothing reports a program
+in the sandbox reading a file. Capsem refuses to save a block or ask rule that
+uses one, and logs a warning for a rule saved by an earlier version. To protect
+a secret, keep the file out of the sandbox. Real enforcement is
 [planned](https://github.com/google/capsem/issues/453).
 
 Rules see the first 64 KiB of an uploaded or downloaded file. When a block or

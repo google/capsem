@@ -34,6 +34,7 @@ pub use resolution::{
     resolve_environment, EnvironmentImagePin, EnvironmentPinResolver, EnvironmentResolutionError,
     EnvironmentResolutionMode,
 };
+pub use rules::refuse_unenforceable_rules;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnvironmentChangeKind {

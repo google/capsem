@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Capsem refuses to save a block or ask rule on `file.read`, and `capsem-admin enforcement compile` rejects one. Such a rule was accepted and never took effect, so it protected nothing. Rules saved earlier still load, with a warning in the service log (#507).
+
 - Fixed: A command that waits more than 30 seconds for input keeps its input open. It was told the input had ended, so agents and relays driven over standard input stopped early. From #500 by @tarnaub.
 
 - Fixed: A sandbox that prints a line such as "Kernel panic" can no longer make itself "Defunct", which refused its next start and let a plain `capsem purge` delete it. Capsem now records when a sandbox finishes booting, and only judges the boot log of one that did not. Reported in #503 by @Bhavesh189.
