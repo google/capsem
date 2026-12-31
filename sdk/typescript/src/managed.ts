@@ -3,7 +3,7 @@ import * as models from './models/index.js';
 import {creationDeadlineMs} from './readiness.js';
 import {createDeadlineMs} from './execution.js';
 import {UUID_V4} from './identity.js';
-import {HttpError, Transport, type CallOptions} from './transport.js';
+import {HttpError, NetworkError, Transport, type CallOptions} from './transport.js';
 import {VM} from './vm.js';
 
 function wait(ms: number, signal: AbortSignal, wake: AbortSignal): Promise<void> {
@@ -20,6 +20,15 @@ function wait(ms: number, signal: AbortSignal, wake: AbortSignal): Promise<void>
     else if (wake.aborted) done();
     else {signal.addEventListener('abort', abort, {once: true}); wake.addEventListener('abort', done, {once: true});}
   });
+}
+
+/** Between attempts while the gateway cannot answer a renewal. */
+const RENEWAL_RETRY_MS = 1000;
+
+/** The gateway gave no verdict on the lease: unreachable, restarting or busy. */
+function unansweredBy(error: unknown): boolean {
+  if (error instanceof HttpError) return error.status === 408 || error.status === 429 || error.status >= 500;
+  return error instanceof NetworkError || (error instanceof Error && error.name === 'TimeoutError');
 }
 
 /** Finite ownership of one ephemeral VM; ordinary VM.close stays connection-only. */
@@ -148,9 +157,10 @@ export class ManagedSession {
     if (!this.#closing) void this.#join(outcome, false).catch(() => {});
   }
   async #maintain(): Promise<void> {
+    let unanswered = false;
     while (true) {
       const ownership = this.#ownership;
-      const delay = ownership === undefined ? 50 : Math.min(2 ** 31 - 1, ownership.renew_after_seconds * 1000);
+      const delay = unanswered ? RENEWAL_RETRY_MS : ownership === undefined ? 50 : Math.min(2 ** 31 - 1, ownership.renew_after_seconds * 1000);
       const wake = this.#wake = new AbortController();
       await wait(delay, this.#requests.signal, wake.signal);
       if (wake.signal.aborted) continue;
@@ -158,7 +168,12 @@ export class ManagedSession {
       try {
         claim = await api.claimManagedSession(this.#transport, {request_id: this.#requestId,
           body: {ownership_token: this.#token}}, {signal: this.#requests.signal});
+        unanswered = false;
       } catch (error) {
+        // A repeated claim is safe, and the lease outlives a short outage; the
+        // expiry timer ends one that lasts longer.
+        unanswered = !this.#requests.signal.aborted && unansweredBy(error);
+        if (unanswered) continue;
         if (error instanceof HttpError && error.status === 404 && this.#generation === undefined && !this.#creationDone) continue;
         throw error;
       }

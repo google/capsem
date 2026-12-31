@@ -36,6 +36,10 @@ class Service {
   invalidReply = false;
   generation = GENERATION;
   expiryMs = 4000;
+  readonly recovered = deferred();
+  /** Answers to the next claims: a status, or null for a dropped connection. */
+  outages: (number | null)[] = [];
+  unavailable = false;
 
   ownership(generation = GENERATION): ManagedSessionOwnership {
     return {request_id: this.request?.managed?.request_id ?? '', generation,
@@ -68,6 +72,10 @@ class Service {
       if (this.missing-- > 0) {response.writeHead(404).end('{"code":"not_found","error":"pending admission"}'); return;}
       this.claimed.resolve();
       if (this.holdClaim) await this.releaseClaim.promise;
+      const outage = this.outages.length > 0 ? this.outages.shift() : this.unavailable ? 503 : undefined;
+      if (outage === null) {response.destroy(); return;}
+      if (outage !== undefined) {response.writeHead(outage).end('{"code":"unavailable","error":"restarting"}'); return;}
+      this.recovered.resolve();
       response.end(JSON.stringify({ownership: this.ownership(this.generation), state: this.state,
         session: this.state === 'active' ? this.session() : null}));
       return;
@@ -231,3 +239,43 @@ it('refuses an already-aborted caller before any create or cleanup mutation', as
     hv.close();
   });
 });
+
+it('keeps an owned session through a short gateway outage', async () => {
+  const service = new Service();
+  service.expiryMs = 30_000;
+  service.outages = [503, null, 429];
+  await gateway(service.handle, async (url, requests) => {
+    const hv = new Hypervisor(url, 'gateway-bearer');
+    expect(await hv.withManaged({}, async (_vm, signal) => {
+      await Promise.race([service.recovered.promise, untilAborted(signal)]);
+      return service.state;
+    })).toBe('active');
+    expect(JSON.parse(requests.at(-1)?.body.toString() ?? '{}')).toMatchObject({outcome: 'completed'});
+    expect(requests.filter(request => request.url === '/vms/create')).toHaveLength(1);
+    hv.close();
+  });
+}, 30_000);
+
+it('ends a session when an outage outlasts its lease', async () => {
+  const service = new Service();
+  service.expiryMs = 2500;
+  service.unavailable = true;
+  await gateway(service.handle, async url => {
+    const hv = new Hypervisor(url, 'gateway-bearer');
+    await expect(hv.withManaged({}, async (_vm, signal) => {await untilAborted(signal);})).rejects.toThrow('expired');
+    expect(service.state).toBe('closed');
+    hv.close();
+  });
+}, 30_000);
+
+it.each([401, 403, 404, 409])('ends a session at once when its renewal is refused (%s)', async status => {
+  const service = new Service();
+  service.expiryMs = 60_000;
+  service.outages = [status];
+  await gateway(service.handle, async url => {
+    const hv = new Hypervisor(url, 'gateway-bearer');
+    await expect(hv.withManaged({}, async (_vm, signal) => {await untilAborted(signal);})).rejects.toMatchObject({status});
+    expect(service.state).toBe('closed');
+    hv.close();
+  });
+}, 30_000);
