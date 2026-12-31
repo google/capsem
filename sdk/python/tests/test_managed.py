@@ -294,3 +294,26 @@ def test_failed_renewal_closes_even_when_the_body_handles_cancellation() -> None
             assert service.state == "closed"
             assert sum(path.endswith("/close") for path, _, _ in service.requests) == 1
     asyncio.run(run())
+
+
+def test_a_lost_session_leaves_its_caller_usable() -> None:
+    """The scope cancels its caller to stop the body, and must take that back."""
+    async def run() -> None:
+        service = Service()
+        service.claim_generation = "67652132-695e-432a-ac42-0e0fb995ddfd"
+
+        async def refuse() -> None:
+            raise LookupError("next step failed")
+
+        async with gateway(service) as url, Hypervisor(url, "gateway-bearer") as hv:
+            with pytest.raises(RuntimeError, match="ownership"):
+                async with hv.managed():
+                    await asyncio.wait_for(asyncio.Event().wait(), 20)
+            caller = asyncio.current_task()
+            assert caller is not None and caller.cancelling() == 0
+            with pytest.raises(ExceptionGroup) as failure:
+                async with asyncio.TaskGroup() as group:
+                    group.create_task(refuse())
+                    await asyncio.Event().wait()
+            assert failure.group_contains(LookupError)
+    asyncio.run(run())

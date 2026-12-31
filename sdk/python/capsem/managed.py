@@ -15,7 +15,6 @@ from .execution import CREATE_READY_SECS, GATEWAY_REQUEST_BUDGET_SECS
 from .readiness import prepare_creation
 from .vm import VM
 
-
 class ManagedSession:
     """Use ``async with hv.managed(...) as vm`` for an owned ephemeral VM.
 
@@ -45,6 +44,8 @@ class ManagedSession:
         self.__expiry: asyncio.Task[None] | None = None
         self.__closing: asyncio.Task[None] | None = None
         self.__caller: asyncio.Task | None = None
+        self.__interrupted = False
+        self.__cancelling = 0
         self.__failure: Exception | None = None
         self.__changed = asyncio.Event()
         self.__lease_changed = asyncio.Event()
@@ -96,6 +97,7 @@ class ManagedSession:
             self.__finished = True
             raise
         self.__caller = asyncio.current_task()
+        self.__cancelling = self.__caller.cancelling() if self.__caller is not None else 0
         self.__create = asyncio.create_task(api.create_vm(
             self.__transport, body=self.__request, request_timeout=self.__timeout))
         self.__renew = asyncio.create_task(self.__maintain())
@@ -124,7 +126,16 @@ class ManagedSession:
                    else models.ManagedSessionOutcome.CANCELLED if isinstance(error, asyncio.CancelledError)
                    else models.ManagedSessionOutcome.FAILED if error is not None
                    else models.ManagedSessionOutcome.COMPLETED)
-        await self.__join_close(outcome, retry=False)
+        caller = self.__caller
+        try:
+            await self.__join_close(outcome, retry=False)
+        finally:
+            # Take back the cancellation that stopped the body. One still
+            # counted after that is the caller's own, and goes on.
+            cancelled = (self.__interrupted and caller is not None
+                         and caller.uncancel() > self.__cancelling)
+        if cancelled and isinstance(error, asyncio.CancelledError):
+            return
         if self.__failure is not None:
             raise self.__failure
 
@@ -162,6 +173,7 @@ class ManagedSession:
         if self.__active and self.__caller is not None:
             if self.__closing is None:
                 self.__closing = asyncio.create_task(self.__cleanup(models.ManagedSessionOutcome.FAILED))
+            self.__interrupted = True
             self.__caller.cancel()
 
     async def __watch_expiry(self) -> None:
