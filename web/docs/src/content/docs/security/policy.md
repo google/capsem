@@ -336,6 +336,11 @@ ask rule depends on the contents of a larger file, the transfer is refused. Add
 a condition on the path, or an earlier `allow` rule, for large files that
 should pass.
 
+A block or ask rule on `http.body` sees the whole request body, after gzip
+decoding and up to 16 MiB. A larger body, or one in another encoding, is refused
+when the rule depends on it. Add a condition on the host or path to keep other
+uploads out of the rule.
+
 For an HTTP request, `ip.value` is the address the proxy connects to, not one
 read off the name: the host resolves the requested name before the rules run
 and then dials only the addresses it resolved, so a second DNS answer cannot

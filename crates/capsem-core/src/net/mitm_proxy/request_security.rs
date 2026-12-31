@@ -40,6 +40,72 @@ pub(super) fn http_request_security_event(input: HttpRequestSecurityEventInput<'
     security_event_with_transport(event, input.upstream_ip, input.upstream_port)
 }
 
+/// The block or ask rule whose answer depends on the body of this request,
+/// given everything the head already says.
+pub(super) fn rule_waiting_for_body(
+    rules: &crate::net::policy_config::SecurityRuleSet,
+    body: &hyper::body::Incoming,
+    head: impl FnOnce() -> SecurityEvent,
+) -> Result<Option<String>, String> {
+    if hyper::body::Body::is_end_stream(body) || !rules.restricts_on("http.body") {
+        return Ok(None);
+    }
+    let waiting = rules.undecided(&head(), |field| field == "http.body")?;
+    Ok(waiting.map(|rule| rule.name.clone()))
+}
+
+/// The event with the text a rule reads in place of the raw body. By value:
+/// a borrow would keep a second event in the future of every request.
+pub(super) fn with_judged_body(mut event: SecurityEvent, judged: Option<String>) -> SecurityEvent {
+    if let (Some(body), Some(http)) = (judged, event.http.as_mut()) {
+        http.body = Some(body);
+    }
+    event
+}
+
+/// Why a request body is read before the decision, and how much of it.
+pub(super) struct PolicyReading<'a> {
+    /// A plugin inspects the body, and what it inspected is what is sent.
+    pub(super) inspected: bool,
+    pub(super) content_filter: bool,
+    /// The rule from [`rule_waiting_for_body`].
+    pub(super) waiting_rule: Option<&'a str>,
+    pub(super) preview_limit: usize,
+}
+
+impl PolicyReading<'_> {
+    /// The body to send, and the text the waiting rule reads when there is one.
+    pub(super) async fn collect(
+        &self,
+        body: hyper::body::Incoming,
+        headers: &mut http::HeaderMap,
+        reservation: &mut semantic_body::Reservation,
+        span: tracing::Span,
+    ) -> Result<(Bytes, Option<String>), String> {
+        let (limit, deadline) = if self.inspected {
+            (semantic_body::BODY_LIMIT, semantic_body::BODY_DEADLINE)
+        } else if self.waiting_rule.is_some() {
+            (semantic_body::BODY_LIMIT, semantic_body::SNIFF_DEADLINE)
+        } else {
+            (self.preview_limit, semantic_body::SNIFF_DEADLINE)
+        };
+        let mut sent = semantic_body::collect(body, limit, deadline, reservation, span).await?;
+        if self.inspected {
+            sent = semantic_body::inspection_body(sent, headers, self.content_filter, reservation)
+                .await
+                .map_err(|error| error.to_string())?;
+            semantic_body::replay_headers(headers, sent.len());
+        }
+        let Some(rule) = self.waiting_rule else {
+            return Ok((sent, None));
+        };
+        let read = semantic_body::inspection_body(sent.clone(), headers, false, reservation)
+            .await
+            .map_err(|error| format!("rule '{rule}' checks request bodies and cannot read this one: {error}"))?;
+        Ok((sent, Some(String::from_utf8_lossy(&read).into_owned())))
+    }
+}
+
 pub(super) enum RequestBodySource {
     Incoming(hyper::body::Incoming),
     Collected(Bytes),

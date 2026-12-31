@@ -39,8 +39,8 @@ mod request_security;
 mod semantic_body;
 use request_security::{
     ai_identity_for_target_or_path, ai_protocol_for_body_preview, body_capture_limit, collected_request_body_stats,
-    http_request_security_event, response_body_capture_limit, should_sniff_unknown_model_body,
-    HttpRequestSecurityEventInput, RequestBodySource,
+    http_request_security_event, response_body_capture_limit, rule_waiting_for_body, should_sniff_unknown_model_body,
+    with_judged_body, HttpRequestSecurityEventInput, PolicyReading, RequestBodySource,
 };
 pub mod spans;
 pub mod sse_parser_hook;
@@ -500,7 +500,44 @@ async fn handle_request(
     let should_sniff_model =
         should_sniff_unknown_model_body(effective_ai_provider, &original_method, &original_headers);
     let should_sniff_mcp = should_sniff_mcp_http_body(&original_method, &original_headers);
-    if should_sniff_model || should_sniff_mcp || inspect_outbound {
+    let https_port = (protocol == Protocol::Tls && upstream_transport == Protocol::Tls).then_some(upstream_port);
+    let RequestBodySource::Incoming(incoming) = &request_body_source else {
+        unreachable!("the body has not been read yet")
+    };
+    let refuse_body = |error: &dyn std::fmt::Display| {
+        make_502(
+            error,
+            &method,
+            &path,
+            &query,
+            &req_hdrs,
+            start_time,
+            &request_security_decision,
+        )
+    };
+    let request_event = |ai_provider, headers: &http::HeaderMap, body: Option<&Bytes>| {
+        http_request_security_event(HttpRequestSecurityEventInput {
+            domain,
+            upstream_ip,
+            upstream_port,
+            https_port,
+            method: &method,
+            path: &path,
+            query: query.clone(),
+            ai_provider,
+            headers: headers.clone(),
+            body,
+        })
+    };
+    let waiting_rule = match rule_waiting_for_body(policy_snapshot.security_rules(), incoming, || {
+        request_event(ai_provider, &original_headers, None)
+    }) {
+        Ok(rule) => rule,
+        Err(error) => return Ok(refuse_body(&error)),
+    };
+    // The body as that rule reads it; the upstream still gets the one sent.
+    let mut judged_body = None;
+    if should_sniff_model || should_sniff_mcp || inspect_outbound || waiting_rule.is_some() {
         let sniff_span = tracing::debug_span!(
             target: "capsem.mitm",
             "mitm_unknown_semantic_body_sniff",
@@ -512,58 +549,25 @@ async fn handle_request(
             status = tracing::field::Empty,
         );
         if let RequestBodySource::Incoming(body) = request_body_source {
-            let preview_limit = if should_sniff_model {
-                AI_BODY_CAPTURE_LIMIT.max(MCP_BODY_CAPTURE_LIMIT)
-            } else {
-                MCP_BODY_CAPTURE_LIMIT
+            let reading = PolicyReading {
+                inspected: inspect_outbound,
+                content_filter: semantic_body::inspection_enabled(&policy_snapshot, false),
+                waiting_rule: waiting_rule.as_deref(),
+                preview_limit: if should_sniff_model {
+                    AI_BODY_CAPTURE_LIMIT.max(MCP_BODY_CAPTURE_LIMIT)
+                } else {
+                    MCP_BODY_CAPTURE_LIMIT
+                },
             };
-            let (limit, deadline) = if inspect_outbound {
-                (semantic_body::BODY_LIMIT, semantic_body::BODY_DEADLINE)
-            } else {
-                (preview_limit, semantic_body::SNIFF_DEADLINE)
-            };
-            let collected = semantic_body::collect(body, limit, deadline, &mut reservation, sniff_span.clone()).await;
+            let collected = reading
+                .collect(body, &mut original_headers, &mut reservation, sniff_span.clone())
+                .await;
             let body_bytes = match collected {
-                Ok(body) => body,
-                Err(error) => {
-                    return Ok(make_502(
-                        &error,
-                        &method,
-                        &path,
-                        &query,
-                        &req_hdrs,
-                        start_time,
-                        &request_security_decision,
-                    ))
+                Ok((sent, judged)) => {
+                    judged_body = judged;
+                    sent
                 }
-            };
-            let body_bytes = if inspect_outbound {
-                match semantic_body::inspection_body(
-                    body_bytes,
-                    &original_headers,
-                    semantic_body::inspection_enabled(&policy_snapshot, false),
-                    &mut reservation,
-                )
-                .await
-                {
-                    Ok(body) => {
-                        semantic_body::replay_headers(&mut original_headers, body.len());
-                        body
-                    }
-                    Err(error) => {
-                        return Ok(make_502(
-                            &error,
-                            &method,
-                            &path,
-                            &query,
-                            &req_hdrs,
-                            start_time,
-                            &request_security_decision,
-                        ))
-                    }
-                }
-            } else {
-                body_bytes
+                Err(error) => return Ok(refuse_body(&error)),
             };
             let mut sniff_matched = false;
             if should_sniff_model {
@@ -628,21 +632,14 @@ async fn handle_request(
             &request_security_decision,
         ));
     }
-    let mut http_security_event = http_request_security_event(HttpRequestSecurityEventInput {
-        domain,
-        upstream_ip,
-        upstream_port,
-        https_port: (protocol == Protocol::Tls && upstream_transport == Protocol::Tls).then_some(upstream_port),
-        method: &method,
-        path: &path,
-        query: query.clone(),
-        ai_provider: effective_ai_provider,
-        headers: original_headers.clone(),
-        body: match &request_body_source {
-            RequestBodySource::Collected(body) => Some(body),
-            RequestBodySource::Incoming(_) => None,
-        },
-    });
+    let known_body = match &request_body_source {
+        RequestBodySource::Collected(body) => Some(body),
+        RequestBodySource::Incoming(_) => None,
+    };
+    let mut http_security_event = with_judged_body(
+        request_event(effective_ai_provider, &original_headers, known_body),
+        judged_body,
+    );
     if let Some(trace_id) = capsem_foundation::telemetry::ambient_capsem_trace_id() {
         http_security_event = http_security_event.with_trace_id(trace_id);
     }
@@ -745,7 +742,8 @@ async fn handle_request(
         }
         if let Some(body) = http_evaluation.event.http.as_ref().and_then(|http| http.body.as_ref()) {
             if let RequestBodySource::Collected(original) = &request_body_source {
-                if body.as_bytes() != original.as_ref() {
+                // A lossy reading for a rule is never what gets sent.
+                if std::str::from_utf8(original).is_ok_and(|original| original != body) {
                     request_body_source = RequestBodySource::Collected(Bytes::from(body.clone()));
                 }
             }

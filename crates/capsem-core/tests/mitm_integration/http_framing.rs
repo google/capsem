@@ -9,7 +9,7 @@ use super::*;
 
 /// Send raw bytes to a proxy with one plain-HTTP upstream. Returns what the
 /// guest read and what the upstream read, `None` when it was never dialed.
-async fn exchange(rules: &str, request: impl FnOnce(u16) -> Vec<u8>) -> (String, Option<String>) {
+pub(super) async fn exchange(rules: &str, request: impl FnOnce(u16) -> Vec<u8>) -> (String, Option<String>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let upstream = tokio::spawn(async move {
