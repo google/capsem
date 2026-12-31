@@ -139,6 +139,31 @@ def test_environment_inspection_refuses_substituted_environment_identity():
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("substituted", [{"request_id": ENVIRONMENT}, {"environment_id": REQUEST}])
+def test_environment_changes_refuse_a_receipt_for_another_request(substituted: dict[str, str]):
+    """A receipt for other work must not read as proof that this change was made."""
+    async def run():
+        reference = {"environment_id": ENVIRONMENT, "revision_id": REQUEST}
+        apply = models.EnvironmentApplyRequest.model_validate({
+            "request_id": REQUEST, "base_revision_id": REQUEST, "revision_id": REQUEST, "reason": "roll out",
+            "targets": [{"session_id": ENVIRONMENT, "generation": REQUEST, "base": reference}],
+        })
+        change = models.EnvironmentArchiveRequest.model_validate({
+            "action": models.EnvironmentArchiveAction.ARCHIVE, "request_id": REQUEST, "base_revision_id": REQUEST, "reason": "retire",
+        })
+        response = dict(PENDING)
+        async with gateway(response=response) as (url, received), Hypervisor(url, "gateway-token") as hv:
+            assert (await hv.environments.apply(ENVIRONMENT, apply)).request_id == REQUEST
+            assert (await hv.environments.change(ENVIRONMENT, change)).request_id == REQUEST
+            response.update(substituted)
+            with pytest.raises(ValueError, match="application identity changed"):
+                await hv.environments.apply(ENVIRONMENT, apply)
+            with pytest.raises(ValueError, match="change identity changed"):
+                await hv.environments.change(ENVIRONMENT, change)
+            assert len(received) == 4
+    asyncio.run(run())
+
+
 def test_request_facade_preserves_review_inputs_and_correlates_identity():
     async def run():
         summary = {

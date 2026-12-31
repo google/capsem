@@ -17,7 +17,7 @@ from capsem.execution import (
 
 from .facade_gateway import gateway
 
-RETAINED_SELECTION = {
+RETAINED_SELECTION: dict[str, Any] = {
     "id": "vm-0",
     "running": False,
     "generation": "00000000-0000-4000-8000-000000000003",
@@ -130,6 +130,34 @@ def test_mismatched_lifecycle_metadata_does_not_start_the_vm() -> None:
             with pytest.raises(ValueError, match="lifecycle readiness targets a different VM"):
                 await vm.resume()
             assert state.requests == [("GET", "/vms/vm-0/readiness?intent=start", b"")]
+    asyncio.run(run())
+
+
+REFERENCE = RETAINED_SELECTION["environment"]
+NIL = "00000000-0000-0000-0000-000000000000"
+
+
+@pytest.mark.parametrize(("selection", "seconds"), [
+    pytest.param({"running": True, "generation": None}, 0, id="running-without-generation"),
+    pytest.param({"generation": NIL}, 0, id="nil-generation"),
+    pytest.param({"generation": "not-a-uuid"}, 0, id="malformed-generation"),
+    pytest.param({"generation": "{00000000-0000-4000-8000-000000000003}"}, 0, id="non-canonical-generation"),
+    pytest.param({"environment": {**REFERENCE, "environment_id": NIL}}, 0, id="nil-environment"),
+    pytest.param({"environment": {**REFERENCE, "revision_id": "latest"}}, 0, id="floating-revision"),
+    pytest.param({}, 2**32, id="unbounded-startup"),
+])
+@pytest.mark.parametrize("operation", ["start", "resume"])
+def test_an_inexact_readiness_answer_never_starts_the_vm(
+    operation: str, selection: dict[str, Any], seconds: int,
+) -> None:
+    async def run() -> None:
+        async with gateway() as (url, state), VM(url, "token", id="vm-0") as vm:
+            state.vm_readiness["vm-0"] = {
+                "selection": {**RETAINED_SELECTION, **selection}, "startup_timeout_seconds": seconds,
+            }
+            with pytest.raises(ValueError):
+                await getattr(vm, operation)()
+            assert [entry[:2] for entry in state.requests] == [("GET", "/vms/vm-0/readiness?intent=start")]
     asyncio.run(run())
 
 
