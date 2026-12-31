@@ -39,6 +39,7 @@ vi.stubGlobal('WebSocket', MockWebSocket);
 
 // Import after mocks are in place.
 const api = await import('../api');
+const { GatewaySdk } = await import('../gateway-sdk');
 
 function jsonResponse(body: unknown, status = 200): Promise<Response> {
   return Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -160,6 +161,14 @@ describe('api', () => {
       expect(result.connected).toBe(false);
       expect(result.reachable).toBe(true);
       expect(result.reason).toBe('auth');
+    });
+
+    it('releases the SDK transport when the connection is lost', async () => {
+      const release = vi.spyOn(GatewaySdk.prototype, 'release');
+      mockFetch.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+      await api.init();
+      expect(release).toHaveBeenCalledOnce();
+      release.mockRestore();
     });
 
     it('returns connected=false on network error', async () => {

@@ -367,7 +367,7 @@ export async function init(): Promise<InitResult> {
     const connection = needsGatewayConnection() ? await readGatewayConnection(_baseUrl) : null;
     if (needsGatewayConnection() && !connection) {
       _connected = false;
-      _token = null;
+      _clearToken();
       return { connected: false, reachable: false, version: null, reason: 'offline' };
     }
     if (connection && connection.gatewayUrl !== _baseUrl) {
@@ -404,7 +404,7 @@ export async function init(): Promise<InitResult> {
     return { connected: true, reachable: true, version: health.version, reason: 'ok' };
   } catch {
     _connected = false;
-    _token = null;
+    _clearToken();
     
     return { connected: false, reachable: false, version: null, reason: 'offline' };
   }
@@ -419,6 +419,11 @@ async function _serviceStatusRunning(): Promise<boolean> {
     if (error instanceof NetworkError || error instanceof ApiError) return false;
     throw error;
   }
+}
+
+function _clearToken(): void {
+  _token = null;
+  _sdk.release();
 }
 
 function _applyToken(token: string, destinationChanged = false): void {
@@ -437,7 +442,7 @@ async function _refreshToken(): Promise<boolean> {
     const token = await readGatewayToken(_baseUrl);
     if (!token) {
       _connected = false;
-      _token = null;
+      _clearToken();
       return false;
     }
     _applyToken(token);
@@ -446,7 +451,7 @@ async function _refreshToken(): Promise<boolean> {
     return true;
   } catch {
     _connected = false;
-    _token = null;
+    _clearToken();
     return false;
   }
 }
