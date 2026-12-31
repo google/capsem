@@ -185,6 +185,7 @@ fn dummy_device() -> VhostVsockDevice {
             create_eventfd().unwrap(),
         ],
         activated: false,
+        owned: false,
         checkpoint_state: None,
         restore_vring_bases: None,
         event_queue: None,
@@ -585,6 +586,7 @@ fn config_space_guest_cid() {
             create_eventfd().unwrap(),
         ],
         activated: false,
+        owned: false,
         checkpoint_state: None,
         restore_vring_bases: None,
         event_queue: None,
@@ -610,6 +612,7 @@ fn config_space_partial_read() {
             create_eventfd().unwrap(),
         ],
         activated: false,
+        owned: false,
         checkpoint_state: None,
         restore_vring_bases: None,
         event_queue: None,
@@ -644,6 +647,7 @@ fn config_space_offset_within_cid() {
             create_eventfd().unwrap(),
         ],
         activated: false,
+        owned: false,
         checkpoint_state: None,
         restore_vring_bases: None,
         event_queue: None,
@@ -808,6 +812,33 @@ fn vsock_reset_detaches_the_backend_and_clears_activation() {
     let mut ioctl = RecordingIoctl::new([0, 0]);
     device.reset_with(&mut ioctl).unwrap();
     assert!(ioctl.events.is_empty());
+}
+
+// The kernel keeps the owner until the descriptor closes and answers a second
+// VHOST_SET_OWNER with EBUSY, so claiming it again would leave a guest that
+// rebinds its driver without vsock.
+#[test]
+fn a_guest_that_resets_the_device_gets_a_working_backend_again() {
+    let mut device = dummy_device();
+    device.vhost_fd = Some(create_eventfd().unwrap());
+    let (mem, queues) = configured_queues();
+    let mut ioctl = RecordingIoctl::new([0, 0]);
+    for _ in 0..2 {
+        device
+            .configure_vhost_with(&mem.clone_ref(RAM_BASE), &queues, None, &mut ioctl)
+            .unwrap();
+        device.activated = true;
+        device.reset_with(&mut ioctl).unwrap();
+    }
+    let claims = |request| {
+        ioctl
+            .events
+            .iter()
+            .filter(|e| **e == RecordedIoctl::Request(request))
+            .count()
+    };
+    assert_eq!(claims(VHOST_SET_OWNER), 1);
+    assert_eq!(claims(VHOST_SET_MEM_TABLE), 2, "each activation programs the backend");
 }
 
 // A guest that opens connections faster than they are served can use up the

@@ -74,6 +74,9 @@ pub(super) struct VhostVsockDevice {
     kick_fds: [OwnedFd; VSOCK_NUM_QUEUES],
     call_fds: [OwnedFd; VSOCK_NUM_QUEUES],
     activated: bool,
+    /// The kernel keeps the owner until the descriptor closes and refuses to
+    /// set it twice, while a guest may reset and activate as often as it likes.
+    owned: bool,
     checkpoint_state: Option<Vec<u8>>,
     restore_vring_bases: Option<[u32; VHOST_VSOCK_BACKEND_QUEUES]>,
     event_queue: Option<events::TransportEvents>,
@@ -134,6 +137,7 @@ impl VhostVsockDevice {
             kick_fds,
             call_fds,
             activated: false,
+            owned: false,
             checkpoint_state: None,
             restore_vring_bases: None,
             event_queue: None,
@@ -162,7 +166,10 @@ impl VhostVsockDevice {
             .as_raw_fd();
 
         // 1. Set owner
-        ioctl.call(vhost_fd, VHOST_SET_OWNER, 0).context("VHOST_SET_OWNER")?;
+        if !self.owned {
+            ioctl.call(vhost_fd, VHOST_SET_OWNER, 0).context("VHOST_SET_OWNER")?;
+            self.owned = true;
+        }
 
         let mut backend_features = 0u64;
         ioctl
