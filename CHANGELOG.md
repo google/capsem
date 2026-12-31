@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Security: A sandbox can no longer fill the disk through the log of its host process. `process.log` starts over when it passes 32 MB.
 
 - Security: On Linux, a sandbox that writes invalid device queues can no longer make its host process use ever more memory, or do far more work than was asked for.
+- Fixed: The logs of a sandbox that crashes after running for longer than the retention period (`vm.resources.retention_days`) are kept. They were deleted as soon as it crashed.
+
 - Fixed: Opening a preview of a sandbox that is stopping can no longer cut the app, the SDKs and previews off from the service. One refused preview connection stopped the gateway from opening any new connection until Capsem restarted.
 
 - Fixed: `capsem update` gives back the disk space its download took. Each update left the installer and a full copy of the sandbox images under `~/.capsem/updates`. The next update also removes what earlier ones left there.

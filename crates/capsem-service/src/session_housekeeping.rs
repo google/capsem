@@ -50,6 +50,13 @@ impl ServiceState {
     pub(crate) fn preserve_failed_session_dir(&self, session_dir: &std::path::Path, id: &str) -> Option<PathBuf> {
         let failed_id = format!("{}-failed-{}", id, capsem_core::session::generate_session_id(),);
         let failed_dir = self.run_dir.join("sessions").join(&failed_id);
+        // Retention counts from the directory's mtime, which writing to a log
+        // does not move: a sandbox that ran for longer than the retention
+        // period would lose its logs to the cull below as it crashed.
+        if let Err(e) = std::fs::File::open(session_dir).and_then(|dir| dir.set_modified(std::time::SystemTime::now()))
+        {
+            warn!(id, error = %e, "could not date the failed session dir -- it may be culled early");
+        }
         // A missing destination made the rename fail and the fallback below
         // delete the logs this exists to keep.
         let moved = std::fs::create_dir_all(self.run_dir.join("sessions"))
@@ -128,12 +135,10 @@ impl ServiceState {
             if !name.contains("-failed-") {
                 continue;
             }
-            // The directory's mtime is when a file was last created in it,
-            // which for a failed session is when its logs stopped being
-            // written -- the moment the evidence was produced. The rename
-            // into `-failed-` does not touch it and nothing writes there
-            // afterwards, so it neither drifts forward nor needs the
-            // timestamp in the name parsed back out of UTC to be trusted.
+            // `preserve_failed_session_dir` dates the directory when the
+            // session fails -- the moment the evidence was complete. Nothing
+            // writes there afterwards, so it neither drifts forward nor needs
+            // the timestamp in the name parsed back out of UTC to be trusted.
             //
             // If we can't stat, skip rather than fail the whole cull --
             // we'd rather leave one undateable dir than abort the prune.

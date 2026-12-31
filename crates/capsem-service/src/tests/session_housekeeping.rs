@@ -187,6 +187,25 @@ fn cull_removes_a_dir_past_the_retention_period_even_under_the_cap() {
 }
 
 #[test]
+fn a_crash_after_a_long_run_keeps_its_logs() {
+    // Appending to a log does not date the directory holding it, so a sandbox
+    // up for longer than the retention period looks expired when it crashes.
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_state_in(dir.path().to_path_buf());
+    let session_dir = state.run_dir.join("sessions").join("vm-long");
+    std::fs::create_dir_all(&session_dir).unwrap();
+    std::fs::write(session_dir.join("process.log"), b"crashed just now").unwrap();
+    let started = std::time::SystemTime::now() - std::time::Duration::from_secs(4000 * 86_400);
+    filetime::set_file_mtime(&session_dir, filetime::FileTime::from_system_time(started)).unwrap();
+
+    let kept = state
+        .preserve_failed_session_dir(&session_dir, "vm-long")
+        .expect("session evidence should be preserved");
+
+    assert_eq!(std::fs::read(kept.join("process.log")).unwrap(), b"crashed just now");
+}
+
+#[test]
 fn a_longer_retention_period_keeps_what_a_shorter_one_would_cull() {
     // The setting is the rule, not a decoration on top of a fixed one.
     let dir = tempfile::tempdir().unwrap();
