@@ -3,7 +3,8 @@
 import uuid
 
 import pytest
-from helpers.service import ServiceInstance
+from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB, EXEC_READY_TIMEOUT
+from helpers.service import ServiceInstance, vm_name, wait_exec_ready
 
 pytestmark = pytest.mark.recovery
 
@@ -45,5 +46,35 @@ def test_empty_session_dir_handled():
         client = svc.client()
         resp = client.get("/vms/list")
         assert resp is not None
+    finally:
+        svc.stop()
+
+
+def test_a_damaged_session_record_is_named_and_the_files_are_kept():
+    """A sandbox whose event database is damaged says so instead of naming an internal step."""
+    svc = ServiceInstance()
+    svc.start()
+    try:
+        client = svc.client()
+        vm_id = client.post(
+            "/vms/create",
+            {
+                "name": vm_name("damaged"),
+                "ram_mb": DEFAULT_RAM_MB,
+                "cpus": DEFAULT_CPUS,
+                "persistent": True,
+            },
+        )["id"]
+        assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+        assert client.post(f"/vms/{vm_id}/stop", {}, timeout=60)["success"]
+        session = svc.tmp_dir / "persistent" / vm_id
+        database = session / "session.db"
+        database.write_bytes(database.read_bytes()[:1000])
+
+        refused = client.post(f"/vms/{vm_id}/resume", {}, timeout=60)
+
+        assert "session.db" in refused["error"], refused
+        assert client.get(f"/vms/{vm_id}/status")["status"] == "Stopped"
+        assert (session / "system" / "rootfs.img").exists()
     finally:
         svc.stop()

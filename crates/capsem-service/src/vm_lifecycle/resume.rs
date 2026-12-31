@@ -132,14 +132,15 @@ async fn resume_owned(
                 Ok(refusal) => return Err(refusal.0),
                 Err(error) => error,
             };
-            error!(id, error = %e, "resume failed");
+            // The whole cause chain: the last step alone never says what broke.
+            error!(id, error = format!("{e:#}"), "resume failed");
             let exists = find_persistent_entry_by_route_id(&state, &id).is_some();
             let status = if exists {
                 StatusCode::INTERNAL_SERVER_ERROR
             } else {
                 StatusCode::NOT_FOUND
             };
-            let mut err = AppError::new(status, format!("resume failed: {e}"));
+            let mut err = AppError::new(status, format!("resume failed: {e:#}"));
             if !exists {
                 err = err.with_code(ErrorCode::VmNotFound).with_vm_id(&id);
             }

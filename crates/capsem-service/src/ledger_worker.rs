@@ -123,7 +123,13 @@ impl LedgerWorkers {
                 }
                 slot.worker.clone()
             } else {
-                let worker = self.spawn(session_id, database, log_path).await?;
+                let worker = self.spawn(session_id, database, log_path).await.with_context(|| {
+                    format!(
+                        "open the session's event record {} (details in {})",
+                        database.display(),
+                        log_path.display()
+                    )
+                })?;
                 slots.insert(
                     session_id.to_string(),
                     LedgerSlot {
