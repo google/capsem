@@ -558,3 +558,109 @@ fn large_output_leaves_in_a_few_large_frames() {
     assert_eq!(bytes, 262_144);
     assert!(frames <= 8, "{frames} frames for 256 KiB");
 }
+
+#[test]
+fn exec_stdin_stays_open_past_initial_recv_timeout() {
+    use std::os::unix::io::IntoRawFd;
+    use std::os::unix::net::UnixStream;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let (mut exec_host, exec_guest) = UnixStream::pair().unwrap();
+    exec_host.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    exec_host.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+    // Arm the guest socket like vsock_connect does: short SO_RCVTIMEO and a
+    // distinct SO_SNDTIMEO that must remain intact after the handshake.
+    exec_guest.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+    exec_guest.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+    let probe = exec_guest.try_clone().unwrap();
+    let (ctrl_tx, ctrl_rx) = test_ctrl_channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let exec_fd = exec_guest.into_raw_fd();
+
+    let handle = std::thread::spawn(move || {
+        let code = run_exec_on_fds(exec_fd, &ctrl_tx, 101, "cat", &[]);
+        let _ = done_tx.send(code);
+        code
+    });
+
+    assert_eq!(read_exec_started(&mut exec_host), 101);
+
+    // ExecStarted is written right before clear_recv_timeout; wait briefly for
+    // SO_RCVTIMEO to clear and verify SO_SNDTIMEO remains intact.
+    let clear_deadline = Instant::now() + Duration::from_secs(5);
+    while probe.read_timeout().unwrap().is_some() && Instant::now() < clear_deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        probe.read_timeout().unwrap(),
+        None,
+        "SO_RCVTIMEO must be cleared after ExecStarted"
+    );
+    assert_eq!(
+        probe.write_timeout().unwrap(),
+        Some(Duration::from_secs(5)),
+        "SO_SNDTIMEO must be preserved"
+    );
+    drop(probe);
+
+    // Wait well past the initial 100 ms SO_RCVTIMEO with no host->guest stdin
+    // traffic. Before clearing SO_RCVTIMEO, stdin_thread hit WouldBlock and
+    // closed cat's stdin with a silent EOF.
+    std::thread::sleep(Duration::from_millis(350));
+
+    capsem_proto::write_exec_input(
+        &mut exec_host,
+        &capsem_proto::ExecInputFrame::Data(b"late-stdin-payload\n".to_vec()),
+    )
+    .unwrap();
+    capsem_proto::write_exec_input(&mut exec_host, &capsem_proto::ExecInputFrame::StdinEof).unwrap();
+
+    let (stdout, stderr) = read_exec_lanes(&mut exec_host);
+    assert_eq!(stdout, b"late-stdin-payload\n");
+    assert!(stderr.is_empty());
+    assert_eq!(recv_exec_done(&ctrl_rx), (101, 0));
+    assert_eq!(
+        done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("run_exec_on_fds did not finish within 5 s"),
+        0
+    );
+    assert_eq!(handle.join().unwrap(), 0);
+}
+
+#[test]
+fn exec_child_exiting_without_stdin_wakes_stdin_reader_without_recv_timeout() {
+    use std::os::unix::io::IntoRawFd;
+    use std::os::unix::net::UnixStream;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let (mut exec_host, exec_guest) = UnixStream::pair().unwrap();
+    exec_host.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    // Explicitly ensure no receive timeout can mask a broken shutdown wakeup.
+    exec_guest.set_read_timeout(None).unwrap();
+    let (ctrl_tx, ctrl_rx) = test_ctrl_channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let exec_fd = exec_guest.into_raw_fd();
+
+    let handle = std::thread::spawn(move || {
+        let code = run_exec_on_fds(exec_fd, &ctrl_tx, 102, "sleep 0.05; echo done", &[]);
+        let _ = done_tx.send(code);
+        code
+    });
+
+    assert_eq!(read_exec_started(&mut exec_host), 102);
+    // Host deliberately sends neither Data nor StdinEof and keeps exec_host open.
+    let (stdout, stderr) = read_exec_lanes(&mut exec_host);
+    assert_eq!(String::from_utf8_lossy(&stdout).trim(), "done");
+    assert!(stderr.is_empty());
+    assert_eq!(recv_exec_done(&ctrl_rx), (102, 0));
+    assert_eq!(
+        done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("finish_exec_io must unblock stdin_thread via shutdown(SHUT_RD)"),
+        0
+    );
+    assert_eq!(handle.join().unwrap(), 0);
+}

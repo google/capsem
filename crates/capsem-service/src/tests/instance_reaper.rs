@@ -831,3 +831,47 @@ async fn delayed_reaper_does_not_touch_new_vm_reusing_the_same_name_during_start
     drop(registry);
     drop(start_b);
 }
+
+#[test]
+fn boot_fatal_matching_ignores_guest_output_that_merely_mentions_a_panic() {
+    // serial.log is guest-controlled: workload output discussing a panic
+    // must not mark the VM defunct (start refused, plain purge deletes).
+    for tail in [
+        "agent: investigating a Kernel panic in the docs\nall tests passed\n",
+        "grep found: Stale file handle\n",
+        "notes on failed to verify upper root origin handling\n",
+        "vsock: listener ready\n",
+    ] {
+        assert!(!is_boot_fatal_log_tail(tail), "must not match: {tail:?}");
+    }
+    for tail in [
+        "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000001\n",
+        "[   12.345678] Kernel panic - not syncing: No working init found\n",
+        "[capsem-init] FATAL: overlayfs mount failed -- aborting\n",
+        "FATAL: overlayfs mount failed: Stale file handle\n",
+        "overlayfs: failed to verify upper root origin\n",
+    ] {
+        assert!(is_boot_fatal_log_tail(tail), "must match: {tail:?}");
+    }
+}
+
+/// Once the owner recorded a completed boot, not even the kernel's own words
+/// on the console are a boot failure: a workload can print them.
+#[tokio::test]
+async fn a_guest_that_booted_cannot_print_itself_defunct() {
+    let panic = "Kernel panic - not syncing: Attempted to kill init!\n";
+    let booted = [
+        ("logs/serial.log", panic),
+        ("process.log", panic),
+        ("owner/boot-completed", "booted\n"),
+    ];
+    let entry = registry_entry_after_crash("kill -9 $$", &booted).await;
+    assert!(
+        !entry.defunct,
+        "console output after a good boot must not block the next start"
+    );
+
+    // The owner empties the record before each boot, so a boot that then fails counts.
+    let failed = [("process.log", panic), ("owner/boot-completed", "")];
+    assert!(registry_entry_after_crash("exit 3", &failed).await.defunct);
+}

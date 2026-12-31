@@ -36,6 +36,15 @@ pub use workspace::{open_workspace, WORKSPACE_DIR};
 /// Host-only mutable state retained by the VM owner after confinement.
 pub const OWNER_STATE_DIR: &str = "owner";
 
+/// Where the VM owner records that the guest finished booting.
+///
+/// The owner empties it before each boot and writes to it after the guest
+/// handshake. Workloads start later than that, so once it is written nothing
+/// they print on the console can pass for a failed boot.
+pub fn boot_completed_path(session_dir: &std::path::Path) -> std::path::PathBuf {
+    session_dir.join(OWNER_STATE_DIR).join("boot-completed")
+}
+
 pub fn prepare_owner_state_dir(session_dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     use std::ffi::OsStr;
 

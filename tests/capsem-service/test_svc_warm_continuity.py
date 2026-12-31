@@ -184,6 +184,19 @@ def test_killing_a_running_owner_keeps_the_session_startable(client, vm_id):
     assert _exec(client, vm_id, "cat /root/durable").split() == ["durable"]
 
 
+def test_a_workload_cannot_print_its_own_session_defunct(client, vm_id):
+    panic = "Kernel panic - not syncing: Attempted to kill init!"
+    _exec(client, vm_id, f"echo durable > /root/durable; sync; echo '{panic}' > /dev/console")
+    deadline = time.monotonic() + 20
+    while panic not in str(client.get(f"/vms/{vm_id}/logs")) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert panic in str(client.get(f"/vms/{vm_id}/logs"))
+    client.post(f"/vms/{vm_id}/stop", {}, timeout=60)
+    client.post("/purge", {})
+    _resume(client, vm_id)
+    assert _exec(client, vm_id, "cat /root/durable").split() == ["durable"]
+
+
 @pytest.mark.parametrize("phase", ["suspend", "resume"])
 def test_owner_killed_midway_never_corrupts_the_session(client, vm_id, busy, phase):
     _exec(client, vm_id, "echo durable | tee /root/durable /var/durable; sync")

@@ -1,4 +1,8 @@
 mod boot_assets;
+mod boot_log;
+#[cfg(test)]
+pub(crate) use boot_log::is_boot_fatal_log_tail;
+pub(crate) use boot_log::read_boot_failure_tail;
 pub(crate) mod readiness;
 pub(super) use readiness::{vm_ready_poll_opts, wait_for_vm_ready};
 mod provision;
@@ -167,45 +171,6 @@ pub(super) fn persistent_registry_asset_filenames(registry: &PersistentRegistry)
 /// localized string table, not our code.
 pub(super) fn is_launchd_cleanup_transient(process_log_tail: &str) -> bool {
     process_log_tail.contains("com.apple.security.virtualization") && process_log_tail.contains("entitlement")
-}
-
-pub(super) fn is_boot_fatal_log_tail(tail: &str) -> bool {
-    tail.contains("FATAL: overlayfs")
-        || tail.contains("Stale file handle")
-        || tail.contains("failed to verify upper root origin")
-        || tail.contains("Kernel panic")
-}
-
-/// Last `n` lines of a session log stream.
-///
-/// Named for what it does rather than shadowing `telemetry::read_log_tail`,
-/// which it now delegates to. The old local copy read the bare file name and
-/// carried the same name as the shared reader, so it both lost rotated content
-/// and made the crate look like it already used the shared one. `serial.log`
-/// is written through `CappedLogWriter` and rotates, so the bare name holds
-/// only the newest slice.
-pub(super) fn read_session_log_lines(session_dir: &std::path::Path, file_name: &str, n: usize) -> Option<String> {
-    let content = if file_name == "serial.log" {
-        let bytes = capsem_core::session::read_session_serial_tail(session_dir, SESSION_LOG_TAIL_MAX_BYTES).ok()??;
-        String::from_utf8_lossy(&bytes).into_owned()
-    } else {
-        capsem_foundation::telemetry::read_log_tail(&session_dir.join(file_name), SESSION_LOG_TAIL_MAX_BYTES)?
-    };
-    let lines: Vec<&str> = content.lines().collect();
-    let start = lines.len().saturating_sub(n);
-    Some(lines[start..].join("\n"))
-}
-
-pub(super) fn read_boot_failure_tail(session_dir: &std::path::Path) -> Option<String> {
-    for file_name in ["serial.log", "process.log"] {
-        let Some(tail) = read_session_log_lines(session_dir, file_name, 80) else {
-            continue;
-        };
-        if is_boot_fatal_log_tail(&tail) {
-            return Some(tail);
-        }
-    }
-    None
 }
 
 /// Read the last `n` lines of `<session_dir>/process.log`. Returns a
