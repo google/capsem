@@ -108,3 +108,18 @@ def test_a_killed_guest_proxy_comes_back(client, vm_id, proxy):
         return len(now) == 2 and now[0] != before[0] and now[1] == "1"
 
     _wait_until(replaced, f"{proxy} was not started again")
+
+
+def test_guest_time_never_goes_backwards(client, vm_id):
+    """The host's clock message carries whole seconds and arrives every 10 s."""
+    program = (
+        "import time\n"
+        "last, worst, end = time.time(), 0, time.monotonic() + 22\n"
+        "while time.monotonic() < end:\n"
+        "    now = time.time()\n"
+        "    worst, last = min(worst, now - last), now\n"
+        "    time.sleep(0.001)\n"
+        "print(worst)\n"
+    )
+    encoded = base64.b64encode(program.encode()).decode()
+    assert float(_exec(client, vm_id, f"echo {encoded} | base64 -d | python3 -")) == 0

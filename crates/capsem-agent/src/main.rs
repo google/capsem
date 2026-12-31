@@ -9,6 +9,7 @@ mod control_reader;
 mod control_writer;
 use control_reader::control_loop;
 mod exec;
+mod host_state;
 mod port_bridge;
 mod resume_workspace;
 use boot_timing::{parse_boot_timing, BOOT_TIMING_PATH};
@@ -94,6 +95,9 @@ fn recv_host_msg(fd: RawFd) -> io::Result<HostToGuest> {
 // ---------------------------------------------------------------------------
 
 fn set_system_clock(epoch_secs: u64) {
+    if !host_state::clock_needs_setting(std::time::SystemTime::now(), epoch_secs) {
+        return;
+    }
     let ts = libc::timespec {
         tv_sec: epoch_secs as _,
         tv_nsec: 0,

@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed: In the app, a sandbox you just deleted no longer comes back in the list for a moment, and its buttons no longer stop working, when an earlier status request answers late.
 - Security: A sandbox request that carries more than one `Host` header is refused with 400. Network rules check one host per request.
+- Fixed: The clock inside a sandbox no longer steps back by up to a second every 10 seconds.
+
 - Fixed: `capsem list`, `capsem info` and `capsem status` show the error that ended a sandbox, or the signal that killed it, instead of the last routine log line.
 
 - Security: `capsem logs`, `capsem history`, `capsem list` and `capsem info` print text from a sandbox as plain text.
