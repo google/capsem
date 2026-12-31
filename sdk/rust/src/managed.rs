@@ -10,6 +10,18 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{client::Client, models, operations as api, CreateOptions, Error, Hypervisor, Result, VM};
 
+/// Between attempts while the gateway cannot answer a renewal.
+const RENEWAL_RETRY: Duration = Duration::from_secs(1);
+
+/// The gateway gave no verdict on the lease: unreachable, restarting or busy.
+fn unanswered(error: &Error) -> bool {
+    match error {
+        Error::Http { status, .. } => matches!(status, 408 | 429 | 500..),
+        Error::Transport(error) => !error.is_builder(),
+        _ => false,
+    }
+}
+
 /// Recovery authority returned with a failed close. Debug never includes its capability.
 pub struct ManagedSession {
     client: Client,
@@ -143,7 +155,14 @@ impl ManagedSession {
         async move {
             let claim = async {
                 tokio::time::sleep(delay).await;
-                api::claim_managed_session(&client.transport, &params, client.options).await
+                // A repeated claim is safe, and the lease outlives a short outage;
+                // its expiry below ends one that lasts longer.
+                loop {
+                    match api::claim_managed_session(&client.transport, &params, client.options).await {
+                        Err(error) if unanswered(&error) => tokio::time::sleep(RENEWAL_RETRY).await,
+                        answer => return answer,
+                    }
+                }
             };
             match remaining {
                 Some(remaining) => tokio::time::timeout(remaining, claim)

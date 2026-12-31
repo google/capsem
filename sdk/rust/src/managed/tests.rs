@@ -23,6 +23,10 @@ struct Fixture {
     lost_create_reply: bool,
     first_claim_missing: std::sync::atomic::AtomicBool,
     claim_state: Option<&'static str>,
+    /// Refusals answered to the next claims, before they succeed again.
+    claim_outages: Mutex<std::collections::VecDeque<u16>>,
+    claims_unavailable: bool,
+    expiry: Option<Duration>,
     close_release: Notify,
     events: Mutex<Option<mpsc::UnboundedSender<String>>>,
 }
@@ -75,6 +79,11 @@ async fn respond(State(state): State<Arc<Fixture>>, request: Request<Body>) -> a
             std::time::SystemTime::now() + Duration::from_millis(200)
         ));
     }
+    if let Some(expiry) = state.expiry {
+        ownership["expires_at"] = json!(capsem_foundation::time::format_rfc3339(
+            std::time::SystemTime::now() + expiry
+        ));
+    }
     if path == "/vms/create" {
         if state.held_create {
             std::future::pending::<()>().await;
@@ -100,6 +109,10 @@ async fn respond(State(state): State<Arc<Fixture>>, request: Request<Body>) -> a
             .swap(false, std::sync::atomic::Ordering::SeqCst)
         {
             return (axum::http::StatusCode::NOT_FOUND, "reservation not published").into_response();
+        }
+        let outage = state.claim_outages.lock().unwrap().pop_front();
+        if let Some(status) = outage.or_else(|| state.claims_unavailable.then_some(503)) {
+            return (axum::http::StatusCode::from_u16(status).unwrap(), "restarting").into_response();
         }
         let mut ownership = ownership;
         if state.bad_generation {
@@ -551,5 +564,80 @@ async fn managed_metadata_refusal_never_creates_or_closes_an_unadmitted_session(
         assert_eq!(requests.len(), 1);
         assert!(requests[0].0.ends_with("/readiness"));
         assert!(gateway.state.managed.lock().unwrap().is_null());
+    }
+}
+
+#[tokio::test]
+async fn a_short_gateway_outage_does_not_end_an_owned_session() {
+    let mut gateway = Gateway::new(Fixture {
+        claim_outages: Mutex::new([503, 429].into()),
+        ..Default::default()
+    })
+    .await;
+    let hv = gateway.hv.clone();
+    let (finish, finished) = tokio::sync::oneshot::channel();
+    let scope = tokio::spawn(async move {
+        hv.with_managed(CreateOptions::default(), |_, _| async move {
+            finished.await.unwrap();
+            Ok(17)
+        })
+        .await
+    });
+    gateway.event("/create").await;
+    for _ in 0..3 {
+        gateway.event("/claim").await;
+    }
+    finish.send(()).unwrap();
+    gateway.state.close_release.notify_one();
+    assert_eq!(scope.await.unwrap().unwrap(), 17);
+    assert_eq!(
+        gateway.state.requests.lock().unwrap().last().unwrap().1["outcome"],
+        "completed"
+    );
+}
+
+#[tokio::test]
+async fn an_outage_longer_than_the_lease_still_ends_the_session() {
+    let gateway = Gateway::new(Fixture {
+        claims_unavailable: true,
+        expiry: Some(Duration::from_secs(3)),
+        ..Default::default()
+    })
+    .await;
+    gateway.state.close_release.notify_one();
+    let result = gateway
+        .hv
+        .with_managed(CreateOptions::default(), |_, _| {
+            std::future::pending::<crate::Result<()>>()
+        })
+        .await;
+    assert!(
+        matches!(result, Err(Error::Managed("ownership lease expired"))),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_renewal_ends_the_session_at_once() {
+    for refusal in [401, 403, 404, 409] {
+        let gateway = Gateway::new(Fixture {
+            claim_outages: Mutex::new([refusal].into()),
+            ..Default::default()
+        })
+        .await;
+        gateway.state.close_release.notify_one();
+        let result = gateway
+            .hv
+            .with_managed(CreateOptions::default(), |_, _| {
+                std::future::pending::<crate::Result<()>>()
+            })
+            .await;
+        assert!(
+            matches!(result, Err(Error::Http { status, .. }) if status == refusal),
+            "{result:?}"
+        );
+        let requests = gateway.state.requests.lock().unwrap();
+        assert_eq!(requests.iter().filter(|(p, _)| p.ends_with("/claim")).count(), 1);
+        drop(requests);
     }
 }
