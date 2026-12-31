@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed: In the app, a sandbox you just deleted no longer comes back in the list for a moment, and its buttons no longer stop working, when an earlier status request answers late.
 - Security: A sandbox request that carries more than one `Host` header is refused with 400. Network rules check one host per request.
+- Security: `capsem logs`, `capsem history`, `capsem list` and `capsem info` print text from a sandbox as plain text.
+
 - Fixed: A sandbox whose network or DNS helper dies, for example when the sandbox runs out of memory, gets it back within seconds. It was left without a network until it was restarted.
 
 - Fixed: On Linux x86_64, a sandbox whose kernel panics, fails to boot, or loses the Capsem agent now ends at once and says why. It stayed "Running" with a processor spinning while every command timed out, and stopping it could take a minute.

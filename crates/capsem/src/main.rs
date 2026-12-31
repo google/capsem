@@ -22,6 +22,7 @@ use grouped_help::GROUPED_HELP;
 mod network_commands;
 mod paths;
 mod platform;
+mod printable;
 mod proxy_command;
 mod request_commands;
 mod restart_command;
@@ -1017,7 +1018,7 @@ async fn main() -> Result<()> {
                             for s in &defunct {
                                 let name = s.name.as_deref().unwrap_or(&s.id);
                                 if let Some(err) = &s.last_error {
-                                    println!("  - {}: {}", name, capsem_core::session::boot_failure_summary(err));
+                                    println!("  - {}: {}", name, session_display::failure_line(err));
                                 } else {
                                     println!("  - {}", name);
                                 }
@@ -1259,7 +1260,7 @@ async fn main() -> Result<()> {
                     Some(n) => tail_lines(&process_logs, *n),
                     None => process_logs,
                 };
-                println!("{}", output);
+                println!("{}", printable::text(&output));
             }
 
             if let Some(serial_logs) = logs.serial_logs {
@@ -1268,14 +1269,14 @@ async fn main() -> Result<()> {
                     Some(n) => tail_lines(&serial_logs, *n),
                     None => serial_logs,
                 };
-                println!("{}", output);
+                println!("{}", printable::text(&output));
             } else if !logs.logs.is_empty() {
                 println!("--- Serial Logs ({}) ---", session);
                 let output = match tail {
                     Some(n) => tail_lines(&logs.logs, *n),
                     None => logs.logs,
                 };
-                println!("{}", output);
+                println!("{}", printable::text(&output));
             }
         }
         Commands::Session(SessionCommands::History {
@@ -1331,12 +1332,8 @@ async fn main() -> Result<()> {
                             }
                         }
                     };
-                    // Truncate command to terminal width
-                    let cmd = if entry.command.len() > 80 {
-                        format!("{}...", session_display::table_prefix(&entry.command, 77))
-                    } else {
-                        entry.command.clone()
-                    };
+                    let process = printable::line(&process);
+                    let cmd = session_display::command_cell(&entry.command);
                     println!(
                         " {:<22} {:<7} {:<5} {:<10} {}",
                         entry.timestamp, layer, exit, process, cmd

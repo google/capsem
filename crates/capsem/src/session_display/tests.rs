@@ -41,8 +41,19 @@ fn session_blocked_reason_distils_a_crashed_boot_to_its_error_line() {
     );
 
     assert_eq!(
-        session_blocked_reason(&vm),
+        session_blocked_reason(&vm).as_deref(),
         Some("ERROR capsem_process: failed to build VmConfig: rootfs hash mismatch")
+    );
+}
+
+#[test]
+fn session_blocked_reason_cannot_drive_the_users_terminal() {
+    let mut vm = session(client::VmLifecycleState::Defunct);
+    vm.last_error = Some("Kernel panic\u{1b}]0;owned\u{7} - not syncing\u{1b}[2J".into());
+
+    assert_eq!(
+        session_blocked_reason(&vm).as_deref(),
+        Some("Kernel panic - not syncing")
     );
 }
 
@@ -54,7 +65,10 @@ fn session_blocked_reason_explains_a_stopped_vm_the_service_will_not_resume() {
     let mut vm = session(client::VmLifecycleState::Stopped);
     vm.resume_blocked_reason = Some("rootfs asset file is missing".into());
 
-    assert_eq!(session_blocked_reason(&vm), Some("rootfs asset file is missing"));
+    assert_eq!(
+        session_blocked_reason(&vm).as_deref(),
+        Some("rootfs asset file is missing")
+    );
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! How `capsem list`, `capsem info` and `capsem network` describe sessions
 //! and networks on screen.
 use crate::client::{NetworkInfo, NetworkLogEvent, SessionInfo};
+use crate::printable;
 
 pub(crate) fn table_prefix(text: &str, max_bytes: usize) -> &str {
     &text[..text.floor_char_boundary(max_bytes)]
@@ -31,11 +32,27 @@ pub(crate) fn format_uptime(secs: Option<u64>) -> String {
 /// resume carries the validation failure in `resume_blocked_reason`, and a
 /// healthy session carries neither. Matching a field to a particular status is
 /// how a `Stopped` VM that can never start came to print as a plain row.
-pub(crate) fn session_blocked_reason(info: &SessionInfo) -> Option<&str> {
+pub(crate) fn session_blocked_reason(info: &SessionInfo) -> Option<String> {
     info.last_error
         .as_deref()
         .or(info.resume_blocked_reason.as_deref())
-        .map(capsem_core::session::boot_failure_summary)
+        .map(failure_line)
+}
+
+/// The line of a failure's log tail that names the cause. It may quote the
+/// guest's console.
+pub(crate) fn failure_line(log_tail: &str) -> String {
+    printable::line(&capsem_core::session::boot_failure_summary(log_tail))
+}
+
+/// A command as one table cell, cut to fit a terminal.
+pub(crate) fn command_cell(command: &str) -> String {
+    let command = printable::line(command);
+    if command.len() > 80 {
+        format!("{}...", table_prefix(&command, 77))
+    } else {
+        command
+    }
 }
 
 pub(crate) fn print_session_info(info: &SessionInfo) {
