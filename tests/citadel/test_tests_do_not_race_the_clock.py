@@ -75,3 +75,55 @@ def test_a_sub_second_limit_is_caught(source: str) -> None:
 )
 def test_a_roomy_limit_is_allowed(source: str) -> None:
     assert not _races(source)
+
+
+# Python tests share the machine with four workers booting VMs.
+_PYTHON_ROOTS = ("tests", "build_system/tests", "sdk/python", "integrations")
+_PYTHON_UPPER_BOUND = re.compile(
+    r"(?:\b(?:monotonic|perf_counter|time)\(\)\s*-\s*[\w.]+|\b(?:elapsed|took|waited|duration)\w*)"
+    r"\s*<=?\s*(?:0?\.\d+|0)(?![\w.])(?!\s*\*)"
+)
+
+
+def _python_races(source: str) -> list[str]:
+    return [" ".join(match.group(0).split()) for match in _PYTHON_UPPER_BOUND.finditer(source)]
+
+
+def test_no_python_test_puts_a_sub_second_limit_on_real_time() -> None:
+    root = CRATES.parent
+    offenders = {
+        str(path.relative_to(root)): races
+        for name in _PYTHON_ROOTS
+        for path in sorted((root / name).rglob("test_*.py"))
+        if ".venv" not in path.parts
+        and path != Path(__file__).resolve()
+        and (races := _python_races(path.read_text(encoding="utf-8")))
+    }
+    assert not offenders, CLOCK_RATIONALE + f"\nraces: {offenders}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "assert time.monotonic() - start < 0.3",
+        "assert time.perf_counter() - started <= .5",
+        "assert elapsed < 0.25, elapsed",
+        "assert took_seconds < 0.9",
+    ],
+)
+def test_a_python_sub_second_limit_is_caught(source: str) -> None:
+    assert _python_races(source), CLOCK_RATIONALE
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "assert time.monotonic() - start < 5",
+        "assert time.monotonic() - started >= 0.2",
+        "assert elapsed < 60, elapsed",
+        "assert elapsed < 0.5 * budget_seconds",
+        "while time.monotonic() - start < deadline:",
+    ],
+)
+def test_a_roomy_python_limit_is_allowed(source: str) -> None:
+    assert not _python_races(source)
