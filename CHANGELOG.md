@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Security: Update the documentation site's build tooling to `js-yaml` 4.3.3 (GHSA-2xrw-5p2q-h55j). A crafted YAML file could crash the site build. Nothing Capsem ships contains it.
 
+- Changed: The desktop app is about 1.7 MB smaller before compression. It carried a test database and two copies of a SQLite WebAssembly file that it never used (#521).
+
 - Fixed: A named sandbox whose process is killed, for example when the machine runs out of memory, is now left stopped with its files, and starts again. It could be marked "Defunct", which refused every later start and let a plain `capsem purge` delete it. Only a boot log showing that the sandbox cannot start marks it Defunct now, and sandboxes that 0.8.0 marked without that proof become startable again after the update.
 
 - Fixed: The service no longer pauses other requests while it records that a sandbox ended or clears up after one that crashed.
