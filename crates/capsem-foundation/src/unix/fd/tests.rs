@@ -118,6 +118,24 @@ fn positioned_io_preserves_cursor_and_reports_short_reads_and_eof() {
     assert_eq!(file.stream_position().unwrap(), 2);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cached_read_ends_where_the_file_does() {
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"cached").unwrap();
+    let read = |bytes: &mut [u8], offset| super::read_at_cached(file.as_fd(), bytes, offset).unwrap();
+    let mut bytes = [0; 8];
+    assert_eq!(read(&mut bytes, 0).unwrap(), 6);
+    assert_eq!(&bytes[..6], b"cached");
+    assert_eq!(read(&mut bytes[..3], 1).unwrap(), 3);
+    assert_eq!(&bytes[..3], b"ach");
+    assert_eq!(read(&mut bytes, 6).unwrap(), 0);
+    assert_eq!(read(&mut [], 0).unwrap(), 0);
+    assert_eq!(read(&mut bytes, u64::MAX).unwrap_err().raw_os_error(), Some(22));
+    let (socket, _peer) = UnixStream::pair().unwrap();
+    assert!(super::read_at_cached(socket.as_fd(), &mut bytes, 0).unwrap().is_err());
+}
+
 #[test]
 fn positioned_io_rejects_unrepresentable_offsets_and_preserves_os_errors() {
     let file = tempfile::tempfile().unwrap();

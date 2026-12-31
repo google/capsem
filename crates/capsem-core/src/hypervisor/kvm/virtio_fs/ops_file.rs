@@ -6,7 +6,8 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::fs::PermissionsExt;
 
-use super::FuseProcessor;
+use super::read_pool::{read_reply, UncachedRead};
+use super::{FuseProcessor, MAX_READ_SIZE};
 use crate::hypervisor::fuse::{self, *};
 
 /// Every host open on behalf of the guest: never follow a final symlink, never
@@ -95,42 +96,41 @@ impl FuseProcessor {
         fuse::success_response(header.unique, &[])
     }
 
-    pub(super) fn do_read_into(&mut self, header: &FuseInHeader, body: &[u8], response: &mut Vec<u8>) {
-        let header_len = std::mem::size_of::<FuseOutHeader>();
-        let result = (|| {
-            let read_in: FuseReadIn = match fuse::read_struct(body) {
-                Some(s) => s,
-                None => return Err(-libc::EIO),
-            };
-            let file = match self.file_handles.get_file(read_in.fh) {
-                Some(f) => f,
-                None => return Err(-libc::EBADF),
-            };
-
-            let clamped = read_in.size.min(super::MAX_READ_SIZE);
-            response.resize(header_len + clamped as usize, 0);
-            fd::read_at(file.as_fd(), &mut response[header_len..], read_in.offset)
-                .map_err(|e| -fuse::io_error_to_errno(&e))
-        })();
-        let error = match result {
-            Ok(n) => {
-                response.truncate(header_len + n);
-                0
-            }
-            Err(error) => {
-                response.truncate(header_len);
-                response.resize(header_len, 0);
-                error
-            }
+    /// READ, answered from the host page cache or handed back to wait for.
+    pub(super) fn do_read(
+        &mut self,
+        header: &FuseInHeader,
+        body: &[u8],
+        response: &mut Vec<u8>,
+    ) -> Option<UncachedRead> {
+        let refuse = |errno: i32, response: &mut Vec<u8>| {
+            response.clear();
+            response.extend_from_slice(&fuse::error_response(header.unique, -errno));
+            None
         };
-        let out = FuseOutHeader {
-            len: response.len() as u32,
-            error,
-            unique: header.unique,
+        let Some(read) = fuse::read_struct::<FuseReadIn>(body) else {
+            return refuse(libc::EIO, response);
         };
-        response[..header_len].copy_from_slice(fuse::as_bytes(&out));
+        let Some(file) = self.file_handles.get_file(read.fh) else {
+            return refuse(libc::EBADF, response);
+        };
+        let size = read.size.min(MAX_READ_SIZE) as usize;
+        if read_reply(header.unique, size, response, |bytes| {
+            fd::read_at_cached(file.as_fd(), bytes, read.offset)
+        }) {
+            return None;
+        }
+        // Its own descriptor: the guest may close the file meanwhile.
+        match file.try_clone() {
+            Ok(file) => Some(UncachedRead {
+                file,
+                offset: read.offset,
+                size,
+                unique: header.unique,
+            }),
+            Err(error) => refuse(fuse::io_error_to_errno(&error), response),
+        }
     }
-
     pub(super) fn do_write(&mut self, header: &FuseInHeader, body: &[u8]) -> Vec<u8> {
         if self.read_only {
             return fuse::error_response(header.unique, -libc::EROFS);

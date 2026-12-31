@@ -206,6 +206,36 @@ pub fn read_at(fd: BorrowedFd<'_>, bytes: &mut [u8], offset: u64) -> io::Result<
     retry_eintr(|| nix::sys::uio::pread(fd, bytes, offset)).map_err(errno::io)
 }
 
+/// `read_at` that never waits for the disk: `None` means the page cache does not
+/// hold all of it. A short count is the end of the file. A filesystem that
+/// cannot tell is read as if it held everything.
+#[cfg(target_os = "linux")]
+pub fn read_at_cached(fd: BorrowedFd<'_>, bytes: &mut [u8], offset: u64) -> Option<io::Result<usize>> {
+    let mut filled = 0;
+    while filled < bytes.len() {
+        let rest = &mut bytes[filled..];
+        let iov = libc::iovec {
+            iov_base: rest.as_mut_ptr().cast(),
+            iov_len: rest.len(),
+        };
+        let at = offset.checked_add(filled as u64).and_then(|at| i64::try_from(at).ok());
+        let Some(at) = at else {
+            return Some(Err(io::Error::from_raw_os_error(Errno::EINVAL as i32)));
+        };
+        // SAFETY: `iov` covers exactly the unfilled part of `bytes`.
+        match unsafe { libc::preadv2(fd.as_raw_fd(), &iov, 1, at, libc::RWF_NOWAIT) } {
+            0 => return Some(Ok(filled)),
+            read if read > 0 => filled += read as usize,
+            _ => match Errno::last() {
+                Errno::EINTR => {}
+                Errno::EAGAIN => return None,
+                _ => return Some(read_at(fd, bytes, offset)),
+            },
+        }
+    }
+    Some(Ok(filled))
+}
+
 /// Write at a checked file offset without changing the descriptor's cursor.
 /// Callers own any short-write loop so their protocol can account for progress.
 pub fn write_at(fd: BorrowedFd<'_>, bytes: &[u8], offset: u64) -> io::Result<usize> {

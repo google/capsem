@@ -30,12 +30,16 @@ fn event_index_drain_publishes_completions_and_arms_the_next_request() {
     let mut buffers = IoBuffers::default();
     let mem = GuestMemory::new(0x10000).unwrap();
     let memref = mem.clone_ref(RAM_BASE);
+    let mut reads = ReadPool::new(memref.clone(), mpsc::channel().0);
     let mut queue =
         VirtQueue::new_with_event_idx(memref.clone(), RAM_BASE, RAM_BASE + 0x100, RAM_BASE + 0x200, 8, true);
     // A zero-length descriptor produces a bounded FUSE error completion.
     mem.write_at(0x104, &0u16.to_le_bytes()).unwrap();
     mem.write_at(0x102, &1u16.to_le_bytes()).unwrap();
-    assert_eq!(drain_request_queue(&mut proc, &mut queue, &memref, &mut buffers), 1);
+    assert_eq!(
+        drain_request_queue(&mut proc, &mut queue, &memref, &mut buffers, &mut reads),
+        1
+    );
     let mut cell = [0u8; 2];
     mem.read_at(0x202, &mut cell).unwrap();
     assert_eq!(u16::from_le_bytes(cell), 1, "completion must be visible before the IRQ");
@@ -46,7 +50,10 @@ fn event_index_drain_publishes_completions_and_arms_the_next_request() {
     // The next submission must still be consumed after the worker went idle.
     mem.write_at(0x106, &0u16.to_le_bytes()).unwrap();
     mem.write_at(0x102, &2u16.to_le_bytes()).unwrap();
-    assert_eq!(drain_request_queue(&mut proc, &mut queue, &memref, &mut buffers), 1);
+    assert_eq!(
+        drain_request_queue(&mut proc, &mut queue, &memref, &mut buffers, &mut reads),
+        1
+    );
     mem.read_at(0x244, &mut cell).unwrap();
     assert_eq!(u16::from_le_bytes(cell), 2);
 }

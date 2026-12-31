@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed: A suspended sandbox runs every command after the service restarts, for example after an update or a reboot. The first commands after resuming failed with "exec output did not reach the host" and never ran.
 
 - Changed: An idle sandbox uses much less host CPU, and short waits inside a sandbox end on time instead of taking about 4 ms. This needs the guest image shipped with this version (#461).
+- Fixed: On Linux, a workspace read that has to wait for the host disk no longer holds up every other file operation in the workspace, and several such reads run at once.
+
 - Fixed: On Linux, creating many small files in the workspace is faster: Capsem no longer asks another process to set permissions the new file already has.
 
 - Fixed: On Linux, large reads and writes that bypass the page cache on a sandbox's own disk no longer take one disk request per 4 KiB page.

@@ -196,7 +196,7 @@ fn run_worker_notification(harness: WorkerHarness, dir: &Path, queue_index: u32)
         interrupt_status,
     } = harness;
     let (tx, rx) = mpsc::channel();
-    let inbox = WorkerInbox::new(rx, PendingNotifies::default());
+    let inbox = WorkerInbox::new((tx.clone(), rx), PendingNotifies::default());
     let proc = test_processor(dir);
     let memref = mem.clone_ref(RAM_BASE);
     let (irq_raw_fd, worker_status) = (irq_fd.as_raw_fd(), Arc::clone(&interrupt_status));
@@ -215,7 +215,10 @@ fn run_worker_notification(harness: WorkerHarness, dir: &Path, queue_index: u32)
     })
     .unwrap();
     done_rx.recv_timeout(Duration::from_secs(1)).unwrap().unwrap();
-    drop(tx);
+    tx.send(WorkerCommand::Stop {
+        done: mpsc::channel().0,
+    })
+    .unwrap();
     handle.join().unwrap();
 
     let memref = mem.clone_ref(RAM_BASE);
@@ -240,8 +243,8 @@ fn run_worker_notification(harness: WorkerHarness, dir: &Path, queue_index: u32)
     }
 }
 
-fn assert_irq_not_signaled(harness: &WorkerHarness) {
-    assert_eq!(harness.interrupt_status.load(Ordering::SeqCst), 0);
+/// What the interrupt eventfd holds: the bytes read, and its count.
+fn take_irq(harness: &WorkerHarness) -> (isize, u64) {
     let mut value = 0u64;
     let ret = unsafe {
         libc::read(
@@ -250,22 +253,18 @@ fn assert_irq_not_signaled(harness: &WorkerHarness) {
             std::mem::size_of::<u64>(),
         )
     };
-    assert_eq!(ret, -1);
+    (ret, value)
+}
+
+fn assert_irq_not_signaled(harness: &WorkerHarness) {
+    assert_eq!(harness.interrupt_status.load(Ordering::SeqCst), 0);
+    assert_eq!(take_irq(harness).0, -1);
     assert_eq!(std::io::Error::last_os_error().kind(), std::io::ErrorKind::WouldBlock);
 }
 
 fn assert_irq_signaled(harness: &WorkerHarness) {
     assert_eq!(harness.interrupt_status.load(Ordering::SeqCst), 1);
-    let mut value = 0u64;
-    let ret = unsafe {
-        libc::read(
-            harness.irq_fd.as_raw_fd(),
-            &mut value as *mut u64 as *mut libc::c_void,
-            std::mem::size_of::<u64>(),
-        )
-    };
-    assert_eq!(ret, std::mem::size_of::<u64>() as isize);
-    assert_eq!(value, 1);
+    assert_eq!(take_irq(harness), (std::mem::size_of::<u64>() as isize, 1));
 }
 
 fn enqueue_hiprio_request(harness: &WorkerHarness, avail_flags: u16) {

@@ -13,6 +13,7 @@ mod checkpoint_state;
 mod ops_dir;
 mod ops_file;
 mod ops_meta;
+mod read_pool;
 mod space_gate;
 
 use std::os::unix::ffi::OsStrExt as _;
@@ -35,6 +36,7 @@ use crate::host_disk::DiskReserve;
 use crate::hypervisor::fuse::{self, *};
 use crate::{GuestMetadataAuthority, VirtioFsShare};
 use checkpoint_state::VirtioFsBackendSnapshot;
+use read_pool::{ReadPool, UncachedRead};
 use space_gate::SpaceGate;
 
 const VIRTIO_ID_FS: u32 = 26;
@@ -110,21 +112,24 @@ impl FuseProcessor {
         authority.set_times(relative.as_os_str().as_bytes(), atime, mtime)
     }
 
-    fn handle_request_into(&mut self, request_buf: &[u8], response: &mut Vec<u8>) {
+    /// Answer a request, or hand back a read that has to wait for the disk.
+    fn handle_request_into(&mut self, request_buf: &[u8], response: &mut Vec<u8>) -> Option<UncachedRead> {
         if let Some(header) = fuse::read_struct::<FuseInHeader>(request_buf) {
             if header.opcode == FUSE_READ {
-                self.do_read_into(&header, &request_buf[std::mem::size_of::<FuseInHeader>()..], response);
-                return;
+                return self.do_read(&header, &request_buf[std::mem::size_of::<FuseInHeader>()..], response);
             }
         }
         response.clear();
         response.extend_from_slice(&self.handle_non_read_request(request_buf));
+        None
     }
 
     #[cfg(test)]
     fn handle_request(&mut self, request_buf: &[u8]) -> Vec<u8> {
         let mut response = Vec::new();
-        self.handle_request_into(request_buf, &mut response);
+        if let Some(read) = self.handle_request_into(request_buf, &mut response) {
+            read.wait_into(&mut response);
+        }
         response
     }
 
@@ -292,6 +297,11 @@ type PendingNotifies = Arc<[AtomicBool; 2]>;
 
 enum WorkerCommand {
     Notify(u32),
+    /// A read that waited for the disk is in guest memory, ready to publish.
+    ReadDone {
+        head: u16,
+        written: u32,
+    },
     /// Stop the worker and hand the processor back for a later activation.
     Stop {
         done: mpsc::Sender<FuseProcessor>,
@@ -304,13 +314,15 @@ enum WorkerCommand {
 
 /// The worker's end of the command channel.
 struct WorkerInbox {
+    /// The worker's own way in, for reads that finish later and kicks put off.
+    tx: mpsc::Sender<WorkerCommand>,
     rx: mpsc::Receiver<WorkerCommand>,
     pending: PendingNotifies,
 }
 
 impl WorkerInbox {
-    fn new(rx: mpsc::Receiver<WorkerCommand>, pending: PendingNotifies) -> Self {
-        Self { rx, pending }
+    fn new((tx, rx): (mpsc::Sender<WorkerCommand>, mpsc::Receiver<WorkerCommand>), pending: PendingNotifies) -> Self {
+        Self { tx, rx, pending }
     }
 
     /// The next command. A notify stops being pending before its drain, so a
@@ -335,6 +347,7 @@ fn worker_loop(
     irq_fd: RawFd,
     interrupt_status: Arc<AtomicU32>,
 ) {
+    let mut reads = ReadPool::new(mem.clone(), inbox.tx.clone());
     debug!(event_name = "virtio.fs.worker_start", "virtio-fs worker started");
     let mut hiprio_processed_total = 0u64;
     let mut request_processed_total = 0u64;
@@ -351,7 +364,7 @@ fn worker_loop(
                 }
             }
             WorkerCommand::Notify(1) => {
-                let processed = drain_request_queue(&mut proc, &mut request_queue, &mem, &mut buffers);
+                let processed = drain_request_queue(&mut proc, &mut request_queue, &mem, &mut buffers, &mut reads);
                 request_processed_total = request_processed_total.saturating_add(u64::from(processed));
                 let should_interrupt = request_queue.prepare_kick();
                 log_queue_drain("request", processed, should_interrupt);
@@ -360,7 +373,15 @@ fn worker_loop(
                 }
             }
             WorkerCommand::Notify(_) => {}
+            WorkerCommand::ReadDone { head, written } => {
+                publish_read(&mut reads, &mut request_queue, head, written);
+                if request_queue.prepare_kick() {
+                    signal_irq(irq_fd, &interrupt_status);
+                }
+            }
             WorkerCommand::Stop { done } => {
+                // The guest may reuse its buffers once the reset is done.
+                finish_reads(&mut reads, &inbox, &mut request_queue);
                 debug!(
                     event_name = "virtio.fs.worker_stop",
                     hiprio_processed_total, request_processed_total, "virtio-fs worker stopping for device reset"
@@ -370,7 +391,9 @@ fn worker_loop(
             }
             WorkerCommand::Checkpoint { tag, done } => {
                 let hiprio = drain_hiprio_queue(&mut proc, &mut hiprio_queue, &mem, &mut buffers.request);
-                let request = drain_request_queue(&mut proc, &mut request_queue, &mem, &mut buffers);
+                let request = drain_request_queue(&mut proc, &mut request_queue, &mem, &mut buffers, &mut reads);
+                // The checkpoint keeps no request, so each one is answered first.
+                finish_reads(&mut reads, &inbox, &mut request_queue);
                 hiprio_processed_total = hiprio_processed_total.saturating_add(u64::from(hiprio));
                 request_processed_total = request_processed_total.saturating_add(u64::from(request));
                 let hiprio_interrupt = hiprio_queue.prepare_kick();
@@ -394,6 +417,36 @@ fn worker_loop(
         }
     }
     debug!("virtio-fs worker exiting");
+}
+
+fn publish_read(reads: &mut ReadPool, request_queue: &mut VirtQueue, head: u16, written: u32) {
+    reads.finished();
+    request_queue.push_used(head, written);
+}
+
+/// Publish every read still out. A kick that arrives meanwhile is put back for
+/// after the command that called this: dropping it would leave its requests
+/// waiting for a kick the guest has no reason to repeat.
+fn finish_reads(reads: &mut ReadPool, inbox: &WorkerInbox, request_queue: &mut VirtQueue) {
+    let mut kicked = [false; 2];
+    while !reads.is_idle() {
+        match inbox.recv() {
+            Ok(WorkerCommand::ReadDone { head, written }) => publish_read(reads, request_queue, head, written),
+            Ok(WorkerCommand::Notify(queue)) => {
+                if let Some(kicked) = kicked.get_mut(queue as usize) {
+                    *kicked = true;
+                }
+            }
+            // The device waits for its answer before it sends another command,
+            // and the inbox holds a sender of its own, so it never closes.
+            Ok(WorkerCommand::Stop { .. } | WorkerCommand::Checkpoint { .. }) | Err(_) => {}
+        }
+    }
+    for (queue, kicked) in kicked.into_iter().enumerate() {
+        if kicked {
+            let _ = inbox.tx.send(WorkerCommand::Notify(queue as u32));
+        }
+    }
 }
 
 fn drain_hiprio_queue(
@@ -434,6 +487,7 @@ fn drain_request_queue(
     request_queue: &mut VirtQueue,
     mem: &GuestMemoryRef,
     buffers: &mut IoBuffers,
+    reads: &mut ReadPool,
 ) -> u32 {
     // Request queue: full FUSE operations
     let mut processed = 0u32;
@@ -457,7 +511,13 @@ fn drain_request_queue(
                 "virtio-fs FUSE request"
             );
         }
-        proc.handle_request_into(&buffers.request, &mut buffers.response);
+        if let Some(read) = proc.handle_request_into(&buffers.request, &mut buffers.response) {
+            if reads.has_room() {
+                reads.submit(read, chain);
+                continue;
+            }
+            read.wait_into(&mut buffers.response);
+        }
         let written = write_response(mem, &chain, &buffers.response);
         request_queue.push_used_deferred(chain.head, written);
     }
@@ -561,9 +621,8 @@ impl VirtioFsDevice {
 
 impl Drop for VirtioFsDevice {
     fn drop(&mut self) {
-        // Drop the sender first so the worker's recv() returns Err.
-        self.notify_tx.take();
-        // Then join the worker thread for clean shutdown.
+        self.reset();
+        // A worker that died by itself left its handle behind.
         if let Some(handle) = self.worker_handle.take() {
             let _ = handle.join();
         }
@@ -628,6 +687,7 @@ impl VirtioFsDevice {
         let pending = Arc::clone(&self.pending_notifies);
         let irq_fd = self.irq_fd;
         let interrupt_status = Arc::clone(&self.interrupt_status);
+        let commands = (notify_tx.clone(), notify_rx);
         let handle = std::thread::Builder::new()
             .name("virtio-fs-worker".into())
             .spawn(move || {
@@ -636,7 +696,7 @@ impl VirtioFsDevice {
                     request_queue,
                     hiprio_queue,
                     mem,
-                    WorkerInbox::new(notify_rx, pending),
+                    WorkerInbox::new(commands, pending),
                     irq_fd,
                     interrupt_status,
                 )
@@ -832,6 +892,9 @@ mod random_request_tests;
 #[cfg(test)]
 #[path = "tests/read_only.rs"]
 mod read_only_tests;
+#[cfg(test)]
+#[path = "tests/read_pool.rs"]
+mod read_pool_tests;
 #[cfg(test)]
 #[path = "tests/reset.rs"]
 mod reset_tests;
