@@ -16,6 +16,7 @@ mod ops_meta;
 mod space_gate;
 
 use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::io::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -81,6 +82,16 @@ impl FuseProcessor {
             .strip_prefix(&self.root_path)
             .map_err(|_| std::io::Error::from_raw_os_error(libc::EACCES))?;
         authority.set_mode(relative.as_os_str().as_bytes(), (mode & 0o7777) as u16)
+    }
+
+    /// Finish creating an entry whose host mode may miss bits that the umask of
+    /// this process took away. The metadata authority is another process, so it
+    /// is asked only when there is something to change.
+    fn settle_created_mode(&self, path: &Path, created: &std::fs::Metadata, mode: u32) -> std::io::Result<()> {
+        if (created.mode() ^ mode) & 0o7777 == 0 {
+            return Ok(());
+        }
+        self.set_guest_mode(path, mode)
     }
 
     fn set_guest_times(

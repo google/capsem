@@ -137,7 +137,9 @@ impl FuseProcessor {
         {
             return fuse::error_response(header.unique, -fuse::io_error_to_errno(&e));
         }
-        if let Err(error) = self.set_guest_mode(&child_path, mkdir_in.mode & !mkdir_in.umask) {
+        if let Err(error) = std::fs::symlink_metadata(&child_path)
+            .and_then(|created| self.settle_created_mode(&child_path, &created, mkdir_in.mode & !mkdir_in.umask))
+        {
             let _ = std::fs::remove_dir(&child_path);
             return fuse::error_response(header.unique, -fuse::io_error_to_errno(&error));
         }

@@ -105,3 +105,64 @@ fn setattr_timestamps_never_fall_back_to_owner_authority() {
     assert_eq!(response_error(&resp), -libc::EPERM);
     assert_eq!(std::fs::metadata(path).unwrap().modified().unwrap(), before);
 }
+
+/// Counts what reaches the other process, then does it.
+struct CountingAuthority(LocalMetadataAuthority, std::sync::atomic::AtomicUsize);
+
+impl crate::GuestMetadataAuthority for CountingAuthority {
+    fn set_mode(&self, relative_path: &[u8], mode: u16) -> std::io::Result<()> {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.set_mode(relative_path, mode)
+    }
+
+    fn set_times(&self, relative_path: &[u8], atime: GuestFileTime, mtime: GuestFileTime) -> std::io::Result<()> {
+        self.0.set_times(relative_path, atime, mtime)
+    }
+}
+
+/// Create `name` in the share's root, as a directory or a file.
+fn create(proc: &mut FuseProcessor, directory: bool, name: &str, mode: u32) -> Vec<u8> {
+    let (opcode, mut body) = if directory {
+        (FUSE_MKDIR, fuse::as_bytes(&FuseMkdirIn { mode, umask: 0 }).to_vec())
+    } else {
+        let create = FuseCreateIn {
+            flags: libc::O_RDWR as u32,
+            mode: libc::S_IFREG | mode,
+            umask: 0,
+            open_flags: 0,
+        };
+        (FUSE_CREATE, fuse::as_bytes(&create).to_vec())
+    };
+    body.extend_from_slice(name.as_bytes());
+    body.push(0);
+    proc.handle_request(&build_request(&make_header(opcode, 1, 7), &body))
+}
+
+/// Asking costs two process switches, and unpacking a tree creates thousands
+/// of files whose mode is already the one the guest wants.
+#[test]
+fn creating_asks_the_authority_only_for_a_mode_the_host_did_not_give() {
+    let dir = temp_share("create-mode-authority");
+    let mut proc = test_processor(&dir);
+    let authority = Arc::new(CountingAuthority(
+        LocalMetadataAuthority(dir.clone()),
+        std::sync::atomic::AtomicUsize::new(0),
+    ));
+    proc.metadata_authority = Some(authority.clone());
+    let asked = || authority.1.load(std::sync::atomic::Ordering::SeqCst);
+
+    for (directory, name) in [(false, "private-file"), (true, "private-dir")] {
+        assert_eq!(response_error(&create(&mut proc, directory, name, 0o700)), 0);
+        assert_eq!(std::fs::metadata(dir.join(name)).unwrap().mode() & 0o7777, 0o700);
+    }
+    assert_eq!(asked(), 0, "no umask takes the owner's bits away");
+
+    for (directory, name) in [(false, "open-file"), (true, "open-dir")] {
+        std::fs::write(dir.join("probe"), b"").unwrap();
+        let before = asked();
+        assert_eq!(response_error(&create(&mut proc, directory, name, 0o777)), 0);
+        assert_eq!(std::fs::metadata(dir.join(name)).unwrap().mode() & 0o7777, 0o777);
+        let umask_took_bits = std::fs::metadata(dir.join("probe")).unwrap().mode() & 0o666 != 0o666;
+        assert_eq!(asked() > before, umask_took_bits, "{name}");
+    }
+}

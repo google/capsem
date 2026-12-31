@@ -216,7 +216,10 @@ impl FuseProcessor {
                     Ok(f) => f,
                     Err(e) => return fuse::error_response(header.unique, -fuse::io_error_to_errno(&e)),
                 };
-                if let Err(error) = self.set_guest_mode(&child_path, mode) {
+                if let Err(error) = file
+                    .metadata()
+                    .and_then(|created| self.settle_created_mode(&child_path, &created, mode))
+                {
                     drop(file);
                     let _ = std::fs::remove_file(&child_path);
                     return fuse::error_response(header.unique, -fuse::io_error_to_errno(&error));
