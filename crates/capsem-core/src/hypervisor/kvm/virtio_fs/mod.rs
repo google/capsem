@@ -18,7 +18,7 @@ mod space_gate;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::io::RawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -274,6 +274,11 @@ fn write_response(mem: &GuestMemoryRef, chain: &DescriptorChain, data: &[u8]) ->
 // Worker thread
 // ---------------------------------------------------------------------------
 
+/// Which queues have a `Notify` waiting for the worker. One drain serves every
+/// request that is in the ring, so a second one waiting adds nothing, and the
+/// guest decides how many it sends.
+type PendingNotifies = Arc<[AtomicBool; 2]>;
+
 enum WorkerCommand {
     Notify(u32),
     /// Stop the worker and hand the processor back for a later activation.
@@ -286,12 +291,36 @@ enum WorkerCommand {
     },
 }
 
+/// The worker's end of the command channel.
+struct WorkerInbox {
+    rx: mpsc::Receiver<WorkerCommand>,
+    pending: PendingNotifies,
+}
+
+impl WorkerInbox {
+    fn new(rx: mpsc::Receiver<WorkerCommand>, pending: PendingNotifies) -> Self {
+        Self { rx, pending }
+    }
+
+    /// The next command. A notify stops being pending before its drain, so a
+    /// request added during the drain is notified anew.
+    fn recv(&self) -> Result<WorkerCommand, mpsc::RecvError> {
+        let command = self.rx.recv()?;
+        if let WorkerCommand::Notify(queue) = command {
+            if let Some(pending) = self.pending.get(queue as usize) {
+                pending.store(false, Ordering::SeqCst);
+            }
+        }
+        Ok(command)
+    }
+}
+
 fn worker_loop(
     mut proc: FuseProcessor,
     mut request_queue: VirtQueue,
     mut hiprio_queue: VirtQueue,
     mem: GuestMemoryRef,
-    rx: mpsc::Receiver<WorkerCommand>,
+    inbox: WorkerInbox,
     irq_fd: RawFd,
     interrupt_status: Arc<AtomicU32>,
 ) {
@@ -299,7 +328,7 @@ fn worker_loop(
     let mut hiprio_processed_total = 0u64;
     let mut request_processed_total = 0u64;
     let mut buffers = IoBuffers::default();
-    while let Ok(command) = rx.recv() {
+    while let Ok(command) = inbox.recv() {
         match command {
             WorkerCommand::Notify(0) => {
                 let processed = drain_hiprio_queue(&mut proc, &mut hiprio_queue, &mem, &mut buffers.request);
@@ -458,6 +487,7 @@ pub(in crate::hypervisor::kvm) struct VirtioFsDevice {
     processor: Option<FuseProcessor>,
     /// Channel to signal the worker thread.
     notify_tx: Option<mpsc::Sender<WorkerCommand>>,
+    pending_notifies: PendingNotifies,
     /// Worker thread handle (joined on drop).
     worker_handle: Option<std::thread::JoinHandle<()>>,
     /// Eventfd wired to the guest GIC for interrupt injection.
@@ -493,6 +523,7 @@ impl VirtioFsDevice {
                 space: SpaceGate::new(root_path, None),
             }),
             notify_tx: None,
+            pending_notifies: PendingNotifies::default(),
             worker_handle: None,
             irq_fd,
             interrupt_status,
@@ -582,6 +613,8 @@ impl VirtioFsDevice {
             .take()
             .context("VirtioFS processor is unavailable for activation")?;
         let (notify_tx, notify_rx) = mpsc::channel();
+        self.pending_notifies = PendingNotifies::default();
+        let pending = Arc::clone(&self.pending_notifies);
         let irq_fd = self.irq_fd;
         let interrupt_status = Arc::clone(&self.interrupt_status);
         let handle = std::thread::Builder::new()
@@ -592,7 +625,7 @@ impl VirtioFsDevice {
                     request_queue,
                     hiprio_queue,
                     mem,
-                    notify_rx,
+                    WorkerInbox::new(notify_rx, pending),
                     irq_fd,
                     interrupt_status,
                 )
@@ -655,6 +688,13 @@ impl VirtioDevice for VirtioFsDevice {
             queue_index,
             "virtio-fs queue notified"
         );
+        let already_pending = self
+            .pending_notifies
+            .get(queue_index as usize)
+            .is_none_or(|pending| pending.swap(true, Ordering::SeqCst));
+        if already_pending {
+            return false;
+        }
         let send_failed = self
             .notify_tx
             .as_ref()
@@ -763,6 +803,9 @@ mod budget_tests;
 #[cfg(test)]
 #[path = "tests/containment.rs"]
 mod containment_tests;
+#[cfg(test)]
+#[path = "tests/hostile.rs"]
+mod hostile_tests;
 #[cfg(test)]
 #[path = "tests/metadata.rs"]
 mod metadata_tests;

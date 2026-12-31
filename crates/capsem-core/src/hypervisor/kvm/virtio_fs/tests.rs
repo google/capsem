@@ -196,14 +196,14 @@ fn run_worker_notification(harness: WorkerHarness, dir: &Path, queue_index: u32)
         interrupt_status,
     } = harness;
     let (tx, rx) = mpsc::channel();
+    let inbox = WorkerInbox::new(rx, PendingNotifies::default());
     let proc = test_processor(dir);
     let memref = mem.clone_ref(RAM_BASE);
-    let irq_raw_fd = irq_fd.as_raw_fd();
-    let worker_status = Arc::clone(&interrupt_status);
+    let (irq_raw_fd, worker_status) = (irq_fd.as_raw_fd(), Arc::clone(&interrupt_status));
     let dispatcher = tracing::dispatcher::get_default(Clone::clone);
     let handle = std::thread::spawn(move || {
         tracing::dispatcher::with_default(&dispatcher, || {
-            worker_loop(proc, request, hiprio, memref, rx, irq_raw_fd, worker_status)
+            worker_loop(proc, request, hiprio, memref, inbox, irq_raw_fd, worker_status)
         })
     });
 
