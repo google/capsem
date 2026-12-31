@@ -237,3 +237,6 @@ fn surrender_proxy_traffic(
         Err(error) => warn!(%error, "{label} port: cannot duplicate the session descriptor"),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 /// process flooding one never holds up the guest agent's stream. The burst is
 /// the VM's: reconnecting does not renew it.
 const AUDIT_BYTES_PER_SECOND: u64 = 4 * 1024 * 1024;
-const AUDIT_BURST_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const AUDIT_BURST_BYTES: u64 = 64 * 1024 * 1024;
 /// Row and index cost that a record has whatever its length.
 const AUDIT_RECORD_OVERHEAD_BYTES: u64 = 512;
 /// A record the ledger refuses is offered again before the stream is given up.
@@ -76,7 +76,7 @@ impl AuditPace {
     }
 
     /// Charge one record and return how long to wait before taking it.
-    fn charge(&mut self, frame_bytes: usize, now: Instant) -> Duration {
+    pub(super) fn charge(&mut self, frame_bytes: usize, now: Instant) -> Duration {
         self.refill(now);
         self.allowance -= (frame_bytes as u64 + AUDIT_RECORD_OVERHEAD_BYTES) as i64;
         Duration::from_secs_f64((-self.allowance).max(0) as f64 / AUDIT_BYTES_PER_SECOND as f64)
