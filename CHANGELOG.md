@@ -81,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed: On Linux, creating many small files in the workspace is faster: Capsem no longer asks another process to set permissions the new file already has.
 
 - Fixed: On Linux, large reads and writes that bypass the page cache on a sandbox's own disk no longer take one disk request per 4 KiB page.
+- Changed: The desktop app is about 1.7 MB smaller before compression. It carried a test database and two copies of a SQLite WebAssembly file that it never used (#521).
 
 - Fixed: A command that waits more than 30 seconds for input keeps its input open. It was told the input had ended, so agents and relays driven over standard input stopped early. From #500 by @tarnaub.
 
