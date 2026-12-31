@@ -1,8 +1,23 @@
-//! Requests that move no file data: identify the disk and flush it.
+//! What the guest reads about the disk, and the requests that move no file
+//! data: identify the disk and flush it.
 
 use super::*;
 
 impl VirtioBlockDevice {
+    /// The `virtio_blk_config` fields this device offers; the rest read as zero.
+    pub(super) fn config_space(&self) -> [u8; 48] {
+        let mut config = [0_u8; 48];
+        config[0..8].copy_from_slice(&self.capacity_sectors.to_le_bytes());
+        config[12..16].copy_from_slice(&MAX_DATA_SEGMENTS.to_le_bytes());
+        if !self.read_only {
+            let max_discard_sectors = self.capacity_sectors.min(u64::from(u32::MAX)) as u32;
+            config[36..40].copy_from_slice(&max_discard_sectors.to_le_bytes());
+            config[40..44].copy_from_slice(&MAX_DISCARD_SEGMENTS.to_le_bytes());
+            config[44..48].copy_from_slice(&1_u32.to_le_bytes());
+        }
+        config
+    }
+
     /// Process a get-ID request: copy device_id to guest buffer.
     pub(super) fn process_get_id(
         mem: &GuestMemoryRef,

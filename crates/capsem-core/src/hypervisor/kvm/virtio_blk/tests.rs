@@ -12,6 +12,7 @@ mod control;
 mod discard;
 mod hostile;
 mod pool;
+mod segments;
 
 // -----------------------------------------------------------------------
 // Helpers

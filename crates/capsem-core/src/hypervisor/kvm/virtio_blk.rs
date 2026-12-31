@@ -36,6 +36,11 @@ const VIRTIO_ID_BLOCK: u32 = 2;
 /// Maximum queue size for the requestq.
 const QUEUE_SIZE: u16 = 256;
 
+/// Data segments one request may carry: the ring, less its header and status.
+/// Offered to the guest, which otherwise assumes one and splits every buffer
+/// that is not contiguous in its memory into a request per page.
+const MAX_DATA_SEGMENTS: u32 = QUEUE_SIZE as u32 - 2;
+
 /// Sector size in bytes.
 const SECTOR_SIZE: u64 = 512;
 
@@ -52,6 +57,7 @@ const MAX_DISCARD_SEGMENTS: u32 = 32;
 const MAX_DISCARD_BYTES: usize = MAX_DISCARD_SEGMENTS as usize * DISCARD_SEGMENT_SIZE;
 
 // Feature bits
+const VIRTIO_BLK_F_SEG_MAX: u64 = 1 << 2;
 const VIRTIO_BLK_F_RO: u64 = 1 << 5;
 const VIRTIO_BLK_F_FLUSH: u64 = 1 << 9;
 const VIRTIO_BLK_F_DISCARD: u64 = 1 << 13;
@@ -913,7 +919,7 @@ impl VirtioDevice for VirtioBlockDevice {
     }
 
     fn features(&self) -> u64 {
-        let mut f = VIRTIO_F_VERSION_1 | VIRTIO_RING_F_EVENT_IDX;
+        let mut f = VIRTIO_F_VERSION_1 | VIRTIO_RING_F_EVENT_IDX | VIRTIO_BLK_F_SEG_MAX;
         if self.read_only {
             f |= VIRTIO_BLK_F_RO;
         } else {
@@ -927,15 +933,7 @@ impl VirtioDevice for VirtioBlockDevice {
     }
 
     fn read_config(&self, offset: u64, data: &mut [u8]) {
-        let mut config = [0_u8; 48];
-        config[0..8].copy_from_slice(&self.capacity_sectors.to_le_bytes());
-        if !self.read_only {
-            let max_discard_sectors = self.capacity_sectors.min(u64::from(u32::MAX)) as u32;
-            config[36..40].copy_from_slice(&max_discard_sectors.to_le_bytes());
-            config[40..44].copy_from_slice(&MAX_DISCARD_SEGMENTS.to_le_bytes());
-            config[44..48].copy_from_slice(&1_u32.to_le_bytes());
-        }
-
+        let config = self.config_space();
         for (i, byte) in data.iter_mut().enumerate() {
             *byte = config.get(offset as usize + i).copied().unwrap_or_default();
         }
