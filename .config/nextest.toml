@@ -1,6 +1,10 @@
 [store]
 dir = "cache/target/coverage/nextest"
 
+[profile.default]
+# A stuck test ends here too. Without a limit it held a local run for ever.
+slow-timeout = { period = "60s", terminate-after = 5, grace-period = "10s" }
+
 [profile.ci]
 # Report all platform failures in one run; any failure still fails the job.
 fail-fast = false
