@@ -274,3 +274,22 @@ fn a_managed_tool_permission_never_loses_rank_it_was_given() {
     assert_eq!(corp[0].priority, CORP_PRIORITY_MAX);
     assert!(corp[0].condition.contains("wiki__search"));
 }
+
+#[test]
+fn only_an_enabled_block_or_ask_rule_restricts_on_a_field() {
+    let restricts = |action: &str, enabled: bool, condition: &str| {
+        let toml = format!(
+            "[profiles.rules.r]\nname = \"r\"\naction = \"{action}\"\nenabled = {enabled}\nmatch = '{condition}'\n"
+        );
+        let profile = SecurityRuleProfile::parse_toml(&toml).expect("rule parses");
+        SecurityRuleSet::compile_profile(&profile, SecurityRuleSource::User)
+            .expect("rule compiles")
+            .restricts_on("http.body")
+    };
+    let reads = r#"http.host == "a.example" && http.body.contains("x")"#;
+    assert!(restricts("block", true, reads));
+    assert!(restricts("ask", true, reads));
+    assert!(!restricts("allow", true, reads));
+    assert!(!restricts("block", false, reads));
+    assert!(!restricts("block", true, r#"http.host == "http.body""#));
+}

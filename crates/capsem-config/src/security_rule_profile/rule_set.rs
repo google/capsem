@@ -56,6 +56,15 @@ impl SecurityRuleSet {
         Ok(true)
     }
 
+    /// Whether a block or ask rule looks at `field`.
+    pub fn restricts_on(&self, field: &str) -> bool {
+        self.rules.iter().any(|rule| {
+            rule.enabled
+                && matches!(rule.action, SecurityRuleAction::Ask | SecurityRuleAction::Block)
+                && rule.compiled_condition.reads(|read| read == field)
+        })
+    }
+
     /// The block or ask rule that might apply if the fields `unread` names had
     /// been seen in full. `None` when a rule ahead of it already decides.
     pub fn undecided<S>(

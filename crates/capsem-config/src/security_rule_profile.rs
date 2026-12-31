@@ -726,14 +726,16 @@ impl CompiledSecurityRule {
     /// `file.read` event ever reaches a block or ask rule.
     pub fn unenforceable(&self) -> Option<String> {
         let restricts = matches!(self.action, SecurityRuleAction::Block | SecurityRuleAction::Ask);
-        (self.enabled && restricts && self.compiled_condition.tests_any("file.read.")).then(|| {
-            format!(
-                "rule '{}' cannot {} a file read: Capsem does not see programs in the sandbox reading files, so \
+        (self.enabled && restricts && self.compiled_condition.reads(|field| field.starts_with("file.read."))).then(
+            || {
+                format!(
+                    "rule '{}' cannot {} a file read: Capsem does not see programs in the sandbox reading files, so \
                  `file.read` conditions never match. Keep the file out of the sandbox, or remove the condition",
-                self.name,
-                self.action.as_str()
-            )
-        })
+                    self.name,
+                    self.action.as_str()
+                )
+            },
+        )
     }
 
     pub fn matches_security_event<S>(&self, subject: &S) -> Result<bool, String>

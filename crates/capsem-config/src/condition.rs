@@ -81,12 +81,12 @@ impl CompiledCondition {
         Ok(false)
     }
 
-    /// Whether any test looks at a field under `prefix`.
-    pub(crate) fn tests_any(&self, prefix: &str) -> bool {
+    /// Whether any test looks at a field `wanted` names.
+    pub(crate) fn reads(&self, wanted: impl Fn(&str) -> bool) -> bool {
         self.clauses
             .iter()
             .flat_map(|clause| &clause.atoms)
-            .any(|atom| atom.field().starts_with(prefix))
+            .any(|atom| wanted(atom.field()))
     }
 
     /// Whether every test on a field under `prefix` gives both subjects the
