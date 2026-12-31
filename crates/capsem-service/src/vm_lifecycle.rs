@@ -480,12 +480,28 @@ pub(super) async fn stop_vm_process(
     Ok(Some((session_dir, persistent, pid)))
 }
 
+/// Finish a teardown once it is accepted, even if its caller hangs up: a
+/// client that gives up midway must not leave a dead sandbox's files behind,
+/// or a deleted sandbox still listed.
+async fn to_completion<T: Send + 'static>(
+    job: impl std::future::Future<Output = Result<T, AppError>> + Send + 'static,
+) -> Result<T, AppError> {
+    tokio::spawn(tracing::Instrument::in_current_span(job))
+        .await
+        .map_err(|error| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("sandbox teardown ended unexpectedly: {error}"),
+            )
+        })?
+}
+
 pub(super) async fn handle_suspend(
     _actor: crate::caller_auth::AuthenticatedActor,
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
 ) -> Result<Json<api::VmActionResponse>, AppError> {
-    suspend_registered_vm(State(state), Path(id)).await
+    to_completion(suspend_registered_vm(State(state), Path(id))).await
 }
 
 /// The kernel-bound guest lifecycle owner also uses the shared suspend effect.
@@ -639,6 +655,10 @@ pub(super) async fn handle_stop(
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
 ) -> Result<Json<api::StopResponse>, AppError> {
+    to_completion(stop_owned(state, id)).await
+}
+
+async fn stop_owned(state: Arc<ServiceState>, id: String) -> Result<Json<api::StopResponse>, AppError> {
     // shutdown_vm_process now waits for actual process exit and cleans the
     // socket inline -- when it returns, resume can immediately reuse the
     // path without a SO_REUSEADDR-style race. Graceful so persistent VMs
@@ -671,6 +691,10 @@ pub(super) async fn handle_delete(
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
 ) -> Result<Json<api::VmActionResponse>, AppError> {
+    to_completion(delete_owned(state, id)).await
+}
+
+async fn delete_owned(state: Arc<ServiceState>, id: String) -> Result<Json<api::VmActionResponse>, AppError> {
     // Delete fast-paths through direct process teardown: the session dir is
     // about to be removed, so guest sync() and bash history don't matter.
     let session_dir =
@@ -873,6 +897,10 @@ pub(super) async fn handle_purge(
     State(state): State<Arc<ServiceState>>,
     Json(payload): Json<PurgeRequest>,
 ) -> Result<Json<PurgeResponse>, AppError> {
+    to_completion(purge_owned(state, payload)).await
+}
+
+async fn purge_owned(state: Arc<ServiceState>, payload: PurgeRequest) -> Result<Json<PurgeResponse>, AppError> {
     let mut ephemeral_purged: u32 = 0;
     let mut persistent_purged: u32 = 0;
 

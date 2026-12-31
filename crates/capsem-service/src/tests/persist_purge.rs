@@ -463,3 +463,88 @@ fn forgetting_a_persistent_entry_is_idempotent_and_writes_nothing_when_absent() 
     assert!(!PersistentRegistry::load(registry_file).unwrap().contains("kept"));
     state.forget_persistent_entry("kept").unwrap();
 }
+
+/// A running, unsaved sandbox whose process and exit reaper are real.
+fn insert_running_ephemeral(state: &Arc<ServiceState>, id: &str) -> (PathBuf, tokio::task::JoinHandle<()>) {
+    let session_dir = insert_ephemeral_instance(state, id);
+    let child = crate::tests::isolated_test_command("sleep")
+        .arg("300")
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let generation = {
+        let mut instances = state.instances.lock().unwrap();
+        let info = instances.get_mut(id).unwrap();
+        info.pid = child.id().unwrap();
+        let generation = info.generation;
+        drop(instances);
+        generation
+    };
+    let retirement = state.retirements.register(id, generation).unwrap();
+    let reaper = crate::instance_reaper::spawn_exit_reaper(
+        child,
+        id.into(),
+        id.into(),
+        Arc::clone(state),
+        state.instance_socket_path(id).unwrap(),
+        session_dir.clone(),
+        retirement,
+    );
+    (session_dir, reaper)
+}
+
+/// Start `request`, drop it once it has claimed the sandbox, as a client that
+/// hangs up does.
+async fn hang_up_midway<T>(state: &Arc<ServiceState>, id: &str, request: impl std::future::Future<Output = T>) {
+    let mut request = Box::pin(request);
+    while state.instances.lock().unwrap().contains_key(id) {
+        assert!(futures::poll!(request.as_mut()).is_pending());
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Bounds only a teardown that never happens.
+async fn eventually(what: &str, done: impl Fn() -> bool) {
+    capsem_foundation::poll::poll_until(
+        capsem_foundation::poll::PollOpts::new("teardown-finishes", std::time::Duration::from_secs(20)),
+        || std::future::ready(done().then_some(())),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("{what}"));
+}
+
+#[tokio::test]
+async fn a_client_that_hangs_up_during_a_stop_leaves_no_files_behind() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    let (session_dir, _reaper) = insert_running_ephemeral(&state, "stop-hangup");
+
+    let stop = handle_stop(
+        crate::tests::operator_actor(),
+        State(Arc::clone(&state)),
+        Path("stop-hangup".into()),
+    );
+    hang_up_midway(&state, "stop-hangup", stop).await;
+
+    eventually("the stopped sandbox's files stay on disk", || !session_dir.exists()).await;
+}
+
+#[tokio::test]
+async fn a_client_that_hangs_up_during_a_delete_still_deletes_the_sandbox() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    install_test_runtime_assets(&state);
+    let (_, _reaper) = insert_running_ephemeral(&state, "delete-hangup");
+    let _ = persist(&state, "delete-hangup", "doomed").await.expect("save succeeds");
+
+    let delete = handle_delete(
+        crate::tests::operator_actor(),
+        State(Arc::clone(&state)),
+        Path("delete-hangup".into()),
+    );
+    hang_up_midway(&state, "delete-hangup", delete).await;
+
+    eventually("the deleted sandbox is still listed", || {
+        registry_entry_dir(&state, "doomed").is_none()
+    })
+    .await;
+    assert!(!state.run_dir.join("persistent").join("delete-hangup").exists());
+}
