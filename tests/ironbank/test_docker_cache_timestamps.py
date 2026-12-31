@@ -48,7 +48,12 @@ def timestamp_less_image() -> Iterator[tuple[DockerRuntimePolicy, str]]:
     subprocess.run([policy.command, "image", "load"], input=image.getvalue(),
                    capture_output=True, check=True, timeout=30)
     try:
-        yield policy.model_copy(update={"image_prefixes": (tag.split(":")[0],)}), tag
+        # `docker system df` walks every image on the host, so on a busy runner
+        # it can outlast the inventory's 30 s. This test is about timestamps.
+        yield policy.model_copy(update={
+            "image_prefixes": (tag.split(":")[0],),
+            "timeout_seconds": policy.mutation_timeout_seconds,
+        }), tag
     finally:
         # This fixture created exactly this unique tag; no cache is pruned.
         subprocess.run([policy.command, "image", "rm", tag],
