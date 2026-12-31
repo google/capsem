@@ -1804,6 +1804,18 @@ fn preverified_install_payload_rejects_a_different_package_version() {
     assert!(!assets_dir.join("manifest.json").exists());
 }
 
+fn staged_manifest(home: &Path, manifest: impl AsRef<[u8]>) -> StagedUpdate {
+    let staged_root = home.join("updates/candidates/nightly");
+    std::fs::create_dir_all(&staged_root).unwrap();
+    std::fs::write(staged_root.join("manifest.json"), manifest).unwrap();
+    StagedUpdate {
+        downloads: home.join("updates"),
+        manifest_path: staged_root.join("manifest.json"),
+        installer_path: None,
+        assets_dir: None,
+    }
+}
+
 #[test]
 fn staged_channel_switch_records_correlated_asset_audit() {
     let _lock = crate::lock_test_env();
@@ -1835,15 +1847,7 @@ fn staged_channel_switch_records_correlated_asset_audit() {
         .to_string(),
     )
     .unwrap();
-    let staged_root = home.path().join("updates/candidates/nightly");
-    std::fs::create_dir_all(&staged_root).unwrap();
-    std::fs::write(staged_root.join("manifest.json"), &manifest).unwrap();
-    let staged = StagedUpdate {
-        downloads: home.path().join("updates"),
-        manifest_path: staged_root.join("manifest.json"),
-        installer_path: None,
-        assets_dir: None,
-    };
+    let staged = staged_manifest(home.path(), &manifest);
     let check = UpdateCheck {
         checked_at: now_secs(),
         latest_version: Some(env!("CARGO_PKG_VERSION").to_string()),
@@ -1907,15 +1911,7 @@ fn failed_staged_channel_switch_never_records_asset_completion() {
         "2026.0725.1",
     ))
     .unwrap();
-    let staged_root = home.path().join("updates/candidates/nightly");
-    std::fs::create_dir_all(&staged_root).unwrap();
-    std::fs::write(staged_root.join("manifest.json"), &manifest).unwrap();
-    let staged = StagedUpdate {
-        downloads: home.path().join("updates"),
-        manifest_path: staged_root.join("manifest.json"),
-        installer_path: None,
-        assets_dir: None,
-    };
+    let staged = staged_manifest(home.path(), &manifest);
     let mut check = cached_notice_check();
     check.source = Some(source.into());
     check.channel_hash = Some("f".repeat(64));
