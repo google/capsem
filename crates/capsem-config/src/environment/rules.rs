@@ -170,18 +170,6 @@ impl EnvironmentDetectionRule {
     }
 }
 
-impl<C> EnvironmentAccessRules<C> {
-    /// Refuse a rule that would never be enforced. Saved revisions skip this,
-    /// so that an environment saved before the check still opens and starts.
-    pub fn refuse_unenforced(&self) -> Result<(), String> {
-        for (id, rule) in &self.custom {
-            if let Some(reason) = crate::CompiledSecurityRule::from_environment_access(id, rule)?.unenforced_reason() {
-                return Err(format!("access rule \"{id}\": {reason}"));
-            }
-        }
-        Ok(())
-    }
-}
 impl EnvironmentAccessRules {
     /// Validate a selected canonical section without requiring an unrelated
     /// workload specification. This does not verify catalog provenance.

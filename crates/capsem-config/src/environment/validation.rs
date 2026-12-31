@@ -271,7 +271,6 @@ impl EnvironmentDraft {
             &self.access,
             self.access.catalog.selected.iter().map(|entry| entry.id.as_str()),
         )?;
-        self.access.refuse_unenforced()?;
         rules::detection(
             &self.detection,
             self.detection.catalog.selected.iter().map(|entry| entry.id.as_str()),

@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Fixed: Capsem refuses a `block` or `ask` rule on `file.read.*` when it is saved, proposed, promoted from a fork or checked with `capsem-admin`, and says why. It accepted such a rule and never applied it, so a secret could look protected when it was not. An environment that already has one still starts; its rule list marks the rule "Not enforced" and the service log names it (#507).
-
 - Fixed: A command that waits more than 30 seconds for input keeps its input open. It was told the input had ended, so agents and relays driven over standard input stopped early. From #500 by @tarnaub.
 
 - Fixed: A sandbox that prints a line such as "Kernel panic" can no longer make itself "Defunct", which refused its next start and let a plain `capsem purge` delete it. Capsem now records when a sandbox finishes booting, and only judges the boot log of one that did not. Reported in #503 by @Bhavesh189.
@@ -1033,6 +1031,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Reserve graphical session names when suggesting TUI session and fork names,
   while keeping graphical sessions outside the terminal Manager.
+- Fixed: A block or ask rule that can never take effect, saved before such rules were refused, is now marked "Not enforced" with the reason in the environment's rule list. A fork that has one can no longer be promoted: remove the rule from the fork, then promote again.
 
 ### Added
 

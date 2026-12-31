@@ -276,34 +276,57 @@ async fn promotion_keeps_the_parents_bindings_and_never_adopts_the_forks() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_saved_rule_that_cannot_stop_a_file_read_is_reported_and_never_promoted() {
+async fn a_saved_rule_that_cannot_take_effect_is_reported_and_never_promoted() {
     let _lock = SETTINGS_ENV_LOCK.lock().await;
     let directory = tempfile::tempdir().unwrap();
     let (_paths, _, _) = install_empty_settings_env(&directory);
-    let rules = "[access.custom.keep-secret]\nname='Keep secret'\naction='block'\n\
-                 match='file.read.path == \"secret.txt\"'\n\
-                 [access.custom.keep-host]\nname='Keep host'\naction='block'\nmatch='http.host == \"a.example\"'\n";
+    let rules = [
+        ("keep-secret", "file.read.path == \"secret.txt\""),
+        ("keep-udp", "udp.port == \"53\""),
+        ("keep-tool", "model.tool_call.valid == \"true\""),
+        ("keep-host", "http.host == \"a.example\""),
+    ]
+    .map(|(id, condition)| format!("[access.custom.{id}]\nname='{id}'\naction='block'\nmatch='{condition}'\n"))
+    .concat();
     let state = make_test_state();
-    parent_and_fork(&state, "", rules).await;
+    parent_and_fork(&state, "", &rules).await;
     let app = crate::router_runtime::build_service_router(state.clone());
 
     let list = format!("/environments/{}/rules/list", id(5));
     let (status, body) = route_request(app.clone(), Method::GET, &list, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let listed: capsem_api::environments::EnvironmentRuleListResponse = serde_json::from_value(body).unwrap();
-    let unenforced: Vec<_> = listed
+    let mut unenforced: Vec<_> = listed
         .access
         .iter()
         .filter_map(|rule| Some((rule.id.as_str(), rule.unenforced_reason.as_deref()?)))
         .collect();
-    assert_eq!(unenforced.len(), 1, "{unenforced:?}");
-    assert_eq!(unenforced[0].0, "environment.access.keep-secret");
-    assert!(unenforced[0].1.contains("reads a file"), "{unenforced:?}");
+    unenforced.sort_unstable();
+    let [(secret, read), (tool, model), (udp, traffic)] = unenforced[..] else {
+        panic!("{unenforced:?}");
+    };
+    assert_eq!(
+        [secret, tool, udp],
+        ["keep-secret", "keep-tool", "keep-udp"].map(|key| format!("environment.access.{key}"))
+    );
+    assert!(read.contains("`file.read`"), "{read}");
+    assert!(model.contains("`model.tool_call`"), "{model}");
+    assert!(traffic.contains("`udp`"), "{traffic}");
 
     let promote = format!("/environments/{}/promote", id(1));
     let (status, body) = route_request(app, Method::POST, &promote, Some(promotion(713))).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert!(body.to_string().contains("keep-secret"), "{body}");
+    let message = body.to_string();
+    assert!(
+        message.contains("keep-") && message.contains("remove the rule from the fork, then promote again"),
+        "{message}"
+    );
+    assert!(state
+        .host_ledger
+        .environment_request_snapshot(&id(713))
+        .await
+        .unwrap()
+        .is_none());
     let parent = state.environments.load_current(&id(1)).await.unwrap().document;
     assert_eq!(parent.identity.revision_id, id(2));
 }

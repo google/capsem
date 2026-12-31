@@ -36,6 +36,11 @@ capsem-process (`--active-policy`) and capsem-mcp-builtin
 own access and detection rules for the sandbox alongside mandatory corporate
 policy. Use **Settings → Environments** to author environment rules.
 
+A block or ask rule that can never take effect, saved before Capsem refused such
+rules, is marked "Not enforced", with the reason, in its environment's rule
+list. A fork that has one cannot be promoted: remove the rule from the fork,
+then promote again.
+
 Standalone enforcement packs use the `profiles.rules` namespace. Capsem
 refuses an inline `[profiles.rules]` table in `settings.toml` and directs
 the operator to the environment editor.
@@ -325,13 +330,9 @@ at all -- `has(http.valid)`, not `has(http)`.
 | `tcp` | `tcp.valid`, `tcp.port` |
 | `udp` | `udp.valid`, `udp.port` |
 
-`file.read` rules do not match anything yet, because nothing reports a program
-in the sandbox reading a file. Capsem refuses to save or propose a `block` or
-`ask` rule that uses a `file.read` field, also when only one part of the
-condition does. To protect a secret, keep the file out of the sandbox. A rule
-saved by an earlier version stays in its environment and stops no read: the
-environment's rule list marks it "Not enforced", and saving the environment
-again requires removing it. Real enforcement is
+`file.read` rules do not match anything yet. Capsem accepts them, but nothing
+reports a program in the sandbox reading a file, so do not use one to protect a
+secret: keep the file out of the sandbox instead. Real enforcement is
 [planned](https://github.com/google/capsem/issues/453).
 
 Rules see the first 64 KiB of an uploaded or downloaded file. When a block or

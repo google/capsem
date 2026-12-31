@@ -30,8 +30,8 @@ pub enum EnvironmentMutationError {
     Conflict,
     /// The fork carries a secret its parent does not: named, never adopted.
     UnreviewedBinding(String),
-    /// The fork carries an access rule that would never be enforced.
-    UnenforcedRule(String),
+    /// The fork carries an access rule that could never take effect.
+    UnenforceableRule(String),
     Archived,
     Resolution(EnvironmentResolutionError),
     LedgerFailure,
@@ -52,7 +52,7 @@ impl std::fmt::Display for EnvironmentMutationError {
                      add it to the parent or remove it from the fork, then promote again"
                 )
             }
-            Self::UnenforcedRule(refusal) => {
+            Self::UnenforceableRule(refusal) => {
                 return write!(f, "{refusal}; remove the rule from the fork, then promote again")
             }
             Self::Archived => "environment is archived",

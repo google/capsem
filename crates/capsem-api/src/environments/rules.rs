@@ -38,7 +38,7 @@ pub struct EnvironmentEffectiveAccessRule {
     pub locked: bool,
     #[schema(required = true)]
     pub detection_level: Option<DetectionLevel>,
-    /// Why the rule cannot do what its action promises, for a rule saved before
+    /// Why the rule cannot protect what it names, for example one saved before
     /// such rules were refused.
     #[schema(required = true)]
     pub unenforced_reason: Option<String>,

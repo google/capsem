@@ -8294,7 +8294,7 @@
               "string",
               "null"
             ],
-            "description": "Why the rule cannot do what its action promises, for a rule saved before\nsuch rules were refused."
+            "description": "Why the rule cannot protect what it names, for example one saved before\nsuch rules were refused."
           }
         },
         "additionalProperties": false
