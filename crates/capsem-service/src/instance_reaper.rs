@@ -186,7 +186,9 @@ pub(super) fn spawn_exit_reaper(
         let exited_id = id.clone();
         let exited_dir = session_dir.clone();
         if let Err(error) = state
-            .off_worker(move |state| state.record_persistent_exit(&exited_id, &name, &exited_dir, unexpected_exit))
+            .off_worker(move |state| {
+                state.record_persistent_exit(&exited_id, &name, &exited_dir, unexpected_exit.then_some(exit_status))
+            })
             .await
         {
             warn!(id, error = %error.body.error, "persistent exit record worker interrupted");
@@ -240,7 +242,13 @@ impl ServiceState {
     /// killed from outside leaves a sound disk. Only a boot log that proves
     /// the VM cannot start does; any other crash leaves it stopped, with the
     /// reason in `last_error`.
-    fn record_persistent_exit(&self, id: &str, name: &str, session_dir: &StdPath, unexpected_exit: bool) {
+    fn record_persistent_exit(
+        &self,
+        id: &str,
+        name: &str,
+        session_dir: &StdPath,
+        unexpected_exit: Option<std::process::ExitStatus>,
+    ) {
         let mut registry = self.persistent_registry.lock().unwrap();
         let Some(entry) = registry
             .data
@@ -257,14 +265,21 @@ impl ServiceState {
         entry.last_error = None;
         if entry.suspended {
             info!(id, "Checkpoint file found, marking VM as suspended");
-        } else if unexpected_exit {
+        } else if let Some(exit_status) = unexpected_exit {
             let fatal = read_boot_failure_tail(session_dir);
             entry.defunct = fatal.is_some();
-            let tail = fatal.unwrap_or_else(|| read_process_log_tail(session_dir, 20));
+            let tail = fatal.unwrap_or_else(|| {
+                let tail = read_process_log_tail(session_dir, 20);
+                // An owner that was killed left no last words of its own.
+                match std::os::unix::process::ExitStatusExt::signal(&exit_status) {
+                    Some(_) => format!("{tail}\nthe VM owner was killed ({exit_status})"),
+                    None => tail,
+                }
+            });
             warn!(
                 id,
                 defunct = entry.defunct,
-                cause = capsem_core::session::boot_failure_summary(&tail),
+                cause = %capsem_core::session::boot_failure_summary(&tail),
                 "persistent VM exited unexpectedly"
             );
             entry.last_error = Some(tail);

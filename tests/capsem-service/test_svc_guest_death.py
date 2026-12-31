@@ -7,6 +7,8 @@ while every command timed out, and the reason was only in the console log.
 
 import base64
 import contextlib
+import os
+import signal
 import time
 
 import pytest
@@ -86,6 +88,12 @@ def test_a_dead_guest_ends_the_sandbox_and_says_why(client, vm_id, death):
     assert client.post(f"/vms/{vm_id}/resume", {}, timeout=60).get("id") == vm_id
     assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
     assert _exec(client, vm_id, "cat /root/kept").strip() == "kept"
+
+
+def test_a_killed_vm_owner_is_named_as_the_reason(client, vm_id):
+    os.kill(_status(client, vm_id)["pid"], signal.SIGKILL)
+    status = _wait_stopped(client, vm_id)
+    assert status["last_error"].splitlines()[-1] == "the VM owner was killed (signal: 9 (SIGKILL))"
 
 
 @pytest.mark.parametrize("proxy", ["capsem-net-proxy", "capsem-dns-proxy"])

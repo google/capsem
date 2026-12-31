@@ -121,7 +121,8 @@ async fn run_owned(
             // is still flushing.
             let shutdown_result = shutdown_vm_process(&state, &id, ShutdownMode::Retain, Some(generation)).await?;
             preserve_failed_run_shutdown_result(Arc::clone(&state), id.clone(), shutdown_result).await?;
-            return Err(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, e));
+            let message = format!("the sandbox did not start: {e} (`capsem logs {id}` has the cause)");
+            return Err(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, message));
         }
     }
 

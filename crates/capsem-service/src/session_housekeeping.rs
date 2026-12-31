@@ -424,7 +424,7 @@ impl ServiceState {
                 if !entry.defunct {
                     warn!(
                         name,
-                        cause = capsem_core::session::boot_failure_summary(&tail),
+                        cause = %capsem_core::session::boot_failure_summary(&tail),
                         "marking persistent VM defunct from preserved boot logs"
                     );
                     entry.defunct = true;

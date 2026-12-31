@@ -385,6 +385,9 @@ json = { count = 6, reason = "forensic-mcp" }
 [sources."crates/capsem-core/src/service_uds.rs"]
 json = { count = 10, reason = "http" }
 
+[sources."crates/capsem-core/src/session/mod.rs"]
+json = { count = 1, reason = "logging" }
+
 [sources."crates/capsem-core/src/session/spawn_identity.rs"]
 json = { count = 2, reason = "durable" }
 

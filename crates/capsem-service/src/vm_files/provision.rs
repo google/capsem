@@ -182,7 +182,7 @@ async fn provision(
                 // reason survives only inside the session's process.log.
                 error!(
                     id,
-                    cause = capsem_core::session::boot_failure_summary(tail),
+                    cause = %capsem_core::session::boot_failure_summary(tail),
                     "capsem-process exited before reaching ready"
                 );
             } else if let ProvisionAttemptOutcome::ProvisionError(ref e) = outcome {

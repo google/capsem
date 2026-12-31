@@ -62,10 +62,56 @@ pub fn prepare_owner_state_dir(session_dir: &std::path::Path) -> std::io::Result
 /// should keep using it; this is for the single-line surfaces -- a
 /// `service.log` entry, a `capsem list` row -- where the alternative has
 /// historically been to log the fact of the crash and drop the reason.
-pub fn boot_failure_summary(tail: &str) -> &str {
-    tail.lines()
-        .rev()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("(log empty)")
+///
+/// The VM owner logs one JSON record per line, and its cleanup and background
+/// work keep logging after the error. So the cause is the last line that is
+/// either plain text (a panic, an exit error, a signal) or an error record;
+/// routine records count only when there is nothing better. In a console, a
+/// boot step that gave up says `FATAL:`, and the kernel panic that follows it
+/// is only the consequence.
+pub fn boot_failure_summary(tail: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+
+    let mut lines = tail.lines().rev().map(str::trim);
+    if let Some(fatal) = lines.find(|line| line.contains("FATAL:") && log_record_text(line).is_none()) {
+        return Cow::Borrowed(fatal);
+    }
+    let mut routine = None;
+    for line in tail.lines().rev().map(str::trim).filter(|line| !line.is_empty()) {
+        if line.starts_with("Kernel Offset:") || line.starts_with("---[ end Kernel panic") {
+            continue;
+        }
+        let Some((is_error, text)) = log_record_text(line) else {
+            return Cow::Borrowed(line);
+        };
+        if is_error {
+            return Cow::Owned(text);
+        }
+        routine.get_or_insert(text);
+    }
+    routine.map_or(Cow::Borrowed("(log empty)"), Cow::Owned)
+}
+
+/// The parts of a JSON log record a human needs.
+#[derive(serde::Deserialize)]
+struct LogRecord {
+    level: String,
+    fields: LogFields,
+}
+
+#[derive(serde::Deserialize)]
+struct LogFields {
+    message: Option<String>,
+    error: Option<String>,
+    reason: Option<String>,
+}
+
+/// Whether a JSON log record is an error, and what it says to a human.
+fn log_record_text(line: &str) -> Option<(bool, String)> {
+    let LogRecord { level, fields } = serde_json::from_str(line).ok()?;
+    let text: Vec<String> = [fields.message, fields.error.or(fields.reason)]
+        .into_iter()
+        .flatten()
+        .collect();
+    Some((level == "ERROR", text.join(": ")))
 }
