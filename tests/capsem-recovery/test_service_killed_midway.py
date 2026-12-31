@@ -1,0 +1,78 @@
+"""A service killed in the middle of an operation leaves every kept sandbox startable, with its files."""
+
+import contextlib
+import os
+import signal
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from helpers.constants import DEFAULT_CPUS, DEFAULT_RAM_MB, EXEC_READY_TIMEOUT
+from helpers.service import ServiceInstance, exec_output_text, vm_name, wait_exec_ready
+
+pytestmark = pytest.mark.recovery
+
+# Far above a healthy save or restore; it only ends a run that is already broken.
+STEP_TIMEOUT = 60
+
+
+@pytest.fixture
+def service() -> Iterator[ServiceInstance]:
+    instance = ServiceInstance()
+    instance.start()
+    yield instance
+    instance.stop()
+
+
+def _exec(client, vm_id: str, command: str) -> str:
+    result = client.post(f"/vms/{vm_id}/exec", {"command": command, "timeout_secs": 20})
+    assert result.get("exit_code") == 0, result
+    return exec_output_text(result)
+
+
+def _create(service: ServiceInstance, *, persistent: bool = True) -> str:
+    client = service.client()
+    request = {"ram_mb": DEFAULT_RAM_MB, "cpus": DEFAULT_CPUS, "persistent": persistent}
+    if persistent:
+        request["name"] = vm_name("killed")
+    vm_id = client.post("/vms/create", request)["id"]
+    assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+    return vm_id
+
+
+def _resume(client, vm_id: str) -> None:
+    result = client.post(f"/vms/{vm_id}/resume", {}, timeout=STEP_TIMEOUT)
+    assert result.get("id") == vm_id, result
+    assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
+
+
+def _require_suspend(client, vm_id: str) -> None:
+    if "pause" not in client.get(f"/vms/{vm_id}/status")["available_actions"]:
+        pytest.skip("this platform does not offer warm suspend (#378)")
+
+
+def test_a_suspended_sandbox_runs_every_command_after_a_service_restart(
+    service: ServiceInstance,
+) -> None:
+    """The guest remembers the requests it served; a new service must not reuse their ids."""
+    vm_id = _create(service)
+    _require_suspend(service.client(), vm_id)
+    for _ in range(3):
+        _exec(service.client(), vm_id, "true")
+    assert service.client().post(f"/vms/{vm_id}/pause", {}, timeout=STEP_TIMEOUT)[
+        "success"
+    ]
+
+    service.proc.terminate()
+    service.proc.wait(timeout=STEP_TIMEOUT)
+    service.start()
+    client = service.client()
+    assert (
+        client.post(f"/vms/{vm_id}/resume", {}, timeout=STEP_TIMEOUT).get("id") == vm_id
+    )
+
+    for step in range(5):
+        _exec(client, vm_id, f"echo {step} >> /root/ran")
+    assert _exec(client, vm_id, "cat /root/ran").split() == ["0", "1", "2", "3", "4"]

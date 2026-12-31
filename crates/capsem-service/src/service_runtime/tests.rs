@@ -65,3 +65,16 @@ fn companion_logs_use_the_capsem_log_dir_off_macos() {
         dir.display()
     );
 }
+
+#[test]
+fn each_service_numbers_guest_requests_from_its_own_block() {
+    let starts: std::collections::HashSet<u64> = (0..8).map(|_| super::first_job_id().unwrap()).collect();
+    assert!(
+        starts.len() > 1,
+        "a new service would reuse ids a suspended guest has served"
+    );
+    for start in starts {
+        assert_ne!(start, 0);
+        assert!(start + (1 << 20) <= 1 << 53, "ids must stay exact in JSON clients");
+    }
+}

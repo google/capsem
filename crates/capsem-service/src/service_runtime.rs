@@ -291,7 +291,7 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
         run_dir: run_dir.clone(),
         service_socket: service_sock.clone(),
         switches: switches::Switches::confined(),
-        job_counter: AtomicU64::new(1),
+        job_counter: AtomicU64::new(first_job_id()?),
         manifest: RwLock::new(manifest),
         catalog_status: Default::default(),
         current_version,
@@ -605,6 +605,18 @@ pub(super) fn find_orphan_capsem_pids(
             Some(pid)
         })
         .collect()
+}
+
+/// Where this service starts numbering guest requests.
+///
+/// A guest answers a request id it has already served from memory, without
+/// doing the work again, and a suspended sandbox keeps that memory across a
+/// service restart. Each service therefore starts from its own random block.
+/// Ids stay below 2^53, exact in JSON clients and in the session database.
+fn first_job_id() -> Result<u64> {
+    let mut block = [0_u8; 4];
+    capsem_crypto::random::fill(&mut block).context("choose the first guest request id")?;
+    Ok((u64::from(u32::from_le_bytes(block)) << 20) + 1)
 }
 
 /// Retire verified original startup processes before stale socket removal.
