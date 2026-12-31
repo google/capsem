@@ -32,7 +32,7 @@ its first non-match; an OR stops at its first match.
 | `field.matches("regex")` | Contains a regular-expression match. | `http.host.matches("(^\|.*\\.)example\\.com$")` |
 | `field.contains_pii()` | Capsem extension: contains `@` or an SSN-shaped `123-45-6789` value. | `model.request.body.contains_pii()` |
 
-String matching is case-sensitive. `matches()` uses the Rust regex engine:
+String matching is case-sensitive, except for the host names in `http.host` and `dns.qname`, where a final dot is ignored as well. `matches()` uses the Rust regex engine:
 anchor with `^` and `$` when the whole value must match. Look-around and
 backreferences are unsupported. `contains_pii()` is a simple heuristic, not a
 complete personal-data classifier.

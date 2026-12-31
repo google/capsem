@@ -203,6 +203,25 @@ where
     Ok(clauses)
 }
 
+/// Fields that hold a host name. Events carry it lowercased and without its
+/// final dot, which name the same host.
+fn is_host_name(field: &str) -> bool {
+    matches!(field, "http.host" | "dns.qname")
+}
+
+/// The rule's `expected` value the way an event would spell it, so a rule
+/// written `API.example.com.` does not compile and then never match.
+fn as_observed(field: &str, expected: String, ends_the_name: bool) -> String {
+    if !is_host_name(field) {
+        return expected;
+    }
+    let name = expected.to_ascii_lowercase();
+    match name.trim_end_matches('.') {
+        bare if ends_the_name && !bare.is_empty() => bare.to_string(),
+        _ => name,
+    }
+}
+
 /// Compiled `matches()` patterns, shared by every rule set in the process.
 ///
 /// One sandbox launch parses the same few rules dozens of times, and compiling
@@ -254,6 +273,11 @@ impl ConditionAtom {
                 validate(field)?;
                 validate_field_name(field)?;
                 let expected = parse_string_literal(argument)?;
+                let expected = match method {
+                    "matches" if is_host_name(field) => format!("(?i){expected}"),
+                    "matches" => expected,
+                    method => as_observed(field, expected, method == "endsWith"),
+                };
                 let method = match method {
                     "matches" => StringMethod::Matches {
                         regex: compiled_regex(&expected)?,
@@ -284,7 +308,7 @@ impl ConditionAtom {
             return Ok(Self::Comparison {
                 field: field.to_string(),
                 operator,
-                expected: parse_string_literal(value)?,
+                expected: as_observed(field, parse_string_literal(value)?, true),
             });
         }
 

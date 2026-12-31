@@ -255,3 +255,37 @@ fn a_pattern_is_compiled_once_and_an_invalid_one_always_fails() {
     assert!(std::ptr::eq(first.as_str(), again.as_str()));
     assert!(compiled_regex("(").is_err() && compiled_regex("(").is_err());
 }
+
+// The proxy and the resolver judge a host name lowercased and without its
+// final dot. A rule spelled any other way compiled and never matched.
+#[test]
+fn a_host_name_in_a_rule_matches_however_it_is_spelled() {
+    for field in ["http.host", "dns.qname"] {
+        let (group, name) = field.split_once('.').unwrap();
+        let holds = |test: &str, host: &str| {
+            compile(&format!("{field}{test}"))
+                .evaluate(&json!({ group: { name: host } }))
+                .expect("evaluates")
+        };
+        for test in [
+            r#" == "API.Example.com""#,
+            r#" == "api.example.com.""#,
+            r#".contains("Example")"#,
+            r#".startsWith("API.")"#,
+            r#".endsWith(".Example.COM.")"#,
+            r#".matches("^API\.example\.com$")"#,
+        ] {
+            assert!(holds(test, "api.example.com"), "{field}{test}");
+            assert!(!holds(test, "other.test"), "{field}{test}");
+        }
+        assert!(!holds(r#" != "API.example.com""#, "api.example.com"));
+        assert!(!holds(r#".endsWith(".")"#, "api.example.com"));
+    }
+}
+
+#[test]
+fn a_value_that_is_not_a_host_name_keeps_its_case() {
+    assert!(!path_matches(r#"http.path == "/Admin""#, "/admin"));
+    assert!(!path_matches(r#"http.path.matches("^/Admin$")"#, "/admin"));
+    assert!(path_matches(r#"http.path == "/admin.""#, "/admin."));
+}

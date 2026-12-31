@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A rule on `http.host` or `dns.qname` now holds however the host is written. A rule for `API.example.com` or `api.example.com.` never matched anything, so a block rule written that way blocked nothing.
+
 - Security: A rule on `http.path` now holds for every spelling of a path. A request for `//admin` or `/%61dmin` passed a rule that blocks `/admin`, and `/public/../admin` passed one that allows only `/public/`.
 
 - Security: Capsem refuses to save a block or ask rule on `udp`, `model.request.tool_calls` or `model.tool_call.valid`. Those conditions are never known in time to stop anything, so the rule protected nothing.

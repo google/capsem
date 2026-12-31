@@ -89,7 +89,9 @@ fn rule_catalog_parameters_cannot_inject_conditions_or_hide_invalid_configuratio
         .is_empty());
     assert_eq!(
         rules
-            .evaluate(&serde_json::json!({"http":{"host":attack,"method":"GET","valid":true,"status":200}}))
+            .evaluate(
+                &serde_json::json!({"http":{"host":attack.to_lowercase(),"method":"GET","valid":true,"status":200}})
+            )
             .unwrap()
             .matched_rules()
             .len(),
