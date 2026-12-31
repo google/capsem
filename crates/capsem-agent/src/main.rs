@@ -357,7 +357,7 @@ fn main() {
                         continue;
                     }
                 }
-                if let Err(e) = std::fs::write(&path, &data) {
+                if let Err(e) = host_state::write_boot_file(&path, &data) {
                     blog_line(&mut blog, &format!("FileWrite {path}: write failed: {e}"));
                     eprintln!("[capsem-agent] failed to write {path}: {e}");
                     continue;
