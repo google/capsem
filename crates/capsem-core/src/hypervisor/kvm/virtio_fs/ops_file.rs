@@ -53,6 +53,11 @@ impl FuseProcessor {
             return fuse::error_response(header.unique, -libc::EROFS);
         }
 
+        // Before O_TRUNC can empty a file the guest is then refused.
+        if self.file_handles.is_full() {
+            return fuse::error_response(header.unique, -libc::EMFILE);
+        }
+
         let readable = accmode == libc::O_RDONLY || accmode == libc::O_RDWR;
         let writable = accmode == libc::O_WRONLY || accmode == libc::O_RDWR;
         let append = flags & libc::O_APPEND != 0;
@@ -176,6 +181,10 @@ impl FuseProcessor {
             Some(n) => n,
             None => return fuse::error_response(header.unique, -libc::EINVAL),
         };
+
+        if self.file_handles.is_full() {
+            return fuse::error_response(header.unique, -libc::EMFILE);
+        }
 
         let ino = match self.inodes.lookup(header.nodeid, name) {
             Ok(i) => i,

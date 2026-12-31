@@ -2,7 +2,7 @@
 //! not cost the host more than the request it is.
 
 use super::tests::{
-    build_request, lookup, make_header, open_dir, response_error, temp_share, test_device, test_processor,
+    build_request, lookup, make_header, open_dir, open_file, response_error, temp_share, test_device, test_processor,
 };
 use super::*;
 
@@ -48,6 +48,30 @@ fn a_request_added_while_the_worker_drains_is_notified_again() {
             mem.read_at(0x1202, &mut used).unwrap();
         }
     }
+}
+
+#[test]
+fn a_create_refused_for_want_of_a_handle_leaves_no_file() {
+    let dir = temp_share("hostile-create-full");
+    std::fs::write(dir.join("held"), b"kept").unwrap();
+    let mut proc = test_processor(&dir);
+    let held = lookup(&mut proc, 1, "held").unwrap();
+    while open_file(&mut proc, held, libc::O_RDONLY as u32).is_ok() {}
+
+    let create = FuseCreateIn {
+        flags: libc::O_WRONLY as u32,
+        mode: 0o644,
+        umask: 0,
+        open_flags: 0,
+    };
+    let body = [fuse::as_bytes(&create), b"new\0"].concat();
+    let response = proc.handle_request(&build_request(&make_header(FUSE_CREATE, 1, 1), &body));
+    assert_eq!(response_error(&response), -libc::EMFILE);
+    assert!(!dir.join("new").exists());
+
+    let truncate = (libc::O_WRONLY | libc::O_TRUNC) as u32;
+    assert_eq!(open_file(&mut proc, held, truncate), Err(-libc::EMFILE));
+    assert_eq!(std::fs::read(dir.join("held")).unwrap(), b"kept");
 }
 
 #[test]
