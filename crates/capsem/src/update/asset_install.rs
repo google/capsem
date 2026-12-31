@@ -881,3 +881,6 @@ pub(super) fn remote_manifest_asset_source(assets_dir: &std::path::Path) -> Resu
     }
     Ok(Some(source.to_string()))
 }
+
+#[cfg(test)]
+mod tests;
