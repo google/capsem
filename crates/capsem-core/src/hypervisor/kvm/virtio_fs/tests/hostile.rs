@@ -1,7 +1,7 @@
 //! Requests and notifications no Linux driver sends. Each may fail, but may
 //! not cost the host more than the request it is.
 
-use super::tests::{temp_share, test_device};
+use super::tests::{build_request, make_header, open_dir, response_error, temp_share, test_device, test_processor};
 use super::*;
 
 #[test]
@@ -45,5 +45,25 @@ fn a_request_added_while_the_worker_drains_is_notified_again() {
             std::thread::yield_now();
             mem.read_at(0x1202, &mut used).unwrap();
         }
+    }
+}
+
+#[test]
+fn a_directory_offset_past_any_listing_reads_as_the_end() {
+    let mut proc = test_processor(&temp_share("hostile-readdir"));
+    let fh = open_dir(&mut proc, 1).unwrap();
+    for offset in [1 << 40, u64::MAX - 1, u64::MAX] {
+        let read = FuseReadIn {
+            fh,
+            offset,
+            size: 4096,
+            read_flags: 0,
+            lock_owner: 0,
+            flags: 0,
+            padding: 0,
+        };
+        let response = proc.handle_request(&build_request(&make_header(FUSE_READDIR, 1, 1), fuse::as_bytes(&read)));
+        assert_eq!(response_error(&response), 0);
+        assert_eq!(response.len(), std::mem::size_of::<FuseOutHeader>());
     }
 }

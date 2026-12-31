@@ -80,7 +80,7 @@ impl FuseProcessor {
         };
 
         let max_size = read_in.size.min(super::MAX_READ_SIZE) as usize;
-        let start = read_in.offset as usize;
+        let start = usize::try_from(read_in.offset).unwrap_or(usize::MAX).min(entries.len());
         let dirent_hdr = std::mem::size_of::<FuseDirent>();
         let mut buf = Vec::new();
 
