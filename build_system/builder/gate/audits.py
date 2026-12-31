@@ -88,6 +88,10 @@ def all_of(config: GateConfig) -> list[Step]:
     ]
 
 
+#: The live advisory proofs, by the label a composed fast phase gives them.
+ADVISORIES = ("fast.audit.dependencies", "fast.audit.cargo")
+
+
 @dataclass(frozen=True)
 class LiveAudits:
     """Ordered live proof: broad OSV coverage before strict Rust policy."""

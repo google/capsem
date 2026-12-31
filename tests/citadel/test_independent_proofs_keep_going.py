@@ -116,3 +116,22 @@ def test_a_coverage_floor_to_raise_hides_no_other_result() -> None:
     assert _stopped_by(plan, floors) == {"source.verify"}, RATIONALE
     # A failed test is not clerical.
     assert "functional.pytest.broad" in _stopped_by(plan, "static.rust-coverage")
+
+
+ADVISORIES = ("fast.audit.dependencies", "fast.audit.cargo")
+
+
+def test_a_new_dependency_advisory_hides_no_other_result() -> None:
+    """An advisory published overnight says nothing about the source under test.
+
+    The nightly of 2026-12-31 stopped at a js-yaml advisory in the
+    documentation tooling before one product test ran. It still fails the run
+    and stops the certificate, so nothing is released with it.
+    """
+    plan = PLANS["candidate"]()
+    osv, rustsec = ADVISORIES
+    # The second database is asked only when the first found nothing.
+    assert _stopped_by(plan, osv) == {rustsec, "source.verify"}, RATIONALE
+    assert _stopped_by(plan, rustsec) == {"source.verify"}, RATIONALE
+    # A file that does not parse is not an advisory.
+    assert "functional.pytest.broad" in _stopped_by(plan, "fast.audit.source-syntax")

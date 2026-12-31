@@ -36,7 +36,7 @@ from .actions import Run
 from .config import GateConfig
 from .content import RuntimeContent
 from .execution import Kind, Speed, Step, step
-from .plan import Plan
+from .plan import Plan, Requires
 from .qualification import Qualification
 from .rebuildpermission import DEFAULT_PERMISSION, RebuildPermission
 from .sourcestate import record_step, verify_step
@@ -94,14 +94,19 @@ def compose(
     fast = testmodules.fast(plan, config, after=(recorded,))
     node = _already_issuing(plan, toolchain.node(config))
     generated = _already_issuing(plan, audits.generated_settings(config))
+    # An advisory published overnight says nothing about this source. It fails
+    # the run and stops the certificate, and no proof waits for it.
+    advisories = tuple(leaf for leaf in fast if leaf.label in audits.ADVISORIES)
     contracts = module_contracts.release_contracts(
         plan,
         config,
-        after=fast,
+        after=tuple(leaf for leaf in fast if leaf not in advisories),
         node=node,
         generated=generated,
         seed_coverage=True,
     )
+    for advisory in advisories:
+        plan.edge(before=advisory, after=contracts, requires=Requires.ORDER)
     modules = compose_modules(
         plan,
         config,
