@@ -1,5 +1,6 @@
 use super::super::memory::{GuestMemory, RAM_BASE};
 use super::checkpoint::VsockCheckpointState;
+use super::ports::physical_vsock_port;
 use super::*;
 mod ring_bounds;
 
@@ -807,4 +808,31 @@ fn vsock_reset_detaches_the_backend_and_clears_activation() {
     let mut ioctl = RecordingIoctl::new([0, 0]);
     device.reset_with(&mut ioctl).unwrap();
     assert!(ioctl.events.is_empty());
+}
+
+// A guest that opens connections faster than they are served can use up the
+// owner's descriptors. The connection it could not get stays ready to accept.
+#[test]
+fn a_listener_out_of_descriptors_waits_before_it_tries_again() {
+    let ready = create_eventfd().unwrap();
+    write_eventfd(ready.as_raw_fd(), 1);
+    let listener = BoundVsockListener {
+        logical_port: 5000,
+        physical_port: 20_000,
+        sock: ready,
+    };
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let shutdown = AtomicBool::new(false);
+    let attempts = std::cell::Cell::new(0);
+    let started = std::time::Instant::now();
+    vsock_listener_loop(listener, 3, &tx, &shutdown, |_| {
+        attempts.set(attempts.get() + 1);
+        shutdown.store(attempts.get() == 3, Ordering::Relaxed);
+        Err(std::io::Error::from_raw_os_error(libc::EMFILE))
+    })
+    .unwrap();
+    assert!(
+        started.elapsed() >= 2 * ACCEPT_RETRY_DELAY,
+        "three failures without a pause"
+    );
 }

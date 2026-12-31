@@ -59,7 +59,9 @@ const VSOCK_PORT_BLOCK_COUNT: u32 = 2_500;
 mod checkpoint;
 mod events;
 mod lifecycle;
+mod ports;
 use checkpoint::{decode_vsock_checkpoint, encode_vsock_checkpoint, queue_avail_idx, queue_used_idx};
+pub(crate) use ports::bind_vsock_listeners_for_vm;
 
 /// Virtio-vsock device backed by Linux's vhost-vsock kernel module.
 ///
@@ -735,77 +737,6 @@ impl BoundVsockListeners {
     }
 }
 
-pub(crate) fn bind_vsock_listeners_for_vm(logical_ports: &[u32], seed: u32) -> Result<BoundVsockListeners> {
-    if logical_ports.is_empty() {
-        return Ok(BoundVsockListeners {
-            offset: 0,
-            guest_cid: MIN_GUEST_CID,
-            listeners: Vec::new(),
-        });
-    }
-
-    let start = seed % VSOCK_PORT_BLOCK_COUNT;
-    let mut last_addr_in_use = None;
-    for attempt in 0..VSOCK_PORT_BLOCK_COUNT {
-        let block = (start + attempt) % VSOCK_PORT_BLOCK_COUNT;
-        let offset = VSOCK_PORT_BLOCK_BASE_OFFSET + block * VSOCK_PORT_BLOCK_SIZE;
-        match try_bind_vsock_port_block(logical_ports, offset) {
-            Ok(listeners) => {
-                let guest_cid = MIN_GUEST_CID + block;
-                info!(
-                    offset,
-                    guest_cid,
-                    ports = ?logical_ports,
-                    "allocated KVM vsock port block"
-                );
-                return Ok(BoundVsockListeners {
-                    offset,
-                    guest_cid,
-                    listeners,
-                });
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
-                last_addr_in_use = Some(error);
-            }
-            Err(error) => {
-                bail!("bind KVM vsock port block: {error}");
-            }
-        }
-    }
-
-    let detail = last_addr_in_use
-        .map(|error| error.to_string())
-        .unwrap_or_else(|| "all candidate port blocks exhausted".to_string());
-    bail!("no free KVM vsock port block found: {detail}")
-}
-
-fn try_bind_vsock_port_block(logical_ports: &[u32], offset: u32) -> std::io::Result<Vec<BoundVsockListener>> {
-    let mut listeners = Vec::with_capacity(logical_ports.len());
-    for &logical_port in logical_ports {
-        let physical_port = physical_vsock_port(logical_port, offset)?;
-        let sock = bind_vsock_listener_socket(physical_port)?;
-        listeners.push(BoundVsockListener {
-            logical_port,
-            physical_port,
-            sock,
-        });
-    }
-    Ok(listeners)
-}
-
-fn physical_vsock_port(logical_port: u32, offset: u32) -> std::io::Result<u32> {
-    let physical_port = logical_port
-        .checked_add(offset)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "vsock port overflow"))?;
-    if physical_port > u32::from(u16::MAX) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "vsock port exceeds u16 range",
-        ));
-    }
-    Ok(physical_port)
-}
-
 fn bind_vsock_listener_socket(port: u32) -> std::io::Result<OwnedFd> {
     let sock_fd = unsafe { libc::socket(AF_VSOCK, libc::SOCK_STREAM, 0) };
     if sock_fd < 0 {
@@ -866,7 +797,7 @@ pub(super) fn spawn_vsock_listeners(
         let handle = thread::Builder::new()
             .name(format!("vsock-listen-{physical_port}"))
             .spawn(move || {
-                if let Err(e) = vsock_listener_loop(listener, guest_cid, &tx, &shutdown) {
+                if let Err(e) = vsock_listener_loop(listener, guest_cid, &tx, &shutdown, accept_connection) {
                     warn!(
                         logical_port,
                         physical_port,
@@ -883,11 +814,19 @@ pub(super) fn spawn_vsock_listeners(
     handles
 }
 
+/// Pause after a failed accept. The connection stays ready, so the next poll
+/// returns at once and the loop would otherwise spin until it can be taken.
+const ACCEPT_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// A connection, its peer, and how much of the peer the kernel filled in.
+type AcceptedPeer = (OwnedFd, SockaddrVm, u32);
+
 fn vsock_listener_loop(
     listener: BoundVsockListener,
     guest_cid: u32,
     tx: &mpsc::UnboundedSender<VsockConnection>,
     shutdown: &AtomicBool,
+    accept: impl Fn(&OwnedFd) -> std::io::Result<AcceptedPeer>,
 ) -> Result<()> {
     let sock = listener.sock;
     let logical_port = listener.logical_port;
@@ -915,33 +854,18 @@ fn vsock_listener_loop(
             continue; // timeout, check shutdown
         }
 
-        let mut peer = SockaddrVm {
-            svm_family: 0,
-            svm_reserved1: 0,
-            svm_port: 0,
-            svm_cid: 0,
-            svm_flags: 0,
-            svm_zero: [0; 3],
-        };
-        let mut peer_len = std::mem::size_of::<SockaddrVm>() as libc::socklen_t;
-        let conn_fd = unsafe {
-            libc::accept4(
-                sock.as_raw_fd(),
-                &mut peer as *mut SockaddrVm as *mut libc::sockaddr,
-                &mut peer_len,
-                libc::SOCK_CLOEXEC,
-            )
-        };
-        if conn_fd < 0 {
-            let err = std::io::Error::last_os_error();
-            if err.kind() == std::io::ErrorKind::Interrupted {
+        let (socket, peer, peer_len) = match accept(&sock) {
+            Ok(accepted) => accepted,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => {
+                warn!(logical_port, physical_port, error = %err, "vsock accept failed");
+                thread::sleep(ACCEPT_RETRY_DELAY);
                 continue;
             }
-            warn!(logical_port, physical_port, error = %err, "vsock accept failed");
-            continue;
-        }
+        };
 
-        let anchor = VsockSocketAnchor(unsafe { OwnedFd::from_raw_fd(conn_fd) });
+        let conn_fd = socket.as_raw_fd();
+        let anchor = VsockSocketAnchor(socket);
         if !vsock_peer_matches_guest(&peer, peer_len, guest_cid) {
             warn!(
                 logical_port,
@@ -971,6 +895,30 @@ fn vsock_listener_loop(
     }
 
     Ok(())
+}
+
+fn accept_connection(listener: &OwnedFd) -> std::io::Result<AcceptedPeer> {
+    let mut peer = SockaddrVm {
+        svm_family: 0,
+        svm_reserved1: 0,
+        svm_port: 0,
+        svm_cid: 0,
+        svm_flags: 0,
+        svm_zero: [0; 3],
+    };
+    let mut peer_len = std::mem::size_of::<SockaddrVm>() as libc::socklen_t;
+    let socket = unsafe {
+        libc::accept4(
+            listener.as_raw_fd(),
+            &mut peer as *mut SockaddrVm as *mut libc::sockaddr,
+            &mut peer_len,
+            libc::SOCK_CLOEXEC,
+        )
+    };
+    if socket < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((unsafe { OwnedFd::from_raw_fd(socket) }, peer, peer_len))
 }
 
 fn vsock_peer_matches_guest(peer: &SockaddrVm, peer_len: libc::socklen_t, guest_cid: u32) -> bool {
