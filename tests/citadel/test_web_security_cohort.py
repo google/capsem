@@ -14,7 +14,7 @@ SECURITY_FLOORS = {
     "sharp": "0.35.4",  # GHSA-rgj7-g3m4-5g8c
     "vitest": "4.1.11",  # GHSA-82fw-gwwq-j7x9
     "@vitest/mocker": "4.1.11",
-    "js-yaml": "4.3.2",  # GHSA-2883-xcg3-v3hh; this repo overrides to v4
+    "js-yaml": "4.3.3",  # GHSA-2xrw-5p2q-h55j; this repo overrides to v4
     "svgo": "4.1.0",  # GHSA-w27v-7q3p-w38r; this repo uses v4
     "vite": "8.3.7",  # GHSA-p4f5-76q4-ffq7
     "hono": "4.13.26",  # GHSA-fchq-xxfc-3c5m
