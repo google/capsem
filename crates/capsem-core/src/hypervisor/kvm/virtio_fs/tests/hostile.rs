@@ -1,7 +1,9 @@
 //! Requests and notifications no Linux driver sends. Each may fail, but may
 //! not cost the host more than the request it is.
 
-use super::tests::{build_request, make_header, open_dir, response_error, temp_share, test_device, test_processor};
+use super::tests::{
+    build_request, lookup, make_header, open_dir, response_error, temp_share, test_device, test_processor,
+};
 use super::*;
 
 #[test]
@@ -66,4 +68,38 @@ fn a_directory_offset_past_any_listing_reads_as_the_end() {
         assert_eq!(response_error(&response), 0);
         assert_eq!(response.len(), std::mem::size_of::<FuseOutHeader>());
     }
+}
+
+#[test]
+fn a_directory_the_host_replaced_with_a_file_does_not_block_the_checkpoint() {
+    let dir = temp_share("hostile-replaced-directory");
+    std::fs::create_dir(dir.join("d")).unwrap();
+    std::fs::write(dir.join("d/child"), b"x").unwrap();
+    let mut proc = test_processor(&dir);
+    let parent = lookup(&mut proc, 1, "d").unwrap();
+    lookup(&mut proc, parent, "child").unwrap();
+    // The guest still caches both names when the host changes them.
+    std::fs::remove_dir_all(dir.join("d")).unwrap();
+    std::fs::write(dir.join("d"), b"a file now").unwrap();
+
+    let encoded = proc.encode_checkpoint().unwrap();
+    let mut restored = FuseProcessor::restore_checkpoint(&dir, false, &encoded).unwrap();
+    assert!(lookup(&mut restored, 1, "d").is_ok());
+}
+
+#[test]
+fn a_directory_the_host_replaced_during_the_suspend_does_not_block_the_resume() {
+    let dir = temp_share("hostile-replaced-while-suspended");
+    std::fs::create_dir(dir.join("d")).unwrap();
+    std::fs::write(dir.join("d/child"), b"x").unwrap();
+    let mut proc = test_processor(&dir);
+    let parent = lookup(&mut proc, 1, "d").unwrap();
+    let child = lookup(&mut proc, parent, "child").unwrap();
+    let encoded = proc.encode_checkpoint().unwrap();
+    std::fs::remove_dir_all(dir.join("d")).unwrap();
+    std::fs::write(dir.join("d"), b"a file now").unwrap();
+
+    let mut restored = FuseProcessor::restore_checkpoint(&dir, false, &encoded).unwrap();
+    assert!(restored.inodes.get(child).is_none(), "the name no longer exists");
+    assert!(lookup(&mut restored, 1, "d").is_ok());
 }

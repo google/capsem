@@ -337,9 +337,7 @@ impl InodeTable {
             );
             let metadata = match std::fs::symlink_metadata(&entry.host_path) {
                 Ok(metadata) => metadata,
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::NotFound && ino != 1 && !handle_inodes.contains(&ino) =>
-                {
+                Err(error) if is_gone(&error) && ino != 1 && !handle_inodes.contains(&ino) => {
                     tracing::debug!(
                         inode = ino,
                         path = %entry.host_path.display(),
@@ -425,7 +423,7 @@ impl InodeTable {
             let required = entry.ino == 1 || handle_inodes.contains(&entry.ino);
             let metadata = match std::fs::symlink_metadata(&host_path) {
                 Ok(metadata) => Some(metadata),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound && !required => None,
+                Err(error) if is_gone(&error) && !required => None,
                 Err(error) => {
                     return Err(error).with_context(|| format!("restored VirtioFS inode {} is missing", entry.ino));
                 }
@@ -471,6 +469,15 @@ impl InodeTable {
     }
 }
 
+/// The path names nothing: it was removed, or a directory on the way to it is
+/// a file now.
+fn is_gone(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 fn restore_path(root: &Path, relative_bytes: &[u8]) -> Result<PathBuf> {
     if relative_bytes.is_empty() {
         return Ok(root.to_path_buf());
@@ -505,7 +512,7 @@ fn restore_path(root: &Path, relative_bytes: &[u8]) -> Result<PathBuf> {
                 );
                 resolved = canonical;
             }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            Err(err) if is_gone(&err) => {
                 resolved = candidate;
             }
             Err(err) => {

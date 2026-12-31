@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - Security: Capsem refuses to save a block or ask rule on `file.read`, and `capsem-admin enforcement compile` rejects one. Such a rule was accepted and never took effect, so it protected nothing. Rules saved earlier still load, with a warning in the service log (#507).
+- Fixed: On Linux, suspend and resume work after you replace a workspace folder with a file of the same name. Both failed while the sandbox still remembered the folder.
+
 - Security: A sandbox can no longer fill the disk through the log of its host process. `process.log` starts over when it passes 32 MB.
 
 - Security: On Linux, a sandbox that writes invalid device queues can no longer make its host process use ever more memory, or do far more work than was asked for.
