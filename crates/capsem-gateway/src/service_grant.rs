@@ -222,8 +222,9 @@ async fn run(
             .checked_add(1)
             .ok_or_else(|| io::Error::other("gateway grant request id exhausted"))?;
         let exchanged = exchange(&sender, &receiver, request, expected, peer).await;
-        let failed = exchanged.is_err()
-            || (expected != GatewayGrantKind::Metrics && matches!(exchanged, Ok(GrantResult::Denied(_))));
+        // A refusal is a complete answer: the service keeps serving, and so must
+        // this side. Only a broken exchange ends the channel.
+        let failed = exchanged.is_err();
         let result = match exchanged {
             Ok(GrantResult::Descriptor(fd)) => Ok(fd),
             Ok(GrantResult::Denied(reason)) => Err(io::Error::new(

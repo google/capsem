@@ -116,6 +116,55 @@ async fn optional_metrics_denial_does_not_disable_service_grants() {
     broker.await.unwrap();
 }
 
+/// The service answers a refusal and keeps serving. One sandbox that stopped
+/// before its preview connected must not cut the gateway off from the service.
+#[tokio::test]
+async fn a_refused_connection_does_not_stop_later_ones() {
+    use capsem_proto::gateway_grant::GatewayGrantDenial;
+    let (client, server) = UnixStream::pair().unwrap();
+    let grants = GatewayGrantClient::start(client).unwrap();
+    let broker = tokio::spawn(async move {
+        let requests = WireReceiver::new(server.try_clone().unwrap()).unwrap();
+        let responses = WireSender::new(server).unwrap();
+        for reason in [
+            GatewayGrantDenial::NotFound,
+            GatewayGrantDenial::Revoked,
+            GatewayGrantDenial::Unavailable,
+        ] {
+            let request = decode_gateway_grant_request(&requests.recv().await.unwrap().bytes).unwrap();
+            let denied = GatewayGrantResponse::Denied {
+                request_id: request.request_id(),
+                reason,
+            };
+            responses
+                .send(&encode_gateway_grant_response(denied), &[])
+                .await
+                .unwrap();
+        }
+        let request = decode_gateway_grant_request(&requests.recv().await.unwrap().bytes).unwrap();
+        assert_eq!(request, GatewayGrantRequest::OpenService { request_id: 4 });
+        let (_peer, descriptor) = UnixStream::pair().unwrap();
+        let granted = GatewayGrantResponse::Granted {
+            request_id: 4,
+            kind: GatewayGrantKind::Service,
+        };
+        responses
+            .send(&encode_gateway_grant_response(granted), &[descriptor.as_raw_fd()])
+            .await
+            .unwrap();
+        requests.recv().await.unwrap();
+    });
+    for refused in [
+        grants.open_owner("stopped".into()).await,
+        grants.open_owner("replaced".into()).await,
+        grants.open_service().await,
+    ] {
+        assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    }
+    grants.open_service().await.unwrap();
+    broker.await.unwrap();
+}
+
 #[tokio::test]
 async fn metrics_descriptor_is_adopted_from_the_authenticated_service_peer() {
     let (client, server) = UnixStream::pair().unwrap();
