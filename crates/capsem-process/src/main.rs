@@ -64,6 +64,7 @@ struct PreparedOwnerResources {
     ipc_listener: std::os::unix::net::UnixListener,
     launched: std::fs::File,
     ready: std::fs::File,
+    boot_witness: std::fs::File,
     pty_log: Option<capsem_core::pty_log::PtyLog>,
     serial_log: capsem_foundation::telemetry::SharedLogWriter,
     checkpoint: Arc<vsock::SuspendFiles>,
@@ -464,6 +465,11 @@ fn main() -> Result<()> {
     let launched_path = args.uds_path.with_extension("launched");
     let launched = prepare_sentinel(&launched_path)?;
     let ready = prepare_sentinel(&args.uds_path.with_extension("ready"))?;
+    // Empty the completed-boot record before this boot starts; the owner
+    // fills it at the guest handshake, and until then the service is right
+    // to judge a fatal-looking console log as a failed boot.
+    let boot_witness =
+        capsem_core::session::prepare_boot_witness(&session_dir).context("prepare completed-boot record")?;
     // The grant response proves the supervised ledger worker has opened and
     // initialized session.db. Acquire it before confinement so the denial
     // attestation below always tests an existing ledger, then carry only the
@@ -514,6 +520,7 @@ fn main() -> Result<()> {
         ipc_listener,
         launched,
         ready,
+        boot_witness,
         pty_log,
         serial_log,
         checkpoint,
@@ -646,6 +653,7 @@ async fn run_async_main_loop(
         ipc_listener,
         mut launched,
         ready,
+        boot_witness,
         pty_log,
         serial_log,
         checkpoint,
@@ -900,6 +908,7 @@ async fn run_async_main_loop(
             is_restore,
             vm_ready: vm_ready_vsock,
             ready,
+            boot_witness,
             db: db_for_vsock,
             pty_log,
             serial_log,

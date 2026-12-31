@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A sandbox can no longer mark itself "Defunct" by printing a kernel panic line to its console. The VM owner now records host-side that a boot completed, and a completed boot is never judged by what the guest printed; only a boot that never finished is judged by its log. Reported in #503 by @Bhavesh189.
+
 - Fixed: A named sandbox whose process is killed, for example when the machine runs out of memory, is now left stopped with its files, and starts again. It could be marked "Defunct", which refused every later start and let a plain `capsem purge` delete it. Only a boot log showing that the sandbox cannot start marks it Defunct now, and sandboxes that 0.8.0 marked without that proof become startable again after the update.
 
 - Fixed: The service no longer pauses other requests while it records that a sandbox ended or clears up after one that crashed.

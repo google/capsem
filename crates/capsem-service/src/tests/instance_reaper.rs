@@ -854,3 +854,44 @@ fn boot_fatal_matching_ignores_guest_output_that_merely_mentions_a_panic() {
         assert!(is_boot_fatal_log_tail(tail), "must match: {tail:?}");
     }
 }
+
+#[test]
+fn completed_boot_record_overrides_a_printed_panic_signature() {
+    // A workload can print an exact panic line to its console. Once the
+    // owner has recorded that the boot completed, that line is guest
+    // output and must not mark the VM defunct.
+    let session = tempfile::tempdir().unwrap();
+    std::fs::write(
+        session.path().join("serial.log"),
+        "Kernel panic - not syncing: Attempted to kill init!\n",
+    )
+    .unwrap();
+
+    // No record yet: the exact signature is judged as a failed boot.
+    assert!(read_boot_failure_tail(session.path()).is_some());
+
+    // Boot completed and recorded host-side: not defunct.
+    let mut witness = capsem_core::session::prepare_boot_witness(session.path()).unwrap();
+    assert!(
+        read_boot_failure_tail(session.path()).is_some(),
+        "an emptied record for a boot still in progress proves nothing"
+    );
+    capsem_core::session::record_boot_completed(&mut witness).unwrap();
+    assert!(read_boot_failure_tail(session.path()).is_none());
+
+    // The next boot empties the record again, so a boot that then dies
+    // before the handshake is judged by its log once more.
+    let _next_boot = capsem_core::session::prepare_boot_witness(session.path()).unwrap();
+    assert!(read_boot_failure_tail(session.path()).is_some());
+}
+
+#[test]
+fn mention_only_console_output_is_not_a_boot_failure_without_a_record() {
+    let session = tempfile::tempdir().unwrap();
+    std::fs::write(
+        session.path().join("serial.log"),
+        "agent: investigating a Kernel panic in the docs\nall tests passed\n",
+    )
+    .unwrap();
+    assert!(read_boot_failure_tail(session.path()).is_none());
+}

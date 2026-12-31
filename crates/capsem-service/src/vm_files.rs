@@ -178,9 +178,9 @@ pub(super) fn is_launchd_cleanup_transient(process_log_tail: &str) -> bool {
 /// kernel and capsem-init actually emit instead: a panic at the start of
 /// a line (after the kernel's optional timestamp), init's overlayfs
 /// FATAL, or an overlayfs line carrying the stale/origin failure. This
-/// narrows accidental matches; it is not provenance -- a guest can still
-/// print an exact signature line to its console, so a host-written
-/// boot-failure witness remains the complete fix.
+/// shape matching is only the fallback for sessions with no completed-boot
+/// record: a guest can print an exact signature line, so provenance comes
+/// from the host-written record checked in `read_boot_failure_tail`.
 pub(super) fn is_boot_fatal_log_tail(tail: &str) -> bool {
     tail.lines().any(|line| {
         let line = line.trim_start();
@@ -224,6 +224,13 @@ pub(super) fn read_session_log_lines(session_dir: &std::path::Path, file_name: &
 }
 
 pub(super) fn read_boot_failure_tail(session_dir: &std::path::Path) -> Option<String> {
+    // A boot the owner recorded as completed cannot have died on the way
+    // up, so a fatal signature in its console log is guest output, not a
+    // failed boot. Only sessions without that record -- the boot never
+    // finished, or it predates the record -- are judged by their logs.
+    if capsem_core::session::boot_completed(session_dir) {
+        return None;
+    }
     for file_name in ["serial.log", "process.log"] {
         let Some(tail) = read_session_log_lines(session_dir, file_name, 80) else {
             continue;

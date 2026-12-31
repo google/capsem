@@ -44,6 +44,66 @@ pub fn prepare_owner_state_dir(session_dir: &std::path::Path) -> std::io::Result
     Ok(session_dir.join(OWNER_STATE_DIR))
 }
 
+/// Host-written record that the current boot reached the guest handshake.
+///
+/// The console log cannot prove a boot failed: it also carries whatever a
+/// workload prints, so an exact panic signature in it may be guest output
+/// rather than a panic. This record lives in the owner state directory,
+/// which is never shared with the guest, so only the VM owner can write it.
+/// The owner empties it before each boot and fills it once the boot
+/// completes; a non-empty record therefore means the latest boot finished,
+/// whatever the guest printed along the way.
+pub const BOOT_COMPLETED_FILE: &str = "boot-completed";
+
+/// Empty the completed-boot record for a new boot and return the held file,
+/// so the confined owner can fill it without reopening any path.
+pub fn prepare_boot_witness(session_dir: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::ffi::OsStr;
+    use std::os::fd::AsFd;
+
+    use capsem_foundation::unix::contained::{ContainedDir, ContainedOpenOptions};
+
+    let root = ContainedDir::open_root(session_dir)?;
+    let owner = root.descend_or_create(OsStr::new(OWNER_STATE_DIR), 0o700)?;
+    owner.validate_private()?;
+    let file = owner.open_single_link_file(
+        OsStr::new(BOOT_COMPLETED_FILE),
+        ContainedOpenOptions::write_create_truncate(0o600),
+    )?;
+    capsem_foundation::unix::fs::set_mode(file.as_fd(), 0o600)?;
+    file.sync_data()?;
+    Ok(file)
+}
+
+/// Mark the current boot completed in the record from
+/// [`prepare_boot_witness`].
+pub fn record_boot_completed(witness: &mut std::fs::File) -> std::io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+
+    witness.seek(SeekFrom::Start(0))?;
+    witness.write_all(b"completed\n")?;
+    witness.sync_data()
+}
+
+/// Whether the latest boot completed, per the owner's record. A missing or
+/// unreadable record answers no, leaving callers to judge the boot log.
+pub fn boot_completed(session_dir: &std::path::Path) -> bool {
+    use std::ffi::OsStr;
+
+    use capsem_foundation::unix::contained::{ContainedDir, ContainedOpenOptions};
+
+    let Ok(root) = ContainedDir::open_root(session_dir) else {
+        return false;
+    };
+    let Ok(owner) = root.descend(OsStr::new(OWNER_STATE_DIR)) else {
+        return false;
+    };
+    owner
+        .open_single_link_file(OsStr::new(BOOT_COMPLETED_FILE), ContainedOpenOptions::read_only())
+        .and_then(|file| file.metadata())
+        .is_ok_and(|metadata| metadata.len() > 0)
+}
+
 /// Distil a captured `process.log`/`serial.log` tail down to the one line
 /// worth putting in front of a human.
 ///

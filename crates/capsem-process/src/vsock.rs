@@ -83,6 +83,7 @@ pub(crate) struct VsockOptions {
     pub(crate) is_restore: bool,
     pub(crate) vm_ready: Arc<AtomicBool>,
     pub(crate) ready: std::fs::File,
+    pub(crate) boot_witness: std::fs::File,
     pub(crate) db: Arc<capsem_logger::DbWriter>,
     pub(crate) pty_log: Option<capsem_core::pty_log::PtyRecorder>,
     pub(crate) serial_log: capsem_foundation::telemetry::SharedLogWriter,
@@ -112,6 +113,7 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
         is_restore,
         vm_ready,
         mut ready,
+        mut boot_witness,
         db,
         pty_log,
         serial_log,
@@ -196,6 +198,12 @@ pub(crate) async fn setup_vsock(options: VsockOptions) -> Result<()> {
     let ready_for_reader = ready.try_clone().context("clone ready sentinel")?;
     if let Err(e) = ready.write_all(b"ready\n").and_then(|()| ready.sync_data()) {
         warn!(error = %e, "failed to create ready sentinel");
+    }
+    // The handshake finishing is the boot completing. Record it host-side
+    // so a fatal signature the guest printed to its console cannot later
+    // be read back as a failed boot.
+    if let Err(e) = capsem_core::session::record_boot_completed(&mut boot_witness) {
+        warn!(error = %e, "failed to record completed boot");
     }
 
     let terminal_bridge = terminal::spawn(
