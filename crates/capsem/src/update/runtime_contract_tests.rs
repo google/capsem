@@ -605,9 +605,12 @@ async fn an_update_that_stops_part_way_through_its_images_leaves_none_behind() {
         std::fs::read(installed_assets.join("manifest.json")).unwrap(),
         b"installed-manifest"
     );
+    // Sorted by path, and the images sit in a directory named for the host CPU.
+    let mut left = [installed_assets.join("manifest.json"), blocked.clone()];
+    left.sort();
     assert_eq!(
         regular_files_below(&installed_assets).unwrap(),
-        [installed_assets.join("manifest.json"), blocked.clone()],
+        left,
         "an image no installed manifest names is never used or removed again"
     );
 }
