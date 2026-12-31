@@ -40,7 +40,7 @@ mod semantic_body;
 use request_security::{
     ai_identity_for_target_or_path, ai_protocol_for_body_preview, body_capture_limit, collected_request_body_stats,
     http_request_security_event, response_body_capture_limit, rule_waiting_for_body, should_sniff_unknown_model_body,
-    with_judged_body, HttpRequestSecurityEventInput, PolicyReading, RequestBodySource,
+    status_rule_may_apply, with_judged_body, HttpRequestSecurityEventInput, PolicyReading, RequestBodySource,
 };
 pub mod spans;
 pub mod sse_parser_hook;
@@ -1641,8 +1641,24 @@ async fn handle_request(
 
     let should_evaluate_model_response =
         sniffed_model_request || effective_ai_protocol.is_some_and(|protocol| is_llm_api_path(protocol, &path));
-    let should_collect_semantic_response =
-        should_evaluate_model_response || observed_mcp_request.is_some() || inspect_inbound;
+    let response_head = |body| HttpSecurityEvent {
+        host: Some(domain.to_string()),
+        method: Some(method.clone()),
+        path: Some(path.clone()),
+        query: query.clone(),
+        status: Some(resp_status.to_string()),
+        body,
+    };
+    // An error is refused where the whole response is judged.
+    let judged_by_status = status_rule_may_apply(
+        policy_snapshot.security_rules(),
+        response_head(None),
+        upstream_ip,
+        upstream_port,
+    )
+    .unwrap_or(true);
+    let should_judge_response = should_evaluate_model_response || inspect_inbound || judged_by_status;
+    let should_collect_semantic_response = should_judge_response || observed_mcp_request.is_some();
 
     let resp_body: ProxyBoxBody = if should_collect_semantic_response {
         let model_response_span = tracing::debug_span!(
@@ -1714,7 +1730,7 @@ async fn handle_request(
             ));
         }
 
-        if should_evaluate_model_response || inspect_inbound {
+        if should_judge_response {
             let body_is_utf8 = !inspect_inbound || std::str::from_utf8(&response_body).is_ok();
             let text_body = body_is_utf8.then(|| String::from_utf8_lossy(&response_body).into_owned());
             let model_event = if let (true, Some(provider), Some(model_protocol)) = (
@@ -1735,23 +1751,9 @@ async fn handle_request(
                     Some(&request_preview),
                     Some(&response_body),
                 )
-                .with_http(HttpSecurityEvent {
-                    host: Some(domain.to_string()),
-                    method: Some(method.clone()),
-                    path: Some(path.clone()),
-                    query: query.clone(),
-                    status: Some(resp_status.to_string()),
-                    body: text_body,
-                })
+                .with_http(response_head(text_body))
             } else {
-                SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(HttpSecurityEvent {
-                    host: Some(domain.to_string()),
-                    method: Some(method.clone()),
-                    path: Some(path.clone()),
-                    query: query.clone(),
-                    status: Some(resp_status.to_string()),
-                    body: text_body,
-                })
+                SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(response_head(text_body))
             };
             let mut model_event = security_event_with_transport(model_event, upstream_ip, upstream_port);
             model_event.http_body_utf8_valid = inspect_inbound.then_some(body_is_utf8);
@@ -1783,7 +1785,12 @@ async fn handle_request(
                 model_response_span.record("decision", model_evaluation.enforcement.action.as_str());
                 model_response_span.record("status", "ok");
                 let body_text = format!(
-                    "capsem: model response blocked by security rule: {}\n",
+                    "capsem: {} blocked by security rule: {}\n",
+                    if should_evaluate_model_response {
+                        "model response"
+                    } else {
+                        "response"
+                    },
                     model_evaluation.enforcement.rule_id.as_deref().unwrap_or("unknown")
                 );
                 let req_ctx = TelemetryRequestContext {
@@ -1793,7 +1800,7 @@ async fn handle_request(
                     process_name: process_name.clone(),
                     ai_provider: effective_ai_provider,
                     ai_protocol: effective_ai_protocol,
-                    model_traffic: true,
+                    model_traffic: should_evaluate_model_response,
                     method,
                     path,
                     query,
@@ -1852,14 +1859,7 @@ async fn handle_request(
                         config: Arc::clone(config),
                         policy: Arc::clone(&policy_snapshot),
                         observed: observed.clone(),
-                        http: HttpSecurityEvent {
-                            host: Some(domain.to_string()),
-                            method: Some(method.clone()),
-                            path: Some(path.clone()),
-                            query: query.clone(),
-                            status: Some(resp_status.to_string()),
-                            body: observed.request_preview.clone(),
-                        },
+                        http: response_head(observed.request_preview.clone()),
                         upstream_ip,
                         upstream_port,
                         process_name: process_name.clone(),

@@ -54,6 +54,21 @@ pub(super) fn rule_waiting_for_body(
     Ok(waiting.map(|rule| rule.name.clone()))
 }
 
+/// Whether a rule on the status needs this response judged before it is sent
+/// on. Only such a response is held: every other one streams.
+pub(super) fn status_rule_may_apply(
+    rules: &crate::net::policy_config::SecurityRuleSet,
+    head: HttpSecurityEvent,
+    upstream_ip: Option<std::net::IpAddr>,
+    upstream_port: u16,
+) -> Result<bool, String> {
+    if !rules.restricts_on("http.status") {
+        return Ok(false);
+    }
+    let head = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(head);
+    rules.status_rule_may_apply(&security_event_with_transport(head, upstream_ip, upstream_port))
+}
+
 /// The event with the text a rule reads in place of the raw body. By value:
 /// a borrow would keep a second event in the future of every request.
 pub(super) fn with_judged_body(mut event: SecurityEvent, judged: Option<String>) -> SecurityEvent {

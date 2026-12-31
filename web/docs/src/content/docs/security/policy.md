@@ -341,6 +341,10 @@ decoding and up to 16 MiB. A larger body, or one in another encoding, is refused
 when the rule depends on it. Add a condition on the host or path to keep other
 uploads out of the rule.
 
+A block or ask rule on `http.status` is checked when the server answers. The
+request has reached the server by then: the rule keeps the answer from the
+sandbox, and does not undo the request.
+
 For an HTTP request, `ip.value` is the address the proxy connects to, not one
 read off the name: the host resolves the requested name before the rules run
 and then dials only the addresses it resolved, so a second DNS answer cannot

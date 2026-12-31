@@ -93,6 +93,35 @@ impl SecurityRuleSet {
         Ok(None)
     }
 
+    /// Whether a block or ask rule that tests `http.status` may decide this
+    /// response, of which everything but the body is known. A rule ahead of it
+    /// that decides settles the answer, as it does in [`Self::evaluate`].
+    pub fn status_rule_may_apply<S>(&self, head: &S) -> Result<bool, String>
+    where
+        S: PolicySubject + ?Sized,
+    {
+        for rule in self.rules.iter().filter(|rule| rule.enabled) {
+            match rule.action {
+                SecurityRuleAction::Ask | SecurityRuleAction::Block => {
+                    let condition = &rule.compiled_condition;
+                    if condition.reads(|field| field == "http.status")
+                        && condition.could_match(head, |field| field == "http.body")?
+                    {
+                        return Ok(true);
+                    }
+                }
+                SecurityRuleAction::Allow => {}
+                SecurityRuleAction::Preprocess | SecurityRuleAction::Rewrite | SecurityRuleAction::Postprocess => {
+                    continue
+                }
+            }
+            if rule.matches_security_event(head)? {
+                return Ok(false);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn evaluate<S>(&self, subject: &S) -> Result<SecurityRuleEvaluation<'_>, String>
     where
         S: PolicySubject + ?Sized,

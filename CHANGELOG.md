@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A block or ask rule on `http.status` now holds for every response. It was only checked for the responses of AI models, so other responses went through. Only a response such a rule names is held back; the others stream as before.
+
 - Fixed: One slow answer from the service, for example on a busy machine, no longer cuts the gateway off from it until both restart. Only the request that waited too long fails.
 - Fixed: A rule condition with more than 64 groups nested in each other is refused at once. Reading one could take seconds.
 
