@@ -613,6 +613,47 @@ async fn an_update_that_stops_part_way_through_its_images_leaves_none_behind() {
 }
 
 #[tokio::test]
+async fn an_applied_update_gives_back_the_space_its_downloads_took() {
+    let temp = tempfile::tempdir().unwrap();
+    let capsem_home = temp.path().join("home");
+    let (body, source, _) = staged_runtime_fixture(&temp.path().join("release"), false);
+    let installed_assets = capsem_home.join("assets");
+    let updates = capsem_home.join("updates");
+    let outside = temp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep"), b"keep").unwrap();
+
+    // Left by earlier updates: a package, a candidate, a stage whose update
+    // was killed, and one another running update still fills.
+    std::fs::create_dir_all(updates.join("installers/sha256/old")).unwrap();
+    std::fs::write(updates.join("installers/sha256/old/capsem.deb"), b"package").unwrap();
+    std::fs::create_dir_all(updates.join("candidates/old/assets")).unwrap();
+    std::os::unix::fs::symlink(&outside, updates.join("candidates/old/assets/link")).unwrap();
+    let mut finished = std::process::Command::new("true").spawn().unwrap();
+    finished.wait().unwrap();
+    let abandoned = updates.join(format!("candidates/.old.{}.tmp", finished.id()));
+    let running = updates.join(format!("candidates/.new.{}.tmp", std::os::unix::process::parent_id()));
+    std::fs::create_dir_all(&abandoned).unwrap();
+    std::fs::create_dir_all(&running).unwrap();
+
+    let check = staged_runtime_check(source, &body);
+    let staged = stage_verified_update_at(&capsem_home, &capsem_home, &runtime_stage_plan(&body), &check, &body)
+        .await
+        .unwrap();
+    assert!(staged.manifest_path.is_file());
+    activate_staged_update_at(&installed_assets, &staged, &check, &ChannelTransition::Preserve).unwrap();
+
+    assert_eq!(std::fs::read(installed_assets.join("manifest.json")).unwrap(), body);
+    assert!(!updates.join("installers").exists());
+    let left: Vec<_> = std::fs::read_dir(updates.join("candidates"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(left, [running], "only a running update's stage stays");
+    assert_eq!(std::fs::read(outside.join("keep")).unwrap(), b"keep");
+}
+
+#[tokio::test]
 async fn a_binary_only_graph_installs_its_manifest_and_no_assets() {
     let temp = tempfile::tempdir().unwrap();
     let assets_dir = temp.path().join("assets");

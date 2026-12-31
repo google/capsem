@@ -17,6 +17,8 @@ pub(super) struct VerifiedUpdatePlan {
 
 #[derive(Debug)]
 pub(super) struct StagedUpdate {
+    /// `updates/` below the Capsem home, where every download was verified.
+    pub(super) downloads: PathBuf,
     pub(super) manifest_path: PathBuf,
     pub(super) installer_path: Option<PathBuf>,
     pub(super) assets_dir: Option<PathBuf>,
@@ -249,7 +251,8 @@ pub(super) async fn stage_verified_update_at(
         .context("verified update stage is missing its manifest SHA-256")?;
     validate_hex_digest(identity, 64, "verified update candidate identity")?;
 
-    let candidates_dir = capsem_home.join("updates").join("candidates");
+    let downloads = capsem_home.join("updates");
+    let candidates_dir = downloads.join("candidates");
     std::fs::create_dir_all(&candidates_dir).with_context(|| format!("create {}", candidates_dir.display()))?;
     let final_root = candidates_dir.join(identity);
     let stage_root = candidates_dir.join(format!(".{identity}.{}.tmp", std::process::id()));
@@ -297,6 +300,7 @@ pub(super) async fn stage_verified_update_at(
 
     let assets_dir = final_root.join("assets");
     Ok(StagedUpdate {
+        downloads,
         manifest_path: final_root.join("manifest.json"),
         installer_path,
         assets_dir: assets_dir.is_dir().then_some(assets_dir),
@@ -399,7 +403,45 @@ pub(super) fn activate_staged_update_at(
             rollback_errors.join("; ")
         );
     }
+    if let Err(error) = discard_update_downloads(&staged.downloads) {
+        warn!(path = %staged.downloads.display(), %error, "could not remove the applied update's downloads");
+    }
     Ok(())
+}
+
+/// Remove the verified downloads once what they hold is installed. Each update
+/// stages a complete copy of the VM images and the installer package; nothing
+/// reads them afterwards, and nothing else would ever remove them. A stage
+/// another running update is still filling is left alone.
+pub(super) fn discard_update_downloads(downloads: &Path) -> std::io::Result<()> {
+    let not_found = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let root = match capsem_foundation::unix::contained::ContainedDir::open_root(downloads) {
+        Err(error) if not_found(&error) => return Ok(()),
+        root => root?,
+    };
+    match root.remove_tree(std::ffi::OsStr::new("installers")) {
+        Err(error) if !not_found(&error) => return Err(error),
+        _ => {}
+    }
+    let candidates = match root.descend(std::ffi::OsStr::new("candidates")) {
+        Err(error) if not_found(&error) => return Ok(()),
+        candidates => candidates?,
+    };
+    for entry in candidates.entries()? {
+        if !stage_in_progress(&entry.name) {
+            candidates.remove_tree(&entry.name)?;
+        }
+    }
+    Ok(())
+}
+
+/// A stage is named `.<identity>.<pid>.tmp` until it is complete.
+fn stage_in_progress(name: &std::ffi::OsStr) -> bool {
+    use capsem_foundation::unix::process::{probe, ProcessId, ProcessState};
+    name.to_str()
+        .and_then(|name| name.strip_prefix('.')?.strip_suffix(".tmp")?.rsplit_once('.'))
+        .and_then(|(_, pid)| ProcessId::try_from(pid.parse::<u32>().ok()?).ok())
+        .is_some_and(|pid| pid.get() != std::process::id() && !matches!(probe(pid), Ok(ProcessState::Gone)))
 }
 
 /// Remove `profiles/` below the Capsem home: the VM profile catalog earlier

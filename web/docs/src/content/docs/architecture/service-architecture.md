@@ -349,7 +349,8 @@ package-manager apply command for audit, and executes that command through
 `sudo`. VM asset refresh is separate:
 `capsem update --assets` hydrates missing
 kernel/initrd/rootfs bytes from the installed or overridden manifest, verifies
-BLAKE3 hashes, and keeps hash-named files deduplicated.
+BLAKE3 hashes, and keeps hash-named files deduplicated. Once an update is
+applied, its downloads under `~/.capsem/updates/` are removed.
 
 Installs that shipped before this packaged binary updater cannot be made
 self-updating by changing `release.capsem.org`; those binaries do not contain

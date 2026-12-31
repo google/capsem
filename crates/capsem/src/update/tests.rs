@@ -1839,6 +1839,7 @@ fn staged_channel_switch_records_correlated_asset_audit() {
     std::fs::create_dir_all(&staged_root).unwrap();
     std::fs::write(staged_root.join("manifest.json"), &manifest).unwrap();
     let staged = StagedUpdate {
+        downloads: home.path().join("updates"),
         manifest_path: staged_root.join("manifest.json"),
         installer_path: None,
         assets_dir: None,
@@ -1910,6 +1911,7 @@ fn failed_staged_channel_switch_never_records_asset_completion() {
     std::fs::create_dir_all(&staged_root).unwrap();
     std::fs::write(staged_root.join("manifest.json"), &manifest).unwrap();
     let staged = StagedUpdate {
+        downloads: home.path().join("updates"),
         manifest_path: staged_root.join("manifest.json"),
         installer_path: None,
         assets_dir: None,

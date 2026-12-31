@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Security: A sandbox can no longer fill the disk through the log of its host process. `process.log` starts over when it passes 32 MB.
 
 - Security: On Linux, a sandbox that writes invalid device queues can no longer make its host process use ever more memory, or do far more work than was asked for.
+- Fixed: `capsem update` gives back the disk space its download took. Each update left the installer and a full copy of the sandbox images under `~/.capsem/updates`. The next update also removes what earlier ones left there.
+
 - Fixed: An update that stops while it copies new sandbox images, for example on a full disk, removes the ones it had already copied.
 
 - Fixed: In the Python, TypeScript and Rust SDKs, a managed session survives a short gateway outage or restart. One failed renewal used to end the session and delete its sandbox although its lease was still valid. A refused renewal, or an outage longer than the lease, still ends it.
