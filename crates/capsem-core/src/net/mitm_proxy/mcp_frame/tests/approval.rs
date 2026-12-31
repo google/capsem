@@ -88,6 +88,39 @@ async fn original_mcp_approval_identity_reaches_physical_tool_ledger() {
 }
 
 #[tokio::test]
+async fn an_mcp_approval_does_not_outlive_the_rules_that_asked_for_it() {
+    let (endpoint, driver, sender, receiver) = endpoint();
+    let db = Arc::new(DbWriter::open_in_memory(64).unwrap());
+    let call = tokio::spawn(dispatch_logged_mcp_request(
+        Arc::clone(&endpoint),
+        db,
+        request("tools/call", json!({"name":"local__slow"})),
+        "service".into(),
+        McpTransport::Direct,
+    ));
+    let ApprovalClientMessage::Begin { request_id, .. } = tokio::time::timeout(Duration::from_secs(2), receiver.recv())
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("begin")
+    };
+    endpoint.replace_rules(SecurityRuleSet::new(Vec::new()));
+    let outcome = ApprovalOutcome::Approved;
+    sender
+        .send(ApprovalServerMessage::Resolved { request_id, outcome })
+        .await
+        .unwrap();
+    let response = tokio::time::timeout(Duration::from_secs(2), call)
+        .await
+        .expect("the refusal does not wait for the tool")
+        .unwrap()
+        .unwrap();
+    assert!(response.response.error.is_some());
+    assert_eq!(driver.started.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn direct_connection_cancellation_denies_original_mcp_without_executing_tool() {
     let (endpoint, driver, sender, receiver) = endpoint();
     let db = Arc::new(DbWriter::open_in_memory(64).unwrap());

@@ -389,3 +389,79 @@ fn typed_plugin_snapshot_keeps_directional_options_after_policy_replacement() {
     assert_eq!(captured.digest(), "blake3:typed");
     assert_ne!(handle.snapshot().digest(), captured.digest());
 }
+
+/// A person approves what the rules said when they were asked. If the rules
+/// changed while they decided, the answer no longer covers the request.
+#[tokio::test]
+async fn an_approval_does_not_outlive_the_rules_that_asked_for_it() {
+    use crate::security_engine::approval::client::{frame_limit, ApprovalCapability, ApprovalClient};
+    use crate::security_engine::SecurityEnforcementAction;
+    use capsem_proto::approval::{ApprovalClientMessage, ApprovalOutcome, ApprovalServerMessage};
+
+    let asking = |digest: &str| {
+        let profile = SecurityRuleProfile::parse_toml(
+            r#"
+[profiles.rules.ask_http]
+name = "ask_http"
+action = "ask"
+match = 'http.host == "held.example"'
+"#,
+        )
+        .unwrap();
+        ProxyPolicySnapshot::new(
+            digest.into(),
+            NetworkMechanics::new(),
+            SecurityRuleSet::compile_profile(&profile, SecurityRuleSource::User).unwrap(),
+            BTreeMap::<String, SecurityPluginConfig>::new(),
+            ModelEndpointRegistry::default(),
+        )
+    };
+    for rules_change in [false, true] {
+        let policy = ProxyPolicyHandle::new(asking("blake3:asked"));
+        let (worker, coordinator) = std::os::unix::net::UnixStream::pair().unwrap();
+        let approvals = Arc::new(ApprovalCapability::connected(
+            ApprovalClient::from_stream(worker).unwrap(),
+        ));
+        let engine = ProxyEngine::new(
+            policy.clone(),
+            Arc::new(RecordingLedger::default()),
+            Arc::new(RecordingCredentials::default()),
+        )
+        .with_approvals(Some(approvals));
+        let (answers, asked) = capsem_foundation::ipc_channel::channel_from_std_with_limit::<
+            ApprovalServerMessage,
+            ApprovalClientMessage,
+        >(coordinator, frame_limit())
+        .unwrap();
+        let person = async {
+            let question = tokio::time::timeout(std::time::Duration::from_secs(30), asked.recv()).await;
+            let ApprovalClientMessage::Begin { request_id, .. } = question.expect("the rule asks").unwrap() else {
+                panic!("begin")
+            };
+            if rules_change {
+                policy.replace(asking("blake3:replaced"));
+            }
+            let outcome = ApprovalOutcome::Approved;
+            answers
+                .send(ApprovalServerMessage::Resolved { request_id, outcome })
+                .await
+                .unwrap();
+        };
+        let snapshot = policy.snapshot();
+        let event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(
+            crate::security_engine::HttpSecurityEvent {
+                host: Some("held.example".into()),
+                ..Default::default()
+            },
+        );
+        let (evaluation, ()) = tokio::join!(engine.evaluate(&snapshot, event), person);
+        let enforcement = evaluation.unwrap().enforcement;
+        assert_eq!(
+            enforcement.action == SecurityEnforcementAction::Block,
+            rules_change,
+            "{:?}",
+            enforcement.reason
+        );
+        assert_eq!(enforcement.is_allowed(), !rules_change);
+    }
+}

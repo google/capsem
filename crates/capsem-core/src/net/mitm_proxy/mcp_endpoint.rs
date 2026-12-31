@@ -146,6 +146,14 @@ impl McpEndpointState {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn replace_rules(&self, rules: SecurityRuleSet) {
+        let McpEndpointPolicy::Legacy { security_rules, .. } = &self.policy else {
+            panic!("the test endpoint owns its rules")
+        };
+        *security_rules.write().unwrap() = Arc::new(rules);
+    }
+
     pub(super) fn policy_snapshot(&self) -> (Arc<SecurityRuleSet>, PluginPolicySnapshot) {
         match &self.policy {
             McpEndpointPolicy::Legacy {
