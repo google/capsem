@@ -1,4 +1,4 @@
-"""A sandbox whose guest dies must say so, and start again.
+"""A sandbox whose guest dies must say so, and one whose helpers die must heal.
 
 The guest can end without the host asking: its kernel panics, or the agent the
 host talks to is killed. The sandbox used to stay "Running" with a vCPU spinning
@@ -86,3 +86,17 @@ def test_a_dead_guest_ends_the_sandbox_and_says_why(client, vm_id, death):
     assert client.post(f"/vms/{vm_id}/resume", {}, timeout=60).get("id") == vm_id
     assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
     assert _exec(client, vm_id, "cat /root/kept").strip() == "kept"
+
+
+@pytest.mark.parametrize("proxy", ["capsem-net-proxy", "capsem-dns-proxy"])
+def test_a_killed_guest_proxy_comes_back(client, vm_id, proxy):
+    port = {"capsem-net-proxy": 10443, "capsem-dns-proxy": 1053}[proxy]
+    before = _exec(client, vm_id, f"pgrep -x -f /run/{proxy}").split()
+    assert before, "the proxy is not running to begin with"
+    _exec(client, vm_id, f"kill -9 {before[0]}")
+
+    def replaced():
+        now = _exec(client, vm_id, f"pgrep -x -f /run/{proxy}; ss -ltn | grep -c ':{port} '").split()
+        return len(now) == 2 and now[0] != before[0] and now[1] == "1"
+
+    _wait_until(replaced, f"{proxy} was not started again")

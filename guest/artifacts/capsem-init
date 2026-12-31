@@ -524,6 +524,17 @@ end_vm() {
     exit 1
 }
 
+# The guest's network and name lookups live in these two proxies. One that dies
+# (the out-of-memory killer can pick it) is started again, or the sandbox would
+# be left without a network and nothing would say so.
+keep_running() {
+    while :; do
+        chroot /newroot "$1" </newroot/dev/null >>"/newroot$1.log" 2>&1
+        init_log "$1 ended with status $?; starting it again"
+        sleep 1
+    done
+}
+
 # Launch net proxy (TCP->vsock bridge) as background process.
 # Publish the selected binary into /run so the guest-visible contract is stable.
 NET_PROXY_PATH=""
@@ -537,7 +548,7 @@ elif [ -x /newroot/usr/local/bin/capsem-net-proxy ]; then
     NET_PROXY_PATH=/run/capsem-net-proxy
 fi
 if [ -n "$NET_PROXY_PATH" ]; then
-    chroot /newroot /bin/sh -c "$NET_PROXY_PATH </dev/null >>/run/capsem-net-proxy.log 2>&1 &"
+    keep_running "$NET_PROXY_PATH" &
     # Poll for net-proxy readiness on BOTH the HTTPS (10443) and
     # plain-HTTP (10080) listen ports. T2.2 added the second.
     _i=0
@@ -575,7 +586,7 @@ elif [ -x /newroot/usr/local/bin/capsem-dns-proxy ]; then
     DNS_PROXY_PATH=/run/capsem-dns-proxy
 fi
 if [ -n "$DNS_PROXY_PATH" ]; then
-    chroot /newroot /bin/sh -c "$DNS_PROXY_PATH </dev/null >>/run/capsem-dns-proxy.log 2>&1 &"
+    keep_running "$DNS_PROXY_PATH" &
     # Poll for dns-proxy readiness on UDP + TCP :1053. ss(8) shows
     # UDP listeners with `-lu` and TCP with `-ltn`; check both.
     _i=0
