@@ -17,6 +17,16 @@ pub(super) enum PipelineTarget {
     Standalone(StandaloneModelTarget),
 }
 
+fn bad_request(message: &'static str) -> hyper::Response<ProxyBoxBody> {
+    let body = Full::new(Bytes::from_static(message.as_bytes()))
+        .map_err(|never| match never {})
+        .boxed();
+    hyper::Response::builder()
+        .status(400)
+        .body(body)
+        .expect("static response")
+}
+
 pub(super) async fn serve_pipeline<IO>(
     io: IO,
     target: PipelineTarget,
@@ -54,15 +64,12 @@ pub(super) async fn serve_pipeline<IO>(
                     || req.uri().authority().is_some()
                     || !req.uri().path().starts_with('/'))
             {
-                let body = Full::new(Bytes::from_static(
-                    b"standalone endpoint requires an origin-form request",
-                ))
-                .map_err(|never| match never {})
-                .boxed();
-                return Ok(hyper::Response::builder()
-                    .status(400)
-                    .body(body)
-                    .expect("static response"));
+                return Ok(bad_request("standalone endpoint requires an origin-form request"));
+            }
+            // RFC 9112 3.2: one Host per request. Rules judge and the proxy
+            // dials the first, and an upstream may serve another.
+            if req.headers().get_all(http::header::HOST).iter().nth(1).is_some() {
+                return Ok(bad_request("a request names exactly one Host"));
             }
             let (request_domain, upstream_port, protocol, upstream_protocol, authoritative_host, fixed_identity) =
                 match target {
