@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sqlite3
 from contextlib import closing
@@ -85,3 +86,32 @@ def test_counted_tool_origins_match_the_logger() -> None:
     declared = re.search(r"pub const COUNTED_TOOL_ORIGINS: \[&str; \d+\] = \[([^\]]*)\];", source)
     assert declared is not None, "COUNTED_TOOL_ORIGINS moved; point this test at it"
     assert tuple(re.findall(r'"([^"]+)"', declared.group(1))) == COUNTED_TOOL_ORIGINS
+
+
+#: Calls that return a bare SQLite connection.
+CONNECTION_OPENERS = {"sqlite3.connect", "open_session_ledger"}
+
+
+def _unclosed_with_blocks(source: str) -> list[int]:
+    """Lines whose `with` enters a connection itself, which only commits it."""
+    return [
+        item.context_expr.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.With)
+        for item in node.items
+        if isinstance(item.context_expr, ast.Call)
+        and ast.unparse(item.context_expr.func) in CONNECTION_OPENERS
+    ]
+
+
+def test_no_test_mistakes_a_connection_block_for_closing_it() -> None:
+    """The garbage collector reports the leak later, in whichever test runs then."""
+    assert _unclosed_with_blocks("with open_session_ledger(p) as c:\n    pass") == [1]
+    assert _unclosed_with_blocks("with closing(sqlite3.connect(p)) as c:\n    pass") == []
+    leaks = [
+        f"{path.relative_to(ROOT)}:{line}"
+        for directory in ("tests", "build_system/tests")
+        for path in sorted((ROOT / directory).rglob("*.py"))
+        for line in _unclosed_with_blocks(path.read_text(encoding="utf-8"))
+    ]
+    assert not leaks, "wrap the connection in contextlib.closing:\n" + "\n".join(leaks)

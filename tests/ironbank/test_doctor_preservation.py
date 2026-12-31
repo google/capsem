@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from contextlib import closing
 
 import pytest
 from helpers.constants import BIN_DIR
@@ -39,7 +40,7 @@ match = 'process.command.contains("capsem-doctor")'
         preserved = list((service.tmp_dir / "sessions").glob("*-failed-*"))
         assert len(preserved) == 1, (preserved, result.stdout, result.stderr)
         assert list((service.tmp_dir / "sessions").iterdir()) == preserved
-        with open_session_ledger(preserved[0] / "session.db") as conn:
+        with closing(open_session_ledger(preserved[0] / "session.db")) as conn:
             rows = conn.execute("SELECT event_id,rule_action FROM security_rule_events WHERE rule_id='corp.rules.deny_doctor_fixture'").fetchall()
             assert len(rows) == 1 and rows[0][1] == "block"
             event_id = rows[0][0]
