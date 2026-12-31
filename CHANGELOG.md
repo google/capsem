@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A long list of environment variables in the settings no longer pushes out the ones given when creating a sandbox.
+
 - Fixed: `capsem create`, `capsem run` and the SDKs now get an error naming the environment variable a sandbox cannot take, such as `LD_PRELOAD`, or saying there are more than 126. Such a variable was left out without a word.
 
 - Security: A block or ask rule on `http.status` now holds for every response. It was only checked for the responses of AI models, so other responses went through. Only a response such a rule names is held back; the others stream as before.

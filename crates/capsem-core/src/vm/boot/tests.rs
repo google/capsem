@@ -133,3 +133,41 @@ fn erofs_dax_mode_appends_distinct_cmdline_flag() {
     assert!(effective.contains("capsem.rootfs=erofs-dax"));
     assert!(!effective.contains("capsem.rootfs=erofs "));
 }
+
+/// The guest keeps the first 128 variables it is sent, the time zone included.
+#[test]
+fn every_variable_of_the_request_is_sent_ahead_of_the_settings() {
+    let settings = (0..128).map(|n| (format!("SETTING_{n}"), "settings".to_string()));
+    let config = policy_config::GuestConfig {
+        env: Some(settings.collect()),
+        files: None,
+    };
+    let request: Vec<(String, String)> = (0..100)
+        .map(|n| (format!("REQUEST_{n}"), "request".to_string()))
+        .chain([("SETTING_5".to_string(), "request".to_string())])
+        .collect();
+    let mut file = tempfile::tempfile().unwrap();
+    send_boot_config(&mut file, &request, Some(config)).unwrap();
+
+    std::io::Seek::rewind(&mut file).unwrap();
+    let mut sent = Vec::new();
+    loop {
+        let mut len = [0u8; 4];
+        file.read_exact(&mut len).unwrap();
+        let mut payload = vec![0u8; u32::from_be_bytes(len) as usize];
+        file.read_exact(&mut payload).unwrap();
+        match capsem_proto::decode_host_msg(&payload).unwrap() {
+            HostToGuest::SetEnv { key, value } => sent.push((key, value)),
+            HostToGuest::BootConfigDone => break,
+            _ => {}
+        }
+    }
+    sent.truncate(capsem_proto::MAX_BOOT_ENV_VARS);
+    for variable in &request {
+        assert!(sent.contains(variable), "{variable:?} did not reach the guest");
+    }
+    assert_eq!(sent.iter().filter(|(key, _)| key == "SETTING_5").count(), 1);
+    assert!(sent
+        .iter()
+        .any(|(key, _)| key.starts_with("SETTING_") && key != "SETTING_5"));
+}

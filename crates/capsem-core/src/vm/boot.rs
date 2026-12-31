@@ -374,6 +374,40 @@ fn detect_host_timezone() -> Option<String> {
     Some(s[idx + marker.len()..].to_string())
 }
 
+/// The variables to send, each once. The guest stops accepting them at
+/// `MAX_BOOT_ENV_VARS`, the time zone included, so when there are too many it is
+/// the settings that give way and never what this sandbox was asked for.
+fn boot_env(
+    settings: std::collections::HashMap<String, String>,
+    request: &[(String, String)],
+) -> Vec<(String, String)> {
+    let usable = |key: &str, value: &str| {
+        let checked = capsem_proto::validate_env_key(key).and_then(|()| capsem_proto::validate_env_value(value));
+        if let Err(error) = &checked {
+            warn!(key, %error, "skipping a boot env var the guest would refuse");
+        }
+        checked.is_ok()
+    };
+    let mut requested: Vec<(String, String)> = Vec::with_capacity(request.len());
+    for (key, value) in request.iter().filter(|(key, value)| usable(key, value)) {
+        requested.retain(|(earlier, _)| earlier != key);
+        requested.push((key.clone(), value.clone()));
+    }
+    let mut env: Vec<(String, String)> = settings
+        .into_iter()
+        .filter(|(key, value)| !requested.iter().any(|(asked, _)| asked == key) && usable(key, value))
+        .collect();
+    let room = (capsem_proto::MAX_BOOT_ENV_VARS - 1).saturating_sub(requested.len());
+    if env.len() > room {
+        env.sort();
+        let dropped: Vec<&str> = env[room..].iter().map(|(key, _)| key.as_str()).collect();
+        warn!(?dropped, "too many boot env vars; leaving out some from the settings");
+        env.truncate(room);
+    }
+    env.append(&mut requested);
+    env
+}
+
 /// Send the boot configuration as individual vsock messages.
 /// If `preloaded_guest_config` is provided, uses it instead of reading from disk.
 pub fn send_boot_config(
@@ -381,10 +415,7 @@ pub fn send_boot_config(
     cli_env: &[(String, String)],
     preloaded_guest_config: Option<policy_config::GuestConfig>,
 ) -> Result<()> {
-    use capsem_proto::{
-        validate_env_key, validate_env_value, validate_file_path, MAX_BOOT_ENV_VARS, MAX_BOOT_FILES,
-        MAX_BOOT_FILE_BYTES,
-    };
+    use capsem_proto::{validate_file_path, MAX_BOOT_FILES, MAX_BOOT_FILE_BYTES};
 
     let epoch_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -426,55 +457,15 @@ pub fn send_boot_config(
 
     // 2. Send metadata-driven env vars from settings UI metadata.
     let guest_config = preloaded_guest_config.unwrap_or_else(policy_config::load_merged_guest_config);
-    let mut env_count: usize = 0;
 
     // Track what we actually send for the injection test manifest.
     let mut sent_env: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut sent_files: Vec<serde_json::Value> = Vec::new();
 
-    if let Some(env) = guest_config.env {
-        for (key, value) in env {
-            if env_count >= MAX_BOOT_ENV_VARS {
-                warn!("boot env var cap reached ({MAX_BOOT_ENV_VARS}), skipping remaining");
-                break;
-            }
-            if let Err(e) = validate_env_key(&key) {
-                warn!(error = %e, "skipping invalid boot env var key");
-                continue;
-            }
-            if let Err(e) = validate_env_value(&value) {
-                warn!(error = %e, "skipping boot env var {key}");
-                continue;
-            }
-            sent_env.insert(key.clone(), value.clone());
-            write_control_msg(file, &HostToGuest::SetEnv { key, value })?;
-            env_count += 1;
-        }
-    }
-
-    // 3. CLI --env overrides (last wins).
-    for (key, value) in cli_env {
-        if env_count >= MAX_BOOT_ENV_VARS {
-            warn!("boot env var cap reached ({MAX_BOOT_ENV_VARS}), skipping remaining CLI --env");
-            break;
-        }
-        if let Err(e) = validate_env_key(key) {
-            warn!(error = %e, "skipping invalid CLI --env key");
-            continue;
-        }
-        if let Err(e) = validate_env_value(value) {
-            warn!(error = %e, "skipping CLI --env {key}");
-            continue;
-        }
+    // 3. The variables of the settings, then those of the request (last wins).
+    for (key, value) in boot_env(guest_config.env.unwrap_or_default(), cli_env) {
         sent_env.insert(key.clone(), value.clone());
-        write_control_msg(
-            file,
-            &HostToGuest::SetEnv {
-                key: key.clone(),
-                value: value.clone(),
-            },
-        )?;
-        env_count += 1;
+        write_control_msg(file, &HostToGuest::SetEnv { key, value })?;
     }
 
     // 4. Send each boot file (with caps).
