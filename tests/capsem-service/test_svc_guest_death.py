@@ -59,11 +59,13 @@ def _wait_until(ready, message, timeout=30):
 
 
 def _wait_stopped(client, vm_id):
+    """The stop shows first; the reason follows once the VM's files are settled."""
+
     def stopped():
         status = _status(client, vm_id)
-        return status if status["status"] == "Stopped" else None
+        return status if status["status"] == "Stopped" and status.get("last_error") else None
 
-    return _wait_until(stopped, "the dead sandbox is still listed as running")
+    return _wait_until(stopped, "the dead sandbox is not listed as stopped with a reason")
 
 
 @pytest.mark.parametrize("death", ["kernel", "agent"])
