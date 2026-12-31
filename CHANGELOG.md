@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Capsem refuses to save a block or ask rule on `udp`, `model.request.tool_calls` or `model.tool_call.valid`. Those conditions are never known in time to stop anything, so the rule protected nothing.
+
 - Fixed: A long list of environment variables in the settings no longer pushes out the ones given when creating a sandbox.
 
 - Fixed: `capsem create`, `capsem run` and the SDKs now get an error naming the environment variable a sandbox cannot take, such as `LD_PRELOAD`, or saying there are more than 126. Such a variable was left out without a word.

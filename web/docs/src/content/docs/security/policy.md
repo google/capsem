@@ -331,6 +331,11 @@ uses one, and logs a warning for a rule saved by an earlier version. To protect
 a secret, keep the file out of the sandbox. Real enforcement is
 [planned](https://github.com/google/capsem/issues/453).
 
+The same holds for `udp`, `model.request.tool_calls` and
+`model.tool_call.valid`: no rule is asked about UDP traffic, and the tools a
+model called are only known once its answer was delivered. Use `dns` conditions
+for name lookups and `mcp.tool_call.name` for tools.
+
 Rules see the first 64 KiB of an uploaded or downloaded file. When a block or
 ask rule depends on the contents of a larger file, the transfer is refused. Add
 a condition on the path, or an earlier `allow` rule, for large files that

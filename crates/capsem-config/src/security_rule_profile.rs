@@ -722,20 +722,43 @@ impl SecurityRule {
 impl CompiledSecurityRule {
     /// Why this rule cannot protect what it names, if it cannot.
     ///
-    /// Nothing reports a program in the sandbox reading a file, so no
-    /// `file.read` event ever reaches a block or ask rule.
+    /// Nothing reports a program in the sandbox reading a file, no boundary
+    /// asks about UDP, and the tools a model calls are only recorded once its
+    /// answer has been delivered.
     pub fn unenforceable(&self) -> Option<String> {
-        let restricts = matches!(self.action, SecurityRuleAction::Block | SecurityRuleAction::Ask);
-        (self.enabled && restricts && self.compiled_condition.reads(|field| field.starts_with("file.read."))).then(
-            || {
-                format!(
-                    "rule '{}' cannot {} a file read: Capsem does not see programs in the sandbox reading files, so \
-                 `file.read` conditions never match. Keep the file out of the sandbox, or remove the condition",
-                    self.name,
-                    self.action.as_str()
-                )
-            },
-        )
+        const NEVER_IN_TIME: [(&str, &str); 4] = [
+            (
+                "file.read.",
+                "Capsem does not see programs in the sandbox reading files. Keep the file out of the sandbox",
+            ),
+            (
+                "udp.",
+                "No rule is asked about UDP traffic. Use `dns.*` for name lookups",
+            ),
+            (
+                "model.request.tool_calls",
+                "Capsem knows the tools a model called only after its answer was delivered. Use `mcp.tool_call.name`",
+            ),
+            (
+                "model.tool_call.",
+                "Capsem knows the tools a model called only after its answer was delivered. Use `mcp.tool_call.name`",
+            ),
+        ];
+        if !self.enabled || !matches!(self.action, SecurityRuleAction::Block | SecurityRuleAction::Ask) {
+            return None;
+        }
+        NEVER_IN_TIME.iter().find_map(|(prefix, why)| {
+            self.compiled_condition
+                .reads(|field| field.starts_with(prefix))
+                .then(|| {
+                    format!(
+                        "rule '{}' cannot {}: its `{}` condition never matches in time. {why}, or remove the condition",
+                        self.name,
+                        self.action.as_str(),
+                        prefix.trim_end_matches('.'),
+                    )
+                })
+        })
     }
 
     pub fn matches_security_event<S>(&self, subject: &S) -> Result<bool, String>

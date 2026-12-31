@@ -110,6 +110,36 @@ fn enforcement_compile_refuses_a_rule_that_cannot_stop_a_read() {
 }
 
 #[test]
+fn enforcement_compile_refuses_a_rule_on_what_is_never_known_in_time() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let path = temp.path().join("late.toml");
+    let rule = |action: &str, condition: &str| {
+        let text = format!("[corp.rules.late]\nname = \"late\"\naction = \"{action}\"\nmatch = '{condition}'\n");
+        fs::write(&path, text).expect("rule");
+        compile_rule_file("enforcement", &path, RuleFileSourceArg::Corp)
+    };
+    for (field, condition) in [
+        (
+            "model.request.tool_calls",
+            r#"model.request.tool_calls.contains("email")"#,
+        ),
+        ("model.tool_call.valid", r#"model.tool_call.valid == "true""#),
+        ("udp.port", r#"udp.port == "53""#),
+        ("udp.valid", r#"udp.valid == "true""#),
+    ] {
+        for action in ["block", "ask"] {
+            let error = format!("{:#}", rule(action, condition).expect_err(condition));
+            assert!(
+                error.contains("late") && error.contains(field.rsplit_once('.').unwrap().0),
+                "{error}"
+            );
+        }
+        rule("allow", condition).expect("an allow rule promises no protection");
+    }
+    rule("block", r#"tcp.port == "53""#).expect("a TCP port is known in time");
+}
+
+#[test]
 fn checks_manifest_contract() {
     let temp = tempfile::tempdir().expect("tempdir");
     let path = temp.path().join("manifest.json");
