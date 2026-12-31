@@ -155,7 +155,8 @@ def test_mcp_original_call_resolves_once(surface, decision, stage):
             ) in text
         elif surface == "direct":
             assert payload["jsonrpc"] == "2.0"
-            assert payload["id"] == 2
+            # The service numbers its own guest requests, from a random start.
+            assert isinstance(payload["id"], int)
             assert payload["error"]["code"] == -32600
             assert f"MCP {stage} blocked by security rule" in payload["error"]["message"]
         elif surface == "internal-http":
