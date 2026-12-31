@@ -569,6 +569,50 @@ async fn activate_staged_update_rolls_back_every_selected_path_on_manifest_failu
 }
 
 #[tokio::test]
+async fn an_update_that_stops_part_way_through_its_images_leaves_none_behind() {
+    let temp = tempfile::tempdir().unwrap();
+    let capsem_home = temp.path().join("home");
+    let (body, source, _) = staged_runtime_fixture(&temp.path().join("release"), false);
+    let installed_assets = capsem_home.join("assets");
+    std::fs::create_dir_all(&installed_assets).unwrap();
+    std::fs::write(installed_assets.join("manifest.json"), b"installed-manifest").unwrap();
+    let check = staged_runtime_check(source, &body);
+    let staged = stage_verified_update_at(&capsem_home, &capsem_home, &runtime_stage_plan(&body), &check, &body)
+        .await
+        .unwrap();
+
+    // The last image cannot be placed; the ones before it already were.
+    let staged_assets = staged.assets_dir.as_ref().unwrap();
+    let images: Vec<_> = regular_files_below(staged_assets)
+        .unwrap()
+        .into_iter()
+        .map(|image| installed_assets.join(image.strip_prefix(staged_assets).unwrap()))
+        .filter(|image| image.parent() != Some(&installed_assets))
+        .collect();
+    let (blocked, placed) = images.split_last().unwrap();
+    assert!(!placed.is_empty());
+    std::fs::create_dir_all(blocked.parent().unwrap()).unwrap();
+    std::fs::write(blocked, b"different bytes under the same name").unwrap();
+
+    let error = activate_staged_update_at(&installed_assets, &staged, &check, &ChannelTransition::Preserve)
+        .expect_err("conflicting installed bytes must stop activation");
+
+    assert!(
+        format!("{error:#}").contains("restored previous installed state"),
+        "{error:#}"
+    );
+    assert_eq!(
+        std::fs::read(installed_assets.join("manifest.json")).unwrap(),
+        b"installed-manifest"
+    );
+    assert_eq!(
+        regular_files_below(&installed_assets).unwrap(),
+        [installed_assets.join("manifest.json"), blocked.clone()],
+        "an image no installed manifest names is never used or removed again"
+    );
+}
+
+#[tokio::test]
 async fn a_binary_only_graph_installs_its_manifest_and_no_assets() {
     let temp = tempfile::tempdir().unwrap();
     let assets_dir = temp.path().join("assets");

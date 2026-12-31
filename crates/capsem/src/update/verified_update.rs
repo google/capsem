@@ -369,7 +369,7 @@ pub(super) fn activate_staged_update_at(
     let mut created_assets = Vec::new();
     let activation_result: Result<()> = (|| {
         if let Some(candidate_assets) = staged.assets_dir.as_deref() {
-            created_assets = copy_staged_asset_files(candidate_assets, installed_assets)
+            copy_staged_asset_files(candidate_assets, installed_assets, &mut created_assets)
                 .with_context(|| format!("activate staged runtime assets from {}", candidate_assets.display()))?;
         }
 
@@ -492,8 +492,13 @@ pub(super) fn activate_staged_update_with_asset_audit(
     Ok(())
 }
 
-pub(super) fn copy_staged_asset_files(source_root: &Path, target_root: &Path) -> Result<Vec<PathBuf>> {
-    let mut created = Vec::new();
+/// Every file put in place is recorded in `created` as it lands, so a copy that
+/// stops part way can still be undone.
+pub(super) fn copy_staged_asset_files(
+    source_root: &Path,
+    target_root: &Path,
+    created: &mut Vec<PathBuf>,
+) -> Result<()> {
     for source in regular_files_below(source_root)? {
         let relative = source
             .strip_prefix(source_root)
@@ -526,11 +531,16 @@ pub(super) fn copy_staged_asset_files(source_root: &Path, target_root: &Path) ->
             .context("staged asset target filename is not UTF-8")?;
         let tmp = parent.join(format!(".{file_name}.activate.tmp"));
         let _ = std::fs::remove_file(&tmp);
-        std::fs::copy(&source, &tmp).with_context(|| format!("copy {} to {}", source.display(), tmp.display()))?;
-        std::fs::rename(&tmp, &target).with_context(|| format!("activate {}", target.display()))?;
+        let placed = std::fs::copy(&source, &tmp)
+            .with_context(|| format!("copy {} to {}", source.display(), tmp.display()))
+            .and_then(|_| std::fs::rename(&tmp, &target).with_context(|| format!("activate {}", target.display())));
+        if let Err(error) = placed {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(error);
+        }
         created.push(target);
     }
-    Ok(created)
+    Ok(())
 }
 
 pub(super) fn regular_files_below(root: &Path) -> Result<Vec<PathBuf>> {
