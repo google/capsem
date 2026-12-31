@@ -77,7 +77,7 @@ setup deletes the VM.
 | `-n, --name <NAME>` | -- | Name for the session |
 | `--ram <GB>` | 12 | RAM in GB |
 | `--cpu <CORES>` | 4 | CPU cores |
-| `-e, --env <KEY=VALUE>` | -- | Environment variables (repeatable); the container's with `--image` |
+| `-e, --env <KEY=VALUE>` | -- | Environment variables (repeatable, at most 126); the container's with `--image`. Names that change the loader or shell, such as `LD_PRELOAD`, are refused |
 | `--from <NAME>` | -- | Clone state from an existing retained session/template |
 | `--network <NAME>` | -- | Join a named network (repeatable) |
 | `--image <IMAGE>` | -- | OCI image to run: a catalog name (see `images`), `docker://IMAGE` or `registry/repository:tag` |
@@ -218,7 +218,7 @@ stderr. Both forms exclude inline `--env` overrides.
 |----------|---------|-------------|
 | `<command>` | -- | Command to execute; with `--image`, replaces the image's command |
 | `--timeout <SECS>` | -- | Timeout in seconds |
-| `-e, --env <KEY=VALUE>` | -- | Environment variables (repeatable); the container's with `--image` |
+| `-e, --env <KEY=VALUE>` | -- | Environment variables (repeatable, at most 126); the container's with `--image`. Names that change the loader or shell, such as `LD_PRELOAD`, are refused |
 | `--ram <GB>` / `--cpu <CORES>` | 12 / 4 | VM resources |
 | `--image <IMAGE>` | -- | OCI image to run (see `create`) |
 | `--environment <ENVIRONMENT_ID@REVISION_ID>` | -- | Exact saved revision for the shell command or approved image workload |
