@@ -260,6 +260,8 @@ async fn run(
                 || connection.authorization().is_err()
             {
                 fail(&mut state, &id, api::CredentialErrorCode::RequestConflict);
+                let _ = broker.0.store.write(state.snapshot()).await;
+                state.jobs.remove(&id);
                 drop(state);
                 let _ = connection.disconnect().await;
                 return;
