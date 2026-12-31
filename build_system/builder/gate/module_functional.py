@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass, replace
 
 from . import (
@@ -23,6 +24,7 @@ from .contentcheck import ContentComplete
 from .execution import Kind, Needs, Requires, Speed, Step, step
 from .plan import Plan
 from .qualification import Qualification
+from .qualificationshards import part
 from .testmodules import InWorkspace
 
 
@@ -46,6 +48,13 @@ class FunctionalModule(
     outside_egress = True
     inspect_only = False
 
+    @classmethod
+    def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            "--shard",
+            help="run the proofs one [modules.qualification_shards] owner has here",
+        )
+
     def plan(self) -> Plan:
         plan = Plan(self.name)
         if self.qualification.pulled:
@@ -61,7 +70,8 @@ class FunctionalModule(
                 signed=prepared.ready,
                 inspect_only=self.inspect_only,
             )
-        return plan
+        shard = getattr(self._args, "shard", None)
+        return plan if shard is None else part(plan, self._config.modules.qualification_shards, shard)
 
 
 class InspectModule(

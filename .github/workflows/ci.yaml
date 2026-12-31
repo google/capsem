@@ -845,6 +845,48 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  test-functional:
+    needs: [scope, fast-gate]
+    if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+    runs-on: ubuntu-24.04
+    # The service, lifecycle, security and CLI suites against real VMs. Pull
+    # requests only collected them, so a product regression first showed in the
+    # nightly, after it had merged.
+    timeout-minutes: 360
+    steps:
+      - *qualification_checkout
+      - *qualification_just
+      - *qualification_uv
+      - *qualification_rust
+      - *qualification_rust_cache
+      - *qualification_pnpm
+      - *qualification_node
+      - *qualification_select_tools
+      - *qualification_prebuilt_tools
+      - *qualification_host_bootstrap
+      - *qualification_linux_sandbox
+      - *qualification_vm_devices
+      - *qualification_dependencies
+      - *qualification_private_images
+
+      - name: Run the product suite against real VMs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: uv run --project build_system --frozen capsem-gate test-functional --shard broad --slow
+
+      - name: Upload product suite evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: functional-evidence-${{ github.run_attempt }}
+          path: |
+            cache/target/gate-runs/
+            cache/target/tests/evidence/
+          retention-days: 7
+          if-no-files-found: warn
+
   test-native-images:
     needs: [scope, fast-gate]
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
@@ -1423,7 +1465,7 @@ jobs:
   # ---------------------------------------------------------------------------
   pr-gate:
     runs-on: ubuntu-latest
-    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, test-kingslanding, install-assets, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, test-kingslanding, test-functional, install-assets, docs-build, site-build, release-site-build]
     if: ${{ always() }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -1438,6 +1480,7 @@ jobs:
           TEST_INSTALL_RESULT: ${{ needs.test-install.result }}
           TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}
           TEST_KINGSLANDING_RESULT: ${{ needs.test-kingslanding.result }}
+          TEST_FUNCTIONAL_RESULT: ${{ needs.test-functional.result }}
           INSTALL_ASSETS_RESULT: ${{ needs.install-assets.result }}
           DOCS_BUILD_RESULT: ${{ needs.docs-build.result }}
           SITE_BUILD_RESULT: ${{ needs.site-build.result }}
@@ -1447,6 +1490,7 @@ jobs:
           TEST_INSTALL_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           TEST_NATIVE_IMAGES_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           TEST_KINGSLANDING_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+          TEST_FUNCTIONAL_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           INSTALL_ASSETS_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           DOCS_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'docs-build') }}
           SITE_BUILD_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'site-build') }}

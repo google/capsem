@@ -49,6 +49,7 @@ REQUIRED_JOBS = frozenset(
         "test-install",
         "test-native-images",
         "test-kingslanding",
+        "test-functional",
         "install-assets",
         "docs-build",
         "site-build",
@@ -63,12 +64,15 @@ REQUIRED_VARIABLES = {
     "test-install": "TEST_INSTALL_REQUIRED",
     "test-native-images": "TEST_NATIVE_IMAGES_REQUIRED",
     "test-kingslanding": "TEST_KINGSLANDING_REQUIRED",
+    "test-functional": "TEST_FUNCTIONAL_REQUIRED",
     "install-assets": "INSTALL_ASSETS_REQUIRED",
     "docs-build": "DOCS_BUILD_REQUIRED",
     "site-build": "SITE_BUILD_REQUIRED",
     "release-site-build": "RELEASE_SITE_BUILD_REQUIRED",
 }
-SHARED_OWNERS = {"test-native-images": "test-install", "test-kingslanding": "test-install", "install-assets": "test-install"}
+SHARED_OWNERS = dict.fromkeys(
+    ("test-native-images", "test-kingslanding", "test-functional", "install-assets"), "test-install"
+)
 #: What each job of the install owner waits for. Proofs wait for the fast gate;
 #: a build proves nothing and runs beside it.
 OWNER_NEEDS = {"install-assets": "scope", "test-install": ["scope", "fast-gate", "install-assets", "prepare-update-fixture", "publish-update-fixture"]}

@@ -73,6 +73,7 @@ so every merged commit retains a post-merge signal and Codecov baseline.
 | `test` | macos-15 | Full Rust unit+integration, frontend, Python suites, schema drift, cross-compile check | Missing JS/Python dep installs for suites that shell out (see gotcha below); schema drift |
 | `install-assets` | ubuntu-24.04, ubuntu-24.04-arm | One native VM asset lane per architecture for `test-install` | Asset build failure; `invalid asset lane receipts` in `test-install` means the two machines saw different sources |
 | `test-kingslanding` | ubuntu-24.04 | Container acceptance suite through real KVM guests | Isolation, publication, policy, or a client's long startup wait; the job's evidence artifact holds the gate run |
+| `test-functional` | ubuntu-24.04 | Service, lifecycle, security, gateway and CLI suites against real VMs: the nightly's `broad` shard | A product regression. Reproduce with that one pytest file; the evidence artifact holds the gate run |
 | `test-install` | ubuntu-24.04 | Docker install layout + systemd e2e (builds the x86_64 package) | Dockerfile/install-script drift; Linux bind-mount ownership, which macOS cannot reproduce |
 | `docs-build` / `site-build` / `release-site-build` | ubuntu-latest | Astro builds + release-site contract | pnpm lockfile drift; release-channel fixture drift |
 

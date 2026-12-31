@@ -86,6 +86,25 @@ def test_install_and_native_image_proof_get_independent_runner_budgets() -> None
     assert {"test-install", "test-native-images", "test-kingslanding"} <= set(jobs["pr-gate"]["needs"])
 
 
+def test_a_pull_request_runs_the_product_suite_and_not_only_its_collection() -> None:
+    """Pull requests collected the service, lifecycle, security and CLI suites
+    and ran none of them. Three of five nightlies failed there, on changes that
+    had already merged."""
+    config = load(ROOT)
+    jobs = workflow_jobs(ROOT / ".github/workflows/ci.yaml")
+    job = jobs["test-functional"]
+    commands = [
+        command.argv
+        for step in job["steps"]
+        for command in parsed_commands(step.get("run", ""), origin="product suite CI")
+    ]
+    assert any("test-functional" in argv and argv[-3:] == ("--shard", "broad", "--slow") for argv in map(tuple, commands))
+    assert config.modules.qualification_shards["broad"] == ("functional.pytest.broad",)
+    assert "continue-on-error" not in str(job)
+    assert job["needs"] == jobs["test-kingslanding"]["needs"]
+    assert "test-functional" in jobs["pr-gate"]["needs"]
+
+
 NATIVE_LANE_RATIONALE = (
     "The arm64 rootfs built under emulation inside test-install and took 89 of its 216 minutes. "
     "Each architecture builds on its own hardware, and the consumer verifies every lane before "

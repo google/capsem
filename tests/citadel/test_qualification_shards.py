@@ -20,6 +20,7 @@ from capsem_builder.gate import config as gate_config
 from capsem_builder.gate.errors import GateError
 from capsem_builder.gate.qualificationshards import _needed, require_partition, select
 from capsem_builder.gate.resume import ancestors
+from helpers.gate import gate_plan
 from helpers.release_plans import binary_release_plan, runtime_release_plan
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -149,3 +150,17 @@ def test_published_benchmarks_come_from_the_shard_that_measures_them(lane) -> No
     assert len(uploads) == 2 and all("-${{ matrix.shard }}-" in name for name in uploads), (
         "two shards uploading one artifact name overwrite or refuse each other"
     )
+
+
+def test_the_product_suite_runs_alone_as_it_runs_in_the_whole() -> None:
+    """What a pull request runs is the part of `test-functional` it names."""
+    whole, part = gate_plan("test-functional"), gate_plan("test-functional", args=(("shard", "broad"),))
+    suites = {label for label in part.labels if label.startswith("functional.pytest.")}
+    assert suites == {"functional.pytest.broad"}
+    assert _commands(part).items() <= _commands(whole).items()
+    for label in part.labels:
+        assert ancestors(part, label) == ancestors(whole, label) & set(part.labels), label
+    with pytest.raises(GateError, match="unknown shard"):
+        gate_plan("test-functional", args=(("shard", "retired"),))
+    with pytest.raises(GateError, match="none of its proofs"):
+        gate_plan("test-functional", args=(("shard", "installed"),))

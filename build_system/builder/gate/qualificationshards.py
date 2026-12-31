@@ -61,7 +61,21 @@ def require_partition(plan: Plan, shards: Shards) -> None:
 def select(plan: Plan, shards: Shards, shard: str) -> Plan:
     """The part of `plan` one shard runs, in the order the whole would."""
     require_partition(plan, shards)
-    kept = _needed(plan, shards[shard]) | {step.label for step in plan.steps if step.certifies}
+    return _only(plan, shards[shard])
+
+
+def part(plan: Plan, shards: Shards, shard: str) -> Plan:
+    """The proofs of one shard that `plan`, itself a part of the whole, holds."""
+    if shard not in shards:
+        raise GateError(f"unknown shard {shard!r}; expected one of {', '.join(shards)}")
+    proofs = tuple(proof for proof in shards[shard] if proof in plan.labels)
+    if not proofs:
+        raise GateError(f"{plan.name} runs none of its proofs in shard {shard!r}")
+    return _only(plan, proofs)
+
+
+def _only(plan: Plan, proofs: tuple[str, ...]) -> Plan:
+    kept = _needed(plan, proofs) | {step.label for step in plan.steps if step.certifies}
     selected = Plan(plan.name)
     added: dict[str, Step] = {}
     for wave in plan.order():
