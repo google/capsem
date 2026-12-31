@@ -81,7 +81,7 @@ fn bundle_collects_rotated_serial_output_from_owner_storage() {
     use std::io::Write;
     let _guard = crate::lock_test_env();
     let home = fake_capsem_home();
-    let session = home.path().join("sessions/vm-owner-logs");
+    let session = home.path().join("run/sessions/vm-owner-logs");
     fs::create_dir_all(&session).unwrap();
     write(&session.join("serial.1.log"), b"earlier console\n");
     write(&session.join("serial.log"), b"current console\n");
@@ -97,10 +97,33 @@ fn bundle_collects_rotated_serial_output_from_owner_storage() {
 }
 
 #[test]
+fn bundle_collects_named_and_unnamed_sandboxes_from_where_the_service_keeps_them() {
+    let _guard = crate::lock_test_env();
+    let home = fake_capsem_home();
+    for session in ["persistent/named", "sessions/vm-1-failed-abc"] {
+        write(
+            &home.path().join("run").join(session).join("process.log"),
+            b"why it failed\n",
+        );
+    }
+    let bundle = crate::support_bundle::run(None, 3, false, false).unwrap();
+    let entries = read_tar_entries(&bundle);
+    for id in ["named", "vm-1-failed-abc"] {
+        let log = format!("/sessions/{id}/process.log");
+        assert!(
+            entries
+                .iter()
+                .any(|(name, bytes)| name.ends_with(&log) && bytes == b"why it failed\n"),
+            "{id} is missing"
+        );
+    }
+}
+
+#[test]
 fn migrated_serial_export_reports_truncation_across_both_generations() {
     let _guard = crate::lock_test_env();
     let home = fake_capsem_home();
-    let session = home.path().join("sessions/vm-owner-capped");
+    let session = home.path().join("run/sessions/vm-owner-capped");
     let generation = vec![b'x'; 3 * 1024 * 1024];
     write(&session.join("serial.1.log"), &generation);
     write(&session.join("serial.log"), &generation);
@@ -139,7 +162,7 @@ fn migrated_serial_export_reports_truncation_across_both_generations() {
 fn bundle_does_not_export_unrelated_files_through_session_log_links() {
     let _guard = crate::lock_test_env();
     let home = fake_capsem_home();
-    let session = home.path().join("sessions/vm-linked-log");
+    let session = home.path().join("run/sessions/vm-linked-log");
     fs::create_dir_all(&session).unwrap();
     write(&session.join("process.log"), b"legitimate process fixture\n");
     let outside = home.path().join("unrelated-file");
@@ -484,7 +507,7 @@ fn invalid_utf8_in_the_same_line_does_not_disable_credential_redaction() {
 fn exported_mixed_binary_log_redacts_opaque_bearer_credentials() {
     let _guard = crate::lock_test_env();
     let home = fake_capsem_home();
-    let session = home.path().join("sessions/vm-binary-log");
+    let session = home.path().join("run/sessions/vm-binary-log");
     fs::create_dir_all(&session).unwrap();
     let secret = b"opaque-credential-without-a-provider-prefix";
     let mut bytes = b"\xffAuthorization: Bearer ".to_vec();
@@ -674,7 +697,7 @@ fn bundle_next_steps_name_files_the_bundle_actually_contains() {
     write(&run.join("service.2026-07-29.log"), b"INFO yesterday\n");
     // A session too, so the instructions that point into sessions/ are
     // checked against real entries rather than skipped for want of data.
-    let session = dir.path().join("sessions").join("vm-abc");
+    let session = dir.path().join("run/persistent/vm-abc");
     fs::create_dir_all(&session).unwrap();
     write(&session.join("process.log"), b"INFO process line\n");
     write(&session.join("serial.log"), b"[    0.0] boot\n");

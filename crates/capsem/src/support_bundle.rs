@@ -274,10 +274,13 @@ pub fn run_with_opts(opts: Opts) -> Result<PathBuf> {
 
     // -- sessions --
     let mut included_session_ids: Vec<String> = Vec::new();
-    let sessions_dir = home.join("sessions");
-    if let Ok(read) = fs::read_dir(&sessions_dir) {
-        let mut session_dirs: Vec<_> = read
-            .flatten()
+    {
+        // Named sandboxes live in one directory, the others and the preserved
+        // failed boots in the other.
+        let mut session_dirs: Vec<_> = ["persistent", "sessions"]
+            .iter()
+            .filter_map(|kind| fs::read_dir(run_dir.join(kind)).ok())
+            .flat_map(|read| read.flatten())
             .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
             .collect();
         session_dirs.sort_by_key(|e| {
