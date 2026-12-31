@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A command that waits more than 30 seconds for input keeps its input open. It was told the input had ended, so agents and relays driven over standard input stopped early. From #500 by @tarnaub.
+
 - Fixed: A sandbox that prints a line such as "Kernel panic" can no longer make itself "Defunct", which refused its next start and let a plain `capsem purge` delete it. Capsem now records when a sandbox finishes booting, and only judges the boot log of one that did not. Reported in #503 by @Bhavesh189.
 
 - Security: Update the documentation site's build tooling to `js-yaml` 4.3.3 (GHSA-2xrw-5p2q-h55j). A crafted YAML file could crash the site build. Nothing Capsem ships contains it.

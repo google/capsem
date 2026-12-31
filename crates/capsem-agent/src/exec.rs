@@ -212,6 +212,14 @@ pub(super) fn run_exec_on_fds_with_cancel(
         return 126;
     }
 
+    // vsock_connect arms both SO_SNDTIMEO and SO_RCVTIMEO (30 s). Clear
+    // SO_RCVTIMEO before cloning into stdin_thread so long-running exec
+    // streams without host->guest stdin traffic do not hit EAGAIN/WouldBlock
+    // and close the child's stdin with a silent EOF after 30 s. Keep
+    // SO_SNDTIMEO intact so stdout/stderr writes remain bounded if the host
+    // stops draining.
+    crate::vsock_io::clear_recv_timeout(exec_fd);
+
     // Own the exec socket after the control handshake. Clones share one
     // bidirectional connection while keeping input and output independently
     // interruptible.
