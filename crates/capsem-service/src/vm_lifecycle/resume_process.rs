@@ -19,6 +19,9 @@ pub(crate) fn configure_resume_workload(
         // Only a cold boot may upgrade the staged controller and clear the
         // previous workload markers. Warm memory still owns those bytes.
         crate::container_setup::forget_previous_run(&entry.session_dir).map_err(|error| anyhow!(error))?;
+        // This boot changes the disk, so memory saved before it must never be
+        // restored over it. A checkpoint that cannot be removed stops the boot.
+        saved_state::discard_checkpoint(&entry.session_dir).context("discard a checkpoint older than this boot")?;
         return Ok(());
     }
     let checkpoint = entry

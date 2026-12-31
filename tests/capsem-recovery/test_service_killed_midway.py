@@ -48,9 +48,89 @@ def _resume(client, vm_id: str) -> None:
     assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
 
 
+def _kill_service_when(service: ServiceInstance, request: str, reached) -> None:
+    """Send `request` and kill the service with SIGKILL the moment `reached()` is true."""
+
+    def send() -> None:
+        # The service dies before it answers.
+        with contextlib.suppress(Exception):
+            service.client().post(request, {}, timeout=STEP_TIMEOUT)
+
+    sender = threading.Thread(target=send)
+    sender.start()
+    deadline = time.monotonic() + STEP_TIMEOUT
+    while not reached():
+        assert time.monotonic() < deadline, (
+            f"{request} never reached the step to interrupt"
+        )
+    service.proc.kill()
+    service.proc.wait()
+    sender.join()
+
+
+def _marker(service: ServiceInstance, vm_id: str) -> Path:
+    return (
+        service.tmp_dir / "persistent" / vm_id / "owner" / "checkpoint.vzsave.complete"
+    )
+
+
 def _require_suspend(client, vm_id: str) -> None:
     if "pause" not in client.get(f"/vms/{vm_id}/status")["available_actions"]:
         pytest.skip("this platform does not offer warm suspend (#378)")
+
+
+def test_service_killed_as_a_suspend_completes_keeps_later_work(
+    service: ServiceInstance,
+) -> None:
+    """The finished save must be used now or never: used later, it would undo work done since."""
+    vm_id = _create(service)
+    _require_suspend(service.client(), vm_id)
+    _exec(
+        service.client(),
+        vm_id,
+        "echo before > /var/before; echo program > /run/program; sync",
+    )
+
+    _kill_service_when(service, f"/vms/{vm_id}/pause", _marker(service, vm_id).exists)
+    service.start()
+    client = service.client()
+
+    assert client.get(f"/vms/{vm_id}/status")["status"] == "Suspended"
+    _resume(client, vm_id)
+    assert _exec(client, vm_id, "cat /var/before /run/program").split() == [
+        "before",
+        "program",
+    ]
+
+    _exec(client, vm_id, "echo after > /var/after; sync")
+    assert client.post(f"/vms/{vm_id}/stop", {}, timeout=STEP_TIMEOUT)["success"]
+    assert client.get(f"/vms/{vm_id}/status")["status"] == "Stopped"
+    _resume(client, vm_id)
+    assert _exec(client, vm_id, "cat /var/before /var/after").split() == [
+        "before",
+        "after",
+    ]
+
+
+def test_service_killed_during_a_resume_leaves_the_sandbox_startable(
+    service: ServiceInstance,
+) -> None:
+    vm_id = _create(service)
+    client = service.client()
+    _require_suspend(client, vm_id)
+    _exec(client, vm_id, "echo before > /var/before; sync")
+    assert client.post(f"/vms/{vm_id}/pause", {}, timeout=STEP_TIMEOUT) == {
+        "success": True
+    }
+    marker = _marker(service, vm_id)
+    assert marker.exists()
+
+    _kill_service_when(service, f"/vms/{vm_id}/resume", lambda: not marker.exists())
+    service.start()
+    client = service.client()
+
+    _resume(client, vm_id)
+    assert _exec(client, vm_id, "cat /var/before").split() == ["before"]
 
 
 def test_deleting_a_sandbox_saved_while_it_ran_removes_its_files(

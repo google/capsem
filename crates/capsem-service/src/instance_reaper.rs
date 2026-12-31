@@ -267,8 +267,7 @@ impl ServiceState {
         else {
             return;
         };
-        let checkpoint_path = session_dir.join(RESUME_CHECKPOINT_NAME);
-        entry.suspended = checkpoint_path.exists() && checkpoint_complete_path(&checkpoint_path).exists();
+        entry.suspended = crate::vm_lifecycle::has_complete_checkpoint(session_dir);
         entry.checkpoint_path = entry.suspended.then(|| RESUME_CHECKPOINT_NAME.to_string());
         entry.defunct = false;
         entry.last_error = None;

@@ -386,6 +386,8 @@ async fn start_and_serve(args: Args, run_dir: PathBuf, on_ready: impl FnOnce(Arc
     // BEFORE stale-socket removal so the orphans get a chance to clean up
     // their own sockets on SIGTERM.
     reap_orphan_capsem_processes(&run_dir)?;
+    // Only now is no owner left that could still finish or consume a save.
+    state.reconcile_saved_sessions();
     managed_routes::Runtime::start_maintenance(Arc::clone(&state));
     connection_routes::Runtime::start(Arc::clone(&state)).await;
 

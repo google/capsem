@@ -8,6 +8,8 @@ mod run;
 #[cfg(test)]
 pub(crate) use resume_process::configure_resume_storage;
 pub(crate) use run::handle_run;
+mod saved_state;
+pub(crate) use saved_state::has_complete_checkpoint;
 mod session_dirs;
 pub(crate) use resume::handle_resume;
 #[cfg(test)]

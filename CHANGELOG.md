@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed: A sandbox whose network or DNS helper dies, for example when the sandbox runs out of memory, gets it back within seconds. It was left without a network until it was restarted.
 
 - Fixed: On Linux x86_64, a sandbox whose kernel panics, fails to boot, or loses the Capsem agent now ends at once and says why. It stayed "Running" with a processor spinning while every command timed out, and stopping it could take a minute.
+- Fixed: If the service is killed while it suspends or resumes a sandbox, that sandbox starts again with its files. It could refuse every later start, or a later resume could bring back older memory and lose files written since.
+
 - Fixed: A sandbox saved while it was running, then crashed, now shows why and moves to its permanent place.
 
 - Fixed: A plain `capsem purge` keeps a sandbox that was saved while the purge was running. Saving a sandbox that is already stopping is refused instead of reporting success, and a save that could not be written to disk can be tried again.
