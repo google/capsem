@@ -59,6 +59,24 @@ async fn a_request_naming_two_hosts_is_refused_before_dialing() {
     }
 }
 
+/// The network may deliver one request in any number of pieces.
+#[tokio::test]
+async fn the_test_upstream_reads_a_chunked_body_to_its_last_chunk() {
+    let request = b"POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n";
+    for split in 1..request.len() {
+        // The pipe holds one piece, so the reader sees the two separately.
+        let (mut client, mut server) = tokio::io::duplex(split.max(request.len() - split));
+        let (first, second) = request.split_at(split);
+        let send = async {
+            client.write_all(first).await.unwrap();
+            tokio::task::yield_now().await;
+            client.write_all(second).await.unwrap();
+        };
+        let (_, received) = tokio::join!(send, read_http11_request(&mut server));
+        assert_eq!(received, request, "split at {split}");
+    }
+}
+
 /// The body one parser reads must be the body the other reads.
 #[tokio::test]
 async fn conflicting_body_framing_reaches_the_upstream_as_one_framing_or_not_at_all() {

@@ -232,3 +232,41 @@ pub(super) async fn spawn_standalone_proxy(
     });
     (handle, addr)
 }
+
+/// Drain an HTTP/1.1 request from a TCP stream until the request body
+/// (per Content-Length, or up to the last chunk) has been fully read. Returns the raw bytes
+/// (head + body) the upstream observed.
+pub(super) async fn read_http11_request(sock: &mut (impl tokio::io::AsyncRead + Unpin)) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let mut head_end: Option<usize> = None;
+    let mut content_length: usize = 0;
+    let mut chunked = false;
+    loop {
+        let n = sock.read(&mut chunk).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if head_end.is_none() {
+            if let Some(idx) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                head_end = Some(idx + 4);
+                let head = std::str::from_utf8(&buf[..idx]).unwrap_or("");
+                for line in head.to_ascii_lowercase().split("\r\n") {
+                    if let Some(v) = line.strip_prefix("content-length:").map(str::trim) {
+                        content_length = v.parse().unwrap_or(0);
+                    }
+                    chunked |= line == "transfer-encoding: chunked";
+                }
+            }
+        }
+        if let Some(end) = head_end {
+            // A chunked body ends at its empty chunk, however it was delivered.
+            let last_chunk = !chunked || buf[end..].ends_with(b"0\r\n\r\n");
+            if last_chunk && buf.len() >= end + content_length {
+                break;
+            }
+        }
+    }
+    buf
+}

@@ -588,40 +588,6 @@ where
     (port, task)
 }
 
-/// Drain an HTTP/1.1 request from a TCP stream until the request body
-/// (per Content-Length) has been fully read. Returns the raw bytes
-/// (head + body) the upstream observed.
-async fn read_http11_request(sock: &mut (impl tokio::io::AsyncRead + Unpin)) -> Vec<u8> {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 8192];
-    let mut head_end: Option<usize> = None;
-    let mut content_length: usize = 0;
-    loop {
-        let n = sock.read(&mut chunk).await.unwrap();
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if head_end.is_none() {
-            if let Some(idx) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                head_end = Some(idx + 4);
-                let head = std::str::from_utf8(&buf[..idx]).unwrap_or("");
-                for line in head.split("\r\n") {
-                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:").map(str::trim) {
-                        content_length = v.parse().unwrap_or(0);
-                    }
-                }
-            }
-        }
-        if let Some(end) = head_end {
-            if buf.len() >= end + content_length {
-                break;
-            }
-        }
-    }
-    buf
-}
-
 /// T2.2: a POST request with a body has its body bytes forwarded
 /// verbatim to upstream and `NetEvent.bytes_sent` includes the body
 /// length. The response is forwarded back to the client unchanged.
