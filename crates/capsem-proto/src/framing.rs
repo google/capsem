@@ -103,6 +103,17 @@ pub fn encode_record<T: Serialize>(message: &T, limit: usize) -> io::Result<Vec<
     Ok(bytes)
 }
 
+/// Levels a message from a sandbox may nest. The messages need fewer than ten;
+/// the library's 1024 is more than a worker thread's stack holds.
+const GUEST_MESSAGE_DEPTH: usize = 32;
+
+/// Decode a message whose bytes a sandbox chose.
+pub(crate) fn decode_from_guest<T: DeserializeOwned>(payload: &[u8]) -> Result<T, rmp_serde::decode::Error> {
+    let mut decoder = rmp_serde::Deserializer::from_read_ref(payload);
+    decoder.set_max_depth(GUEST_MESSAGE_DEPTH);
+    T::deserialize(&mut decoder)
+}
+
 /// Decode one complete MessagePack record within the producer's byte budget.
 pub fn decode_record<T: DeserializeOwned>(payload: &[u8], limit: usize) -> io::Result<T> {
     decode_record_with_depth(payload, limit, 1024)

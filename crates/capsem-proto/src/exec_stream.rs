@@ -119,7 +119,7 @@ fn read_frame<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<T> {
     }
     let mut payload = vec![0_u8; len as usize];
     reader.read_exact(&mut payload)?;
-    rmp_serde::from_slice(&payload).map_err(|error| invalid("decode exec frame", error))
+    crate::framing::decode_from_guest(&payload).map_err(|error| invalid("decode exec frame", error))
 }
 
 fn too_large(what: &str) -> io::Error {

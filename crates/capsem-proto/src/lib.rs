@@ -708,7 +708,7 @@ pub fn encode_audit_record(record: &AuditRecord) -> Result<Vec<u8>> {
 
 /// Decode an `AuditRecord` from an RMP payload (without the length prefix).
 pub fn decode_audit_record(payload: &[u8]) -> Result<AuditRecord> {
-    rmp_serde::from_slice(payload).context("failed to decode AuditRecord")
+    framing::decode_from_guest(payload).context("failed to decode AuditRecord")
 }
 
 pub use dns_session::{DnsRequest, DnsResponse};
@@ -731,7 +731,7 @@ pub fn decode_dns_request(payload: &[u8]) -> Result<DnsRequest> {
 }
 
 pub fn decode_dns_session_message(payload: &[u8]) -> Result<dns_session::DnsSessionMessage> {
-    rmp_serde::from_slice(payload).context("failed to decode DNS session message")
+    framing::decode_from_guest(payload).context("failed to decode DNS session message")
 }
 
 pub fn encode_dns_cancellation(cancel: &dns_session::DnsQueryCancellation) -> Result<Vec<u8>> {
@@ -912,7 +912,7 @@ pub fn encode_guest_msg(msg: &GuestToHost) -> Result<Vec<u8>> {
 
 /// Decode a `GuestToHost` message from an RMP payload (without the length prefix).
 pub fn decode_guest_msg(payload: &[u8]) -> Result<GuestToHost> {
-    rmp_serde::from_slice(payload).context("failed to decode GuestToHost")
+    framing::decode_from_guest(payload).context("failed to decode GuestToHost")
 }
 
 /// Return the max allowed control frame size.
@@ -983,5 +983,8 @@ pub fn validate_env_value(value: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "tests/hostile_guest.rs"]
+mod hostile_guest_tests;
 #[cfg(test)]
 mod tests;
