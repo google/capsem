@@ -352,6 +352,36 @@ async fn lifecycle_slot_serializes_concurrent_leases_and_replacement() {
     workers.shutdown("a").await.unwrap();
 }
 
+/// A reader can open the ledger of an exited sandbox just before its session
+/// moves home. The next start must not be refused for that worker.
+#[tokio::test]
+async fn a_moved_session_gets_a_new_worker_at_its_new_place() {
+    let directory = tempfile::tempdir().unwrap();
+    let workers = Arc::new(LedgerWorkers::new(fake_binary(directory.path(), "normal"), None));
+    let (database, log) = session_paths(directory.path(), "sessions-a");
+    let reader = workers
+        .acquire("a", &database, &log, LedgerClientRole::Reader)
+        .await
+        .unwrap();
+    let first_generation = reader.grant().generation();
+    let home = directory.path().join("persistent-a");
+    std::fs::rename(database.parent().unwrap(), &home).unwrap();
+
+    let moved = workers
+        .acquire(
+            "a",
+            &home.join(database.file_name().unwrap()),
+            &home.join(log.file_name().unwrap()),
+            LedgerClientRole::Proxy,
+        )
+        .await
+        .unwrap();
+
+    assert_ne!(moved.grant().generation(), first_generation);
+    drop(moved);
+    workers.shutdown("a").await.unwrap();
+}
+
 #[tokio::test]
 async fn denial_notices_are_bound_to_their_slot_without_interrupting_adoption() {
     let directory = tempfile::tempdir().unwrap();

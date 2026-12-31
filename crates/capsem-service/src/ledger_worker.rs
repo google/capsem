@@ -72,6 +72,15 @@ struct DenialTarget {
 
 type DenialRelay = (broadcast::Sender<LedgerDenial>, LedgerDenial);
 
+/// Whether the session directory that held `database` is gone. A directory
+/// that cannot be read counts as still there: its worker keeps its slot.
+async fn session_moved_from(database: &Path) -> bool {
+    match database.parent() {
+        Some(session) => matches!(tokio::fs::try_exists(session).await, Ok(false)),
+        None => false,
+    }
+}
+
 /// Service-owned table that serializes each session's ledger lifetime.
 pub(crate) struct LedgerWorkers {
     binary: PathBuf,
@@ -112,6 +121,15 @@ impl LedgerWorkers {
                 .is_some_and(|slot| slot.worker.stop_receiver().borrow().is_some() && slot.database == database)
             {
                 slots.remove(session_id);
+            }
+            if let Some(slot) = slots.get(session_id).filter(|slot| slot.database != database) {
+                if session_moved_from(&slot.database).await {
+                    let worker = slot.worker.clone();
+                    slots.remove(session_id);
+                    if let Err(error) = worker.shutdown().await {
+                        tracing::warn!(session_id, %error, "ledger worker of a moved session did not stop cleanly");
+                    }
+                }
             }
             let selected = if let Some(slot) = slots.get(session_id) {
                 if slot.database != database {
