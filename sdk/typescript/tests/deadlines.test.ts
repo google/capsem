@@ -142,6 +142,29 @@ it('refuses a different lifecycle target before sending the mutation', async () 
   });
 });
 
+const nil = '00000000-0000-0000-0000-000000000000';
+
+it.each([
+  ['running without a generation', {running: true, generation: null}, 0],
+  ['a nil generation', {generation: nil}, 0],
+  ['a malformed generation', {generation: 'not-a-uuid'}, 0],
+  ['a non-canonical generation', {generation: '{00000000-0000-4000-8000-000000000003}'}, 0],
+  ['a nil environment', {environment: {...retained.environment, environment_id: nil}}, 0],
+  ['a floating revision', {environment: {...retained.environment, revision_id: 'latest'}}, 0],
+  ['an unbounded startup', {}, 2 ** 32],
+])('never starts a VM from a readiness answer with %s', async (_reason, selection, seconds) => {
+  const state = new FacadeGateway();
+  state.vmReadiness.set('vm-0', {selection: {...retained, ...selection}, startup_timeout_seconds: seconds});
+  await gateway((request, response) => state.handle(request, response), async (url, received) => {
+    const vm = new VM(url, 'secret', {id: 'vm-0'});
+    try {
+      await expect(vm.start()).rejects.toThrow();
+      await expect(vm.resume()).rejects.toThrow();
+      expect(received.map(request => request.url)).toEqual(Array(2).fill('/vms/vm-0/readiness?intent=start'));
+    } finally {vm.close();}
+  });
+});
+
 it.each([0, 600, 2 ** 32 - 1])('creation includes the exact approved %i seconds without timer truncation', seconds => {
   expect(createDeadlineMs(30_000, seconds)).toBe((830 + seconds) * 1000);
   expect(createDeadlineMs(10_000_000_000_000, seconds)).toBe(10_000_000_000_000);

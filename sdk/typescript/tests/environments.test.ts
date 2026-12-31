@@ -212,3 +212,27 @@ it.each([
     } finally { hv.close(); }
   });
 });
+
+it.each([{request_id: environmentId}, {environment_id: requestId}])('refuses a receipt for another request %#', async substituted => {
+  // A receipt for other work must not read as proof that this change was made.
+  const reference = {environment_id: environmentId, revision_id: requestId};
+  let reply: object = pending;
+  await gateway((_request, response) => response.end(JSON.stringify(reply)), async (url, received) => {
+    const hv = new Hypervisor(url, 'token');
+    const apply = () => hv.environments.apply(environmentId, {
+      request_id: requestId, base_revision_id: requestId, revision_id: requestId, reason: 'roll out',
+      targets: [{session_id: environmentId, generation: requestId, base: reference}],
+    });
+    const change = () => hv.environments.change(environmentId, {
+      action: EnvironmentArchiveAction.ARCHIVE, request_id: requestId, base_revision_id: requestId, reason: 'retire',
+    });
+    try {
+      expect((await apply()).request_id).toBe(requestId);
+      expect((await change()).request_id).toBe(requestId);
+      reply = {...pending, ...substituted};
+      await expect(apply()).rejects.toThrow('application identity changed');
+      await expect(change()).rejects.toThrow('change identity changed');
+      expect(received).toHaveLength(4);
+    } finally {hv.close();}
+  });
+});
