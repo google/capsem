@@ -21,6 +21,10 @@ const DEFAULT_REFRESH_INTERVAL_HOURS: u32 = 24;
 /// Longest a source may take to answer, body included.
 const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Largest config accepted. A source that keeps sending would otherwise fill the
+/// service's memory.
+const MAX_CORP_CONFIG_BYTES: usize = 8 * 1024 * 1024;
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -105,7 +109,7 @@ async fn fetch_if_changed(url: &str, etag: Option<&str>) -> Result<Option<(Strin
         let path = parsed
             .to_file_path()
             .map_err(|_| anyhow::anyhow!("corp config file URL must be absolute: {url}"))?;
-        let body = std::fs::read_to_string(&path).with_context(|| format!("read corp config {}", path.display()))?;
+        let body = read_local_body(&path).with_context(|| format!("read corp config {}", path.display()))?;
         validate_corp_toml(&body)?;
         return Ok(Some((body, None)));
     }
@@ -130,10 +134,37 @@ async fn fetch_if_changed(url: &str, etag: Option<&str>) -> Result<Option<(Strin
         .and_then(|v| v.to_str().ok())
         .map(String::from);
 
-    let body = resp.text().await.context("failed to read corp config body")?;
+    let body = read_remote_body(resp).await?;
     validate_corp_toml(&body)?;
 
     Ok(Some((body, etag)))
+}
+
+async fn read_remote_body(mut response: Response) -> Result<String> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.context("failed to read corp config body")? {
+        if chunk.len() > MAX_CORP_CONFIG_BYTES - body.len() {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    String::from_utf8(body).context("corp config is not UTF-8")
+}
+
+fn read_local_body(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut body = String::new();
+    std::fs::File::open(path)?
+        .take(MAX_CORP_CONFIG_BYTES as u64 + 1)
+        .read_to_string(&mut body)?;
+    if body.len() > MAX_CORP_CONFIG_BYTES {
+        return Err(std::io::Error::other(too_large()));
+    }
+    Ok(body)
+}
+
+fn too_large() -> anyhow::Error {
+    anyhow::anyhow!("corp config is larger than {} MB", MAX_CORP_CONFIG_BYTES / 1024 / 1024)
 }
 
 fn has_scheme_authority_prefix(value: &str, scheme: &str) -> bool {

@@ -346,3 +346,42 @@ async fn an_unchanged_or_unreadable_source_keeps_the_config() {
     let body = std::fs::read_to_string(dir.path().join("corp.toml")).unwrap();
     assert_eq!(body, "refresh_policy = \"1h\"\n");
 }
+
+/// An HTTP answer without a declared length, as a hostile or broken source sends.
+async fn answer_without_length(body: Vec<u8>) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _ = stream.read(&mut [0; 4096]).await;
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n").await;
+        let _ = stream.write_all(&body).await;
+    });
+    reqwest::get(format!("http://{address}/corp.toml")).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_remote_config_is_read_up_to_its_limit_and_no_further() {
+    let largest = vec![b'#'; MAX_CORP_CONFIG_BYTES];
+    let body = read_remote_body(answer_without_length(largest).await).await.unwrap();
+    assert_eq!(body.len(), MAX_CORP_CONFIG_BYTES);
+
+    let error = read_remote_body(answer_without_length(vec![b'#'; MAX_CORP_CONFIG_BYTES + 1]).await)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("larger than"), "{error:#}");
+}
+
+#[tokio::test]
+async fn a_local_config_past_the_limit_is_refused() {
+    let dir = tmp_dir();
+    let path = dir.path().join("corp.toml");
+    std::fs::write(&path, vec![b'#'; MAX_CORP_CONFIG_BYTES + 1]).unwrap();
+
+    let error = fetch_corp_config(&format!("file://{}", path.display()))
+        .await
+        .unwrap_err();
+
+    assert!(format!("{error:#}").contains("larger than"), "{error:#}");
+}

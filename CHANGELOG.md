@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A corporate config of more than 8 MB is refused. A source that kept sending could fill the service's memory.
+
 - Fixed: A sandbox whose guest gets stuck while starting ends after five minutes and says why. It was listed as running for good, kept its memory and CPU, and every command timed out.
 
 - Fixed: In the three SDKs, the terminal UI and the tray, stopping, pausing, deleting or forking a sandbox waits up to two minutes for an answer, as the gateway does. They gave up after 30 seconds and reported a failure while a busy sandbox was still being saved.
