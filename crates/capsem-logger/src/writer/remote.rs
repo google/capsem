@@ -1,6 +1,7 @@
 //! Descriptor-backed writer client for the dedicated ledger owner.
 
 use std::io;
+use std::os::fd::AsFd as _;
 use std::os::unix::net::UnixStream;
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
@@ -23,6 +24,16 @@ const OPERATION_TIMEOUT: Duration = Duration::from_secs(2);
 // admissions short without abandoning a healthy durable commit mid-flight.
 const DURABILITY_TIMEOUT: Duration = Duration::from_secs(capsem_proto::LEDGER_DURABILITY_TIMEOUT_SECONDS);
 const BACKPRESSURE_MAX_WAIT: Duration = Duration::from_millis(5);
+/// Shortest time between two attempts to replace a lost channel when the last
+/// one brought no working channel. Operations in between fail at once: a ledger
+/// that cannot stay up refuses work, it does not stall it.
+#[cfg(not(test))]
+const RECONNECT_INTERVAL: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const RECONNECT_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Asks the coordinator for another channel to the same ledger.
+pub type LedgerReconnect = Box<dyn FnMut() -> Result<(UnixStream, LedgerChannelGrant), String> + Send>;
 
 type ClientSender = ipc_channel::Sender<LedgerClientMessage>;
 type ClientReceiver = ipc_channel::Receiver<LedgerServerMessage>;
@@ -76,13 +87,18 @@ pub(super) struct RemoteWriter {
 }
 
 impl RemoteWriter {
-    pub(super) fn start(stream: UnixStream, grant: LedgerChannelGrant, capacity: usize) -> io::Result<Self> {
+    pub(super) fn start(
+        stream: UnixStream,
+        grant: LedgerChannelGrant,
+        capacity: usize,
+        reconnect: Option<LedgerReconnect>,
+    ) -> io::Result<Self> {
         let abort = stream.try_clone()?;
         let (tx, rx) = mpsc::sync_channel(capacity.max(1));
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let join = std::thread::Builder::new()
             .name("capsem-ledger-client".into())
-            .spawn(move || run(stream, grant, rx, startup_tx))?;
+            .spawn(move || run(stream, grant, rx, startup_tx, reconnect))?;
         match startup_rx.recv_timeout(STARTUP_TIMEOUT) {
             Ok(Ok(())) => Ok(Self {
                 tx: Mutex::new(Some(tx)),
@@ -217,11 +233,103 @@ impl RemoteWriter {
     }
 }
 
+/// One authenticated channel, with its own request ids.
+struct Channel {
+    sender: ClientSender,
+    receiver: ClientReceiver,
+    /// The same socket, to see that the owner is gone before writing to it.
+    socket: UnixStream,
+    request_id: u64,
+}
+
+impl Channel {
+    fn open(runtime: &tokio::runtime::Runtime, stream: UnixStream, grant: LedgerChannelGrant) -> Result<Self, String> {
+        let socket = stream
+            .try_clone()
+            .map_err(|error| format!("open ledger client channel: {error}"))?;
+        let channel = {
+            let _entered = runtime.enter();
+            ipc_channel::channel_from_std::<LedgerClientMessage, LedgerServerMessage>(stream)
+        };
+        let (sender, receiver) = channel.map_err(|error| format!("open ledger client channel: {error}"))?;
+        runtime.block_on(async {
+            tokio::time::timeout(OPERATION_TIMEOUT, handshake(&sender, &receiver, grant))
+                .await
+                .map_err(|_| "ledger handshake timed out".to_string())?
+        })?;
+        Ok(Self {
+            sender,
+            receiver,
+            socket,
+            request_id: 1,
+        })
+    }
+
+    /// Every request is answered before the next is sent, so between two of
+    /// them the socket has something to read only when the owner closed it.
+    fn is_lost(&self) -> bool {
+        !matches!(
+            capsem_foundation::unix::fd::wait_readable(self.socket.as_fd(), Duration::ZERO),
+            Ok(false)
+        )
+    }
+}
+
+/// The channel to the ledger, and how to get another when it is lost.
+struct Connection {
+    channel: Option<Channel>,
+    reconnect: Option<LedgerReconnect>,
+    last_attempt: Option<std::time::Instant>,
+    lost: String,
+    /// Events the owner accepted since its last durable flush.
+    accepted: bool,
+    /// Accepted events may have died with their owner. The next flush says so:
+    /// a later owner can only vouch for what it received itself.
+    events_lost: bool,
+}
+
+impl Connection {
+    fn lose(&mut self, reason: String) {
+        self.channel = None;
+        self.events_lost |= std::mem::take(&mut self.accepted);
+        self.lost = reason;
+    }
+
+    /// A usable channel, replaced first if its owner is gone.
+    fn channel(&mut self, runtime: &tokio::runtime::Runtime) -> Result<&mut Channel, String> {
+        if self.channel.as_ref().is_some_and(Channel::is_lost) {
+            self.lose("the ledger closed its channel".into());
+        }
+        if self.channel.is_none() {
+            let reconnect = self.reconnect.as_mut().ok_or_else(|| self.lost.clone())?;
+            if self
+                .last_attempt
+                .is_some_and(|attempt| attempt.elapsed() < RECONNECT_INTERVAL)
+            {
+                return Err(self.lost.clone());
+            }
+            self.last_attempt = Some(std::time::Instant::now());
+            match reconnect().and_then(|(stream, grant)| Channel::open(runtime, stream, grant)) {
+                Ok(channel) => {
+                    tracing::warn!(reason = %self.lost, events_lost = self.events_lost, "reconnected to the session ledger");
+                    self.channel = Some(channel);
+                }
+                Err(error) => {
+                    self.lost = format!("session ledger unavailable: {error}");
+                    return Err(self.lost.clone());
+                }
+            }
+        }
+        Ok(self.channel.as_mut().expect("the channel was just opened"))
+    }
+}
+
 fn run(
     stream: UnixStream,
     grant: LedgerChannelGrant,
     messages: mpsc::Receiver<RemoteMessage>,
     startup: mpsc::SyncSender<Result<(), String>>,
+    reconnect: Option<LedgerReconnect>,
 ) {
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
@@ -230,31 +338,25 @@ fn run(
             return;
         }
     };
-    let channel = {
-        let _entered = runtime.enter();
-        ipc_channel::channel_from_std::<LedgerClientMessage, LedgerServerMessage>(stream)
-    };
-    let (sender, receiver) = match channel {
+    let channel = match Channel::open(&runtime, stream, grant) {
         Ok(channel) => channel,
         Err(error) => {
-            let _ = startup.send(Err(format!("open ledger client channel: {error}")));
+            let _ = startup.send(Err(error));
             return;
         }
     };
-    let ready = runtime.block_on(async {
-        tokio::time::timeout(OPERATION_TIMEOUT, handshake(&sender, &receiver, grant))
-            .await
-            .map_err(|_| "ledger handshake timed out".to_string())?
-    });
-    if let Err(error) = ready {
-        let _ = startup.send(Err(error));
-        return;
-    }
     if startup.send(Ok(())).is_err() {
         return;
     }
+    let mut connection = Connection {
+        channel: Some(channel),
+        reconnect,
+        last_attempt: None,
+        lost: String::new(),
+        accepted: false,
+        events_lost: false,
+    };
     let mut deferred = None;
-    let mut request_id = 1_u64;
     loop {
         let first = match deferred.take().map_or_else(|| messages.recv(), Ok) {
             Ok(message) => message,
@@ -265,10 +367,19 @@ fn run(
                 if !grant.role().permits(capsem_proto::ledger::LedgerCapability::Flush) {
                     return;
                 }
+                let Some(channel) = connection.channel.as_ref() else {
+                    tracing::error!(reason = %connection.lost, "the session ledger was unavailable at shutdown");
+                    return;
+                };
                 let result = runtime.block_on(async {
                     tokio::time::timeout(
                         DURABILITY_TIMEOUT,
-                        dispatch(&sender, &receiver, request_id, LedgerCommand::Flush),
+                        dispatch(
+                            &channel.sender,
+                            &channel.receiver,
+                            channel.request_id,
+                            LedgerCommand::Flush,
+                        ),
                     )
                     .await
                     .map_err(|_| "ledger shutdown flush timed out".to_string())?
@@ -305,8 +416,38 @@ fn run(
         // Move events into their final command. Only small reply handles remain;
         // no event/body cloning, content hashes, reservations or anchor round trips.
         let (command, replies) = prepare(batch);
-        if let Err(reason) = send_commands(&runtime, &sender, &receiver, &mut request_id, command, replies) {
-            tracing::error!(error = %reason, "ledger client operation failed");
+        let admits = matches!(command, LedgerCommand::AdmitBatch { .. });
+        let flushes = matches!(command, LedgerCommand::Flush);
+        let connected = connection.channel(&runtime).map(|_| ());
+        if connected.is_ok() && flushes && std::mem::take(&mut connection.events_lost) {
+            for reply in replies {
+                finish(
+                    reply,
+                    Err("events accepted before the session ledger stopped may be missing".into()),
+                );
+            }
+            continue;
+        }
+        let result = match connected.and_then(|()| connection.channel.as_mut().ok_or_else(String::new)) {
+            Ok(channel) => send_commands(&runtime, channel, command, replies),
+            Err(reason) => {
+                for reply in replies {
+                    finish(reply, Err(reason.clone()));
+                }
+                Err(reason)
+            }
+        };
+        // A failed admission may still have been accepted.
+        connection.accepted = admits || (connection.accepted && !(flushes && result.is_ok()));
+        let Err(reason) = result else {
+            connection.last_attempt = None;
+            continue;
+        };
+        tracing::error!(error = %reason, "ledger client operation failed");
+        connection.lose(reason.clone());
+        // What was not sent yet can still go to the next channel. What was
+        // sent is not repeated: its owner may have recorded it.
+        if connection.reconnect.is_none() {
             if let Some(message) = deferred.take() {
                 fail_message(message, &reason);
             }
@@ -320,12 +461,16 @@ fn run(
 
 fn send_commands(
     runtime: &tokio::runtime::Runtime,
-    sender: &ClientSender,
-    receiver: &ClientReceiver,
-    request_id: &mut u64,
+    channel: &mut Channel,
     command: LedgerCommand,
     replies: Vec<PendingReply>,
 ) -> Result<(), String> {
+    let Channel {
+        sender,
+        receiver,
+        request_id,
+        ..
+    } = channel;
     let mut pending = vec![(command, replies)];
     while let Some((command, mut replies)) = pending.pop() {
         let timeout = match command {

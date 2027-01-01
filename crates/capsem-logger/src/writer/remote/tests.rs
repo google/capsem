@@ -365,3 +365,4 @@ async fn durable_retention_can_outlast_admission_without_closing_the_channel() {
 }
 
 mod purge;
+mod reconnect;
