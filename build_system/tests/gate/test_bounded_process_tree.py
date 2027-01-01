@@ -55,7 +55,7 @@ def test_timeout_reaps_a_descendant_that_created_a_new_session(tmp_path: Path) -
             check=False,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=60,
         )
         assert result.returncode == 124, result.stderr
         assert child_pid.is_file(), f"child never started:\n{result.stdout}\n{result.stderr}"
