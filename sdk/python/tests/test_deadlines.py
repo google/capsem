@@ -43,6 +43,19 @@ def test_exec_outlives_the_default_deadline_without_replaying_it() -> None:
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("operation", ["stop", "pause", "delete", "fork"])
+def test_lifecycle_calls_outlive_the_default_deadline_without_replay(operation: str) -> None:
+    """Saving a busy sandbox takes up to 50 s: giving up at 30 s reported a
+    failure while the sandbox was still stopping."""
+    async def run() -> None:
+        async with gateway() as (url, state), VM(url, "token", id="vm-0", timeout=0.05) as vm:
+            path = f"/vms/vm-0/{operation}"
+            state.delays[path] = 0.3
+            await (vm.fork("copy") if operation == "fork" else getattr(vm, operation)())
+            assert [seen for _, seen, _ in state.requests].count(path) == 1
+    asyncio.run(run())
+
+
 def test_create_outlives_the_default_deadline_like_exec(monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
         async with gateway() as (url, state), Hypervisor(url, "token", timeout=0.05) as hv:

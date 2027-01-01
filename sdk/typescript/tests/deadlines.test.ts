@@ -70,6 +70,23 @@ it('keeps the default deadline for ordinary calls and honours an explicit one', 
   });
 });
 
+// Saving a busy sandbox takes up to 50 s. Giving up at 30 s reported a failure
+// while the sandbox was still stopping.
+it.each(['stop', 'pause', 'delete', 'fork'] as const)('lets %s finish past the transport default without replay', async operation => {
+  const state = new FacadeGateway();
+  state.vmReadiness.set('vm-0', {selection: retained, startup_timeout_seconds: 0});
+  const path = `/vms/vm-0/${operation}`;
+  await gateway(delayed(state, [path]), async (url, received) => {
+    const vm = new VM(url, 'secret', {id: 'vm-0'}, {timeoutMs: 50});
+    const call = (timeoutMs?: number) => operation === 'fork' ? vm.fork('copy', {timeoutMs}) : vm[operation]({timeoutMs});
+    try {
+      await call();
+      expect(received.filter(request => request.url === path)).toHaveLength(1);
+      await expect(call(50)).rejects.toMatchObject({name: 'TimeoutError'});
+    } finally {vm.close();}
+  });
+});
+
 it('lets workload creation finish past the transport default without replay', async () => {
   const state = new FacadeGateway();
   await gateway(delayed(state, ['/vms/create']), async (url, received) => {

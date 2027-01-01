@@ -78,6 +78,11 @@ export function createDeadlineMs(fallbackMs: number, startupSecs = 0, followImag
   return Math.max(fallbackMs, (readySecs + GATEWAY_REQUEST_BUDGET_SECS + imagePullSecs) * 1000);
 }
 
+/** Stop, pause, delete and fork answer once the sandbox is saved, so wait as long as the gateway does. */
+export function lifecycleDeadlineMs(fallbackMs: number): number {
+  return Math.max(fallbackMs, GATEWAY_REQUEST_BUDGET_SECS * 1000);
+}
+
 /**
  * HTTP deadline for exec or run: the service answers only when the command
  * ends, so wait at least as long as the gateway does for it.

@@ -1,6 +1,6 @@
 import {Client} from './client.js';
 import {CredentialGrants} from './connections.js';
-import {commandDeadlineMs, ExecResult} from './execution.js';
+import {commandDeadlineMs, lifecycleDeadlineMs, ExecResult} from './execution.js';
 import type {EnvironmentListOptions} from './environments.js';
 import * as api from './operations/index.js';
 import * as models from './models/index.js';
@@ -157,11 +157,11 @@ export class VM extends Client {
   }
   async stop(options: CallOptions = {}): Promise<models.StopResponse> {
     const {transport, id} = await this.context(options);
-    return api.stopVm(transport, {id}, options);
+    return api.stopVm(transport, {id}, {...options, timeoutMs: options.timeoutMs ?? lifecycleDeadlineMs(transport.timeoutMs)});
   }
   async pause(options: CallOptions = {}): Promise<models.VmActionResponse> {
     const {transport, id} = await this.context(options);
-    return api.pauseVm(transport, {id}, options);
+    return api.pauseVm(transport, {id}, {...options, timeoutMs: options.timeoutMs ?? lifecycleDeadlineMs(transport.timeoutMs)});
   }
   async resume(options: CallOptions = {}): Promise<models.ProvisionResponse> {
     const {transport, id} = await this.context(options);
@@ -170,7 +170,7 @@ export class VM extends Client {
   }
   async delete(options: CallOptions = {}): Promise<models.VmActionResponse> {
     const {transport, id} = await this.context(options);
-    return api.deleteVm(transport, {id}, options);
+    return api.deleteVm(transport, {id}, {...options, timeoutMs: options.timeoutMs ?? lifecycleDeadlineMs(transport.timeoutMs)});
   }
   async fork(name: string, options: CallOptions & {description?: string; labels?: Record<string, string>} = {}): Promise<VM> {
     const body = ForkRequestSchema.parse({
@@ -179,7 +179,8 @@ export class VM extends Client {
     });
     const {transport, id} = await this.context(options);
     const {selection} = await lifecycleReadiness(transport, id, models.VmLifecycleIntent.FORK, options);
-    const response = await api.forkVm(transport, {id, body: {...body, expected: selection}}, options);
+    const response = await api.forkVm(transport, {id, body: {...body, expected: selection}},
+      {...options, timeoutMs: options.timeoutMs ?? lifecycleDeadlineMs(transport.timeoutMs)});
     return VM.bind(transport, response.id, response.name, selection.environment != null ? undefined : this.#hasContainer);
   }
   async log(options: LogOptions = {}): Promise<models.LogsResponse> {

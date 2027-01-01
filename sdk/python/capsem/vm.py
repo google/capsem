@@ -18,7 +18,7 @@ from ._ports import Ports
 from ._resources import Files, Stats
 from ._transport import HttpError, Transport
 from .errors import VmNotFoundError, _ErrorContext, _exec_with_timeout, _map_http_error
-from .execution import ExecResult, command_deadline
+from .execution import ExecResult, command_deadline, lifecycle_deadline
 from .readiness import lifecycle_readiness, prepare_start
 
 _T = TypeVar("_T")
@@ -210,11 +210,15 @@ class VM(Client):
 
     async def stop(self) -> models.StopResponse:
         vm_id = await self._resolve()
-        return await self._call(vm_id, api.stop_vm(self._transport, id=vm_id))
+        return await self._call(vm_id, api.stop_vm(
+            self._transport, id=vm_id, request_timeout=lifecycle_deadline(self._transport.timeout),
+        ))
 
     async def pause(self) -> models.VmActionResponse:
         vm_id = await self._resolve()
-        return await self._call(vm_id, api.pause_vm(self._transport, id=vm_id))
+        return await self._call(vm_id, api.pause_vm(
+            self._transport, id=vm_id, request_timeout=lifecycle_deadline(self._transport.timeout),
+        ))
 
     async def resume(self) -> models.ProvisionResponse:
         vm_id = await self._resolve()
@@ -228,7 +232,9 @@ class VM(Client):
 
     async def delete(self) -> models.VmActionResponse:
         vm_id = await self._resolve()
-        return await self._call(vm_id, api.delete_vm(self._transport, id=vm_id))
+        return await self._call(vm_id, api.delete_vm(
+            self._transport, id=vm_id, request_timeout=lifecycle_deadline(self._transport.timeout),
+        ))
 
     async def fork(
         self,
@@ -250,7 +256,9 @@ class VM(Client):
             self._transport, vm_id, models.VmLifecycleIntent.FORK,
         ))
         body.expected = readiness.selection
-        response = await self._call(vm_id, api.fork_vm(self._transport, id=vm_id, body=body))
+        response = await self._call(vm_id, api.fork_vm(
+            self._transport, id=vm_id, body=body, request_timeout=lifecycle_deadline(self._transport.timeout),
+        ))
         return VM._bind(
             self._transport, id=response.id, name=response.name,
             container=None if readiness.selection.environment is not None else self._has_container,
