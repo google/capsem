@@ -8,7 +8,7 @@
   import { approveEnvironmentImageUpdate, archiveEnvironment, checkSavedEnvironmentImageUpdate, getPublishedMcp,
     getSavedEnvironment, getSavedEnvironmentRevision, listEnvironmentCatalog, saveEnvironment, validateSavedEnvironmentToml } from '../../api';
   import { ApiError } from '../../gateway-sdk';
-  import { editableFields, environmentChanges, environmentSections, reviewedDraft, type EnvironmentDraft } from '../../models/environment-editor';
+  import { editableFields, environmentChanges, environmentSections, reviewedDraft, sameEnvironmentValue, type EnvironmentDraft } from '../../models/environment-editor';
   import { prepareMcpCatalogReview, type McpLaunchReview } from '../../models/environment-mcp-review';
   import { sessionActionError } from '../../models/session-action-error';
   import EnvironmentFields from './EnvironmentFields.svelte';
@@ -39,6 +39,7 @@
   let loadingToml = $state(false);
   let mcpLaunches = $state<McpLaunchReview[]>([]);
   let reviewStatus = $state('');
+  let askingToDiscard = $state(false);
   let dialog: HTMLDialogElement;
   let title: HTMLHeadingElement;
   let content: HTMLDivElement;
@@ -50,6 +51,8 @@
   let original = $derived(current ? reviewedDraft(editableFields(current.document.specification)) : null);
   let changes = $derived(draft ? environmentChanges(original, draft) : []);
   let dirtyToml = $derived(canonical != null && toml !== canonical);
+  let unsaved = $derived((phase === 'editing' || phase === 'validating' || phase === 'reviewing')
+    && (dirtyToml || !sameEnvironmentValue(fields, editableFields(current?.document.specification))));
   const action = 'rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-50';
   const secondary = 'rounded-lg border border-line-2 px-4 py-2 text-sm font-medium hover:bg-muted-hover aria-pressed:bg-muted aria-pressed:border-primary';
 
@@ -315,7 +318,32 @@
     }
   }
 
-  function close() { if (phase !== 'saving') dialog.close(); }
+  let keepEditing = $state<HTMLButtonElement>();
+
+  function close() {
+    if (phase === 'saving') return;
+    if (!unsaved) {
+      dialog.close();
+      return;
+    }
+    askingToDiscard = true;
+    void tick().then(() => keepEditing?.focus());
+  }
+
+  function keep() {
+    askingToDiscard = false;
+    focusTitle();
+  }
+
+  // Left to itself Escape closes the dialog, and the second press in a row
+  // closes it whatever a cancel handler says.
+  function onkeydown(event: KeyboardEvent) {
+    event.stopPropagation();
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    if (askingToDiscard) keep();
+    else close();
+  }
 
   onMount(() => {
     dialog.showModal();
@@ -326,8 +354,8 @@
 </script>
 
 <dialog bind:this={dialog} {onclose} aria-labelledby={`${id}-title`}
-  onkeydown={(event) => event.stopPropagation()}
-  oncancel={(event) => { if (phase === 'saving') event.preventDefault(); }}
+  {onkeydown}
+  oncancel={(event) => { event.preventDefault(); close(); }}
   class="fixed inset-y-0 end-0 start-auto m-0 h-dvh max-h-none w-full max-w-2xl overflow-hidden border-s border-overlay-border bg-overlay p-0 text-foreground shadow-xl backdrop:bg-overlay/70">
   <div class="flex h-full flex-col">
   <header class="flex shrink-0 items-center justify-between gap-3 border-b border-overlay-border p-4">
@@ -439,7 +467,13 @@
   </div>
 
   <footer class="flex shrink-0 flex-wrap justify-end gap-2 border-t border-overlay-border p-4">
-    {#if phase === 'editing'}
+    {#if askingToDiscard && unsaved}
+      <div role="alertdialog" aria-labelledby={`${id}-discard`} class="flex w-full flex-wrap items-center justify-end gap-2">
+        <p id={`${id}-discard`} class="me-auto text-sm font-medium">Discard your changes?</p>
+        <button type="button" bind:this={keepEditing} class={action} onclick={keep}>Keep editing</button>
+        <button type="button" class={`${secondary} text-destructive-text`} onclick={() => dialog.close()}>Discard changes</button>
+      </div>
+    {:else if phase === 'editing'}
       <button type="button" class={secondary} onclick={close}>{current?.archived ? 'Close' : 'Cancel'}</button>
       {#if base && !current?.archived}<button type="button" class={secondary} onclick={reviewArchive}>Archive environment</button>{/if}
       {#if !showHistory && !current?.archived}<button type="button" class={action} disabled={source === 'toml' && canonical == null} onclick={review}>Review changes</button>{/if}

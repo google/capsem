@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Closing the environment editor with unsaved changes asks before it discards them. Escape, Cancel and the close button dropped them silently.
+
+- Fixed: After you save an environment, the keyboard focus returns to its Edit button. It was lost because the list was cleared while it refreshed.
+
 - Fixed: Choosing crates.io as a package registry in an environment or in Settings now also covers `index.crates.io`, which Cargo reads before it downloads a crate.
 
 - Fixed: When an MCP server that runs in a sandbox is missing, crashes or never answers, the list of the sandbox's MCP servers says why. It only said that the server was not connected.

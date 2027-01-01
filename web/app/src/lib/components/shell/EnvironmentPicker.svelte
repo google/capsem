@@ -42,11 +42,15 @@
   $effect(() => {
     const search = filter.trim();
     const delayMs = refresh + refreshVersion > 0 && search === currentSearch ? 0 : search ? 200 : 0;
+    // A refresh keeps its rows until the new ones arrive: clearing them
+    // removes the control that has the keyboard focus.
+    if (search !== currentSearch) {
+      rows = [];
+      cursor = null;
+    }
     currentSearch = search;
     const current = new AbortController();
     controller = current;
-    rows = [];
-    cursor = null;
     loading = true;
     error = null;
     const delay = window.setTimeout(() => { void load(search, null, current.signal); }, delayMs);

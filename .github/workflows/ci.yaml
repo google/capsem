@@ -878,6 +878,16 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: uv run --project build_system --frozen capsem-gate test-functional --shard broad --slow
 
+      - name: Install the browser that drives the web app
+        run: uv run --project build_system --frozen python -m playwright install --with-deps chromium
+
+      # Uses the service and VM content the suite above just built.
+      - name: Drive the environment editor in a browser
+        run: |
+          pnpm --dir sdk/typescript run build
+          pnpm --dir web/app run build
+          uv run --project build_system --frozen python -m pytest -v --tb=short --rootdir . --no-cov tests/browser
+
       - name: Upload product suite evidence on failure
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

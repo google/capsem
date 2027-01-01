@@ -2453,7 +2453,10 @@ coverage_finish_flags = ["--cov=build_system/builder", "--cov-append", "--cov-re
 #   citadel          source-level guards owned by the fast phase; collecting
 #                    them here too would run them a second time an hour later,
 #                    and a guard with two owners has none
+#   browser          needs Chromium, which a suite without network cannot
+#                    fetch; CI's functional job installs it and runs them next
 broad_ignores = [
+    "tests/browser",
     "tests/ironbank/test_sdk_restart.py",
     "tests/ironbank/kingslanding",
     "tests/ironbank/greyjoy",

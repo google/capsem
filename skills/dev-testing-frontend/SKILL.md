@@ -27,6 +27,16 @@ Tests live in `web/app/src/lib/__tests__/`. Use vitest with standard patterns:
 import { describe, it, expect } from 'vitest';
 ```
 
+`tests/browser/` drives the built app in Chromium, by keyboard, against a real
+service, gateway and VM. CI runs it in the `test-functional` job. Locally:
+
+```bash
+uv run --project build_system --frozen python -m playwright install chromium
+pnpm --dir sdk/typescript run build
+pnpm --dir web/app run build
+uv run --project build_system --frozen python -m pytest --no-cov tests/browser
+```
+
 ## Browser and test data
 
 Browser and Tauri sessions both use the real gateway through the SDK in

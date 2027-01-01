@@ -199,6 +199,24 @@ def test_direct_frontend_ci_builds_install_and_compile_sdk(filename: str) -> Non
         _assert_ci(broken)
 
 
+def _assert_ci_web_builds(workflow: dict) -> None:
+    """A job that builds the web app outside the gate builds its SDK first."""
+    for job in workflow["jobs"].values():
+        lines = [line.strip() for step in job.get("steps", []) for line in step.get("run", "").splitlines()]
+        for index, line in enumerate(lines):
+            if line == "pnpm --dir web/app run build":
+                assert "pnpm --dir sdk/typescript run build" in lines[:index], RATIONALE
+
+
+def test_ci_browser_job_builds_the_sdk_before_the_web_app() -> None:
+    source = (ROOT / ".github/workflows/ci.yaml").read_text()
+    assert "pnpm --dir web/app run build" in source
+    _assert_ci_web_builds(yaml.safe_load(source))
+    broken = source.replace("pnpm --dir sdk/typescript run build", "true")
+    with pytest.raises(AssertionError, match="compiled SDK"):
+        _assert_ci_web_builds(yaml.safe_load(broken))
+
+
 def test_ui_dependency_uses_public_compiled_package_exports() -> None:
     ui = json.loads((ROOT / "web/app/package.json").read_text())
     assert ui["dependencies"]["@capsem/sdk"] == "link:../../sdk/typescript", RATIONALE
