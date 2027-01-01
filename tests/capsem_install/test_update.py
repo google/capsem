@@ -108,7 +108,8 @@ def _write_fake_sudo(bin_dir: Path, log_path: Path) -> None:
     sudo.write_text(
         "#!/bin/sh\n"
         "printf '%s\\0' \"$@\" >> \"$CAPSEM_FAKE_SUDO_LOG\"\n"
-        "exit 0\n",
+        # The updater removes its download once the install is over.
+        "[ \"$4\" != capsem-update ] || cp \"$5\" \"$CAPSEM_FAKE_SUDO_LOG.package\"\n",
         encoding="utf-8",
     )
     sudo.chmod(0o755)
@@ -129,6 +130,9 @@ def _assert_privileged_package_install(
         str(len(payload)),
         layout,
     ]
+    # The verified package is what was installed, and it is gone afterwards.
+    assert Path(f"{sudo_log}.package").read_bytes() == payload
+    assert not cached.exists()
     script = args[2]
     assert "umask 077" in script
     assert "stage=$(/usr/bin/mktemp -d /var/tmp/capsem-install." in script
@@ -443,7 +447,6 @@ def test_macos_update_yes_applies_verified_pkg_with_package_manager(
         f"capsem update --yes failed\nstdout={result.stdout}\nstderr={result.stderr}"
     )
     cached = _installer_cache_path(capsem_home, installer_name, payload)
-    assert cached.read_bytes() == payload
     _assert_privileged_package_install(sudo_log, cached, payload, "macos_pkg")
     assert "Binary update applied." in result.stdout
 
@@ -475,7 +478,6 @@ def test_linux_update_yes_applies_verified_deb_with_package_manager(
         f"capsem update --yes failed\nstdout={result.stdout}\nstderr={result.stderr}"
     )
     cached = _installer_cache_path(capsem_home, installer_name, payload)
-    assert cached.read_bytes() == payload
     _assert_privileged_package_install(sudo_log, cached, payload, "linux_deb")
     assert "Binary update applied." in result.stdout
     events = _read_update_log(capsem_home)
