@@ -78,6 +78,7 @@ mod settings_routes;
 mod shutdown_policy;
 mod startup;
 mod suspend_confirmation;
+mod unfinished;
 mod update_command;
 mod update_status;
 mod upstream_broker;

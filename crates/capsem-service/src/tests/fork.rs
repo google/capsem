@@ -593,6 +593,41 @@ async fn fork_compares_queued_expectation_after_acquiring_policy_exclusion() {
     let _ = owner.await;
 }
 
+/// Kill the service while the guest is frozen for the copy, then start again.
+#[tokio::test]
+async fn a_fork_the_service_did_not_survive_is_gone_after_the_next_start() {
+    let (state, directory) = make_test_state_with_tempdir();
+    install_test_runtime_assets(&state);
+    let gate = Arc::new(ForkGate::default());
+    let owner = running_fork_source_gated(&state, &directory, None, Some(gate.clone()));
+    let request = tokio::spawn(handle_fork(
+        crate::tests::operator_actor(),
+        State(state.clone()),
+        Path("fork-src".into()),
+        Json(ForkRequest {
+            name: "lost-fork".into(),
+            expected: None,
+            description: None,
+            labels: None,
+        }),
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(5), gate.frozen.notified())
+        .await
+        .unwrap();
+    let persistent = state.run_dir.join("persistent");
+    assert_eq!(std::fs::read_dir(&persistent).unwrap().count(), 1, "the copy has begun");
+
+    state.remove_unfinished_sandboxes();
+
+    assert_eq!(
+        std::fs::read_dir(&persistent).unwrap().count(),
+        0,
+        "nothing lists this directory and nothing would ever remove it"
+    );
+    request.abort();
+    owner.abort();
+}
+
 #[tokio::test]
 async fn cancelled_fork_http_waiter_retains_owned_native_copy_until_registry_publication() {
     let (state, directory) = make_test_state_with_tempdir();

@@ -114,6 +114,12 @@ async fn fork_owned(
     // separate from the human display name.
     let vm_id = new_persistent_vm_id();
     let new_session_dir = state.run_dir.join("persistent").join(&vm_id);
+    let unfinished = state.begin_saved_sandbox(&vm_id).map_err(|error| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("fork: record the new sandbox: {error}"),
+        )
+    })?;
     let size_bytes = clone_session_state(&state, &id, uds_path.as_deref(), session_dir, new_session_dir.clone())
         .await
         .map_err(|e| {
@@ -191,6 +197,7 @@ async fn fork_owned(
         };
         return Err(AppError::new(status, format!("fork publication refused: {error}")));
     }
+    unfinished.finish();
     tracing::info!(vm_id = %vm_id, name, source_id = %id, "fork snapshot registered");
 
     Ok(Json(ForkResponse {

@@ -234,6 +234,10 @@ impl ServiceState {
         info!(session_dir = %session_dir.display(), "using session_dir");
 
         let _ = std::fs::create_dir_all(uds_path.parent().unwrap());
+        let unfinished = persistent
+            .then(|| self.begin_saved_sandbox(id))
+            .transpose()
+            .context("record the new sandbox")?;
         let _ = std::fs::create_dir_all(&session_dir);
 
         // If cloning from a source sandbox, clone its state into the new session directory
@@ -490,6 +494,9 @@ impl ServiceState {
             if let Err(error) = registration {
                 let _reaper = instance_reaper::kill_and_reap(child, retirement);
                 return Err(error);
+            }
+            if let Some(unfinished) = unfinished {
+                unfinished.finish();
             }
         }
 
