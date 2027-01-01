@@ -619,6 +619,10 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
                     "kind": "sandbox", "executable": "/bin/sh",
                     "args": ["-ec", peer, "fixture", "literal-token"],
                     "workdir": "/workspace", "variables": {"MCP_FIXTURE": "approved"},
+                }, "missing": {"kind": "sandbox", "executable": "/no/such/program"},
+                "crashes": {
+                    "kind": "sandbox", "executable": "/bin/sh",
+                    "args": ["-c", "echo token=secret >&2; exit 3"],
                 }},
                 "permissions": {"guest": {"default": "block", "tools": {"check": "allow"}}},
             },
@@ -630,6 +634,12 @@ with subprocess.Popen(['/run/capsem-mcp-server'], stdin=subprocess.PIPE,
         assert result["exit_code"] == 0, result
         call = json.loads(exec_output_text(result))
         assert call["result"]["content"] == [{"type": "text", "text": "999|/workspace|approved|literal-token"}], call
+        servers = {row["name"]: row for row in request(service, "GET", f"/vms/{vm}/mcps")["servers"]}
+        assert servers["guest"]["connected"] and "error" not in servers["guest"], servers
+        assert not servers["missing"]["connected"] and not servers["crashes"]["connected"], servers
+        assert "could not be started" in servers["missing"]["error"], servers
+        assert "exit code 3" in servers["crashes"]["error"], servers
+        assert "secret" not in servers["crashes"]["error"], servers
 
 
 @pytest.mark.parametrize("operation", ["clone", "start", "fork"])

@@ -41,6 +41,7 @@ pub(crate) async fn list_servers(
                 kind,
                 enabled: server.enabled,
                 connected: server.connected,
+                error: server.error,
                 tool_count: server.tool_count,
             }
         })

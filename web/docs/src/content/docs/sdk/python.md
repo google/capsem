@@ -4705,6 +4705,7 @@ class VmMcpRefreshResponse(Model):
 class VmMcpServer(Model):
     connected: StrictBool
     enabled: StrictBool
+    error: StrictStr | None = None
     kind: VmMcpServerKind
     name: StrictStr
     tool_count: Annotated[StrictInt, Field(ge=0)]

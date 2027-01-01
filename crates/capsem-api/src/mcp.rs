@@ -18,6 +18,9 @@ pub struct VmMcpServer {
     pub kind: VmMcpServerKind,
     pub enabled: bool,
     pub connected: bool,
+    /// Why an enabled server is not connected, when Capsem knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     pub tool_count: usize,
 }
 

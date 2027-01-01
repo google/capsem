@@ -16357,6 +16357,13 @@
           "enabled": {
             "type": "boolean"
           },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why an enabled server is not connected, when Capsem knows."
+          },
           "kind": {
             "$ref": "#/components/schemas/VmMcpServerKind"
           },

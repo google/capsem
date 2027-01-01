@@ -721,7 +721,7 @@ pub(crate) async fn handle_guest_msg_with_tasks(
         GuestToHost::ShutdownComplete => js.shutdown_complete.notify_one(),
         GuestToHost::BootTiming { stages } => drop(guest_report::record_boot_timing(stages)),
         GuestToHost::ExecDone { id, exit_code } => {
-            if js.sandbox_mcps.complete(id) {
+            if js.sandbox_mcps.complete(id, exit_code) {
                 return;
             }
             {

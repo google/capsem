@@ -7881,6 +7881,7 @@ export interface VmMcpRefreshResponse {
 export interface VmMcpServer {
     "connected": boolean;
     "enabled": boolean;
+    "error"?: string | null;
     "kind": VmMcpServerKind;
     "name": string;
     "tool_count": number;

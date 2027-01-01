@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: When an MCP server that runs in a sandbox is missing, crashes or never answers, the list of the sandbox's MCP servers says why. It only said that the server was not connected.
+
 - Fixed: A request nobody approved in time is always recorded as expired. At the time limit it was sometimes recorded as cancelled, as if the program that made it had stopped.
 
 - Fixed: A command run just after the service was killed and started again no longer fails with "connection refused". The port and token of the killed gateway stayed in place for a moment after the new service answered.

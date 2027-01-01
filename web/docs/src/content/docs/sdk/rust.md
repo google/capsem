@@ -270,6 +270,10 @@ pub enum Error {
 
 // Errors retain HTTP status and response bytes without exposing credentials.
 
+pub fn gateway_message(&self) -> Option<String>
+
+// Why the gateway refused, in its own words and safe to print on one line.
+
 pub fn credential_code(&self) -> Option<CredentialErrorCode>
 
 // The broker’s sanitized machine-readable refusal, when present. Unknown future codes or malformed/non-JSON responses retain their HTTP error.
@@ -3168,6 +3172,14 @@ pub const DEFAULT_EXEC_TIMEOUT_SECS: u64 = MAX_EXEC_TIMEOUT_SECS; // 3_600u64
 // Exec timeout applied when a request does not name one. Absent used to mean “wait forever”; it now means the ceiling.
 ```
 
+## capsem_api::IMAGE_DOWNLOAD_TIMEOUT_SECS
+
+```rust
+pub const IMAGE_DOWNLOAD_TIMEOUT_SECS: u64 = _; // 600u64
+
+// The part of a create or start that may be spent downloading: the image and its published root filesystem, five minutes each. The time a workload gets to become ready starts only after it.
+```
+
 ## capsem_api::IMAGE_PULL_REQUEST_TIMEOUT_MS
 
 ```rust
@@ -4114,7 +4126,13 @@ pub enum VmLifecycleState {
     Incompatible,
 }
 
-pub fn available_actions(self, can_resume: bool) -> Vec<VmAction>
+pub fn available_actions(
+    self,
+    persistent: bool,
+    can_resume: bool,
+) -> Vec<VmAction>
+
+// Only a persistent VM has somewhere to keep a checkpoint.
 ```
 
 ## capsem_api::VmMcpDefinitionPin
@@ -8500,8 +8518,11 @@ pub struct VmMcpServer {
     pub kind: VmMcpServerKind,
     pub enabled: bool,
     pub connected: bool,
+    pub error: Option<String>,
     pub tool_count: usize,
 }
+
+// Why an enabled server is not connected, when Capsem knows.
 ```
 
 ## capsem_api::VmMcpServersResponse

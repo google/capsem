@@ -751,6 +751,7 @@ pub(crate) async fn handle_ipc_connection(
             }
             ServiceToProcess::McpListServers { id } => {
                 let mcp = Arc::clone(&mcp_runtime);
+                let jobs = Arc::clone(&job_store);
                 let ipc_tx_out = ipc_tx_out.clone();
                 tokio::spawn(async move {
                     match mcp.aggregator.list_servers().await {
@@ -758,6 +759,9 @@ pub(crate) async fn handle_ipc_connection(
                             let servers = agg_servers
                                 .into_iter()
                                 .map(|s| capsem_proto::ipc::McpServerStatus {
+                                    error: (s.enabled && !s.connected)
+                                        .then(|| jobs.sandbox_mcps.failure(&s.name))
+                                        .flatten(),
                                     name: s.name,
                                     url: s.url,
                                     enabled: s.enabled,

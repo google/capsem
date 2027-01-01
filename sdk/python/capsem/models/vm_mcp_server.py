@@ -13,6 +13,7 @@ from .vm_mcp_server_kind import VmMcpServerKind
 class VmMcpServer(Model):
     connected: StrictBool
     enabled: StrictBool
+    error: StrictStr | None = None
     kind: VmMcpServerKind
     name: StrictStr
     tool_count: Annotated[StrictInt, Field(ge=0)]

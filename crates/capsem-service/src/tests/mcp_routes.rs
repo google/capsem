@@ -31,15 +31,28 @@ async fn vm_mcp_inventory_reads_the_requested_owner_and_preserves_the_tool_schem
         let reply = match command {
             ServiceToProcess::McpListServers { id } => ProcessToService::McpServersResult {
                 id: *id,
-                servers: vec![McpServerStatus {
-                    name: "library".into(),
-                    url: "https://library.example/mcp".into(),
-                    source: "config".into(),
-                    enabled: true,
-                    is_stdio: false,
-                    connected: true,
-                    tool_count: 1,
-                }],
+                servers: vec![
+                    McpServerStatus {
+                        name: "library".into(),
+                        url: "https://library.example/mcp".into(),
+                        source: "config".into(),
+                        enabled: true,
+                        is_stdio: false,
+                        connected: true,
+                        error: None,
+                        tool_count: 1,
+                    },
+                    McpServerStatus {
+                        name: "missing".into(),
+                        url: String::new(),
+                        source: "config".into(),
+                        enabled: true,
+                        is_stdio: true,
+                        connected: false,
+                        error: Some("its program ended with exit code 3".into()),
+                        tool_count: 0,
+                    },
+                ],
             },
             ServiceToProcess::McpListTools { id } => ProcessToService::McpToolsResult {
                 id: *id,
@@ -64,6 +77,9 @@ async fn vm_mcp_inventory_reads_the_requested_owner_and_preserves_the_tool_schem
         servers["servers"],
         json!([{
             "name":"library", "kind":"remote", "enabled":true, "connected":true, "tool_count":1
+        }, {
+            "name":"missing", "kind":"sandbox", "enabled":true, "connected":false, "tool_count":0,
+            "error":"its program ended with exit code 3"
         }])
     );
     let tools = get(&app, &format!("/vms/{second}/mcps/library/tools")).await;

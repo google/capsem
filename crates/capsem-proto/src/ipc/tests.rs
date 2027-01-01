@@ -613,6 +613,7 @@ fn mcp_servers_result_roundtrip() {
             source: "claude".into(),
             is_stdio: false,
             connected: true,
+            error: None,
             tool_count: 5,
         }],
     };

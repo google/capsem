@@ -653,6 +653,9 @@ pub struct McpServerStatus {
     pub source: String,
     pub is_stdio: bool,
     pub connected: bool,
+    /// Why an enabled server is not connected, when its owner knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     pub tool_count: usize,
 }
 
