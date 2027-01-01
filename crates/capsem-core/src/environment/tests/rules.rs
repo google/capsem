@@ -82,6 +82,44 @@ fn package_registry_selections_use_live_reviewed_read_rules_under_corporate_poli
     assert!(crate::net::policy_config::ActivePolicyFile::from_environment(&inputs, None).is_err());
 }
 
+/// Each manager's stock configuration starts at these hosts. Cargo resolves
+/// every dependency at the sparse index before it downloads a crate.
+#[test]
+fn a_selected_registry_covers_every_host_its_package_manager_contacts() {
+    for (registry, hosts) in [
+        ("debian", &["deb.debian.org", "security.debian.org"][..]),
+        ("npm", &["registry.npmjs.org"]),
+        ("pypi", &["pypi.org", "files.pythonhosted.org"]),
+        ("crates", &["index.crates.io", "static.crates.io", "crates.io"]),
+    ] {
+        let boot = specification();
+        let mut live = boot.clone();
+        live.packages.allows_package_manager = true;
+        live.packages.registries = vec![registry.into()];
+        let corp = SettingsFile::default();
+        let rules = EnvironmentPolicyInputs::new(&boot, &live, &corp)
+            .compile_rules()
+            .unwrap();
+        for host in hosts {
+            let event = SecurityEvent::new(RuntimeSecurityEventType::HttpRequest).with_http(HttpSecurityEvent {
+                host: Some((*host).into()),
+                method: Some("GET".into()),
+                ..Default::default()
+            });
+            let selected = format!("environment.packages.{registry}");
+            assert!(
+                rules
+                    .evaluate(&event)
+                    .unwrap()
+                    .matched_rules()
+                    .iter()
+                    .any(|rule| rule.rule_id == selected),
+                "{registry} does not reach {host}"
+            );
+        }
+    }
+}
+
 #[test]
 fn environment_rule_composition_uses_live_access_boot_detection_and_fresh_corporate_rules() {
     let mut boot = specification();

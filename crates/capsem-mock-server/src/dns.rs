@@ -59,6 +59,10 @@ pub(super) const DNS_FIXTURES: &[&str] = &[
     "play.googleapis.com",
     "antigravity-unleash.goog",
     "deb.debian.org",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "registry.npmjs.org",
+    "index.crates.io",
 ];
 
 struct DnsExchange {

@@ -40,7 +40,7 @@ allow_get = true
 [web.registry.crates]
 name = "crates.io"
 enabled = true
-domains = ["crates.io", "static.crates.io"]
+domains = ["crates.io", "index.crates.io", "static.crates.io"]
 allow_get = true
 
 [web.repository.github]

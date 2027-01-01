@@ -339,7 +339,7 @@ type = "bool"
 default = true
 
 [settings.security.services.registry.crates.allow.meta]
-domains = ["crates.io", "static.crates.io"]
+domains = ["crates.io", "index.crates.io", "static.crates.io"]
 
 [settings.security.services.registry.crates.allow.meta.rules.default]
 get = true
@@ -348,7 +348,7 @@ get = true
 name = "crates.io Domains"
 description = "Comma-separated domain patterns. Wildcards (*.example.com) match all subdomains."
 type = "text"
-default = "crates.io, static.crates.io"
+default = "crates.io, index.crates.io, static.crates.io"
 
 [settings.security.services.registry.crates.domains.meta]
 format = "domain_list"

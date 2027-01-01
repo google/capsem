@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Choosing crates.io as a package registry in an environment or in Settings now also covers `index.crates.io`, which Cargo reads before it downloads a crate.
+
 - Fixed: When an MCP server that runs in a sandbox is missing, crashes or never answers, the list of the sandbox's MCP servers says why. It only said that the server was not connected.
 
 - Fixed: A request nobody approved in time is always recorded as expired. At the time limit it was sometimes recorded as cancelled, as if the program that made it had stopped.

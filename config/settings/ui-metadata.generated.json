@@ -375,6 +375,7 @@
               "meta": {
                 "domains": [
                   "crates.io",
+                  "index.crates.io",
                   "static.crates.io"
                 ],
                 "rules": {
@@ -388,7 +389,7 @@
               "name": "crates.io Domains",
               "description": "Comma-separated domain patterns. Wildcards (*.example.com) match all subdomains.",
               "type": "text",
-              "default": "crates.io, static.crates.io",
+              "default": "crates.io, index.crates.io, static.crates.io",
               "meta": {
                 "format": "domain_list"
               }
