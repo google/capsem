@@ -73,9 +73,9 @@ def test_source_install_ci_qualifies_its_runtime_without_a_prior_release() -> No
 def test_install_and_native_image_proof_get_independent_runner_budgets() -> None:
     jobs = workflow_jobs(ROOT / ".github/workflows/ci.yaml")
     install, native, live = (jobs[name] for name in ("test-install", "test-native-images", "test-kingslanding"))
-    assert native["needs"] == live["needs"] == ["scope", "fast-gate"]
+    assert native["needs"] == live["needs"] == "scope"
     assert install["needs"] == [
-        "scope", "fast-gate", "install-assets", "prepare-update-fixture", "publish-update-fixture",
+        "scope", "install-assets", "prepare-update-fixture", "publish-update-fixture",
     ]
     assert native["if"] == live["if"]
     assert "Prepare the exact Linux host builder" in {step.get("name") for step in install["steps"]}

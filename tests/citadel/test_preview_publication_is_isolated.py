@@ -105,7 +105,7 @@ def test_main_never_skips_its_update_tests_quietly() -> None:
     """The gate requires `test-install` to succeed, so a run that is skipped
     here blocks. Only a pull request, which prepares nothing, may go without."""
     condition = workflow_jobs(WORKFLOWS / "ci.yaml")["test-install"]["if"]
-    ready = {"fast-gate": "success", "install-assets": "success"}
+    ready = {"install-assets": "success"}
 
     def runs(prepare: str, publish: str, *, owners: str = "True", **other: str) -> bool:
         results = {**ready, "prepare-update-fixture": prepare, "publish-update-fixture": publish}
@@ -116,7 +116,6 @@ def test_main_never_skips_its_update_tests_quietly() -> None:
     assert not runs("success", "failure")
     assert not runs("success", "skipped")
     assert not runs("failure", "skipped")
-    assert not runs("success", "success", fast_gate="failure")
     assert not runs("skipped", "skipped", install_assets="failure")
     assert not runs("skipped", "skipped", owners="False")
 

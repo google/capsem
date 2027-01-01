@@ -605,12 +605,12 @@ jobs:
   # Install e2e: Docker-based install layout + systemd tests (Linux)
   # ---------------------------------------------------------------------------
   test-install:
-    needs: [scope, fast-gate, install-assets, prepare-update-fixture, publish-update-fixture]
+    needs: [scope, install-assets, prepare-update-fixture, publish-update-fixture]
     # A pull request publishes no fixture. Anywhere else a missing one is a
     # failure, never a quiet skip of the update tests.
     if: >-
       ${{ !cancelled() && contains(fromJSON(needs.scope.outputs.owners), 'test-install') &&
-      needs.fast-gate.result == 'success' && needs.install-assets.result == 'success' &&
+      needs.install-assets.result == 'success' &&
       (needs.publish-update-fixture.result == 'success' ||
       needs.prepare-update-fixture.result == 'skipped') }}
     runs-on: ubuntu-24.04
@@ -795,8 +795,10 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
+  # The VM jobs start with the fast checks, not after them: waiting added the
+  # fast checks' hour to every pull request. `pr-gate` still requires both.
   test-kingslanding:
-    needs: [scope, fast-gate]
+    needs: scope
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
     # Shares nothing with the image job but its setup. On one runner the second
@@ -846,7 +848,7 @@ jobs:
           if-no-files-found: warn
 
   test-functional:
-    needs: [scope, fast-gate]
+    needs: scope
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
     # The service, lifecycle, security and CLI suites against real VMs. Pull
@@ -888,7 +890,7 @@ jobs:
           if-no-files-found: warn
 
   test-native-images:
-    needs: [scope, fast-gate]
+    needs: scope
     if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
     runs-on: ubuntu-24.04
     # Keeps the original base and all six images on one runner during verification.

@@ -6725,8 +6725,10 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         job = _workflow_job(job_name)
         install_owned = job_name in {"test-install", "test-native-images", "test-kingslanding", "test-functional", "install-assets"}
         fixture = ["prepare-update-fixture", "publish-update-fixture"]
-        needs = {"test-install": ["scope", "fast-gate", "install-assets", *fixture], "install-assets": "scope"}
-        assert job["needs"] == needs.get(job_name, ["scope", "fast-gate"] if install_owned else "scope")
+        # None waits for the fast checks, which would add their hour to every
+        # pull request. `pr-gate` requires them beside these.
+        needs = {"test-install": ["scope", "install-assets", *fixture]}
+        assert job["needs"] == needs.get(job_name, "scope")
         owner = "test-install" if install_owned else job_name
         assert f"contains(fromJSON(needs.scope.outputs.owners), '{owner}')" in job["if"]
 

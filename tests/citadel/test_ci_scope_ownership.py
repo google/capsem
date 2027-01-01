@@ -73,9 +73,8 @@ REQUIRED_VARIABLES = {
 SHARED_OWNERS = dict.fromkeys(
     ("test-native-images", "test-kingslanding", "test-functional", "install-assets"), "test-install"
 )
-#: What each job of the install owner waits for. Proofs wait for the fast gate;
-#: a build proves nothing and runs beside it.
-OWNER_NEEDS = {"install-assets": "scope", "test-install": ["scope", "fast-gate", "install-assets", "prepare-update-fixture", "publish-update-fixture"]}
+#: A job that waits for more than the scope, because it uses what they made.
+OWNER_NEEDS = {"test-install": ["scope", "install-assets", "prepare-update-fixture", "publish-update-fixture"]}
 
 
 def _workflow_problems(workflow: dict[str, Any]) -> list[str]:
@@ -241,10 +240,10 @@ def test_ci_jobs_are_selected_by_one_fail_closed_owner_stream() -> None:
     assert "if" not in jobs["fast-gate"]
     assert "needs" not in jobs["fast-gate"]
     for name in INDEPENDENT_JOBS:
-        # The install proofs are expensive and must wait for the fast gate;
-        # all other scoped jobs retain independent scheduling.
+        # No job waits for the fast gate: that put its hour in front of the
+        # longest proof on every pull request. `pr-gate` requires both.
         owner = SHARED_OWNERS.get(name, name)
-        expected = OWNER_NEEDS.get(name, ["scope", "fast-gate"] if owner == "test-install" else "scope")
+        expected = OWNER_NEEDS.get(name, "scope")
         assert jobs[name]["needs"] == expected
         selected = f"contains(fromJSON(needs.scope.outputs.owners), '{owner}')"
         if name == "test-install":
