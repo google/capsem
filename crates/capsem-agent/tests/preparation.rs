@@ -29,6 +29,10 @@ fn spawn_in(script: &str, argv: &[&str], timeout: u32, cwd: &std::path::Path) ->
 }
 
 fn spawn_arguments(arguments: &[&str], cwd: &std::path::Path) -> (Child, File, File) {
+    spawn_with_path(arguments, cwd, &std::env::var("PATH").unwrap())
+}
+
+fn spawn_with_path(arguments: &[&str], cwd: &std::path::Path, path: &str) -> (Child, File, File) {
     let (output_read, output_write) = pipe();
     let (status_read, status_write) = pipe();
     let output = output_write.as_raw_fd();
@@ -38,6 +42,7 @@ fn spawn_arguments(arguments: &[&str], cwd: &std::path::Path) -> (Child, File, F
         .current_dir(cwd)
         .arg0("capsem-prepare")
         .args(arguments)
+        .env("PATH", path)
         .env("PREPARATION_TEST_VARIABLE", "approved ordinary variable")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -245,3 +250,7 @@ fn startup_reports_exec_failure_without_sending_argv_or_script() {
     assert!(result.stdout.is_empty() && result.stderr.is_empty());
     assert!(text(output).is_empty());
 }
+
+#[cfg(target_os = "linux")]
+#[path = "preparation/repositories.rs"]
+mod repositories;
