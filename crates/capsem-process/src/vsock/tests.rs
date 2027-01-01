@@ -7,6 +7,7 @@ mod ports;
 mod ack;
 mod audit;
 mod file_observation;
+mod guest_connect;
 
 #[tokio::test]
 async fn stalled_control_handshake_has_a_deadline() {

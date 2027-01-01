@@ -88,6 +88,12 @@ pub(super) async fn perform_handshake_bounded(
     }
 }
 
+/// How long a guest may take to reach its first connection. It boots in about a
+/// second; checking a large disk after a crash is the slow case. Without an end,
+/// a guest stuck before this point kept its memory and CPU for good, listed as
+/// running while every command timed out.
+pub(super) const GUEST_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// Collect a terminal+control pair from the vsock accept stream.
 ///
 /// Auxiliary connections (MITM proxy, audit, DNS) that race ahead
@@ -99,8 +105,12 @@ pub(super) async fn collect_terminal_control_pair(
 ) -> Result<(VsockConnection, VsockConnection)> {
     let mut terminal = None;
     let mut control = None;
+    let deadline = tokio::time::Instant::now() + GUEST_CONNECT_TIMEOUT;
     while terminal.is_none() || control.is_none() {
-        let Some(conn) = vsock_rx.recv().await else {
+        let Ok(received) = tokio::time::timeout_at(deadline, vsock_rx.recv()).await else {
+            anyhow::bail!("the guest did not connect within {} s", GUEST_CONNECT_TIMEOUT.as_secs());
+        };
+        let Some(conn) = received else {
             anyhow::bail!("vsock channel closed before terminal/control pair arrived");
         };
         match conn.port {

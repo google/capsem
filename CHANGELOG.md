@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A sandbox whose guest gets stuck while starting ends after five minutes and says why. It was listed as running for good, kept its memory and CPU, and every command timed out.
+
 - Fixed: In the three SDKs, the terminal UI and the tray, stopping, pausing, deleting or forking a sandbox waits up to two minutes for an answer, as the gateway does. They gave up after 30 seconds and reported a failure while a busy sandbox was still being saved.
 
 - Fixed: A sandbox recovers when the process that records its activity stops or stalls, for example on a slow disk. Every command and network request was refused until the sandbox was stopped and resumed. They are still refused while there is no recorder, so nothing runs unrecorded.
