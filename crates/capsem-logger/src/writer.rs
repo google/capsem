@@ -456,6 +456,7 @@ mod batch;
 mod operation;
 mod recording;
 mod remote;
+pub use remote::LedgerReconnect;
 mod retention;
 mod retention_faults;
 mod worker;
@@ -713,12 +714,25 @@ impl DbWriter {
         logical_path: &Path,
         capacity: usize,
     ) -> std::io::Result<Self> {
+        Self::from_replaceable_ledger_channel(stream, grant, logical_path, capacity, None)
+    }
+
+    /// The same facade, outliving its channel: when that is lost, the next
+    /// operation asks `reconnect` for another. Until it has one, every
+    /// operation fails, so nothing runs unrecorded.
+    pub fn from_replaceable_ledger_channel(
+        stream: std::os::unix::net::UnixStream,
+        grant: capsem_proto::ledger::LedgerChannelGrant,
+        logical_path: &Path,
+        capacity: usize,
+        reconnect: Option<LedgerReconnect>,
+    ) -> std::io::Result<Self> {
         Ok(Self {
             tx: std::sync::Mutex::new(None),
             join_handle: std::sync::Mutex::new(None),
             db_path: logical_path.to_path_buf(),
             pending_body_bytes: Arc::new(AtomicU64::new(0)),
-            remote: Some(remote::RemoteWriter::start(stream, grant, capacity)?),
+            remote: Some(remote::RemoteWriter::start(stream, grant, capacity, reconnect)?),
         })
     }
 
