@@ -1,2 +1,2 @@
-sha256 = "56cc276da610a52f8fceccdf09da39ff5a7503fa70a28cc456b790b0c9120a48"
-reason = "zbus and zbus_macros 6.9.0 -> 6.11.0 (with zbus_utils, zocket and zruntime) for RUSTSEC-2026-0740."
+sha256 = "91b9227d48add75457a246786ff7f0e6c608fadceb4ac944ec0d83431a69c61e"
+reason = "zbus and zbus_macros 6.11.0 -> 6.12.0 (with zbus_utils 6.3.0) for RUSTSEC-2026-0752."

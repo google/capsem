@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: Update `zbus` to 6.12.0 (RUSTSEC-2026-0752). On Linux, a deadlock in it could stop a program from answering system messages.
+
 - Fixed: Exported metrics count the first requests the gateway receives. It accepted requests before its metrics were ready.
 - Fixed: A sandbox that crashes always says why. When a routine cleanup reached it first, the crash passed for a requested stop and the sandbox was listed as stopped with no reason.
 - Fixed: `capsem exec mybox "pip install ..."` works in a sandbox without an image. Commands did not find `pip`, only login shells did, and only a few seconds after the start.
