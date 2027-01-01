@@ -48,13 +48,15 @@ def _resume(client, vm_id: str) -> None:
     assert wait_exec_ready(client, vm_id, timeout=EXEC_READY_TIMEOUT)
 
 
-def _kill_service_when(service: ServiceInstance, request: str, reached) -> None:
+def _kill_service_when(
+    service: ServiceInstance, request: str, reached, body: dict | None = None
+) -> None:
     """Send `request` and kill the service with SIGKILL the moment `reached()` is true."""
 
     def send() -> None:
         # The service dies before it answers.
         with contextlib.suppress(Exception):
-            service.client().post(request, {}, timeout=STEP_TIMEOUT)
+            service.client().post(request, body or {}, timeout=STEP_TIMEOUT)
 
     sender = threading.Thread(target=send)
     sender.start()
@@ -132,6 +134,47 @@ def test_service_killed_during_a_resume_leaves_the_sandbox_startable(
 
     _resume(client, vm_id)
     assert _exec(client, vm_id, "cat /var/before").split() == ["before"]
+
+
+def test_service_killed_during_a_fork_leaves_only_the_original(
+    service: ServiceInstance,
+) -> None:
+    vm_id = _create(service)
+    _exec(service.client(), vm_id, "echo before > /root/before; sync")
+    saved = service.tmp_dir / "persistent"
+
+    def directories() -> list[str]:
+        return sorted(path.name for path in saved.iterdir())
+
+    assert directories() == [vm_id]
+    _kill_service_when(
+        service,
+        f"/vms/{vm_id}/fork",
+        lambda: len(directories()) == 2,
+        {"name": vm_name("fork")},
+    )
+    service.start()
+    client = service.client()
+
+    assert directories() == [vm_id]
+    assert [vm["id"] for vm in client.get("/vms/list")["sandboxes"]] == [vm_id]
+    _resume(client, vm_id)
+    assert _exec(client, vm_id, "cat /root/before").split() == ["before"]
+
+
+def test_a_killed_service_keeps_only_the_evidence_of_a_temporary_sandbox(
+    service: ServiceInstance,
+) -> None:
+    vm_id = _create(service, persistent=False)
+    assert service.proc is not None
+    service.proc.kill()
+    service.proc.wait()
+    service.start()
+
+    assert service.client().get("/vms/list")["sandboxes"] == []
+    left = [path.name for path in (service.tmp_dir / "sessions").glob(f"{vm_id}*")]
+    assert len(left) == 1 and left[0].startswith(f"{vm_id}-failed-"), left
+    # Evidence expires: see cull_failed_sessions.
 
 
 def test_deleting_a_sandbox_saved_while_it_ran_removes_its_files(

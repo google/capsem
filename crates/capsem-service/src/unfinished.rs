@@ -1,4 +1,4 @@
-//! What a killed service leaves of a saved sandbox it was still making.
+//! What a killed service leaves behind, found again by the next one.
 //!
 //! A new saved sandbox gets its directory first and its registry entry last,
 //! because copying a fork takes time. A record written before the directory
@@ -82,6 +82,49 @@ impl ServiceState {
                 }
             }
             remove_record(&record.path());
+        }
+    }
+
+    /// A temporary sandbox ends with its service. One whose service was killed
+    /// kept its disk under `sessions/`, unlisted, for good: keep it as the
+    /// evidence of a failed session instead, which expires. Runs at startup,
+    /// before any sandbox of this service exists.
+    pub(crate) async fn retire_lost_sandboxes(self: &Arc<Self>) {
+        let Some(recovering) = self.managed.recovering_vm_ids().await else {
+            return;
+        };
+        let retired = self
+            .off_worker(move |state| state.retire_lost_sandboxes_except(&recovering))
+            .await;
+        if let Err(error) = retired {
+            warn!(error = %error.body.error, "lost sandbox cleanup interrupted");
+        }
+    }
+
+    fn retire_lost_sandboxes_except(&self, recovering: &std::collections::HashSet<String>) {
+        let Ok(entries) = std::fs::read_dir(self.run_dir.join("sessions")) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let named_by_capsem = uuid::Uuid::parse_str(&id).is_ok()
+                || id
+                    .strip_prefix("proxy-")
+                    .is_some_and(|proxy| uuid::Uuid::parse_str(proxy).is_ok());
+            if !named_by_capsem || recovering.contains(&id) || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            // A sandbox saved while it ran may still live here.
+            let saved =
+                self.persistent_registry.lock().unwrap().data.vms.values().any(|vm| {
+                    persistent_entry_vm_id(vm) == id || vm.session_dir.file_name() == Some(&entry.file_name())
+                });
+            if !saved {
+                warn!(id, "found a temporary sandbox whose service was killed");
+                let _ = self.preserve_failed_session_dir(&entry.path(), &id);
+            }
         }
     }
 }

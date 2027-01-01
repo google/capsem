@@ -403,6 +403,7 @@ async fn start_and_serve(
     // their own sockets on SIGTERM.
     reap_orphan_capsem_processes(&run_dir)?;
     state.remove_unfinished_sandboxes();
+    state.retire_lost_sandboxes().await;
     // Only now is no owner left that could still finish or consume a save.
     state.reconcile_saved_sessions();
     managed_routes::Runtime::start_maintenance(Arc::clone(&state));

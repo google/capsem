@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Security: Update `zbus` to 6.12.0 (RUSTSEC-2026-0752). On Linux, a deadlock in it could stop a program from answering system messages.
 
+- Fixed: A temporary sandbox no longer keeps its disk for good when the service is killed while it runs. The next start turns it into a failed session, whose files expire.
 - Fixed: A fork or a new saved sandbox no longer leaves files behind when the service is killed while making it. They took disk space, and `capsem list` never showed them. The next start removes them.
 - Fixed: Exported metrics count the first requests the gateway receives. It accepted requests before its metrics were ready.
 - Fixed: A sandbox that crashes always says why. When a routine cleanup reached it first, the crash passed for a requested stop and the sandbox was listed as stopped with no reason.

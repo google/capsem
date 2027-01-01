@@ -104,6 +104,27 @@ impl Runtime {
         });
     }
 
+    /// The VMs whose managed recovery is still to come. It finds each by its
+    /// directory, so nothing else may move one. `None` when that is unknown.
+    pub(crate) async fn recovering_vm_ids(&self) -> Option<std::collections::HashSet<String>> {
+        let inventory = match self.controller.recovery_inventory().await {
+            Ok(inventory) => inventory,
+            Err(error) => {
+                warn!(%error, "managed startup inventory unavailable");
+                return None;
+            }
+        };
+        let open = inventory
+            .iter()
+            .filter(|snapshot| snapshot.state() != OwnershipState::Closed);
+        Some(
+            open.flat_map(|snapshot| [snapshot.vm(), snapshot.spawn_intent()])
+                .flatten()
+                .map(|binding| binding.id().to_owned())
+                .collect(),
+        )
+    }
+
     async fn recover_pending(state: Arc<ServiceState>) {
         let runtime = &state.managed;
         let inventory = match runtime.controller.recovery_inventory().await {
