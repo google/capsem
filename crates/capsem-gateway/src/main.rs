@@ -160,7 +160,7 @@ async fn run(args: Args) -> Result<()> {
         .register_operator(&token)
         .await
         .context("register operator authority with service")?;
-    let metric_export = metric_export::start(grants.clone());
+    let metric_export = metric_export::start(&grants).await;
     let service_client = ServiceClient::granted(grants);
     let state = Arc::new(AppState {
         token,

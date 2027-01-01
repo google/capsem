@@ -66,13 +66,18 @@ fn platform_confinement_precedes_gateway_readiness() {
     let grant_client = run
         .find("GatewayGrantClient::start")
         .expect("grant task starts after confinement");
+    // A request served before the recorder is installed is never counted.
+    let metrics = run
+        .find("metric_export::start(&grants).await")
+        .expect("the metric recorder is installed, not merely started");
     let publish = run.find("auth_state.publish").unwrap();
     assert!(
         prepare < confine
             && confine < telemetry
             && telemetry < watcher
             && watcher < grant_client
-            && grant_client < publish
+            && grant_client < metrics
+            && metrics < publish
     );
 }
 

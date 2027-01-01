@@ -14,28 +14,24 @@ use tokio::sync::Mutex;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(15);
 
-type ExportTask = tokio::task::JoinHandle<Option<capsem_telemetry::export::Exporter>>;
-
-pub(crate) fn start(grants: crate::service_grant::GatewayGrantClient) -> ExportTask {
-    tokio::spawn(async move {
-        let socket = grants.open_metrics().await.ok()?;
-        let client = MetricClient::connect(socket).await.ok()?;
-        tokio::task::spawn_blocking(move || capsem_telemetry::export::install_gateway_http_client(client).ok())
-            .await
-            .ok()
-            .flatten()
-    })
+/// Install the recorder. The caller waits for this before it announces the
+/// gateway: a request served earlier is never counted. Export that is off is
+/// refused at once, and each step of one that is on has its own deadline.
+pub(crate) async fn start(
+    grants: &crate::service_grant::GatewayGrantClient,
+) -> Option<capsem_telemetry::export::Exporter> {
+    let socket = grants.open_metrics().await.ok()?;
+    let client = MetricClient::connect(socket).await.ok()?;
+    tokio::task::spawn_blocking(move || capsem_telemetry::export::install_gateway_http_client(client).ok())
+        .await
+        .ok()
+        .flatten()
 }
 
-pub(crate) async fn stop(task: ExportTask) {
-    if !task.is_finished() {
-        task.abort();
-    }
-    if let Ok(Some(exporter)) = task.await {
-        // SDK shutdown synchronously waits for its export thread. Keep this
-        // reactor alive so that thread's granted FD exchange can complete.
-        let _ = tokio::task::spawn_blocking(move || drop(exporter)).await;
-    }
+pub(crate) async fn stop(exporter: Option<capsem_telemetry::export::Exporter>) {
+    // SDK shutdown synchronously waits for its export thread. Keep this
+    // reactor alive so that thread's granted FD exchange can complete.
+    let _ = tokio::task::spawn_blocking(move || drop(exporter)).await;
 }
 
 struct Seat {
