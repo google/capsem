@@ -2028,6 +2028,33 @@ class TestKernelConfig:
         # A partial trailing line is held until the agent finishes writing it.
         assert result.stdout.split() == ["1", "1", "3", "3"]
 
+    @pytest.mark.skipif(shutil.which("dash") is None, reason="dash is the guest /bin/sh")
+    def test_init_starts_the_agent_log_again_past_its_limit(self, tmp_path):
+        """The log is on the host's disk and the agent holds it open for good."""
+        content = (PROJECT_ROOT / "guest" / "artifacts" / "capsem-init").read_text()
+        start = content.index("limit_agent_log() {")
+        limit = content[start:content.index("\n}\n", start) + 3]
+        assert "        limit_agent_log\n    done\n" in content
+        log = tmp_path / "agent.log"
+        script = tmp_path / "limit.sh"
+        script.write_text(
+            f'AGENT_STDIO_LOG="{log}"\n'
+            + self._watchdog_event_counter()
+            + limit
+            + 'AGENT_LOG_LIMIT=20\nexec 4>>"$AGENT_STDIO_LOG"\n'
+            + "echo 'bridge exited' >&4\ncount_watch_events; limit_agent_log\n"
+            + "echo 'bridge exited' >&4\ncount_watch_events; limit_agent_log\n"
+            + "echo 'link closed' >&4\ncount_watch_events; limit_agent_log\n"
+            + "echo $watch_event_count\n"
+        )
+        result = subprocess.run(
+            ["dash", str(script)], capture_output=True, text=True, check=True, timeout=30
+        )
+
+        assert result.stdout.split() == ["3"], "an event was missed or counted twice"
+        assert (tmp_path / "agent.log.1").read_text() == "bridge exited\n" * 2
+        assert log.read_text() == "link closed\n"
+
     def test_init_keeps_progress_off_the_blocking_serial_console(self):
         """Console bytes before the agent starts cost ~95us each on nested KVM.
 

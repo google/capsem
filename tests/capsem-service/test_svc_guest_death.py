@@ -140,6 +140,16 @@ def test_a_sandbox_resolves_its_own_name(client, vm_id):
     assert _exec(client, vm_id, "getent hosts $(hostname)").split() == ["127.0.0.1", name]
 
 
+def test_a_command_is_not_copied_into_the_agent_log(client, vm_id):
+    """A command line can hold a secret; the ledger is where it is recorded."""
+    marker = "token-5f1c"
+    _exec(client, vm_id, f"echo {marker} >/dev/null")
+    log = "/proc/$(cat /run/capsem-pty-agent.lock)/fd/2"
+    entries, copies = _exec(client, vm_id, f"grep -c 'exec.*done' {log}; grep -c {marker} {log}").split()
+    assert int(entries) > 0, "the agent log was not read"
+    assert copies == "0"
+
+
 def test_guest_time_never_goes_backwards(client, vm_id):
     """The host's clock message carries whole seconds and arrives every 10 s."""
     program = (

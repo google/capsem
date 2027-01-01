@@ -291,8 +291,9 @@ fn main() {
             }
         }
         Ok(other) => {
-            blog_line(&mut blog, &format!("expected BootConfig, got {other:?}"));
-            eprintln!("[capsem-agent] expected BootConfig, got {other:?}, continuing with defaults");
+            let other = host_state::message_name(&other);
+            blog_line(&mut blog, &format!("expected BootConfig, got {other}"));
+            eprintln!("[capsem-agent] expected BootConfig, got {other}, continuing with defaults");
         }
         Err(e) => {
             blog_line(&mut blog, &format!("BootConfig error: {e}"));
@@ -395,8 +396,9 @@ fn main() {
                 break;
             }
             Ok(other) => {
-                blog_line(&mut blog, &format!("unexpected boot message: {other:?}"));
-                eprintln!("[capsem-agent] unexpected message during boot: {other:?}");
+                let other = host_state::message_name(&other);
+                blog_line(&mut blog, &format!("unexpected boot message: {other}"));
+                eprintln!("[capsem-agent] unexpected message during boot: {other}");
             }
             Err(e) => {
                 blog_line(&mut blog, &format!("boot handshake error: {e}"));
@@ -416,11 +418,11 @@ fn main() {
         let ret = unsafe { libc::sethostname(c_name.as_ptr(), name.len() as _) };
         if ret == 0 {
             blog_line(&mut blog, &format!("hostname set to {name}"));
-        } else {
-            blog_line(
             if let Err(e) = host_state::name_loopback(std::path::Path::new("/etc/hosts"), name) {
                 blog_line(&mut blog, &format!("WARNING: {name} is not in /etc/hosts: {e}"));
             }
+        } else {
+            blog_line(
                 &mut blog,
                 &format!("WARNING: sethostname failed: {}", std::io::Error::last_os_error()),
             );

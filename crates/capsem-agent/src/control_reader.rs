@@ -1,5 +1,6 @@
 //! Host control frames and their per-connection guest owners.
 use crate::control_writer::{CtrlSender, PendingResponses};
+use crate::host_state::message_name;
 use crate::snapshot::{freeze_system_filesystem, thaw_system_filesystem, SYSTEM_FS_MOUNT};
 use crate::{
     delete_nofollow, port_bridge, read_nofollow, recv_host_msg, run_exec, set_system_clock, set_winsize, shutdown,
@@ -142,7 +143,8 @@ pub(crate) fn control_loop(
                     eprintln!("[capsem-agent] exec[{id}] duplicate (still inflight); ignoring");
                     continue;
                 }
-                eprintln!("[capsem-agent] exec[{id}]: {command}");
+                // Its text can hold a secret, and is recorded in the ledger.
+                eprintln!("[capsem-agent] exec[{id}] started ({} bytes)", command.len());
                 let boot_env = boot_env.to_vec();
                 let tx = ctrl_tx.clone();
                 let inflight = std::sync::Arc::clone(&exec_inflight);
@@ -320,7 +322,7 @@ pub(crate) fn control_loop(
                 }
             }
             Ok(msg) => {
-                eprintln!("[capsem-agent] unhandled control message: {msg:?}");
+                eprintln!("[capsem-agent] unhandled control message: {}", message_name(&msg));
             }
             Err(e) => {
                 eprintln!("[capsem-agent] control channel error: {e}");

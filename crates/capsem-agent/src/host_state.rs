@@ -4,6 +4,8 @@ use std::io;
 use std::io::Write as _;
 use std::path::Path;
 
+use capsem_proto::HostToGuest;
+
 /// How far ahead of the host's message the guest clock may be.
 ///
 /// The host sends whole seconds, so a correct guest clock is up to a second
@@ -36,6 +38,14 @@ pub(crate) fn name_loopback(hosts: &Path, name: &str) -> io::Result<()> {
     }
     let mut file = std::fs::OpenOptions::new().append(true).open(hosts)?;
     file.write_all(format!("127.0.0.1 {name}\n").as_bytes())
+}
+
+/// What a host message is, without what it carries: that may be a secret, and
+/// the logs are kept outside the guest.
+pub(crate) fn message_name(message: &HostToGuest) -> String {
+    let mut name = format!("{message:?}");
+    name.truncate(name.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(name.len()));
+    name
 }
 
 #[cfg(test)]

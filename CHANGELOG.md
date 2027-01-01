@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: The guest agent's log on the host no longer holds the text of the commands it runs, which can contain secrets. They are in the activity record, which hides known secrets. The log also starts again past 16 MB; it grew for as long as the sandbox was kept.
+
 - Fixed: A sandbox can look up its own host name. Programs that do so to find themselves failed or waited for DNS.
 
 - Fixed: The program that records a sandbox's commands is started again when it dies, and the commands run in between are recorded. Commands went unrecorded until the sandbox was restarted.

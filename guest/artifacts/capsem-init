@@ -814,6 +814,8 @@ WATCH_DMESG=/tmp/capsem-watch-dmesg
 watch_event_count=0
 watch_partial=
 watch_log_open=
+watch_log_bytes=0
+AGENT_LOG_LIMIT=16777216
 count_watch_events() {
     if [ -z "$watch_log_open" ]; then
         [ -r "$AGENT_STDIO_LOG" ] || return
@@ -822,9 +824,11 @@ count_watch_events() {
     fi
     while :; do
         if IFS= read -r watch_line <&3; then
+            watch_log_bytes=$((watch_log_bytes + ${#watch_line} + 1))
             watch_line="$watch_partial$watch_line"
             watch_partial=
         else
+            watch_log_bytes=$((watch_log_bytes + ${#watch_line}))
             watch_partial="$watch_partial$watch_line"
             break
         fi
@@ -834,6 +838,19 @@ count_watch_events() {
                 ;;
         esac
     done
+}
+
+# The log is on the host's disk. Past the limit it becomes the previous log and
+# starts again. The agent keeps its descriptor and appends, so the file is
+# emptied in place rather than renamed.
+limit_agent_log() {
+    [ "$watch_log_bytes" -gt "$AGENT_LOG_LIMIT" ] || return 0
+    cp "$AGENT_STDIO_LOG" "$AGENT_STDIO_LOG.1"
+    : > "$AGENT_STDIO_LOG"
+    exec 3<&-
+    watch_log_open=
+    watch_log_bytes=0
+    watch_partial=
 }
 
 count_lines() {
@@ -891,6 +908,7 @@ virtio_irq_count() {
             echo "[capsem-watch] t=$now alive agent-events=$agent kernel-lines=$kernel virtio-irqs=$virtio_irqs"
             last_beat=$now
         fi
+        limit_agent_log
     done
 ) >&2 &
 

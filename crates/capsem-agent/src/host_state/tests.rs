@@ -1,4 +1,5 @@
-use super::{clock_needs_setting, name_loopback, write_boot_file};
+use super::{clock_needs_setting, message_name, name_loopback, write_boot_file};
+use capsem_proto::HostToGuest;
 
 #[test]
 fn a_correct_clock_is_left_alone() {
@@ -57,4 +58,14 @@ fn a_name_that_would_add_another_entry_is_refused() {
     }
 
     assert_eq!(std::fs::read_to_string(&hosts).unwrap(), "127.0.0.1 localhost\n");
+}
+
+#[test]
+fn a_message_is_named_without_what_it_carries() {
+    let secret = HostToGuest::SetEnv {
+        key: "API_KEY".into(),
+        value: "hunter2".into(),
+    };
+    assert_eq!(message_name(&secret), "SetEnv");
+    assert_eq!(message_name(&HostToGuest::BootConfigDone), "BootConfigDone");
 }
