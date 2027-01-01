@@ -36,11 +36,13 @@ mod adoption;
 mod approval;
 use adoption::AwaitingAdoption;
 mod guest_metadata;
+mod ledger;
 mod mcp_http;
 mod mcp_native;
 mod mcp_spawn;
 mod responses;
 use guest_metadata::{set_guest_mode, set_guest_times};
+use ledger::LedgerSource;
 use responses::{send_denied, send_response, send_response_descriptors};
 
 #[derive(Debug)]
@@ -95,40 +97,6 @@ struct ActiveGrant {
 struct ActiveListenerGrant {
     descriptor: Option<OwnedFd>,
     adopted: bool,
-}
-
-enum LedgerSource {
-    #[cfg(test)]
-    Ready(LedgerClient),
-    VmOwner {
-        workers: Arc<LedgerWorkers>,
-        session_id: String,
-        database: PathBuf,
-        log_path: PathBuf,
-    },
-}
-
-impl LedgerSource {
-    async fn acquire(self) -> Result<LedgerClient, String> {
-        match self {
-            #[cfg(test)]
-            Self::Ready(client) => Ok(client),
-            Self::VmOwner {
-                workers,
-                session_id,
-                database,
-                log_path,
-            } => workers
-                .acquire(
-                    &session_id,
-                    &database,
-                    &log_path,
-                    capsem_proto::ledger::LedgerClientRole::VmOwner,
-                )
-                .await
-                .map_err(|error| format!("acquire VM ledger channel: {error:#}")),
-        }
-    }
 }
 
 impl BrokerPolicy {
@@ -187,12 +155,19 @@ impl PendingBroker {
     }
 
     pub(crate) fn with_vm_ledger(mut self, workers: Arc<LedgerWorkers>, session_id: &str, session_dir: &Path) -> Self {
-        self.ledger = Some(LedgerSource::VmOwner {
-            workers,
-            session_id: session_id.to_string(),
-            database: session_dir.join("session.db"),
-            log_path: session_dir.join("ledger.log"),
-        });
+        self.ledger = Some(LedgerSource::vm_owner(workers, session_id, session_dir));
+        self
+    }
+
+    /// The proxy's own channel reached it as a capability. This one is for
+    /// when that is lost.
+    pub(crate) fn with_proxy_ledger(
+        mut self,
+        workers: Arc<LedgerWorkers>,
+        session_id: &str,
+        session_dir: &Path,
+    ) -> Self {
+        self.ledger = Some(LedgerSource::proxy(workers, session_id, session_dir));
         self
     }
 
@@ -203,7 +178,7 @@ impl PendingBroker {
 
     #[cfg(test)]
     fn with_ledger(mut self, ledger: LedgerClient) -> Self {
-        self.ledger = Some(LedgerSource::Ready(ledger));
+        self.ledger = Some(LedgerSource::ready(ledger));
         self
     }
 
@@ -282,7 +257,6 @@ async fn run(pending: PendingBroker, authority: WorkerGrant) -> Result<BrokerCom
     let mut listeners = HashMap::new();
     let mut next_resource_id = 1_u64;
     let mut awaiting_adoption = None;
-    let ledger_configured = ledger.is_some();
     let mut pending_ledger: Option<(LedgerChannelGrant, Vec<OwnedFd>)> = None;
     let mut pending_aggregator: Option<OwnedFd> = None;
     let mut adoption_deadline = None;
@@ -769,16 +743,17 @@ async fn run(pending: PendingBroker, authority: WorkerGrant) -> Result<BrokerCom
                     }
                 }
                 UpstreamGrantRequest::OpenLedger { request_id } => {
-                    let Some(source) = ledger.take() else {
-                        let reason = if ledger_configured {
-                            UpstreamGrantDenial::InvalidResource
-                        } else {
-                            UpstreamGrantDenial::NotConfigured
-                        };
-                        send_denied(&responses, request_id, reason).await?;
-                        continue;
+                    let client = match &mut ledger {
+                        Some(source) => source.acquire(&authority).await?,
+                        None => Err(UpstreamGrantDenial::NotConfigured),
                     };
-                    let client = source.acquire().await?;
+                    let client = match client {
+                        Ok(client) => client,
+                        Err(reason) => {
+                            send_denied(&responses, request_id, reason).await?;
+                            continue;
+                        }
+                    };
                     let (stream, grant) = client.into_parts();
                     let descriptors = vec![OwnedFd::from(stream)];
                     let descriptor_refs = descriptors.iter().collect::<Vec<_>>();

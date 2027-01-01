@@ -33,8 +33,17 @@ impl Runtime {
                 .await
                 .map_err(|error| format!("approval ledger capability: {error:#}"))?
                 .into_parts();
-            let writer = tokio::task::spawn_blocking(move || {
-                DbWriter::from_ledger_channel(stream, grant, &path, capsem_proto::APPROVAL_PENDING_PER_SESSION)
+            let writer = tokio::task::spawn_blocking({
+                let reconnect = ledger_reconnect(state, &binding.session_id, directory, authority.clone());
+                move || {
+                    DbWriter::from_replaceable_ledger_channel(
+                        stream,
+                        grant,
+                        &path,
+                        capsem_proto::APPROVAL_PENDING_PER_SESSION,
+                        Some(reconnect),
+                    )
+                }
             })
             .await
             .map_err(|error| error.to_string())?
@@ -51,6 +60,31 @@ impl Runtime {
         // allowing ledger lifecycle teardown.
         Ok((worker, Box::pin(server(service, session, policy))))
     }
+}
+
+/// Another coordinator channel, for as long as the sandbox holds its authority.
+fn ledger_reconnect(
+    state: &crate::ServiceState,
+    session_id: &str,
+    directory: &std::path::Path,
+    authority: WorkerGrant,
+) -> capsem_logger::LedgerReconnect {
+    let workers = Arc::clone(&state.ledger_workers);
+    let runtime = tokio::runtime::Handle::current();
+    let (session_id, database, log) = (
+        session_id.to_owned(),
+        directory.join("session.db"),
+        directory.join("ledger.log"),
+    );
+    Box::new(move || {
+        if authority.is_revoked() {
+            return Err("the sandbox was retired".into());
+        }
+        runtime
+            .block_on(workers.acquire(&session_id, &database, &log, LedgerClientRole::Coordinator))
+            .map(crate::ledger_worker::LedgerClient::into_parts)
+            .map_err(|error| format!("{error:#}"))
+    })
 }
 
 struct Requests {

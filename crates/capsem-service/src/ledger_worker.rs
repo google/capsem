@@ -43,6 +43,9 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const COMMAND_QUEUE_CAPACITY: usize = 64;
 const DENIAL_QUEUE_CAPACITY: usize = 64;
 
+/// The role of every client that still holds its channel, by client id.
+type LiveClients = Arc<std::sync::Mutex<std::collections::HashMap<u64, LedgerClientRole>>>;
+
 type ControlSender = DescriptorSender<LEDGER_CONTROL_FRAME_SIZE, LEDGER_CONTROL_MAX_FDS>;
 type ControlReceiver = DescriptorReceiver<LEDGER_CONTROL_FRAME_SIZE, LEDGER_CONTROL_MAX_FDS>;
 type ControlFrame = capsem_foundation::unix::router_channel::DescriptorFrame<LEDGER_CONTROL_FRAME_SIZE>;
@@ -180,6 +183,14 @@ impl LedgerWorkers {
         worker.connect(role).await
     }
 
+    /// Whether a client of this role still holds its channel.
+    pub(crate) async fn has_client(&self, session_id: &str, role: LedgerClientRole) -> bool {
+        self.slots.lock().await.get(session_id).is_some_and(|slot| {
+            slot.worker.stopped.borrow().is_none()
+                && slot.worker.clients.lock().unwrap().values().any(|held| *held == role)
+        })
+    }
+
     /// Stop and reap the current generation before vacating its slot.
     pub(crate) async fn shutdown(&self, session_id: &str) -> Result<()> {
         let Some((worker, database)) = self
@@ -286,6 +297,7 @@ pub(crate) struct LedgerWorker {
     generation: LedgerGeneration,
     commands: mpsc::Sender<CommandRequest>,
     stopped: watch::Receiver<Option<String>>,
+    clients: LiveClients,
 }
 
 impl LedgerWorker {
@@ -372,6 +384,7 @@ struct WorkerProcess {
     control_events: mpsc::Receiver<io::Result<ControlFrame>>,
     control_reader: Option<tokio::task::JoinHandle<()>>,
     next_client_id: u64,
+    clients: LiveClients,
     shutdown_timeout: Duration,
 }
 
@@ -404,6 +417,7 @@ async fn launch(
         )
     });
     let process = WorkerProcess::start(child, control_tx, control_rx, generation, shutdown_timeout, denials).await?;
+    let clients = Arc::clone(&process.clients);
     let (commands, requests) = mpsc::channel(COMMAND_QUEUE_CAPACITY);
     let (stopped_tx, stopped) = watch::channel(None);
     tokio::spawn(supervise(process, requests, stopped_tx, denial_authority));
@@ -411,6 +425,7 @@ async fn launch(
         generation,
         commands,
         stopped,
+        clients,
     })
 }
 
@@ -462,6 +477,7 @@ impl WorkerProcess {
             control_events,
             control_reader: Some(control_reader),
             next_client_id: 1,
+            clients: LiveClients::default(),
             shutdown_timeout,
         })
     }
@@ -486,6 +502,7 @@ impl WorkerProcess {
                 } if generation == self.generation && adopted == client_id => {
                     // A queued SCM_RIGHTS reference alone is insufficient on Darwin.
                     drop(worker);
+                    self.clients.lock().unwrap().insert(client_id, role);
                     return Ok(LedgerClient { stream: client, grant });
                 }
                 LedgerControlEvent::Rejected {
@@ -495,7 +512,11 @@ impl WorkerProcess {
                 } if generation == self.generation && rejected == client_id => {
                     bail!("ledger worker rejected {role:?} client {client_id}: {reason:?}");
                 }
-                LedgerControlEvent::Closed { generation, .. } if generation == self.generation => {}
+                LedgerControlEvent::Closed {
+                    generation, client_id, ..
+                } if generation == self.generation => {
+                    self.clients.lock().unwrap().remove(&client_id);
+                }
                 event => bail!("ledger worker sent {event:?} while adopting client {client_id}"),
             }
         }
@@ -627,6 +648,7 @@ async fn supervise(
                     Some(Ok(frame)) if frame.fds.is_empty() => match decode_ledger_control_event(&frame.bytes) {
                         Ok(LedgerControlEvent::Closed { generation, client_id, reason })
                             if generation == process.generation => {
+                                process.clients.lock().unwrap().remove(&client_id);
                                 tracing::debug!(client_id, ?reason, "ledger client channel closed");
                             }
                         Ok(event) => break format!("ledger worker sent unsolicited control event {event:?}"),

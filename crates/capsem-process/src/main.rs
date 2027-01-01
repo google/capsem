@@ -698,13 +698,15 @@ async fn run_async_main_loop(
     // (see `DbWriter::send_with_backpressure`).
     // The logical path is diagnostic identity only; the descriptor selects
     // the worker that exclusively owns and opens the database.
+    let reconnect = UpstreamGrantClient::ledger_reconnect(&upstream_grants, tokio::runtime::Handle::current());
     let db = Arc::new(
         tokio::task::spawn_blocking(move || {
-            capsem_logger::DbWriter::from_ledger_channel(
+            capsem_logger::DbWriter::from_replaceable_ledger_channel(
                 ledger.stream,
                 ledger.grant,
                 &ledger_path,
                 capsem_proto::LEDGER_PRODUCER_QUEUE_CAPACITY,
+                Some(reconnect),
             )
         })
         .await
