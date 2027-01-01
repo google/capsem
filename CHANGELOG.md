@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Pressing Enter on Cancel in a dialog cancels. It confirmed, so it deleted or stopped the session you had chosen to keep. Questions about deleting or stopping now open with Cancel selected.
+
 - Fixed: A container that is stopped, or whose startup script runs out of time, just as its terminal opens now ends. It could hang, and whatever waited for it to end waited with it.
 
 - Fixed: Warnings in the app have their colour back: suspended sessions, warnings in logs and settings, and the dot that shows the gateway needs a rebuild. That dot was invisible.

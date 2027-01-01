@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import X from 'phosphor-svelte/lib/X';
 
   let {
@@ -27,11 +28,23 @@
     oncancel();
   }
 
+  let dialog = $state<HTMLElement>();
+
   function handleKeydown(e: KeyboardEvent) {
     if (!open) return;
     if (e.key === 'Escape') oncancel();
-    if (e.key === 'Enter' && !disabled) onconfirm();
+    // Enter confirms from a text field. A button answers it itself: confirming
+    // for it too made Enter on Cancel delete a session.
+    if (e.key === 'Enter' && !e.repeat && !disabled && e.target instanceof HTMLInputElement) onconfirm();
   }
+
+  $effect(() => {
+    if (!dialog) return;
+    const opener = document.activeElement;
+    const answers = dialog.querySelectorAll<HTMLElement>('[data-answer]');
+    (dialog.querySelector<HTMLElement>('input') ?? answers[untrack(() => destructive) ? 0 : 1])?.focus();
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus(); };
+  });
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -49,6 +62,7 @@
   <div class="fixed inset-0 z-80 overflow-y-auto flex items-center justify-center p-4">
     <div
       class="bg-overlay border border-overlay-border shadow-2xs rounded-xl sm:max-w-md w-full"
+      bind:this={dialog}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -60,6 +74,7 @@
           type="button"
           class="size-8 inline-flex justify-center items-center rounded-full bg-muted text-muted-foreground-1 hover:bg-muted-hover transition-colors"
           onclick={oncancel}
+          aria-label="Close"
         >
           <X size={16} />
         </button>
@@ -76,6 +91,7 @@
           type="button"
           class="py-2 px-3 text-sm font-medium rounded-lg border border-layer-line bg-layer text-layer-foreground hover:bg-layer-hover transition-colors"
           onclick={oncancel}
+          data-answer
         >
           {cancelLabel}
         </button>
@@ -87,6 +103,7 @@
               : 'bg-primary text-primary-foreground hover:bg-primary-hover'}
             {disabled ? 'opacity-50 cursor-not-allowed' : ''}"
           onclick={onconfirm}
+          data-answer
           {disabled}
         >
           {confirmLabel}
