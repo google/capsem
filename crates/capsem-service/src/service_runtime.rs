@@ -444,6 +444,11 @@ async fn start_and_serve(
 
     let app = build_service_router(Arc::clone(&state));
 
+    // A service that was killed leaves its gateway's port and token behind.
+    // Whoever reaches this one must not take them for the new gateway's, and
+    // neither may the readiness poll in `spawn_companions`.
+    remove_gateway_runtime_files(&run_dir);
+
     info!(socket = %service_sock.display(), "listening on UDS");
 
     let uds = match service_launch_span.in_scope(|| UnixListener::bind(&service_sock).context("failed to bind UDS")) {
@@ -792,11 +797,6 @@ pub(super) async fn spawn_companions(
     let _ = std::fs::create_dir_all(&log_dir);
 
     // 1. Spawn capsem-gateway (TCP reverse proxy -> UDS)
-    // A previous service may have exited before its gateway removed runtime
-    // markers. Never let those stale files satisfy our readiness poll for the
-    // replacement gateway.
-    remove_gateway_runtime_files(run_dir);
-
     let gateway_bin = gateway_bin.unwrap_or_else(|| find_sibling_binary("capsem-gateway"));
     let (gw_out, gw_err) = companion_stdio(&log_dir.join("gateway.log"));
     info!(binary = %gateway_bin.display(), "spawning capsem-gateway");

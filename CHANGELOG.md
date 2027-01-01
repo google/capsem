@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A command run just after the service was killed and started again no longer fails with "connection refused". The port and token of the killed gateway stayed in place for a moment after the new service answered.
+
 - Security: The guest agent's log on the host no longer holds the text of the commands it runs, which can contain secrets. They are in the activity record, which hides known secrets. The log also starts again past 16 MB; it grew for as long as the sandbox was kept.
 
 - Fixed: A sandbox can look up its own host name. Programs that do so to find themselves failed or waited for DNS.

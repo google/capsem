@@ -3,6 +3,7 @@
 import contextlib
 import os
 import signal
+import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -238,3 +239,32 @@ def test_a_suspended_sandbox_runs_every_command_after_a_service_restart(
     for step in range(5):
         _exec(client, vm_id, f"echo {step} >> /root/ran")
     assert _exec(client, vm_id, "cat /root/ran").split() == ["0", "1", "2", "3", "4"]
+
+
+def test_a_new_service_hides_the_killed_gateway_before_it_answers(
+    service: ServiceInstance,
+) -> None:
+    """A client that reached the service would take the dead gateway's port for its own."""
+    service.client().get("/vms/list")  # Its gateway has written its files.
+    port_file = service.tmp_dir / "gateway.port"
+    assert service.proc is not None
+    service.proc.kill()
+    service.proc.wait()
+    # Only a killed gateway leaves its files, and only the new one may replace them.
+    port_file.write_text("1")
+
+    starter = threading.Thread(target=service.start)
+    starter.start()
+    try:
+        deadline = time.monotonic() + STEP_TIMEOUT
+        while True:
+            with socket.socket(socket.AF_UNIX) as probe:
+                try:
+                    probe.connect(str(service.uds_path))
+                    break
+                except OSError:
+                    assert time.monotonic() < deadline, "the service never answered"
+                    time.sleep(0.001)
+        assert not port_file.exists() or port_file.read_text() != "1"
+    finally:
+        starter.join()
