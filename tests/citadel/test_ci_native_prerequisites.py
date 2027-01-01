@@ -105,6 +105,54 @@ def test_a_pull_request_runs_the_product_suite_and_not_only_its_collection() -> 
     assert "test-functional" in jobs["pr-gate"]["needs"]
 
 
+PACKAGE_SPLIT_RATIONALE = (
+    "One runner built both Linux packages in a row, 65 of the install job's 103 minutes. "
+    "Two runners share them only if between them they build every architecture and the gate "
+    "requires both: a half nobody runs is an unbuilt package, not a red job."
+)
+
+
+def _package_split_problems(jobs) -> list[str]:
+    problems = []
+    for name, half in {"test-install": "native", "test-foreign-package": "foreign"}.items():
+        job = jobs[name]
+        commands = [
+            tuple(command.argv)
+            for step in job["steps"]
+            for command in parsed_commands(step.get("run", ""), origin=name)
+        ]
+        builds = [argv for argv in commands if "test-glowup" in argv]
+        if len(builds) != 1 or builds[0][-3:] != ("--packages", half, "--slow"):
+            problems.append(f"{name} does not build the {half} packages")
+        if "continue-on-error" in str(job):
+            problems.append(f"{name} may fail unnoticed")
+        if name not in jobs["pr-gate"]["needs"]:
+            problems.append(f"nothing requires {name}")
+    if jobs["test-install"]["runs-on"] != jobs["test-foreign-package"]["runs-on"]:
+        problems.append("the halves disagree about which architecture is native")
+    return problems
+
+
+def test_the_install_job_and_its_sibling_build_every_package() -> None:
+    assert not _package_split_problems(workflow_jobs(ROOT / ".github/workflows/ci.yaml")), PACKAGE_SPLIT_RATIONALE
+
+
+@pytest.mark.parametrize("mutation", ["same-half", "other-machine", "unrequired", "optional"])
+def test_package_split_guard_refuses_a_half_nobody_builds(mutation: str) -> None:
+    jobs = deepcopy(workflow_jobs(ROOT / ".github/workflows/ci.yaml"))
+    job = jobs["test-foreign-package"]
+    build = next(step for step in job["steps"] if "test-glowup" in step.get("run", ""))
+    if mutation == "same-half":
+        build["run"] = build["run"].replace("foreign", "native")
+    elif mutation == "other-machine":
+        job["runs-on"] = "ubuntu-24.04-arm"
+    elif mutation == "unrequired":
+        jobs["pr-gate"]["needs"].remove("test-foreign-package")
+    else:
+        build["continue-on-error"] = True
+    assert _package_split_problems(jobs), PACKAGE_SPLIT_RATIONALE
+
+
 NATIVE_LANE_RATIONALE = (
     "The arm64 rootfs built under emulation inside test-install and took 89 of its 216 minutes. "
     "Each architecture builds on its own hardware, and the consumer verifies every lane before "

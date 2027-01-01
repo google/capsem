@@ -1,17 +1,15 @@
 """The module that packages, installs, and proves an upgrade transition.
 
-Both lanes live here: the release lane proves a package pulled by digest, and
-the local lane builds one per architecture and proves that.
+Both lanes start here: the release lane proves a package pulled by digest, and
+the local lane, in `localpackages`, builds one per architecture and proves that.
 """
 
 from __future__ import annotations
 
 from . import (
-    crosscompile,
     host,
-    hostpackage,
-    install,
     installplan,
+    localpackages,
     managedrestart,
     module_artifacts,
     platforminputs,
@@ -19,12 +17,13 @@ from . import (
     referenceimage,
     runtimeprepare,
 )
-from .actions import Call, Script
+from .actions import Script
 from .command import GateCommand
-from .config import GateConfig
-from .content import LocalInstallContent, RuntimeContent
+from .config import Arch, GateConfig
+from .content import RuntimeContent
+from .errors import GateError
 from .execution import Kind, Needs, Speed, Step, step
-from .opacity import CallJustification, OpaqueKind, machine_effects
+from .localpackages import FOREIGN, NATIVE, content_step
 from .pairedpreview import install_preview_step
 from .plan import Plan
 from .qualification import Qualification
@@ -42,9 +41,22 @@ class GlowupModule(
     uses_qualification = True
     outside_egress = True
 
+    @classmethod
+    def add_arguments(cls, parser) -> None:
+        parser.add_argument(
+            "--packages",
+            choices=(NATIVE, FOREIGN),
+            help="build and prove this machine's own package, or only build every other one",
+        )
+
     def plan(self) -> Plan:
         plan = Plan(self.name)
-        if self.qualification.pulled:
+        packages = getattr(self._args, "packages", None)
+        if packages is not None and self.qualification.pulled:
+            raise GateError("--packages divides a local build; a pulled package is already one")
+        if packages == FOREIGN:
+            localpackages.foreign(plan, self._config)
+        elif self.qualification.pulled:
             glowup(plan, self._config, qualification=self.qualification)
         else:
             built = module_artifacts.artifacts(plan, self._config, qualification=self.qualification)
@@ -54,6 +66,7 @@ class GlowupModule(
             glowup(
                 plan, self._config, qualification=self.qualification, after=(built,),
                 local_content=RuntimeContent.built(self._config), runtime=runtime,
+                arches=localpackages.selected(self._config, packages),
             )
         return plan
 
@@ -68,6 +81,7 @@ def glowup(
     local_content: RuntimeContent | None = None,
     runtime: Step | None = None,
     waits_for: tuple[Step, ...] = (),
+    arches: tuple[Arch, ...] | None = None,
 ) -> Step:
     """Build the release packages and prove an install upgrades cleanly.
 
@@ -88,7 +102,7 @@ def glowup(
             phase, config, qualification, after, content, preview_image=preview_image, waits_for=(native,)
         )
     content = local_content or RuntimeContent.standalone(config)
-    return _build_and_prove(
+    return localpackages.build_and_prove(
         plan,
         phase,
         config,
@@ -96,26 +110,7 @@ def glowup(
         content=content,
         runtime=runtime,
         waits_for=waits_for,
-    )
-
-
-def _content_step(config: GateConfig, content: RuntimeContent, *, arches: tuple | None = None) -> Step:
-    """Validate the complete content before spending time packaging it."""
-    targets = tuple(config.architectures.values()) if arches is None else arches
-    return step(
-        "content",
-        Call(
-            f"verify content {content.root} for {', '.join(arch.name for arch in targets)}",
-            lambda _context: content.require_complete(config, arches=targets),
-            justification=CallJustification(
-                kind=OpaqueKind.PURE_INSPECTION,
-                reason="glow-up consumes one complete asset cohort",
-                effects=machine_effects(),
-            ),
-        ),
-        kind=Kind.STATIC_TEST,
-        needs=frozenset({Needs.DISK}),
-        speed=Speed.FAST,
+        arches=arches or localpackages.selected(config),
     )
 
 
@@ -138,7 +133,7 @@ def pulled_package(
     """Share input verification and platform checks between installed proofs and rehearsals."""
     glowup_dir = work_dir or config.modules.glowup_work_dir
     verified = phase.add(
-        _content_step(config, content, arches=(config.host_arch(),)),
+        content_step(config, content, arches=(config.host_arch(),)),
         after=after,
         waits_for=waits_for,
     )
@@ -226,75 +221,4 @@ def _glowup_step(
         # resolves runtime dependencies.
         needs=frozenset({Needs.DOCKER, Needs.DISK, Needs.NETWORK}),
         speed=Speed.SLOW,
-    )
-
-
-# -- the local lane --------------------------------------------------------
-
-
-def _build_and_prove(
-    plan: Plan,
-    phase,
-    config: GateConfig,
-    after: tuple,
-    *,
-    content: RuntimeContent,
-    runtime: Step | None = None,
-    waits_for: tuple[Step, ...] = (),
-) -> Step:
-    verified = phase.add(_content_step(config, content), after=after, waits_for=waits_for)
-    # This proof consumes the prepared host binaries and manifest, not either
-    # cross-compiled package. Reject broken startup before those expensive builds.
-    native = managedrestart.fragment(
-        plan, config, after=(verified, *filter(None, (runtime,))), content=content
-    )
-    previous: tuple = (native,)
-    for arch in config.architectures:
-        # The final install step below authors a checked local release graph
-        # before installing the exact native package and running the broader
-        # install/glow-up proof. Letting the narrower package phase hydrate
-        # from mutable public stable first makes a broken channel impossible
-        # to recover through either supported release command.
-        built = crosscompile.fragment(
-            plan,
-            config,
-            config.arch(arch),
-            content=content,
-            after=previous,
-            defer_proof=True,
-        )
-        # Content-keyed images and BuildKit layers remain reusable across both
-        # architectures. The old intermediate steps removed named volumes no
-        # lane mounts, so they were pure graph and process overhead.
-        previous = (built,)
-
-    # Both package builds and the install helper derive from the shared host
-    # builder. Its typed cache owner retains the exact image across later test
-    # rounds; ordinary maximum/age policy decides when it is pruned.
-    if host.on_macos():
-        previous = (
-            phase.add(
-                step(
-                    "macos-package",
-                    Script(
-                        config,
-                        config.modules.macos_glowup_script,
-                        "--content-root",
-                        content.root,
-                        env=referenceimage.environment(config),
-                        outside_sandbox=True,
-                    ),
-                    contends=(config.exclusive("apple_vz"),),
-                    kind=Kind.E2E,
-                    needs=frozenset({Needs.VM, Needs.DOCKER, Needs.DISK, Needs.NETWORK}),
-                    speed=Speed.SLOW,
-                ),
-                after=previous,
-            ),
-        )
-    sbom = phase.add(hostpackage.sbom_step(config), after=previous)
-    exact_install_image = installplan.fragment(plan, config)
-    return phase.add(
-        install.install_step(config, content=LocalInstallContent(content)),
-        after=(sbom, exact_install_image),
     )

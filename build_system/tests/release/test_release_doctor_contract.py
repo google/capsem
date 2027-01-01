@@ -49,6 +49,7 @@ REQUIRED_PR_GATE_JOBS = frozenset(
         "test-linux",
         "test",
         "test-install",
+        "test-foreign-package",
         "test-native-images",
         "test-kingslanding",
         "test-functional",
@@ -635,6 +636,7 @@ def test_ci_has_stable_pr_gate_over_all_required_jobs() -> None:
     assert "TEST_LINUX_RESULT: ${{ needs.test-linux.result }}" in gate
     assert "TEST_MACOS_RESULT: ${{ needs.test.result }}" in gate
     assert "TEST_INSTALL_RESULT: ${{ needs.test-install.result }}" in gate
+    assert "TEST_FOREIGN_PACKAGE_RESULT: ${{ needs.test-foreign-package.result }}" in gate
     assert "TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}" in gate
     assert "TEST_KINGSLANDING_RESULT: ${{ needs.test-kingslanding.result }}" in gate
     assert "TEST_FUNCTIONAL_RESULT: ${{ needs.test-functional.result }}" in gate
@@ -646,6 +648,7 @@ def test_ci_has_stable_pr_gate_over_all_required_jobs() -> None:
     assert 'test "$TEST_LINUX_RESULT" = success' in gate
     assert 'test "$TEST_MACOS_RESULT" = success' in gate
     assert 'test "$TEST_INSTALL_RESULT" = success' in gate
+    assert 'test "$TEST_FOREIGN_PACKAGE_RESULT" = success' in gate
     assert 'test "$TEST_NATIVE_IMAGES_RESULT" = success' in gate
     assert 'test "$TEST_KINGSLANDING_RESULT" = success' in gate
     assert 'test "$TEST_FUNCTIONAL_RESULT" = success' in gate
@@ -890,7 +893,7 @@ def test_hosted_pairings_prepare_and_verify_an_immutable_preview_before_qualifyi
     assert install_steps.index(preview) < install_steps.index(install)
     assert preview["if"] == "${{ needs.publish-update-fixture.result == 'success' }}"
     assert preview["with"]["variable"] == "CAPSEM_INSTALL_PREVIEW_URL"
-    assert install["run"] == "uv run --project build_system --frozen capsem-gate test-glowup --slow"
+    assert install["run"] == "uv run --project build_system --frozen capsem-gate test-glowup --packages native --slow"
     fixture = _workflow_job("prepare-update-fixture")
     assert "github.repository == 'google/capsem' && github.event_name != 'pull_request'" in fixture["if"]
 
@@ -3148,7 +3151,7 @@ def test_ci_docs_describes_three_independent_publication_rails() -> None:
     assert "release.yaml` | Tag push (`v*`) | Build assets" not in docs
     assert "generated asset manifest artifact" not in docs
     assert "### pr-gate (ubuntu-latest)" in docs
-    assert "`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`, `docs-build`," in normalized_docs
+    assert "`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-foreign-package`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`, `docs-build`," in normalized_docs
     assert "`site-build`, and `release-site-build`, and runs even" in docs
     assert "must report `success` when selected and `skipped` when not" in normalized_docs
     assert "After Cloudflare activates production, `release-channel.yaml` checks" in normalized_docs
@@ -3253,7 +3256,7 @@ def test_release_critical_workflows_share_local_entrypoints_or_name_platform_bou
     assert "just build-assets" in assets
     assert "build-assets arch" in just
 
-    assert "uv run --project build_system --frozen capsem-gate test-glowup --slow" in ci
+    assert "uv run --project build_system --frozen capsem-gate test-glowup --packages native --slow" in ci
     assert "_gate-install:" in just
     install_job = _workflow_job_block("test-install")
     assert "runs-on: ubuntu-24.04" in install_job
@@ -3527,7 +3530,7 @@ def test_remote_release_readiness_checker_is_read_only_and_covers_live_gates() -
     assert "read-only" in docs
     assert "reads both `ci.yaml` and its dispatched verdict script from that commit" in docs_text
     assert (
-        "aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`, `docs-build`, `site-build`, and `release-site-build`"
+        "aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-foreign-package`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`, `docs-build`, `site-build`, and `release-site-build`"
         in (docs_text)
     )
     assert "runs with `if: ${{ always() }}`" in docs_text
@@ -3647,6 +3650,8 @@ jobs:
     runs-on: ubuntu-latest
   test-install:
     runs-on: ubuntu-latest
+  test-foreign-package:
+    runs-on: ubuntu-latest
   test-native-images:
     runs-on: ubuntu-latest
   test-kingslanding:
@@ -3664,7 +3669,7 @@ jobs:
   fast-gate:
     uses: ./.github/workflows/fast-gate.yaml
   pr-gate:
-    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, test-kingslanding, test-functional, install-assets, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-foreign-package, test-native-images, test-kingslanding, test-functional, install-assets, docs-build, site-build, release-site-build]
 """.strip()
     multiline = """
 jobs:
@@ -3675,6 +3680,7 @@ jobs:
       - test-linux
       - test
       - test-install
+      - test-foreign-package
       - test-native-images
       - test-kingslanding
       - test-functional
@@ -3691,6 +3697,7 @@ jobs:
         "test-linux",
         "test",
         "test-install",
+        "test-foreign-package",
         "test-native-images",
         "test-kingslanding",
         "test-functional",
@@ -3705,6 +3712,7 @@ jobs:
         "test-linux",
         "test",
         "test-install",
+        "test-foreign-package",
         "test-native-images",
         "test-kingslanding",
         "test-functional",
@@ -5518,7 +5526,6 @@ def test_just_test_builds_real_host_packages_and_runs_production_sbom() -> None:
 
     sbom = gate_config.load(PROJECT_ROOT).sbom
     assert "{version}" in sbom.linux_packages_glob
-    assert sbom.expected_debs == 2
     # What `glowup.host-sbom` above is built from, so naming the step is still
     # a claim about running the production generator rather than about a step
     # label that could be wired to anything.
@@ -6714,6 +6721,7 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         "test-linux",
         "test",
         "test-install",
+        "test-foreign-package",
         "test-native-images",
         "test-kingslanding",
         "test-functional",
@@ -6723,11 +6731,14 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         "release-site-build",
     ):
         job = _workflow_job(job_name)
-        install_owned = job_name in {"test-install", "test-native-images", "test-kingslanding", "test-functional", "install-assets"}
+        install_owned = job_name in {"test-install", "test-foreign-package", "test-native-images", "test-kingslanding", "test-functional", "install-assets"}
         fixture = ["prepare-update-fixture", "publish-update-fixture"]
         # None waits for the fast checks, which would add their hour to every
         # pull request. `pr-gate` requires them beside these.
-        needs = {"test-install": ["scope", "install-assets", *fixture]}
+        needs = {
+            "test-install": ["scope", "install-assets", *fixture],
+            "test-foreign-package": ["scope", "install-assets"],
+        }
         assert job["needs"] == needs.get(job_name, "scope")
         owner = "test-install" if install_owned else job_name
         assert f"contains(fromJSON(needs.scope.outputs.owners), '{owner}')" in job["if"]
@@ -6740,6 +6751,7 @@ def test_independent_ci_owners_keep_the_fast_gate_and_fail_closed() -> None:
         "TEST_LINUX_RESULT",
         "TEST_MACOS_RESULT",
         "TEST_INSTALL_RESULT",
+        "TEST_FOREIGN_PACKAGE_RESULT",
         "TEST_NATIVE_IMAGES_RESULT",
         "TEST_KINGSLANDING_RESULT",
         "TEST_FUNCTIONAL_RESULT",

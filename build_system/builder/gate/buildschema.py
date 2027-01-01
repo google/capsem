@@ -105,7 +105,6 @@ class SbomConfig(Strict):
     output: str
     linux_packages_glob: str
     macos_package_name: str
-    expected_debs: int
     spdx_version: str
 
 

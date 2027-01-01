@@ -3078,7 +3078,8 @@ def test_ci_install_job_builds_and_qualifies_its_source_runtime() -> None:
     assert steps.index(cache) < steps.index(builder) < steps.index(candidate)
     commands = [command.argv for step in steps
                 for command in parsed_commands(step.get("run", ""), origin="source install CI")]
-    assert any(argv == ("uv", "run", "--project", "build_system", "--frozen", "capsem-gate", "test-glowup", "--slow")
+    assert any(argv == ("uv", "run", "--project", "build_system", "--frozen", "capsem-gate", "test-glowup",
+                        "--packages", "native", "--slow")
                for argv in commands), "a first source runtime cannot depend on already being publicly released"
     assert not any(step.get("uses") == "./.github/actions/fetch-release-inputs" for step in steps)
     labels = gate_plan("test-glowup").labels

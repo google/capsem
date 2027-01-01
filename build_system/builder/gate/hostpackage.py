@@ -14,7 +14,7 @@ import json
 from . import host, hostbuild, sdkchecks, toolchain
 from .actions import Action, Run, Script
 from .command import GateCommand
-from .config import GateConfig
+from .config import Arch, GateConfig
 from .context import Context
 from .errors import GateError
 from .execution import Kind, Needs, Speed, step
@@ -71,11 +71,11 @@ def sign_step(config: GateConfig, *, label: str = "sign"):
     )
 
 
-def sbom_step(config: GateConfig):
+def sbom_step(config: GateConfig, arches: tuple[Arch, ...] | None = None):
     """Generate the host package SBOM and check it describes something."""
     return step(
         "host-sbom",
-        _GenerateSbom(),
+        _GenerateSbom(arches or tuple(config.architectures.values())),
         _ValidateSbom(),
         kind=Kind.PACKAGE,
         needs=frozenset({Needs.DISK}),
@@ -118,12 +118,12 @@ class HostSbomCommand(
         return plan
 
 
-def _artifacts(config: GateConfig) -> list[str]:
-    """Every publishable host package for the current version.
+def artifacts(config: GateConfig, arches: tuple[Arch, ...]) -> list[str]:
+    """Every host package this run built for the current version.
 
-    Exactly two `.deb`s, one per architecture. Fewer means a build did not
-    happen; more means an older version is still in `cache/target/packages/` and the
-    SBOM would describe a cohort nobody is shipping.
+    Exactly one `.deb` for each of `arches`. Fewer means a build did not
+    happen; more means another package is still in `cache/target/packages/` and
+    the SBOM would describe a cohort nobody is shipping.
     """
     from .versions import workspace_version
 
@@ -131,24 +131,29 @@ def _artifacts(config: GateConfig) -> list[str]:
     version = workspace_version(config.root)
     package_root = config.path(config.outputs.packages)
     debs = sorted(package_root.glob(settings.linux_packages_glob.format(version=version)))
-    if len(debs) != settings.expected_debs:
+    found = sorted(path.stem.rpartition("_")[2] for path in debs)
+    expected = sorted(arch.dpkg for arch in arches)
+    if found != expected:
         raise GateError(
-            f"expected {settings.expected_debs} current-version Linux packages, "
-            f"found {len(debs)}: {[p.name for p in debs]}"
+            f"expected current-version Linux packages for {expected}, found {[p.name for p in debs]}"
         )
 
-    found = [str(path) for path in debs]
-    if host.on_macos():
+    paths = [str(path) for path in debs]
+    if host.on_macos() and config.host_arch() in arches:
         package = package_root / settings.macos_package_name.format(version=version)
         if not package.is_file() or package.stat().st_size == 0:
             raise GateError(f"missing or empty macOS package: {package}")
-        found.append(str(package))
-    return found
+        paths.append(str(package))
+    return paths
 
 
 class _GenerateSbom(Action, name="generate-sbom"):
+    def __init__(self, arches: tuple[Arch, ...]) -> None:
+        self._arches = arches
+
     def render(self) -> str:
-        return "generate the host package SBOM from every publishable artifact"
+        names = ", ".join(arch.name for arch in self._arches)
+        return f"generate the host package SBOM from every package built for {names}"
 
     def perform(self, context: Context) -> None:
         settings = context.config.sbom
@@ -157,7 +162,7 @@ class _GenerateSbom(Action, name="generate-sbom"):
             settings.script,
             "--output",
             settings.output,
-            *_artifacts(context.config),
+            *artifacts(context.config, self._arches),
         ).perform(context)
 
 

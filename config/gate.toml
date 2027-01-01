@@ -1842,10 +1842,6 @@ script = "build_system/scripts/release/generate-host-binary-sbom.py"
 output = "cache/target/tests/release-proofs/ironbank-host-sbom.spdx.json"
 linux_packages_glob = "*{version}*.deb"
 macos_package_name = "Capsem-{version}.pkg"
-# Two, one per architecture. Fewer means a build did not happen; more means an
-# older version's packages are still in cache/target/packages/ and the SBOM would
-# describe a cohort nobody is shipping.
-expected_debs = 2
 spdx_version = "SPDX-2.3"
 
 [signing]
@@ -2245,6 +2241,7 @@ source_contract = [
     "build_system/tests/gate/test_gate_functional_sdks.py",
     "build_system/tests/gate/test_gate_docker_boundary.py",
     "build_system/tests/gate/test_gate_linuxrust_hermetic.py",
+    "build_system/tests/gate/test_gate_package_split.py",
     "build_system/tests/gate/test_gate_prefix.py",
     "build_system/tests/gate/test_gate_resume.py",
     "build_system/tests/gate/test_gate_release_isolation.py",

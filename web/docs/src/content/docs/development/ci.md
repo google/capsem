@@ -97,6 +97,12 @@ Builds each architecture's VM assets on its own hardware, beside the fast gate.
 `test-install` downloads both lanes and verifies the source identity and every
 output digest before it uses them. A lane that does not match fails the job.
 
+### test-foreign-package (ubuntu-24.04 x86_64)
+
+Builds and inventories every Linux package `test-install` does not: that job
+builds and installs its own architecture, and this one builds the others beside
+it. CI selects this job with the same scope as `test-install`.
+
 ### test-native-images (ubuntu-24.04 x86_64)
 
 A separate runner qualifies all six native images. It verifies each original
@@ -119,7 +125,7 @@ selects this job with the same scope as `test-install`.
 ### pr-gate (ubuntu-latest)
 
 This is the stable branch-protection status for code PRs. It depends on
-`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`, `docs-build`,
+`scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-foreign-package`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`, `docs-build`,
 `site-build`, and `release-site-build`, and runs even when one dependency
 fails. The scope classifier and fast gate must always report `success`; every
 independent owner must report `success` when selected and `skipped` when not
@@ -142,7 +148,7 @@ uv run --project build_system --frozen python build_system/scripts/release/check
 It verifies that the local checkout has no unpublished commits relative to
 `origin/main`; resolves the remote branch to one immutable commit; reads both
 `ci.yaml` and its dispatched verdict script from that commit; proves that
-`pr-gate` aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`,
+`pr-gate` aggregates `scope`, `fast-gate`, `test-linux`, `test`, `test-install`, `test-foreign-package`, `test-native-images`, `test-kingslanding`, `test-functional`, `install-assets`,
 `docs-build`, `site-build`, and `release-site-build`, runs with
 `if: ${{ always() }}`, and rejects every failing, cancelled, or unexpectedly
 skipped dependency result; branch protection or active branch rulesets require

@@ -614,7 +614,7 @@ jobs:
       (needs.publish-update-fixture.result == 'success' ||
       needs.prepare-update-fixture.result == 'skipped') }}
     runs-on: ubuntu-24.04
-    # Both source-built Linux installer architectures share this runner.
+    # Builds and installs its own architecture; test-foreign-package builds the rest.
     timeout-minutes: 360
     steps:
       - &qualification_checkout
@@ -687,7 +687,8 @@ jobs:
         with:
           token: ${{ github.token }}
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - &qualification_lane_download
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           pattern: install-asset-lane-*
           path: cache/asset-lanes
@@ -695,7 +696,8 @@ jobs:
 
       # Recomputes the source identity and every digest here. A lane that does
       # not match fails now instead of being rebuilt under emulation for hours.
-      - name: Require both native asset lanes for this exact source
+      - &qualification_lane_receipts
+        name: Require both native asset lanes for this exact source
         run: |
           set -euo pipefail
           chmod -R go-w .
@@ -707,7 +709,8 @@ jobs:
           rm -r cache/asset-lanes
 
       # Resolve the exact host builder before the packages build in it.
-      - name: Prepare the exact Linux host builder
+      - &qualification_host_builder
+        name: Prepare the exact Linux host builder
         run: uv run --project build_system --frozen capsem-gate host-image --slow
 
       # A pull request installs the package and boots it; main also proves
@@ -727,7 +730,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-        run: uv run --project build_system --frozen capsem-gate test-glowup --slow
+        run: uv run --project build_system --frozen capsem-gate test-glowup --packages native --slow
 
       - name: Upload install and glow-up evidence on failure
         if: failure()
@@ -794,6 +797,49 @@ jobs:
           compression-level: 0
           overwrite: true
           if-no-files-found: error
+
+  # Neither package build reads the other, and on one runner the second waited
+  # half an hour for the first. This one only builds: nothing here can install
+  # another architecture's package.
+  test-foreign-package:
+    needs: [scope, install-assets]
+    if: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - *qualification_checkout
+      - *qualification_just
+      - *qualification_uv
+      - *qualification_rust
+      - *qualification_rust_cache
+      - *qualification_pnpm
+      - *qualification_node
+      - *qualification_select_tools
+      - *qualification_prebuilt_tools
+      - *qualification_host_bootstrap
+      - *qualification_linux_sandbox
+      - *qualification_vm_devices
+      - *qualification_dependencies
+      - *qualification_private_images
+      - *qualification_lane_download
+      - *qualification_lane_receipts
+      - *qualification_host_builder
+
+      - name: Build every package test-install does not
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: uv run --project build_system --frozen capsem-gate test-glowup --packages foreign --slow
+
+      - name: Upload package build evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: foreign-package-evidence-${{ github.run_attempt }}
+          path: cache/target/gate-runs/
+          retention-days: 7
+          if-no-files-found: warn
 
   # The VM jobs start with the fast checks, not after them: waiting added the
   # fast checks' hour to every pull request. `pr-gate` still requires both.
@@ -1477,7 +1523,7 @@ jobs:
   # ---------------------------------------------------------------------------
   pr-gate:
     runs-on: ubuntu-latest
-    needs: [scope, fast-gate, test-linux, test, test-install, test-native-images, test-kingslanding, test-functional, install-assets, docs-build, site-build, release-site-build]
+    needs: [scope, fast-gate, test-linux, test, test-install, test-foreign-package, test-native-images, test-kingslanding, test-functional, install-assets, docs-build, site-build, release-site-build]
     if: ${{ always() }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -1490,6 +1536,7 @@ jobs:
           TEST_LINUX_RESULT: ${{ needs.test-linux.result }}
           TEST_MACOS_RESULT: ${{ needs.test.result }}
           TEST_INSTALL_RESULT: ${{ needs.test-install.result }}
+          TEST_FOREIGN_PACKAGE_RESULT: ${{ needs.test-foreign-package.result }}
           TEST_NATIVE_IMAGES_RESULT: ${{ needs.test-native-images.result }}
           TEST_KINGSLANDING_RESULT: ${{ needs.test-kingslanding.result }}
           TEST_FUNCTIONAL_RESULT: ${{ needs.test-functional.result }}
@@ -1500,6 +1547,7 @@ jobs:
           TEST_LINUX_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-linux') }}
           TEST_MACOS_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test') }}
           TEST_INSTALL_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
+          TEST_FOREIGN_PACKAGE_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           TEST_NATIVE_IMAGES_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           TEST_KINGSLANDING_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}
           TEST_FUNCTIONAL_REQUIRED: ${{ contains(fromJSON(needs.scope.outputs.owners), 'test-install') }}

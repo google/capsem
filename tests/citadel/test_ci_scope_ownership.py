@@ -47,6 +47,7 @@ REQUIRED_JOBS = frozenset(
         "test-linux",
         "test",
         "test-install",
+        "test-foreign-package",
         "test-native-images",
         "test-kingslanding",
         "test-functional",
@@ -62,6 +63,7 @@ REQUIRED_VARIABLES = {
     "test-linux": "TEST_LINUX_REQUIRED",
     "test": "TEST_MACOS_REQUIRED",
     "test-install": "TEST_INSTALL_REQUIRED",
+    "test-foreign-package": "TEST_FOREIGN_PACKAGE_REQUIRED",
     "test-native-images": "TEST_NATIVE_IMAGES_REQUIRED",
     "test-kingslanding": "TEST_KINGSLANDING_REQUIRED",
     "test-functional": "TEST_FUNCTIONAL_REQUIRED",
@@ -71,10 +73,14 @@ REQUIRED_VARIABLES = {
     "release-site-build": "RELEASE_SITE_BUILD_REQUIRED",
 }
 SHARED_OWNERS = dict.fromkeys(
-    ("test-native-images", "test-kingslanding", "test-functional", "install-assets"), "test-install"
+    ("test-foreign-package", "test-native-images", "test-kingslanding", "test-functional", "install-assets"),
+    "test-install",
 )
 #: A job that waits for more than the scope, because it uses what they made.
-OWNER_NEEDS = {"test-install": ["scope", "install-assets", "prepare-update-fixture", "publish-update-fixture"]}
+OWNER_NEEDS = {
+    "test-install": ["scope", "install-assets", "prepare-update-fixture", "publish-update-fixture"],
+    "test-foreign-package": ["scope", "install-assets"],
+}
 
 
 def _workflow_problems(workflow: dict[str, Any]) -> list[str]:
