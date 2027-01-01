@@ -1,6 +1,8 @@
 //! Applying what the host sends for a boot: the time and files.
 
 use std::io;
+use std::io::Write as _;
+use std::path::Path;
 
 /// How far ahead of the host's message the guest clock may be.
 ///
@@ -24,6 +26,16 @@ pub(crate) fn write_boot_file(path: &str, data: &[u8]) -> io::Result<()> {
         std::fs::remove_file(path)?;
     }
     std::fs::write(path, data)
+}
+
+/// Give the guest's own name an address. Programs look up their host's name to
+/// find themselves, and no DNS server knows a sandbox's.
+pub(crate) fn name_loopback(hosts: &Path, name: &str) -> io::Result<()> {
+    if name.is_empty() || name.contains(|c: char| c.is_whitespace() || c == '#') {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a host name"));
+    }
+    let mut file = std::fs::OpenOptions::new().append(true).open(hosts)?;
+    file.write_all(format!("127.0.0.1 {name}\n").as_bytes())
 }
 
 #[cfg(test)]

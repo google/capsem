@@ -134,6 +134,12 @@ def test_a_killed_command_recorder_comes_back_with_what_it_missed(client, vm_id)
     assert "enabled 2" in _exec(client, vm_id, "auditctl -s"), "the audit rules are no longer locked"
 
 
+def test_a_sandbox_resolves_its_own_name(client, vm_id):
+    name = _exec(client, vm_id, "hostname").strip()
+    assert name.startswith("death-")
+    assert _exec(client, vm_id, "getent hosts $(hostname)").split() == ["127.0.0.1", name]
+
+
 def test_guest_time_never_goes_backwards(client, vm_id):
     """The host's clock message carries whole seconds and arrives every 10 s."""
     program = (

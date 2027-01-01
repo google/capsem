@@ -1,4 +1,4 @@
-use super::{clock_needs_setting, write_boot_file};
+use super::{clock_needs_setting, name_loopback, write_boot_file};
 
 #[test]
 fn a_correct_clock_is_left_alone() {
@@ -30,4 +30,31 @@ fn a_boot_file_replaces_a_link_and_leaves_its_target_alone() {
 
     assert_eq!(std::fs::read(&localtime).unwrap(), b"paris");
     assert_eq!(std::fs::read(&zone).unwrap(), b"utc");
+}
+
+#[test]
+fn the_guest_name_gets_its_own_line_after_localhost() {
+    let directory = tempfile::tempdir().unwrap();
+    let hosts = directory.path().join("hosts");
+    std::fs::write(&hosts, "127.0.0.1 localhost\n").unwrap();
+
+    name_loopback(&hosts, "my-sandbox").unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(&hosts).unwrap(),
+        "127.0.0.1 localhost\n127.0.0.1 my-sandbox\n"
+    );
+}
+
+#[test]
+fn a_name_that_would_add_another_entry_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let hosts = directory.path().join("hosts");
+    std::fs::write(&hosts, "127.0.0.1 localhost\n").unwrap();
+
+    for name in ["", "a b", "a\n10.0.0.1 example.com", "a#b"] {
+        assert!(name_loopback(&hosts, name).is_err(), "{name:?}");
+    }
+
+    assert_eq!(std::fs::read_to_string(&hosts).unwrap(), "127.0.0.1 localhost\n");
 }

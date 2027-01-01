@@ -418,6 +418,9 @@ fn main() {
             blog_line(&mut blog, &format!("hostname set to {name}"));
         } else {
             blog_line(
+            if let Err(e) = host_state::name_loopback(std::path::Path::new("/etc/hosts"), name) {
+                blog_line(&mut blog, &format!("WARNING: {name} is not in /etc/hosts: {e}"));
+            }
                 &mut blog,
                 &format!("WARNING: sethostname failed: {}", std::io::Error::last_os_error()),
             );

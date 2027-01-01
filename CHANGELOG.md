@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A sandbox can look up its own host name. Programs that do so to find themselves failed or waited for DNS.
+
 - Fixed: The program that records a sandbox's commands is started again when it dies, and the commands run in between are recorded. Commands went unrecorded until the sandbox was restarted.
 
 - Security: A stored secret that a server repeats in its answer is hidden from the sandbox and from the activity record when the answer writes it with JSON or HTML escapes too. Only the plain and URL forms were recognized, and the record skipped bodies that are not text. The end of a streamed answer is also no longer held back until more arrives.
