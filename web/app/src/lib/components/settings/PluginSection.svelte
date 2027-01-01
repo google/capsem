@@ -41,7 +41,7 @@
     ask: {
       label: 'Ask',
       icon: HandPalm,
-      tone: 'text-warning border-warning/30 bg-warning/10',
+      tone: 'text-warning border-warning/30 bg-warning/5',
     },
     block: {
       label: 'Block',

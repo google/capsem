@@ -16,7 +16,7 @@
         ? 'bg-destructive/10 text-destructive'
         : value === 'none'
           ? 'bg-muted text-muted-foreground-1'
-          : 'bg-warning/15 text-warning-foreground';
+          : 'bg-warning/5 text-warning';
     }
     return 'bg-muted text-muted-foreground-1';
   });

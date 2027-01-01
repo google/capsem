@@ -77,7 +77,7 @@
 
   const levelClasses: Record<string, string> = {
     info: 'bg-primary/10 text-primary',
-    warn: 'bg-warning/10 text-warning',
+    warn: 'bg-warning/5 text-warning',
     error: 'bg-destructive/10 text-destructive',
   };
 </script>

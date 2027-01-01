@@ -16,6 +16,12 @@
   --font-sans: "Google Sans Flex", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
 }
 
+/* Tailwind writes no class for a colour that is not named here. */
+@theme inline {
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+}
+
 /*
  * Surface hierarchy (light and dark).
  *
@@ -31,7 +37,7 @@
   --background-1: #f4f3f2;         /* recessed: rgb(244,243,242)       */
   --background-2: #f4f3f2;         /* most recessed: same              */
   --layer: #ffffff;                 /* elevated/selected: white         */
-  --warning: var(--color-amber-600);
+  --warning: var(--color-amber-700);  /* 600 is too faint for small text */
   --warning-foreground: var(--color-white);
 }
 
