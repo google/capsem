@@ -208,6 +208,7 @@ def functional(
     for owned in (
         pytestsuite.inspect_live(config),
         kingslanding.suite(config, benchmark=False),
+        kingslanding.deadline_suite(config),
         kingslanding.greyjoy_suite(config),
         pytestsuite.host_snapshot(config),
     ):

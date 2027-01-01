@@ -2650,6 +2650,11 @@ benchmark_paths = [
     "tests/ironbank/kingslanding/test_redis_benchmark.py",
     "tests/ironbank/kingslanding/test_publish_benchmark.py",
 ]
+# Every test here waits out a real startup of two to eight minutes on a service
+# of its own, so they wait side by side. Serially they took 53 of the suite's
+# 75 minutes (CI job 164683006640). They are one file: shared out by test.
+deadline_paths = ["tests/ironbank/kingslanding/test_environment_deadlines.py"]
+deadline_distribution = "worksteal"
 
 # capsem-debug: the test-tooling image (images/capsem-debug). Sessions that
 # need test runners, network tools, package managers, agent CLIs or benchmark
@@ -2874,6 +2879,7 @@ broad = ["functional.pytest.broad"]
 machine = [
     "functional.pytest.inspect",
     "functional.pytest.kingslanding",
+    "functional.pytest.kingslanding-deadlines",
     "functional.pytest.greyjoy",
     "functional.pytest.host-snapshot",
     "functional.injection",

@@ -62,6 +62,8 @@ class Suite:
     deselect_nodes: tuple[str, ...] = ()
     parallel: bool = False
     workers: int | None = None
+    #: How xdist shares the tests out, when not by file.
+    distribution: str = ""
     coverage: CoverageMode = CoverageMode.NONE
     stop_at_first_failure: bool = True
     assets_dir: str = ""
@@ -84,7 +86,7 @@ class Suite:
             argv += [
                 "-n",
                 str(self.workers or settings.parallel_workers),
-                f"--dist={settings.parallel_distribution}",
+                f"--dist={self.distribution or settings.parallel_distribution}",
             ]
         coverage_flags = {
             CoverageMode.NONE: (),
@@ -199,7 +201,7 @@ def broad(config: GateConfig, *, source_contracts_proved: bool = False) -> Suite
         deselect_nodes=settings.inspect_live,
         parallel=True,
         coverage=(CoverageMode.FINISH if source_contracts_proved else CoverageMode.SINGLE),
-        contends=_fleet(config),
+        contends=fleet(config),
     )
 
 
@@ -211,7 +213,7 @@ def inspect_live(config: GateConfig) -> Suite:
         paths=settings.inspect_live,
         parallel=True,
         workers=settings.inspect_workers,
-        contends=_fleet(config),
+        contends=fleet(config),
     )
 
 
@@ -250,7 +252,7 @@ def benchmark(config: GateConfig) -> Suite:
     )
 
 
-def _fleet(config: GateConfig) -> tuple[Exclusive, ...]:
+def fleet(config: GateConfig) -> tuple[Exclusive, ...]:
     """Four VMs at a time: beside other VM suites, never beside the other fleet."""
     return (
         config.shared("workspace_binaries"),

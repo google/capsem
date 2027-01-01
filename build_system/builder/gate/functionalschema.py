@@ -24,6 +24,8 @@ class KingslandingConfig(Strict):
     fixture_dir: str
     suite_path: str
     benchmark_paths: tuple[str, ...]
+    deadline_paths: tuple[str, ...]
+    deadline_distribution: Literal["load", "worksteal"]
 
 
 class GreyjoyConfig(Strict):

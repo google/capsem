@@ -78,9 +78,10 @@ def test_suites_that_need_answers_not_quiet_share_the_machine() -> None:
         kingslanding.greyjoy_suite(CONFIG),
     ):
         assert _claims(suite) == {"apple_vz": "shared", "workspace_binaries": "shared"}
-    assert _claims(pytestsuite.broad(CONFIG)) == {
-        "apple_vz": "shared", "workspace_binaries": "shared", "vm_fleet": "alone",
-    }
+    for fleet in (pytestsuite.broad(CONFIG), kingslanding.deadline_suite(CONFIG)):
+        assert _claims(fleet) == {
+            "apple_vz": "shared", "workspace_binaries": "shared", "vm_fleet": "alone",
+        }
     # With its measurement files, the whole suite needs the machine alone.
     assert _claims(kingslanding.suite(CONFIG))["apple_vz"] == "alone"
 
@@ -88,7 +89,12 @@ def test_suites_that_need_answers_not_quiet_share_the_machine() -> None:
 def test_every_pytest_step_namespaces_the_leak_ledger() -> None:
     """Concurrent suites shared tests/leak-report.log: each erased the other's
     attribution at session start and could fail on the other's services."""
-    suites = (*_EVERY_SUITE, kingslanding.greyjoy_suite, kingslanding.benchmark_suite)
+    suites = (
+        *_EVERY_SUITE,
+        kingslanding.greyjoy_suite,
+        kingslanding.benchmark_suite,
+        kingslanding.deadline_suite,
+    )
     variable = CONFIG.suites.pytest.run_id_variable
     labels = {build(CONFIG).environment(CONFIG)[variable] for build in suites}
     labels.add(kingslanding.suite(CONFIG).environment(CONFIG)[variable])
@@ -136,6 +142,24 @@ def test_the_broad_suite_runs_four_at_a_time_by_file() -> None:
     assert pytestsuite.broad(CONFIG).as_step(CONFIG).concurrency == (
         CONFIG.suites.pytest.parallel_workers
     )
+
+
+def test_startup_deadlines_wait_side_by_side_and_run_once() -> None:
+    """Each waits out a real startup of minutes, on a service of its own. One
+    after another they were fifty-three minutes of every pull request. They
+    are one file, so `loadfile` would put them all on one worker."""
+    deadlines = kingslanding.deadline_suite(CONFIG)
+    argv = _argv(deadlines)
+
+    assert argv[argv.index("-n") + 1] == str(CONFIG.suites.pytest.parallel_workers)
+    assert f"--dist={CONFIG.functional.kingslanding.deadline_distribution}" in argv
+    assert CONFIG.functional.kingslanding.deadline_distribution != "loadfile"
+    assert deadlines.as_step(CONFIG).concurrency == CONFIG.suites.pytest.parallel_workers
+    for benchmark in (True, False):
+        rest = _argv(kingslanding.suite(CONFIG, benchmark=benchmark))
+        for path in deadlines.paths:
+            assert (PROJECT_ROOT / path).is_file()
+            assert f"--ignore={path}" in rest
 
 
 def test_the_citadel_uses_the_configured_source_parallelism() -> None:

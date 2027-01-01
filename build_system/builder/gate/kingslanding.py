@@ -63,8 +63,23 @@ def suite(config: GateConfig, *, benchmark: bool = True) -> pytestsuite.Suite:
     return pytestsuite.Suite(
         label="pytest.kingslanding",
         paths=(settings.suite_path,),
-        ignores=() if benchmark else settings.benchmark_paths,
+        ignores=(*settings.deadline_paths, *(() if benchmark else settings.benchmark_paths)),
         contends=pytestsuite.measuring(config) if benchmark else pytestsuite.sharing(config),
+    )
+
+
+def deadline_suite(config: GateConfig) -> pytestsuite.Suite:
+    """The tests that wait out a real startup of minutes, side by side.
+
+    Each has its own service and registry and mostly sleeps.
+    """
+    settings = config.functional.kingslanding
+    return pytestsuite.Suite(
+        label="pytest.kingslanding-deadlines",
+        paths=settings.deadline_paths,
+        parallel=True,
+        distribution=settings.deadline_distribution,
+        contends=pytestsuite.fleet(config),
     )
 
 
@@ -112,10 +127,11 @@ class KingslandingModule(
             )
         )
         fixture = phase.add(prefetch(self._config), after=ready)
-        phase.add(
-            suite(self._config).as_step(self._config),
-            after=(fixture, python_ready, typescript_ready),
-        )
+        for owned in (suite(self._config), deadline_suite(self._config)):
+            phase.add(
+                owned.as_step(self._config),
+                after=(fixture, python_ready, typescript_ready),
+            )
         return plan
 
 

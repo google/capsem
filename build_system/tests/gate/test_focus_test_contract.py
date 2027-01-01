@@ -250,11 +250,13 @@ def test_kingslanding_is_a_hermetic_owned_suite_after_fixture_preparation() -> N
     )
     plan = command.plan()
     prepared = "kingslanding.prefetch"
-    label = "kingslanding.pytest.kingslanding"
-    assert prepared in plan.after_of(label)
-    assert "kingslanding.sdk.python.package-prewarm" in plan.after_of(label)
+    labels = {label for label in plan.labels if "pytest.kingslanding" in label}
+    assert labels == {"kingslanding.pytest.kingslanding", "kingslanding.pytest.kingslanding-deadlines"}
+    for label in labels:
+        assert prepared in plan.after_of(label)
+        assert "kingslanding.sdk.python.package-prewarm" in plan.after_of(label)
+        assert "fast.sdk.typescript.package-prewarm" in plan.after_of(label)
     assert "fast.sdk.python.build" in plan.after_of("kingslanding.sdk.python.package-prewarm")
-    assert "fast.sdk.typescript.package-prewarm" in plan.after_of(label)
     assert "fast.sdk.typescript.build" in plan.after_of("fast.sdk.typescript.package-prewarm")
     rendered = plan.describe()
     assert "tests/ironbank/kingslanding" in rendered
@@ -271,6 +273,7 @@ def test_functional_owns_kingslanding_once() -> None:
     plan = command.plan()
     assert {label for label in plan.labels if "pytest.kingslanding" in label} == {
         "functional.pytest.kingslanding",
+        "functional.pytest.kingslanding-deadlines",
         "functional.pytest.kingslanding-benchmark",
     }
     assert "--ignore=tests/ironbank/kingslanding" in plan.describe()
