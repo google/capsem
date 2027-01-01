@@ -84,7 +84,9 @@ jobs:
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-        run: just fast-test
+        # A release audits advisories in its own job: one published overnight
+        # says nothing about this source, and it stops publication there.
+        run: just fast-test ${{ inputs.source_commit == '' && 'here' || 'elsewhere' }}
 
       - name: Run release source contracts
         run: uv run --project build_system --frozen capsem-gate test-release-contracts

@@ -262,9 +262,9 @@ _check-generated-settings:
 # It was called `smoke`, which described neither half of what it did. Focused
 # runtime proof now belongs to `focus-test functional`; there is no second
 # public VM-smoke spelling for agents to stack beside it.
-fast-test:
+fast-test advisories="here":
     @echo "Agent: incomplete feedback only; use 'just focus-test <group>' for targeted proof, or 'just test <commit>', whose pass 'just release-assets ...' / 'just release-binaries ...' require."
-    uv run --project build_system --frozen capsem-gate test-fast
+    uv run --project build_system --frozen capsem-gate test-fast --advisories {{quote(advisories)}}
 
 
 # One existing gate owner, selected by a closed group name. `clean` discards

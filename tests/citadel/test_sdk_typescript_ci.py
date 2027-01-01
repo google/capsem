@@ -13,7 +13,7 @@ def _assert_owners(fast: dict, ci: dict, coverage: dict) -> None:
     prewarm = next(index for index, step in enumerate(steps)
                    if "sdk/typescript" in step.get("run", "").replace(";", " ").split()
                    and "for workspace in" in step.get("run", ""))
-    sealed = next(index for index, step in enumerate(steps) if step.get("run") == "just fast-test")
+    sealed = next(index for index, step in enumerate(steps) if step.get("run", "").startswith("just fast-test"))
     assert prewarm < sealed, RATIONALE
     steps = ci["jobs"]["test"]["steps"]
     test = next(step for step in steps if step.get("name") == "TypeScript SDK tests with coverage")

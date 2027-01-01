@@ -147,7 +147,8 @@ Rust is pinned to `1.97.1` across the workspace file, workflow steps,
 host-builder, and bootstrap. Change all pin surfaces together in a deliberate
 toolchain-bump PR. RustSec and JavaScript bulk advisories are blocking in
 `just fast-test`, local `just test`, ordinary CI, and both release lanes,
-as well as the scheduled/manual audit. A new advisory fails the candidate
+as well as the scheduled/manual audit. A release lane asks in its own job: an
+advisory stops publication, and every proof still runs. It fails the candidate
 until it is remediated or explicitly reviewed in checked-in scanner policy.
 
 Linux proof is host-aware: a cross-built non-host package receives structural

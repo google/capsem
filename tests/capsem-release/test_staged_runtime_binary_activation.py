@@ -133,7 +133,7 @@ def test_staged_runtime_is_authored_once_before_pairing_tests_and_publication() 
     assert "stage-runtime-publication.py" not in publish
     assert "needs: [fast-gate, author-runtime-release, resolve-current-binary, prepare-pairing-preview, publish-pairing-preview]" in pairing
     assert (
-        "needs: [fast-gate, author-runtime-release, test-runtime-pairing, resolve-current-binary]"
+        "needs: [fast-gate, advisories, author-runtime-release, test-runtime-pairing, resolve-current-binary]"
         in publish
     )
 

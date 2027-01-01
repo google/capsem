@@ -77,7 +77,8 @@ Hosted-runner quality suite on macOS:
 
 The same RustSec and four-workspace JavaScript audit also runs weekly and on
 demand in `security-audit.yaml`; neither path converts new advisories to
-warnings.
+warnings. The release workflows run it once more in an `advisories` job. An
+advisory there stops publication, and every other release check still runs.
 
 ### test-install (ubuntu-24.04 x86_64)
 

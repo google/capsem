@@ -30,7 +30,7 @@ def _assert_owners(fast: dict[str, Any], ci: dict[str, Any], coverage: dict[str,
         for index, step in enumerate(steps)
         if PYTHON_PREWARM in step.get("run", "").splitlines()
     )
-    sealed = next(index for index, step in enumerate(steps) if step.get("run") == "just fast-test")
+    sealed = next(index for index, step in enumerate(steps) if step.get("run", "").startswith("just fast-test"))
     assert prewarm < sealed, RATIONALE
     steps = ci["jobs"]["test"]["steps"]
     test = next(step for step in steps if step.get("working-directory") == "sdk/python")

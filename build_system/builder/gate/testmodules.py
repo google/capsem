@@ -82,6 +82,15 @@ class FastModule(
 
     outside_egress = True
 
+    @classmethod
+    def add_arguments(cls, parser) -> None:
+        parser.add_argument(
+            "--advisories",
+            choices=("here", "elsewhere"),
+            default="here",
+            help="`elsewhere` when this lane audits dependencies in a job of its own",
+        )
+
     def resources(self, runner: Runner) -> tuple[Resource, ...]:
         return (
             Egress(self._config, enabled=self._sandbox_mode != sandbox.OFF),
@@ -90,7 +99,7 @@ class FastModule(
 
     def plan(self) -> Plan:
         plan = Plan(self.name)
-        fast(plan, self._config)
+        fast(plan, self._config, advisories=getattr(self._args, "advisories", "here") == "here")
         return plan
 
 
@@ -128,7 +137,9 @@ def source_guards(plan: Plan, config: GateConfig, *, after: tuple[Step, ...] = (
     return SourceGuards(python=python, syntax=syntax, leaves=(*checked, collected, guarded))
 
 
-def fast(plan: Plan, config: GateConfig, *, after: tuple[Step, ...] = ()) -> tuple[Step, ...]:
+def fast(
+    plan: Plan, config: GateConfig, *, after: tuple[Step, ...] = (), advisories: bool = True
+) -> tuple[Step, ...]:
     """The cheap checks, returning every independent completion leaf.
 
     All of them, not whichever was added last. This returned Clippy, and Clippy
@@ -163,12 +174,13 @@ def fast(plan: Plan, config: GateConfig, *, after: tuple[Step, ...] = ()) -> tup
     rust = phase.add(toolchain.rust(config), after=(python,))
     formatted = phase.add(audits.rust_format(config), after=(syntax, rust))
 
-    live = audits.live(config)
-    dependencies = phase.add(live.dependencies, after=(syntax,))
-    rust_policy = phase.add(live.rust_policy, after=(dependencies,))
+    asked: tuple[Step, ...] = ()
+    if advisories:
+        live = audits.live(config)
+        dependencies = phase.add(live.dependencies, after=(syntax,))
+        asked = (dependencies, phase.add(live.rust_policy, after=(dependencies,)))
     audited = (
-        dependencies,
-        rust_policy,
+        *asked,
         *(phase.add(check, after=(syntax,)) for check in audits.all_of(config)),
     )
     # SDK checks remain separate leaves of the consolidated source-guard

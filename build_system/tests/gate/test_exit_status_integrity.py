@@ -126,7 +126,7 @@ REQUIRED_JUST_STEPS = (
         "fast-gate.yaml",
         "static",
         "Run the complete fast gate",
-        ("just fast-test",),
+        ("just fast-test ${{ inputs.source_commit == '' && 'here' || 'elsewhere' }}",),
     ),
     RequiredJustStep(
         "release-assets.yaml",

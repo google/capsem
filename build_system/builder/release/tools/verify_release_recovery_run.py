@@ -32,6 +32,7 @@ QUALIFIED_JOBS = (
     "client-publication-prerequisites",
     "runtime-preflight / Verify the public runtime graph",
     "fast-gate / static",
+    "advisories / audit",
     "Resolve serialized channel source manifest",
     "preflight",
     "build-app-linux (x86_64, ubuntu-24.04)",

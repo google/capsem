@@ -69,6 +69,13 @@ jobs:
     with:
       source_commit: ${{ inputs.source_commit }}
 
+  # Stops publication, and no proof waits for it.
+  advisories:
+    needs: source-identity
+    uses: ./.github/workflows/dependency-advisories.yaml
+    with:
+      source_commit: ${{ inputs.source_commit }}
+
   # Everything that decides whether this commit's runtime is released at all
   # runs before any image is built: a runtime revision is per commit, so a
   # channel whose source manifest already carries it has nothing to build.
@@ -681,10 +688,11 @@ jobs:
           path: cache/target/runtime-release.json
 
   publish-runtime-release:
-    needs: [fast-gate, author-runtime-release, test-runtime-pairing, resolve-current-binary]
+    needs: [fast-gate, advisories, author-runtime-release, test-runtime-pairing, resolve-current-binary]
     # Named in full: a skipped preview further up would otherwise skip this too.
     if: >-
       ${{ !cancelled() && needs.fast-gate.result == 'success' &&
+      needs.advisories.result == 'success' &&
       needs.author-runtime-release.result == 'success' &&
       needs.test-runtime-pairing.result == 'success' &&
       needs.resolve-current-binary.result == 'success' }}

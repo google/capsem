@@ -110,6 +110,13 @@ jobs:
     with:
       source_commit: ${{ inputs.source_commit }}
 
+  # Stops publication, and no proof waits for it.
+  advisories:
+    needs: source-identity
+    uses: ./.github/workflows/dependency-advisories.yaml
+    with:
+      source_commit: ${{ inputs.source_commit }}
+
   resolve-channel-source:
     needs: runtime-preflight
     runs-on: ubuntu-latest
@@ -1164,7 +1171,7 @@ jobs:
           --rehearse-source "$SOURCE_COMMIT"
 
   create-release:
-    needs: [fast-gate, test-native-macos-package, test-native-linux-package, test-binary-pairing, rehearse-client-publication]
+    needs: [fast-gate, advisories, test-native-macos-package, test-native-linux-package, test-binary-pairing, rehearse-client-publication]
     if: ${{ inputs.publish == true }}
     runs-on: ubuntu-latest
     # The release and its assets; provenance and SBOM attestations.
