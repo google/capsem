@@ -316,9 +316,9 @@ def attach_trace(launcher, tmp_path, monkeypatch, states, sleeps):
     monkeypatch.setattr(launcher.signal, "signal", lambda number, handler: ignored.append((number, handler)))
     states, ran, ignored, slept = iter(states), [], [], []
 
-    def run(argv, pass_fds, check):
+    def enter(argv, pass_fds):
         descriptor = int(argv[argv.index("--process") + 1].rsplit("/", 1)[1])
-        assert pass_fds == (descriptor,) and check is False
+        assert pass_fds == (descriptor,)
         os.lseek(descriptor, 0, os.SEEK_SET)
         ran.append(json.loads(os.read(descriptor, 1 << 20)))
 
@@ -328,7 +328,7 @@ def attach_trace(launcher, tmp_path, monkeypatch, states, sleeps):
             raise Stop
 
     with pytest.raises(Stop):
-        launcher.attach(bundle_of=lambda: bundle if next(states) else None, run=run, sleep=sleep)
+        launcher.attach(bundle_of=lambda: bundle if next(states) else None, enter=enter, sleep=sleep)
     return ran, ignored
 
 

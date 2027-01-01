@@ -35,7 +35,7 @@ FrameReader, encode_input, encode_output, encode_resize = (
 _pty = runpy.run_path(str(Path(__file__).with_name("runtime_pty.py")))
 RuntimeConsole, Console = (_pty[name] for name in ("RuntimeConsole", "Console"))
 _terminal = runpy.run_path(str(Path(__file__).with_name("runtime_terminal.py")))
-Relay, relay = (_terminal[name] for name in ("Relay", "relay"))
+Relay, relay, enter_terminal = (_terminal[name] for name in ("Relay", "relay", "enter"))
 _workspace = runpy.run_path(str(Path(__file__).with_name("runtime_workspace.py")))
 _home = runpy.run_path(str(Path(__file__).with_name("runtime_home.py")))
 _limits = runpy.run_path(str(Path(__file__).with_name("runtime_limits.py")))
@@ -1299,6 +1299,8 @@ def exec_running_workload(argv, tty, *, workdir=None, variables=None):
         raise SystemExit("capsem: no container workload is running in this session")
     spec = process_spec(bundle, argv, tty, workdir=workdir, variables=variables)
     runc = exec_argv(f"/proc/self/fd/{spec}")
+    if tty:
+        raise SystemExit(enter_terminal(runc, pass_fds=(spec,)))
     os.execvp(runc[0], runc)
 
 
@@ -1356,7 +1358,7 @@ def attach_console():
                 termios.tcsetattr(keys, termios.TCSADRAIN, saved)
 
 
-def attach(bundle_of=workload_bundle, run=subprocess.run, sleep=time.sleep, console=CONSOLE):
+def attach(bundle_of=workload_bundle, enter=enter_terminal, sleep=time.sleep, console=CONSOLE):
     """The session terminal, inside the workload, and never a VM shell.
 
     A detached workload runs on a terminal this launcher holds: the session
@@ -1389,7 +1391,7 @@ def attach(bundle_of=workload_bundle, run=subprocess.run, sleep=time.sleep, cons
             continue
         spec = process_spec(bundle, TERMINAL_SHELL, True)
         try:
-            run(exec_argv(f"/proc/self/fd/{spec}"), pass_fds=(spec,), check=False)
+            enter(exec_argv(f"/proc/self/fd/{spec}"), pass_fds=(spec,))
         finally:
             os.close(spec)
         print("capsem: the workload shell ended; entering it again", flush=True)

@@ -1,16 +1,50 @@
-"""Duplex attach transport; signal-driven resizes share the framed write queue."""
+"""Enter the workload with a terminal, or relay to the one it already has."""
 
 import collections
 import contextlib
 import os
 import runpy
 import selectors
+import subprocess
+import tempfile
+import time
 from pathlib import Path
 
 _wire = runpy.run_path(str(Path(__file__).with_name("runtime_console.py")))
 FrameReader, WriteQueue, encode_input, encode_resize, watch, FRAME_LIMIT = (
     _wire[name] for name in ("FrameReader", "WriteQueue", "encode_input", "encode_resize", "watch", "FRAME_LIMIT")
 )
+
+# How long runc may take to put a terminal in the workload.
+ENTRY_TIMEOUT = 5
+
+
+def enter(argv, *, pass_fds=(), timeout=ENTRY_TIMEOUT):
+    """Run a `runc exec` that has a terminal; return its exit code.
+
+    When the workload is killed while runc enters it, runc waits without end
+    for a terminal that never comes, and does not reap the child it put in the
+    workload's process namespace. The workload then cannot end, and neither can
+    the launch that waits for it. runc writes its pid file once it has the
+    terminal, so one that has not by then is killed.
+    """
+    with tempfile.TemporaryDirectory(prefix="capsem-enter-") as directory:
+        entered = Path(directory) / "pid"
+        *options, container = argv
+        process = subprocess.Popen([*options, "--pid-file", str(entered), container], pass_fds=pass_fds)
+        try:
+            deadline = time.monotonic() + timeout
+            while process.poll() is None and not entered.exists():
+                if time.monotonic() >= deadline:
+                    process.kill()
+                    break
+                time.sleep(0.02)
+            code = process.wait()
+        except BaseException:
+            process.kill()
+            process.wait()
+            raise
+    return code if code >= 0 else 128 - code
 
 
 class Relay:
