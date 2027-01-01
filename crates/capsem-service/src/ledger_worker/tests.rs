@@ -237,6 +237,7 @@ async fn terminal_event_after_observed_child_exit_is_still_drained() {
     let (control, _control_peer) = UnixStream::pair().unwrap();
     let (events_tx, control_events) = mpsc::channel(1);
     let mut process = WorkerProcess {
+        clients: LiveClients::default(),
         shutdown_timeout: Duration::from_millis(200),
         generation: GENERATION,
         child,

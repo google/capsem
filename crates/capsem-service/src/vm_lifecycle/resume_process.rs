@@ -156,6 +156,8 @@ impl ServiceState {
         let upstream_stdio = upstream_broker.worker_stdio()?;
         let (proxy_upstream_broker, proxy_upstream_policy) =
             crate::upstream_broker::PendingBroker::pair(active_policy.broker_policy())?;
+        let proxy_upstream_broker =
+            proxy_upstream_broker.with_proxy_ledger(Arc::clone(&self.ledger_workers), &vm_id, &entry.session_dir);
         let proxy_upstream = proxy_upstream_broker.worker_stream()?;
         let upstream_policy = owner_upstream_policy.merge(proxy_upstream_policy);
         let resolved = self.resolve_pinned_asset_paths(&entry.asset_pins)?;

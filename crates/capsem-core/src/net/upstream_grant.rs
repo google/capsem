@@ -3,6 +3,7 @@
 use std::io;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::net::dns::{DnsDatagram, DnsGrantFuture, DnsUpstreamGrants};
@@ -164,6 +165,18 @@ impl UpstreamGrantClient {
             .await
             .map_err(|_| anyhow!("upstream grant channel stopped"))?
             .map_err(anyhow::Error::msg)
+    }
+
+    /// How a ledger writer gets another channel when it loses its own. The
+    /// writer calls it from its own thread, never from a runtime.
+    pub fn ledger_reconnect(client: &Arc<Self>, runtime: tokio::runtime::Handle) -> capsem_logger::LedgerReconnect {
+        let client = Arc::downgrade(client);
+        Box::new(move || {
+            let client = client.upgrade().ok_or("upstream grant channel is closed")?;
+            runtime
+                .block_on(client.open_ledger())
+                .map_err(|error| format!("{error:#}"))
+        })
     }
 
     pub async fn attach_proxy_traffic(&self, service: ProxyTrafficService, descriptor: OwnedFd) -> Result<()> {

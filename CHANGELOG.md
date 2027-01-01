@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A sandbox recovers when the process that records its activity stops or stalls, for example on a slow disk. Every command and network request was refused until the sandbox was stopped and resumed. They are still refused while there is no recorder, so nothing runs unrecorded.
+
 - Security: Update `zbus` to 6.12.0 (RUSTSEC-2026-0752). On Linux, a deadlock in it could stop a program from answering system messages.
 
 - Fixed: A temporary sandbox no longer keeps its disk for good when the service is killed while it runs. The next start turns it into a failed session, whose files expire.

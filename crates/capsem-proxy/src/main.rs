@@ -13,6 +13,7 @@ use capsem_core::net::ai_traffic::provider::ProviderKind;
 use capsem_core::net::proxy_engine::{
     ProxyCapabilityFuture, ProxyCredentials, ProxyEngine, ProxyLedger, ProxyPolicyHandle, ProxyRuntimePolicy,
 };
+use capsem_core::net::upstream_grant::UpstreamGrantClient;
 use capsem_foundation::ipc_channel;
 use capsem_foundation::unix::worker_sandbox::{Policy, Role};
 use capsem_foundation::unix::{fd, process::ensure_open_file_limit, router_channel};
@@ -219,12 +220,26 @@ async fn run_control(
                                     let ledger_grant = grant
                                         .ledger_grant()
                                         .expect("ledger capability was decoded with exact authority");
+                                    // The upstream capability arrives after this one.
+                                    let runtime = tokio::runtime::Handle::current();
+                                    let owner = Arc::downgrade(&state);
+                                    let reconnect: capsem_logger::LedgerReconnect = Box::new(move || {
+                                        let upstream = owner
+                                            .upgrade()
+                                            .and_then(|state| {
+                                                let state = state.lock().unwrap_or_else(|error| error.into_inner());
+                                                state.upstream_grants.clone()
+                                            })
+                                            .ok_or("proxy upstream capability is not attached")?;
+                                        UpstreamGrantClient::ledger_reconnect(&upstream, runtime.clone())()
+                                    });
                                     let writer = tokio::task::spawn_blocking(move || {
-                                        capsem_logger::DbWriter::from_ledger_channel(
+                                        capsem_logger::DbWriter::from_replaceable_ledger_channel(
                                             stream,
                                             ledger_grant,
                                             Path::new("capability:session-ledger"),
                                             capsem_proto::LEDGER_PRODUCER_QUEUE_CAPACITY,
+                                            Some(reconnect),
                                         )
                                     })
                                     .await
@@ -250,8 +265,7 @@ async fn run_control(
                                 } else if capability == ProxyCapability::Upstream {
                                     let stream = UnixStream::from(descriptor);
                                     let grants = Arc::new(
-                                        capsem_core::net::upstream_grant::UpstreamGrantClient::start(stream)
-                                            .context("open proxy upstream capability")?,
+                                        UpstreamGrantClient::start(stream).context("open proxy upstream capability")?,
                                     );
                                     let mut stopped = grants.stop_receiver();
                                     let mut runtime = state.lock().unwrap_or_else(|error| error.into_inner());
@@ -457,7 +471,7 @@ struct ProxyRuntimeState {
     db: Option<Arc<capsem_logger::DbWriter>>,
     credentials: Arc<dyn ProxyCredentials>,
     credentials_attached: bool,
-    upstream_grants: Option<Arc<capsem_core::net::upstream_grant::UpstreamGrantClient>>,
+    upstream_grants: Option<Arc<UpstreamGrantClient>>,
     approvals: Option<Arc<capsem_core::security_engine::approval::client::ApprovalCapability>>,
     private_names: Option<Arc<dyn capsem_core::net::dns::private::PrivateNames>>,
     dns_upstreams: Vec<std::net::SocketAddr>,
@@ -566,7 +580,7 @@ impl ProxyRuntimeState {
         self.http_config = None;
     }
 
-    fn attach_upstream(&mut self, upstream: Arc<capsem_core::net::upstream_grant::UpstreamGrantClient>) {
+    fn attach_upstream(&mut self, upstream: Arc<UpstreamGrantClient>) {
         self.approvals = Some(Arc::new(
             capsem_core::security_engine::approval::client::ApprovalCapability::new(Arc::clone(&upstream)),
         ));

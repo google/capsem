@@ -112,6 +112,7 @@ impl ServiceState {
         )
         .map_err(anyhow::Error::msg)?;
         let (broker, upstream_policy) = upstream_broker::PendingBroker::pair(active_policy.broker_policy())?;
+        let broker = broker.with_proxy_ledger(Arc::clone(&self.ledger_workers), session_id, session_dir);
         let listener = TcpListener::bind(SocketAddr::new(bind_ip, port))
             .await
             .context("bind standalone proxy data listener")?;
