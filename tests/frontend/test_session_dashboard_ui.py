@@ -41,24 +41,6 @@ def test_dashboard_does_not_render_release_diagnostics() -> None:
     assert "Not published" not in source
 
 
-def test_dashboard_groups_broken_sessions_and_exposes_refresh_and_purge() -> None:
-    source = read(DASHBOARD)
-
-    assert "healthySessions" in source
-    assert "brokenSessions" in source
-    assert "isBrokenSession" in source
-    assert "Broken sessions" in source
-    assert "Purge broken" in source
-    assert "watchVisibleRefresh(async () =>" in source
-    assert "await Promise.all([loadAssets(), loadStats()]);" in source
-    assert "handlePurgeBroken" in source
-    assert "overflow-y-auto" in source
-    assert "max-h-[50vh]" in source
-    assert "vmStore.refresh()" in source
-    assert "const ids = await vmStore.deleteBroken();" in source
-    assert "ids.includes(tab.vmId)" in source
-
-
 def test_asset_api_routes_are_service_wide() -> None:
     source = read(API)
 

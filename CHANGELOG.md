@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Purge broken names the sessions it will delete and asks first. It deleted them, files included, on one click.
+
+- Fixed: The session list says why a session stopped on its own or cannot start. It only showed its status, and the reason was in the command line alone.
+
 - Fixed: Pressing Enter on Cancel in a dialog cancels. It confirmed, so it deleted or stopped the session you had chosen to keep. Questions about deleting or stopping now open with Cancel selected.
 
 - Fixed: A container that is stopped, or whose startup script runs out of time, just as its terminal opens now ends. It could hang, and whatever waited for it to end waited with it.

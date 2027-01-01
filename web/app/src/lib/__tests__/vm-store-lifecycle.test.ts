@@ -80,15 +80,23 @@ it('purges exactly broken sessions, including incompatible persistent sessions',
   const healthy = { ...session(VmLifecycleState.STOPPED, [VmAction.DELETE]), id: 'healthy', persistent: false };
   vmStore.vms = [...broken, healthy];
   api.getStatus.mockImplementation(async () => ({ service: 'running', vms: vmStore.vms }));
-  expect(await vmStore.deleteBroken()).toEqual(['legacy', 'defunct']);
+  expect(await vmStore.deleteBroken(['legacy', 'defunct', 'healthy', 'gone'])).toEqual(['legacy', 'defunct']);
   expect(api.deleteVm.mock.calls).toEqual([['legacy'], ['defunct']]);
   expect(vmStore.vms).toEqual([healthy]);
+});
+
+it('never purges a session that broke after the user was asked', async () => {
+  const broken = ['asked', 'later'].map(id => ({ ...session(VmLifecycleState.DEFUNCT, [VmAction.DELETE]), id }));
+  vmStore.vms = broken;
+  api.getStatus.mockImplementation(async () => ({ service: 'running', vms: vmStore.vms }));
+  expect(await vmStore.deleteBroken(['asked'])).toEqual(['asked']);
+  expect(vmStore.vms.map(vm => vm.id)).toEqual(['later']);
 });
 
 it('reports a refused broken-session deletion without hiding the remaining sessions', async () => {
   vmStore.vms = [session(VmLifecycleState.INCOMPATIBLE, [VmAction.DELETE])];
   api.deleteVm.mockRejectedValue(new Error('credential retirement pending'));
-  await expect(vmStore.deleteBroken()).rejects.toThrow('credential retirement pending');
+  await expect(vmStore.deleteBroken(['session-id'])).rejects.toThrow('credential retirement pending');
   expect(vmStore.vms).toHaveLength(1);
 });
 

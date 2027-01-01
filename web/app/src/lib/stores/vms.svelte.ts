@@ -177,8 +177,9 @@ class VmStore {
     }
   }
 
-  async deleteBroken(): Promise<string[]> {
-    const ids = this.vms.filter(vm => !canOpenSession(vm)).map(vm => vm.id);
+  /** Of the sessions the user agreed to delete, those that are still broken. */
+  async deleteBroken(agreed: string[]): Promise<string[]> {
+    const ids = this.vms.filter(vm => agreed.includes(vm.id) && !canOpenSession(vm)).map(vm => vm.id);
     for (const id of ids) await this.delete(id);
     return ids;
   }

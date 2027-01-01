@@ -8,6 +8,7 @@
   import type { GlobalStats } from '../../types/gateway';
   import { formatUptime, formatTokens, formatEstimatedCost, estimatedCostHelp } from '../../format';
   import { canOpenSession, hasVmAction, startAction, startLabel } from '../../vm-actions';
+  import { sessionProblem } from '../../models/session-problem';
   import { sessionActionError } from '../../models/session-action-error';
   import { compareSessions, sessionTokens, type SessionSortKey, type SessionSortDirection } from '../../models/session-sort';
   import { watchVisibleRefresh } from '../../models/visible-refresh';
@@ -73,6 +74,7 @@
     Booting: 'bg-primary/60 text-primary-foreground',
     Stopped: 'bg-muted text-muted-foreground-1',
     Suspended: 'bg-warning text-warning-foreground',
+    Defunct: 'bg-destructive text-destructive-foreground',
     Incompatible: 'bg-destructive text-destructive-foreground',
     Error: 'bg-destructive text-destructive-foreground',
   };
@@ -201,12 +203,17 @@
     if (!assets.ready) throw new Error(assets.reconcile_error ?? 'Capsem setup has not finished. Try again.');
   }
 
+  /** The broken sessions the user is being asked about. */
+  let purge = $state<VmSummary[]>([]);
+
   async function handlePurgeBroken() {
+    const agreed = purge.map(vm => vm.id);
+    purge = [];
     if (purging) return;
     actionError = null;
     purging = true;
     try {
-      const ids = await vmStore.deleteBroken();
+      const ids = await vmStore.deleteBroken(agreed);
       for (const tab of [...tabStore.tabs]) {
         if (tab.vmId && ids.includes(tab.vmId)) tabStore.close(tab.id);
       }
@@ -246,8 +253,9 @@
         <tbody class="divide-y divide-table-line">
           {#each vms as vm (vm.id)}
             {@const tokens = sessionTokens(vm)}
+            {@const problem = sessionProblem(vm)}
             <tr
-              class="{canOpenSession(vm) ? 'hover:bg-muted-hover cursor-pointer' : 'opacity-60 cursor-default'}"
+              class="{canOpenSession(vm) ? 'hover:bg-muted-hover cursor-pointer' : 'cursor-default'}"
               onclick={() => { if (canOpenSession(vm)) tabStore.openVM(vm.id, vm.name ?? vm.id); }}
             >
               <td class="p-3 text-sm font-medium text-foreground">
@@ -256,6 +264,7 @@
                   <div class="min-w-0"><p class="truncate">{vm.name ?? vm.id}</p>
                     {#if vm.app}<p class="truncate text-xs font-normal text-muted-foreground-1">{vm.app.display_name}</p>{/if}
                     <SessionActivity terminal={vm.terminal} />
+                    {#if problem}<p class="max-w-md break-words text-xs font-normal text-destructive-text">{problem}</p>{/if}
                   </div>
                 </div>
               </td>
@@ -364,7 +373,7 @@
         <button
           type="button"
           class="inline-flex items-center justify-center gap-x-2 rounded-lg bg-surface border border-line-2 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted-hover focus:outline-hidden disabled:opacity-50 disabled:pointer-events-none"
-          onclick={handlePurgeBroken}
+          onclick={() => purge = brokenSessions}
           disabled={purging || vmStore.acting}
           title="Delete broken sessions"
         >
@@ -403,4 +412,18 @@
   oncancel={closeDashModal}
 >
   <p class="text-sm text-foreground">Delete session <strong>{dashModalVm?.name ?? dashModalVm?.id}</strong>? This cannot be undone.</p>
+</Modal>
+
+<Modal
+  open={purge.length > 0}
+  title="Delete broken sessions"
+  confirmLabel="Delete"
+  destructive
+  onconfirm={handlePurgeBroken}
+  oncancel={() => purge = []}
+>
+  <p class="text-sm text-foreground">Delete these sessions and the files in them? This cannot be undone.</p>
+  <ul class="mt-2 max-h-48 list-disc overflow-y-auto ps-5 text-sm text-foreground">
+    {#each purge as vm (vm.id)}<li class="break-words">{vm.name ?? vm.id}</li>{/each}
+  </ul>
 </Modal>
