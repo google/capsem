@@ -125,6 +125,16 @@ async fn service_shutdown_uses_original_child_owner_before_removing_session_byte
     unrelated.kill().await.unwrap();
 }
 
+/// It used to sleep half a second between two signals it had nobody to send
+/// to. On the paused clock any sleep at all shows.
+#[tokio::test(start_paused = true)]
+async fn a_service_without_vms_stops_without_waiting() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    let started = tokio::time::Instant::now();
+    assert!(kill_all_vm_processes(&state).await.is_empty());
+    assert_eq!(started.elapsed(), std::time::Duration::ZERO);
+}
+
 #[tokio::test]
 async fn generation_retirement_waits_for_reaper_after_instance_map_removal() {
     let (state, _dir) = make_test_state_with_tempdir();

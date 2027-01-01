@@ -82,6 +82,8 @@ _PYTHON_ROOTS = ("tests", "build_system/tests", "sdk/python", "integrations")
 _PYTHON_UPPER_BOUND = re.compile(
     r"(?:\b(?:monotonic|perf_counter|time)\(\)\s*-\s*[\w.]+|\b(?:elapsed|took|waited|duration)\w*)"
     r"\s*<=?\s*(?:0?\.\d+|0)(?![\w.])(?!\s*\*)"
+    # A limit given a name first, wherever it is used.
+    r"|\b\w*(?:BUDGET|DEADLINE|CEILING)\w*\s*=\s*0?\.\d+"
 )
 
 
@@ -109,6 +111,7 @@ def test_no_python_test_puts_a_sub_second_limit_on_real_time() -> None:
         "assert time.perf_counter() - started <= .5",
         "assert elapsed < 0.25, elapsed",
         "assert took_seconds < 0.9",
+        "SHUTDOWN_BUDGET_SECS = 0.3",
     ],
 )
 def test_a_python_sub_second_limit_is_caught(source: str) -> None:
@@ -122,6 +125,7 @@ def test_a_python_sub_second_limit_is_caught(source: str) -> None:
         "assert time.monotonic() - started >= 0.2",
         "assert elapsed < 60, elapsed",
         "assert elapsed < 0.5 * budget_seconds",
+        "WATCH_DEADLINE_SECS = 5.0",
         "while time.monotonic() - start < deadline:",
     ],
 )

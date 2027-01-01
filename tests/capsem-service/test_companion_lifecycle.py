@@ -31,7 +31,6 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -49,6 +48,8 @@ GATEWAY_BIN = BIN_DIR / "capsem-gateway"
 # Parent-watch poll interval is 500ms in capsem-guard; give a generous factor
 # for loaded CI while still catching real regressions.
 WATCH_DEADLINE_SECS = 5.0
+# Only a hang may fail this one: the last step of a stop waits for the disk.
+SERVICE_EXIT_DEADLINE_SECS = 30
 _GATEWAY_TEST_SOCKETS: dict[int, tuple[socket.socket, socket.socket]] = {}
 
 
@@ -482,200 +483,37 @@ class TestServiceSigkillReapsAllCompanions:
             svc.stop()
 
 
-class TestServiceSigtermReapsCompanionsPromptly:
-    """`just shell` / `just ui` / `just run-service` all invoke `_ensure-service`,
-    which SIGTERMs any prior dev service and sleeps 500ms before spawning a
-    new one. The new gateway binds to the same TCP port (19222 by default),
-    so the OLD gateway MUST be gone within that 500ms budget -- otherwise
-    the new gateway hits EADDRINUSE, exits, and the dev service runs with
-    no gateway. Users see "ws connected" briefly (served by the orphan),
-    then the orphan's parent-watch fires and the gateway is gone for good.
-
-    Contract: after SIGTERM to capsem-service (no VMs running), all
-    companions exit within 300 ms -- well under the 500 ms `_ensure-service`
-    waits. This is stricter than the SIGKILL case because graceful shutdown
-    runs and can actively kill children.
+class TestServiceSigtermReapsCompanions:
+    """Whoever restarts the service waits for the old one to exit, then starts
+    the next on the same TCP port. The old gateway must therefore be gone
+    first: a survivor keeps the port, the new gateway exits with EADDRINUSE,
+    and the service runs without one.
     """
 
-    SIGTERM_COMPANION_BUDGET_SECS = 0.3
-
-    def test_sigterm_service_kills_companions_within_budget(self):
+    def test_companions_are_gone_before_a_terminated_service_exits(self):
         svc = ServiceInstance()
         svc.start()
         service_pid = svc.proc.pid
         try:
-            # Let companions spawn + register guards.
-            time.sleep(1.0)
-
+            time.sleep(1.0)  # let companions spawn and register their guards
             children = _list_direct_children(service_pid)
             assert children, f"service {service_pid} must have spawned companion children; got none"
 
-            # SIGTERM the service (default pkill signal -- exactly what
-            # `_ensure-service` sends via `pkill -f capsem-service.*--foreground`).
             os.kill(service_pid, signal.SIGTERM)
+            svc.proc.wait(timeout=SERVICE_EXIT_DEADLINE_SECS)
 
-            # Assert companions are dead within the budget. We do NOT wait
-            # for the service to exit here: the contract is about companions
-            # dying fast enough that the next `_ensure-service` can spawn a
-            # new gateway on the same TCP port without racing.
-            deadline = time.time() + self.SIGTERM_COMPANION_BUDGET_SECS
-            stragglers: list[int] = []
-            while time.time() < deadline:
-                stragglers = [pid for pid in children if _pid_alive(pid)]
-                if not stragglers:
-                    break
-                time.sleep(0.01)
-
-            assert not stragglers, (
-                f"companions still alive {self.SIGTERM_COMPANION_BUDGET_SECS}s "
-                f"after service SIGTERM: {stragglers}. This races with "
-                "`_ensure-service`'s 500ms sleep -- when `just shell`/`just ui` "
-                "are re-invoked, the new gateway fails to bind :19222 because "
-                "the old gateway is still alive."
-            )
+            survivors = [pid for pid in children if _pid_alive(pid)]
+            assert not survivors, f"the service exited before its companions: {survivors}"
         finally:
-            # Service may still be alive (we sent SIGTERM but didn't wait).
-            # Let stop() handle termination + cleanup.
             svc.stop()
-
-
-class TestCompanionsDieFastAfterServiceSigkill:
-    """`just ui` / `just shell` invoke `_ensure-service`, which SIGTERMs any
-    prior service and sleeps exactly 500 ms before spawning the new one.
-    If the prior service was instead SIGKILL'd out-of-band (crash, user
-    `kill -9`, OOM) graceful shutdown does NOT run, so companions only die
-    via capsem-guard's parent-watch -- a polling loop.
-
-    Contract: companion exit latency after an ungraceful parent death must
-    comfortably fit inside the `_ensure-service` restart budget, otherwise
-    port 19222 is still held by the orphan gateway when the new service
-    tries to spawn its own gateway. We allow 300 ms, i.e. roughly half of
-    the budget, to leave headroom for CI jitter.
-
-    The existing `TestServiceSigkillReapsAllCompanions` uses a 5 s
-    deadline -- useful for catching the "companions leak forever" bug
-    but far too loose to catch the "parent-watch is too slow for the
-    restart budget" bug.
-    """
-
-    SIGKILL_COMPANION_BUDGET_SECS = 0.3
-
-    def test_sigkill_service_kills_companions_within_restart_budget(self):
-        svc = ServiceInstance()
-        svc.start()
-        service_pid = svc.proc.pid
-        try:
-            time.sleep(1.0)  # let companions spawn + register guards
-            children = _list_direct_children(service_pid)
-            assert children, f"service {service_pid} must have spawned companion children"
-
-            # SIGKILL: no graceful_shutdown runs, companions rely entirely
-            # on parent-watch in capsem-guard.
-            os.kill(service_pid, signal.SIGKILL)
-            svc.proc.wait()
-
-            deadline = time.time() + self.SIGKILL_COMPANION_BUDGET_SECS
-            stragglers: list[int] = []
-            while time.time() < deadline:
-                stragglers = [pid for pid in children if _pid_alive(pid)]
-                if not stragglers:
-                    break
-                time.sleep(0.01)
-
-            assert not stragglers, (
-                f"companions still alive {self.SIGKILL_COMPANION_BUDGET_SECS}s "
-                f"after service SIGKILL: {stragglers}. "
-                "parent-watch poll interval is too long for the "
-                "`_ensure-service` 500ms restart budget -- the new gateway "
-                "will race the orphan on port 19222."
-            )
-        finally:
-            svc.proc = None
-            svc.stop()
-
-
-class TestServiceShutdownIsFastWithoutVMs:
-    """`kill_all_vm_processes` runs inside the service's graceful-shutdown
-    path. It used to sleep 500 ms between SIGTERM and SIGKILL even with no
-    VMs running. Because `_ensure-service` waits exactly 500 ms between killing
-    the old service and spawning the new one, any additional shutdown latency
-    pushes the overlap window wider and reintroduces the gateway-orphan race
-    we fixed in `TestServiceSigtermReapsCompanionsPromptly`.
-
-    Contract: a SIGTERM-to-exit cycle on a service with no VMs must complete
-    well under the 500 ms `_ensure-service` budget. 300 ms gives us a
-    generous CI headroom while still catching the unconditional-sleep bug.
-    """
-
-    NO_VM_SHUTDOWN_BUDGET_SECS = 0.3
-
-    def test_shutdown_completes_within_budget_when_no_vms(self):
-        svc = ServiceInstance()
-        svc.start()
-        try:
-            # Let the service settle (companions spawn, startup finishes).
-            time.sleep(1.0)
-
-            os.kill(svc.proc.pid, signal.SIGTERM)
-            try:
-                # Enforce the deadline in wait itself. Its exponential polling
-                # can observe a 280ms exit at 315ms with a longer timeout.
-                svc.proc.wait(timeout=self.NO_VM_SHUTDOWN_BUDGET_SECS)
-            except subprocess.TimeoutExpired:
-                svc.proc.kill()
-                svc.proc.wait(timeout=5)
-                pytest.fail(
-                    "service did not exit within "
-                    f"{self.NO_VM_SHUTDOWN_BUDGET_SECS}s of SIGTERM"
-                )
-        finally:
-            # proc already reaped above; suppress terminate() on dead handle.
-            svc.proc = None
-            svc.stop()
-
-
-@pytest.mark.parametrize("exits_in_time", [True, False])
-def test_zero_vm_shutdown_wait_enforces_the_declared_deadline(monkeypatch, exits_in_time):
-    check = TestServiceShutdownIsFastWithoutVMs()
-    killed = []
-
-    def wait(*, timeout):
-        if killed:
-            return 0
-        assert timeout == check.NO_VM_SHUTDOWN_BUDGET_SECS
-        if not exits_in_time:
-            raise subprocess.TimeoutExpired("service", timeout)
-        return 0
-
-    proc = SimpleNamespace(pid=123, wait=wait, kill=lambda: killed.append(True))
-    svc = SimpleNamespace(proc=proc, start=lambda: None, stop=lambda: None)
-    monkeypatch.setattr(sys.modules[__name__], "ServiceInstance", lambda: svc)
-    monkeypatch.setattr(os, "kill", lambda *args: None)
-    monkeypatch.setattr(time, "sleep", lambda *args: None)
-    if exits_in_time:
-        check.test_shutdown_completes_within_budget_when_no_vms()
-        assert not killed
-    else:
-        with pytest.raises(pytest.fail.Exception, match="service did not exit within"):
-            check.test_shutdown_completes_within_budget_when_no_vms()
-        assert killed
 
 
 class TestServiceRestartSequenceKeepsGatewayHealthy:
-    """End-to-end contract for what `just ui` / `just shell` do: kill the
-    running dev service, wait 500 ms, spawn a fresh one on the SAME run_dir
-    and gateway port. The new service's gateway must bind the port (old
-    gateway fully gone) and respond to /health, and be a direct child of
-    the new service (not an orphan).
-
-    Regression: prior to the shutdown-order fix, the old service's
-    graceful shutdown killed VMs *before* companions. With a 500 ms
-    VM-kill grace period, the old gateway stayed alive past the 500 ms
-    `_ensure-service` window, leaving the new gateway to race -- and often
-    lose -- for `bind(:19222)`.
+    """Stop the running service, wait for it to exit, and start a fresh one on
+    the SAME run_dir and gateway port. The new service's gateway must bind the
+    port (old gateway fully gone) and respond to /health, and be a direct
+    child of the new service (not an orphan).
     """
-
-    ENSURE_SERVICE_SLEEP_SECS = 0.5
 
     def test_restart_with_same_run_dir_and_port(self):
         svc = ServiceInstance()
@@ -689,13 +527,9 @@ class TestServiceRestartSequenceKeepsGatewayHealthy:
             assert children_a, "service must have companion children before restart"
 
             os.kill(svc.proc.pid, signal.SIGTERM)
-            time.sleep(self.ENSURE_SERVICE_SLEEP_SECS)
-            svc.proc.wait(timeout=5)
+            svc.proc.wait(timeout=SERVICE_EXIT_DEADLINE_SECS)
             survivors = [pid for pid in children_a if _pid_alive(pid)]
-            assert not survivors, (
-                f"companions survived the restart budget "
-                f"({self.ENSURE_SERVICE_SLEEP_SECS}s): {survivors}"
-            )
+            assert not survivors, f"the service exited before its companions: {survivors}"
             svc.stop(cleanup=False)
 
             # Reuse the home, run directory and actual TCP port. A surviving
@@ -726,11 +560,6 @@ class TestRapidServiceRestartIsRobust:
     """
 
     ITERATIONS = 6
-    # Budget between signalling the old service and requiring its
-    # companions to be dead. `_ensure-service` sleeps 500 ms, but we keep
-    # 300 ms of headroom so the test surfaces a regression (e.g. poll
-    # interval regressed to 500 ms) instead of sitting right on the edge.
-    COMPANION_DEATH_BUDGET_SECS = 0.3
 
     def test_six_rapid_restarts_on_fixed_port_all_produce_healthy_gateway(self):
         _sign()
@@ -746,23 +575,12 @@ class TestRapidServiceRestartIsRobust:
             prev_children: list[int] = []
             for i in range(self.ITERATIONS):
                 if prev_proc is not None:
-                    # `_ensure-service` sequence: SIGTERM, then sleep before
-                    # spawning the next one. After our fixes the graceful
-                    # shutdown path completes fast; and if it is skipped
-                    # (SIGKILL case covered below) parent-watch covers the
-                    # gap. Either way, companions must die well within the
-                    # 300 ms headroom.
                     os.kill(prev_proc.pid, signal.SIGTERM)
-                    prev_proc.wait(timeout=5)
-                    deadline = time.time() + self.COMPANION_DEATH_BUDGET_SECS
-                    for pid in prev_children:
-                        while time.time() < deadline and _pid_alive(pid):
-                            time.sleep(0.01)
-                        assert not _pid_alive(pid), (
-                            f"iteration {i}: companion {pid} from previous "
-                            f"service still alive "
-                            f"{self.COMPANION_DEATH_BUDGET_SECS}s after SIGTERM"
-                        )
+                    prev_proc.wait(timeout=SERVICE_EXIT_DEADLINE_SECS)
+                    survivors = [pid for pid in prev_children if _pid_alive(pid)]
+                    assert not survivors, (
+                        f"iteration {i}: the service exited before its companions: {survivors}"
+                    )
 
                 proc = _spawn_service_on_fixed_port(shared_home, shared_tmp, port)
                 spawned.append(proc)
