@@ -14,6 +14,8 @@ use capsem_proto::credential_reference::is_http_credential_reference;
 use crate::net::ai_traffic::provider::ProviderKind;
 use crate::net::policy_config::SecurityRuleSet;
 
+pub(crate) mod reflection;
+
 #[cfg(test)]
 pub(crate) static TEST_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -257,11 +259,18 @@ pub fn substitute_credential_value(provider: CredentialProvider, raw_value: &str
     credential_reference(provider.as_str(), raw_value)
 }
 
+/// Replace each observed credential in `bytes`, in any form
+/// [`reflection::Reflections`] knows, with its `credential:blake3:` reference.
+/// Values under [`MIN_REDACTED_CREDENTIAL_LEN`] are left in place.
 pub fn redact_observed_credentials_in_bytes(bytes: &[u8], observations: &[CredentialObservation]) -> Vec<u8> {
-    match std::str::from_utf8(bytes) {
-        Ok(text) if !observations.is_empty() => redact_observed_credentials_in_text(text, observations).into_bytes(),
-        _ => bytes.to_vec(),
-    }
+    let observed: Vec<_> = observations
+        .iter()
+        .filter(|observation| observation.raw_value.len() >= MIN_REDACTED_CREDENTIAL_LEN)
+        .map(|observation| (observation.raw_value.as_str(), observation.credential_ref()))
+        .collect();
+    reflection::Reflections::new(observed.iter().map(|(raw, reference)| (*raw, reference.as_str())))
+        .replace(bytes, true)
+        .0
 }
 
 /// Shortest observed value that is rewritten wherever it appears.
@@ -275,22 +284,10 @@ pub fn redact_observed_credentials_in_bytes(bytes: &[u8], observations: &[Creden
 /// left the VM. A shorter value is still observed, referenced and brokered.
 pub const MIN_REDACTED_CREDENTIAL_LEN: usize = 12;
 
-/// Replace each observed credential in `text`, raw or percent-encoded, with its
-/// `credential:blake3:` reference. Values under [`MIN_REDACTED_CREDENTIAL_LEN`]
-/// are left in place.
+/// [`redact_observed_credentials_in_bytes`] for text.
 pub fn redact_observed_credentials_in_text(text: &str, observations: &[CredentialObservation]) -> String {
-    let mut redacted = text.to_string();
-    for observation in observations {
-        if observation.raw_value.len() < MIN_REDACTED_CREDENTIAL_LEN {
-            continue;
-        }
-        redacted = redacted.replace(&observation.raw_value, &observation.credential_ref());
-        let encoded = percent_encode_query_value(&observation.raw_value);
-        if encoded != observation.raw_value {
-            redacted = redacted.replace(&encoded, &observation.credential_ref());
-        }
-    }
-    redacted
+    String::from_utf8(redact_observed_credentials_in_bytes(text.as_bytes(), observations))
+        .expect("replacing text in text leaves text")
 }
 
 pub async fn log_brokered_injections(db: &DbWriter, rules: &SecurityRuleSet, injections: Vec<CredentialInjection>) {

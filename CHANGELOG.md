@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Security: A stored secret that a server repeats in its answer is hidden from the sandbox and from the activity record when the answer writes it with JSON or HTML escapes too. Only the plain and URL forms were recognized, and the record skipped bodies that are not text. The end of a streamed answer is also no longer held back until more arrives.
+
 - Security: A corporate config of more than 8 MB is refused. A source that kept sending could fill the service's memory.
 
 - Fixed: A sandbox whose guest gets stuck while starting ends after five minutes and says why. It was listed as running for good, kept its memory and CPU, and every command timed out.
