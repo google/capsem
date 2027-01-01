@@ -112,6 +112,28 @@ def test_a_killed_guest_proxy_comes_back(client, vm_id, proxy):
     _wait_until(replaced, f"{proxy} was not started again")
 
 
+def test_a_killed_command_recorder_comes_back_with_what_it_missed(client, vm_id):
+    """Without auditd the kernel has nobody to hand a command's record to."""
+    before = _exec(client, vm_id, "pidof auditd").split()
+    assert len(before) == 1, before
+    gone = f"kill -9 {before[0]}; while [ -e /proc/{before[0]} ]; do :; done"
+    _exec(client, vm_id, f"{gone}; for n in $(seq 20); do /bin/echo recorded-while-down; done")
+
+    def replaced():
+        now = _exec(client, vm_id, "pidof auditd; auditctl -s | grep -x \"pid $(pidof auditd)\"").split()
+        return len(now) == 3 and now[0] != before[0]
+
+    _wait_until(replaced, "auditd was not started again")
+    # The quotes matter: auditd writes an argument that holds one in hexadecimal,
+    # so this search, a recorded command too, never finds itself.
+    search = """grep -c 'a0="/bin/echo" a1="recorded-while-down"' /var/log/audit/audit.log"""
+    _wait_until(
+        lambda: _exec(client, vm_id, search).strip() == "20",
+        "the commands that ran without auditd were not all recorded",
+    )
+    assert "enabled 2" in _exec(client, vm_id, "auditctl -s"), "the audit rules are no longer locked"
+
+
 def test_guest_time_never_goes_backwards(client, vm_id):
     """The host's clock message carries whole seconds and arrives every 10 s."""
     program = (

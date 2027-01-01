@@ -652,6 +652,8 @@ fn kernel_cmdline_carries_every_hardening_flag() {
         "slab_nomerge",
         "page_alloc.shuffle=1",
         "oops=panic",
+        "audit=1",
+        "audit_backlog_limit=8192",
     ] {
         assert!(flags.contains(&flag), "{flag} missing from {KERNEL_CMDLINE}");
     }

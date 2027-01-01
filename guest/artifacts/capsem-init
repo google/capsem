@@ -523,12 +523,12 @@ end_vm() {
     exit 1
 }
 
-# The guest's network and name lookups live in these two proxies. One that dies
-# (the out-of-memory killer can pick it) is started again, or the sandbox would
-# be left without a network and nothing would say so.
+# The guest's network, its name lookups and the record of its commands each live
+# in one helper. One that dies (the out-of-memory killer can pick it) is started
+# again, or the sandbox would go on without it and nothing would say so.
 keep_running() {
     while :; do
-        chroot /newroot "$1" </newroot/dev/null >>"/newroot$1.log" 2>&1
+        chroot /newroot "$@" </newroot/dev/null >>"/newroot/run/${1##*/}.log" 2>&1
         init_log "$1 ended with status $?; starting it again"
         sleep 1
     done
@@ -684,7 +684,9 @@ boot_mark "deploy"
 # streams to the host via vsock for tamper-proof command recording.
 if [ -x /newroot/usr/sbin/auditd ]; then
     mkdir -p /newroot/var/log/audit
-    chroot /newroot /usr/sbin/auditd -s disable 2>/dev/null &
+    # In the foreground (-n), so that its end is seen. The kernel holds the
+    # records made while it is away, and accepts a new daemon under locked rules.
+    keep_running /usr/sbin/auditd -n -s disable &
     # A nonzero kernel audit PID confirms registration; a fixed sleep does not.
     _i=0
     while [ "$_i" -lt 1000 ]; do

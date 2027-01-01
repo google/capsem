@@ -26,10 +26,14 @@ const MAX_RAM: u64 = 16 * 1024 * 1024 * 1024; // 16 GB
 /// - `oops=panic`: a kernel oops ends the VM instead of leaving it running on
 ///   a kernel in an unknown state, where a failed exploit could be retried.
 /// - `random.trust_cpu=1`: the CPU's RNG seeds the pool at boot.
+/// - `audit=1 audit_backlog_limit=8192`: the kernel keeps the records of
+///   commands that run while the recorder is away, about a thousand of them.
+///   Without `audit=1` it drops them and does not even count them as lost.
 macro_rules! guest_kernel_flags {
     () => {
         "root=/dev/vda ro loglevel=4 quiet init_on_alloc=0 init_on_free=0 slab_nomerge \
-         page_alloc.shuffle=1 oops=panic random.trust_cpu=1"
+         page_alloc.shuffle=1 oops=panic random.trust_cpu=1 \
+         audit=1 audit_backlog_limit=8192"
     };
 }
 

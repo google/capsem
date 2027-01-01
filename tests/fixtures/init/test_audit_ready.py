@@ -49,7 +49,10 @@ if [ "$1" = /usr/sbin/auditctl ] && [ "$2" = -s ]; then
 fi
 printf '%s\\0' "$count" "$#" "$@" >> "$AUDIT_CALLS"
 """ + unlock_record + """
-if [ "$1" = /usr/sbin/auditd ]; then exit 0; fi
+if [ "$1" = /usr/sbin/auditd ]; then
+    [ -z "${DAEMON_DIES:-}" ] || exit 9
+    exec /bin/sleep 20
+fi
 if [ "$1" = /usr/sbin/auditctl ] && [ "$2" = -s ]; then
     if [ -n "${STATUS_REPLY:-}" ]; then
         printf '%s\\n' "$STATUS_REPLY"
@@ -75,8 +78,18 @@ fi
     )
     sleep.chmod(0o755)
     source = (ROOT / "guest/artifacts/capsem-init").read_text()
+    helper = source.split("\nkeep_running() {", 1)[1].split("\n}\n", 1)[0]
     section = source.split("# Start kernel audit subsystem for execve recording.\n", 1)[1]
     section = section.split('boot_mark "audit"', 1)[0]
+    # Init keeps the daemon for the VM's life; here it ends with the section.
+    section = (
+        "init_log() { echo \"$*\"; }\n"
+        f"keep_running() {{{helper}\n}}\n"
+        "trap 'kill $!' EXIT\n" + section + "\n${AFTER:+sleep $AFTER}\n"
+    )
+    for directory in ("dev", "run"):
+        (root / directory).mkdir()
+    (root / "dev/null").touch()
     section = section.replace("/newroot", shlex.quote(str(root)))
     # Waiting out all the production attempts starts thousands of processes,
     # which takes longer than any fair deadline on a busy machine. What the
@@ -164,3 +177,12 @@ def test_failed_rule_or_lock_stops_audit_startup(audit_startup, command):
     assert "auditd started, rules locked" not in result.stdout
     if command == "-a":
         assert not any(row.get("args") == ["/usr/sbin/auditctl", "-e", "2"] for row in calls)
+
+
+def test_a_daemon_that_dies_is_started_again(audit_startup):
+    result, calls = audit_startup(DAEMON_DIES="1", AFTER="2.5")
+    assert result.returncode == 0, result.stderr
+    starts = [row["args"] for row in calls if row.get("args", [None])[0] == "/usr/sbin/auditd"]
+    assert len(starts) >= 2, calls
+    assert all(start == ["/usr/sbin/auditd", "-n", "-s", "disable"] for start in starts)
+    assert "/usr/sbin/auditd ended with status 9; starting it again" in result.stdout
