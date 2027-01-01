@@ -134,6 +134,13 @@ impl Retirements {
         wait(entry.retired).await
     }
 
+    /// True while a reaper still owns what is left of this generation. One
+    /// that gave up owns nothing any more.
+    pub(crate) fn is_retiring(&self, id: &str, generation: Uuid) -> bool {
+        self.entry(id, generation)
+            .is_ok_and(|entry| matches!(*entry.retired.borrow(), Outcome::Pending))
+    }
+
     pub(crate) async fn wait_exit(&self, id: &str, generation: Uuid) -> Result<bool> {
         let entry = self.entry(id, generation)?;
         wait(entry.exited).await

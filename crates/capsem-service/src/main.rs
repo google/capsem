@@ -580,11 +580,14 @@ impl ServiceState {
     /// OUTSIDE the lock, otherwise a concurrent `instances.lock()` caller
     /// would wait for `remove_dir_all` to finish.
     #[must_use = "evicted entries still have filesystem artifacts; pass each to ServiceState::scrub_evicted_instance"]
-    fn drain_dead_instances_if(&self, mut claim: impl FnMut(&str) -> bool) -> Vec<(String, InstanceInfo)> {
+    fn drain_dead_instances_if(
+        &self,
+        mut claim: impl FnMut(&str, &InstanceInfo) -> bool,
+    ) -> Vec<(String, InstanceInfo)> {
         let mut instances = self.instances.lock().unwrap();
         let mut probe = process_control::ProcessProbe::new("drain-dead-instances");
         let dead = instances
-            .extract_if(|id, info| probe.is_gone(info.pid) && claim(id))
+            .extract_if(|id, info| probe.is_gone(info.pid) && claim(id, info))
             .map(|(id, info)| {
                 tracing::warn!(id, "drain_dead_instances removing instance");
                 info.authority.revoke();
@@ -635,11 +638,15 @@ impl ServiceState {
     }
 
     /// Another VM's start owns that VM's record, sockets and exit cleanup;
-    /// scrubbing them here could unlink its replacement's socket.
+    /// scrubbing them here could unlink its replacement's socket. A VM whose
+    /// reaper is still at work belongs to that reaper: with its record gone,
+    /// a crash would pass for a requested stop and lose its reason.
     fn cleanup_stale_instances_except(&self, owned: Option<&str>) {
         let mut idle = Vec::new();
-        let dead = self.drain_dead_instances_if(|id| {
-            owned == Some(id) || self.lifecycle.try_idle(id).map(|guard| idle.push(guard)).is_some()
+        let dead = self.drain_dead_instances_if(|id, info| {
+            owned == Some(id)
+                || (!self.retirements.is_retiring(id, info.generation)
+                    && self.lifecycle.try_idle(id).map(|guard| idle.push(guard)).is_some())
         });
         for (id, info) in dead {
             info!(id, "removing stale instance record");

@@ -302,6 +302,16 @@ fn the_resume_path_has_no_reaper_of_its_own() {
 /// Run one crashing owner of a named VM through the reaper and return the
 /// registry entry it leaves.
 async fn registry_entry_after_crash(script: &str, logs: &[(&str, &str)]) -> PersistentVmEntry {
+    registry_entry_after_crash_with(script, logs, |_, _| ()).await
+}
+
+/// `gone` runs once, when the owner's process has disappeared and before its
+/// reaper has recorded anything.
+async fn registry_entry_after_crash_with(
+    script: &str,
+    logs: &[(&str, &str)],
+    gone: impl FnOnce(&Arc<ServiceState>, &str),
+) -> PersistentVmEntry {
     let (state, _dir) = make_test_state_with_tempdir();
     let session_dir = state.run_dir.join("persistent").join("crash-vm");
     for (name, content) in logs {
@@ -318,7 +328,8 @@ async fn registry_entry_after_crash(script: &str, logs: &[(&str, &str)]) -> Pers
         .args(["-c", script])
         .spawn()
         .expect("spawn a child that crashes");
-    insert_fake_instance_with_session_dir(&state, &id, child.id().unwrap(), session_dir.clone());
+    let pid = child.id().unwrap();
+    insert_fake_instance_with_session_dir(&state, &id, pid, session_dir.clone());
     let generation = state.instances.lock().unwrap()[&id].generation;
     let retirement = state.retirements.register(&id, generation).unwrap();
     let reaper = crate::instance_reaper::spawn_exit_reaper(
@@ -330,6 +341,11 @@ async fn registry_entry_after_crash(script: &str, logs: &[(&str, &str)]) -> Pers
         session_dir,
         retirement,
     );
+    let mut probe = crate::process_control::ProcessProbe::new("test");
+    while !probe.is_gone(pid) {
+        tokio::task::yield_now().await;
+    }
+    gone(&state, &id);
     tokio::time::timeout(std::time::Duration::from_secs(10), reaper)
         .await
         .unwrap()
@@ -370,6 +386,48 @@ async fn a_killed_vm_owner_leaves_its_session_stopped_and_says_why() {
         "last_error carries the process log tail: {:?}",
         entry.last_error
     );
+}
+
+/// The sweep of dead records runs every five seconds. When it met a VM in the
+/// moment between its exit and its reaper's record, it removed the instance,
+/// and the reaper then took the crash for a requested stop: the sandbox was
+/// listed as stopped with no reason.
+#[tokio::test]
+async fn a_sweep_during_exit_cleanup_does_not_lose_the_reason() {
+    let entry = registry_entry_after_crash_with(
+        "kill -9 $$",
+        &[("process.log", "vsock: listener ready\n")],
+        |state, id| {
+            assert!(
+                state.instances.lock().unwrap().contains_key(id),
+                "the reaper finished before the sweep could meet its record"
+            );
+            state.cleanup_stale_instances();
+        },
+    )
+    .await;
+    assert!(
+        entry
+            .last_error
+            .as_deref()
+            .is_some_and(|tail| tail.contains("the VM owner was killed")),
+        "the crash lost its reason: {:?}",
+        entry.last_error
+    );
+}
+
+/// A reaper that gave up leaves nobody else to remove the dead record.
+#[tokio::test]
+async fn a_sweep_removes_a_dead_record_whose_reaper_gave_up() {
+    let (state, _dir) = make_test_state_with_tempdir();
+    insert_fake_instance(&state, "abandoned", 99_999_999);
+    let generation = state.instances.lock().unwrap()["abandoned"].generation;
+    let retirement = state.retirements.register("abandoned", generation).unwrap();
+    state.cleanup_stale_instances();
+    assert!(state.instances.lock().unwrap().contains_key("abandoned"));
+    drop(retirement);
+    state.cleanup_stale_instances();
+    assert!(!state.instances.lock().unwrap().contains_key("abandoned"));
 }
 
 /// 0.8.0 marked every crashed VM defunct. A service that starts over such a

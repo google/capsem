@@ -559,7 +559,7 @@ fn drain_dead_instances_returns_only_dead_entries() {
     insert_fake_instance(&state, "live", std::process::id());
     insert_fake_instance(&state, "dead", 99999999);
 
-    let evicted = state.drain_dead_instances_if(|_| true);
+    let evicted = state.drain_dead_instances_if(|_, _| true);
 
     assert_eq!(evicted.len(), 1);
     assert_eq!(evicted[0].0, "dead");
@@ -575,7 +575,7 @@ fn drain_dead_instances_empty_when_all_alive() {
     insert_fake_instance(&state, "live-1", std::process::id());
     insert_fake_instance(&state, "live-2", std::process::id());
 
-    let evicted = state.drain_dead_instances_if(|_| true);
+    let evicted = state.drain_dead_instances_if(|_, _| true);
 
     assert!(evicted.is_empty());
     assert_eq!(state.instances.lock().unwrap().len(), 2);
@@ -590,7 +590,7 @@ fn drain_dead_instances_releases_mutex_before_returning() {
     let state = make_test_state();
     insert_fake_instance(&state, "dead", 99999999);
 
-    let _evicted = state.drain_dead_instances_if(|_| true);
+    let _evicted = state.drain_dead_instances_if(|_, _| true);
 
     assert!(
         state.instances.try_lock().is_ok(),

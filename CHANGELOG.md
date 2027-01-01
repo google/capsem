@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A sandbox that crashes always says why. When a routine cleanup reached it first, the crash passed for a requested stop and the sandbox was listed as stopped with no reason.
 - Fixed: `capsem exec mybox "pip install ..."` works in a sandbox without an image. Commands did not find `pip`, only login shells did, and only a few seconds after the start.
 - Faster: Starting a sandbox no longer spends several seconds of processor time building a Python environment. The sandbox image now contains it, and packages you install into it are kept when the sandbox stops and starts again.
 
