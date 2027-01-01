@@ -54,8 +54,18 @@ impl ApprovalRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalClientMessage {
-    Begin { request_id: u64, request: ApprovalRequest },
-    Cancel { request_id: u64 },
+    Begin {
+        request_id: u64,
+        request: ApprovalRequest,
+    },
+    /// The caller left.
+    Cancel {
+        request_id: u64,
+    },
+    /// The caller's time ran out.
+    Expired {
+        request_id: u64,
+    },
 }
 
 /// Trusted publication receipt for the original admitted continuation. This

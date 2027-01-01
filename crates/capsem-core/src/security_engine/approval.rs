@@ -270,7 +270,12 @@ impl ApprovalBroker {
     }
 
     pub fn cancel(&self, binding: &ApprovalBinding, ask_id: &str) {
-        self.remove(&(binding.clone(), ask_id.to_string()));
+        self.remove(&(binding.clone(), ask_id.to_string()), ApprovalOutcome::Cancelled);
+    }
+
+    /// The original caller waited as long as it may.
+    pub fn expire(&self, binding: &ApprovalBinding, ask_id: &str) {
+        self.remove(&(binding.clone(), ask_id.to_string()), ApprovalOutcome::Expired);
     }
 
     pub fn cancel_generation(&self, binding: &ApprovalBinding) {
@@ -283,7 +288,7 @@ impl ApprovalBroker {
             .collect();
         let mut changed = false;
         for key in keys {
-            changed |= remove(&mut state, &key);
+            changed |= remove(&mut state, &key, ApprovalOutcome::Cancelled);
         }
         drop(state);
         if changed {
@@ -291,8 +296,8 @@ impl ApprovalBroker {
         }
     }
 
-    fn remove(&self, key: &Key) {
-        let changed = remove(&mut self.state.lock().unwrap(), key);
+    fn remove(&self, key: &Key, cause: ApprovalOutcome) {
+        let changed = remove(&mut self.state.lock().unwrap(), key, cause);
         if changed {
             self.changed(&key.0);
         }
@@ -305,7 +310,7 @@ impl ApprovalBroker {
             .get(key)
             .is_some_and(|entry| Arc::ptr_eq(&entry.identity, identity))
         {
-            remove(&mut state, key)
+            remove(&mut state, key, ApprovalOutcome::Cancelled)
         } else {
             false
         };
@@ -316,7 +321,7 @@ impl ApprovalBroker {
     }
 }
 
-fn remove(state: &mut State, key: &Key) -> bool {
+fn remove(state: &mut State, key: &Key, cause: ApprovalOutcome) -> bool {
     if let Some(entry) = state.entries.remove(key) {
         state.held_bytes -= entry.request.held_bytes as usize;
         let was_actionable = entry.published && entry.delivery.is_some();
@@ -326,7 +331,7 @@ fn remove(state: &mut State, key: &Key) -> bool {
         let outcome = if Instant::now() >= entry.deadline {
             ApprovalOutcome::Expired
         } else {
-            ApprovalOutcome::Cancelled
+            cause
         };
         let _ = entry.cancel.send(Some(outcome));
         was_actionable

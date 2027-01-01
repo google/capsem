@@ -5,8 +5,8 @@ use capsem_proto::approval::{ApprovalClientMessage, ApprovalServerMessage};
 use std::os::unix::net::UnixStream;
 
 #[tokio::test]
-async fn only_verified_live_registration_has_a_bound_receipt_and_cancellation_is_audited() {
-    for valid in [true, false] {
+async fn only_verified_live_registration_has_a_bound_receipt_and_its_end_is_audited() {
+    for (valid, expired) in [(true, false), (true, true), (false, false)] {
         let (runtime, session, _db, _authority, _directory) = fixture().await;
         let active = capsem_core::net::policy_config::ActivePolicyFile::from_settings_and_corp(
             &capsem_core::net::policy_config::SettingsFile::default(),
@@ -53,19 +53,29 @@ async fn only_verified_live_registration_has_a_bound_receipt_and_cancellation_is
             assert_eq!(registration.expires_at_unix_ms, snapshot.expires_ms);
             assert!(registration.remaining_ms > 0 && registration.remaining_ms <= 30_000);
             sender
-                .send(ApprovalClientMessage::Cancel { request_id: 71 })
+                .send(if expired {
+                    ApprovalClientMessage::Expired { request_id: 71 }
+                } else {
+                    ApprovalClientMessage::Cancel { request_id: 71 }
+                })
                 .await
                 .unwrap();
-            assert!(matches!(
-                receiver.recv().await.unwrap(),
-                ApprovalServerMessage::Resolved {
-                    request_id: 71,
-                    outcome: ApprovalOutcome::Cancelled
-                }
-            ));
+            let ApprovalServerMessage::Resolved {
+                request_id: 71,
+                outcome,
+            } = receiver.recv().await.unwrap()
+            else {
+                panic!("the end of a caller resolves its request")
+            };
+            let (expected, reason) = if expired {
+                (ApprovalOutcome::Expired, "deadline")
+            } else {
+                (ApprovalOutcome::Cancelled, "request_cancelled")
+            };
+            assert_eq!(outcome, expected);
             let record = session.record(&original.ask_id).await.unwrap().unwrap();
             assert_eq!(record.status, SecurityAskStatus::Denied);
-            assert_eq!(record.reason.as_deref(), Some("request_cancelled"));
+            assert_eq!(record.reason.as_deref(), Some(reason));
         } else {
             assert!(
                 matches!(

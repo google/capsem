@@ -10,6 +10,7 @@ use capsem_proto::approval::{
     ApprovalClientMessage, ApprovalOutcome, ApprovalRegistration, ApprovalRequest, ApprovalServerMessage,
 };
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 enum Command {
@@ -19,8 +20,9 @@ enum Command {
         reply: oneshot::Sender<ApprovalOutcome>,
         registered: Option<oneshot::Sender<ApprovalRegistration>>,
     },
-    Cancel {
+    End {
         id: u64,
+        expired: bool,
     },
 }
 
@@ -94,14 +96,15 @@ impl ApprovalCapability {
         let Ok(_bytes) = Arc::clone(&self.held_bytes).try_acquire_many_owned(bytes) else {
             return ApprovalOutcome::Unavailable;
         };
-        tokio::time::timeout(deadline(), async {
+        let until = Instant::now() + deadline();
+        tokio::time::timeout_at(until, async {
             let mut receiver = self.client.clone();
             let client = match receiver.wait_for(Option::is_some).await {
                 Ok(client) => client.clone(),
                 Err(_) => return ApprovalOutcome::Unavailable,
             };
             match client {
-                Some(Ok(client)) => client.decide_registered(request, registered).await,
+                Some(Ok(client)) => client.decide_registered(request, registered, until).await,
                 _ => ApprovalOutcome::Unavailable,
             }
         })
@@ -132,13 +135,14 @@ impl ApprovalClient {
     /// Dropping this future cancels its original operation. A saturated cancel
     /// queue closes the capability, causing all its requests to fail closed.
     pub async fn decide(&self, request: ApprovalRequest) -> ApprovalOutcome {
-        self.decide_registered(request, None).await
+        self.decide_registered(request, None, Instant::now() + deadline()).await
     }
 
     async fn decide_registered(
         &self,
         request: ApprovalRequest,
         registered: Option<oneshot::Sender<ApprovalRegistration>>,
+        until: Instant,
     ) -> ApprovalOutcome {
         if request.validate().is_err() || self.stopped.is_cancelled() {
             return ApprovalOutcome::Unavailable;
@@ -164,13 +168,14 @@ impl ApprovalClient {
         let mut guard = Cancellation {
             id,
             client: self,
+            until,
             armed: true,
         };
         let outcome = tokio::select! {
             biased;
             _ = self.stopped.cancelled() => return ApprovalOutcome::Unavailable,
             result = result => result.unwrap_or(ApprovalOutcome::Unavailable),
-            _ = tokio::time::sleep(deadline()) => return ApprovalOutcome::Expired,
+            _ = tokio::time::sleep_until(until) => return ApprovalOutcome::Expired,
         };
         guard.armed = false;
         outcome
@@ -180,11 +185,18 @@ impl ApprovalClient {
 struct Cancellation<'a> {
     id: u64,
     client: &'a ApprovalClient,
+    until: Instant,
     armed: bool,
 }
 impl Drop for Cancellation<'_> {
     fn drop(&mut self) {
-        if self.armed && self.client.commands.try_send(Command::Cancel { id: self.id }).is_err() {
+        let end = Command::End {
+            id: self.id,
+            // The service's own timer starts later. It cannot tell a caller whose
+            // time ran out from one that left.
+            expired: Instant::now() >= self.until,
+        };
+        if self.armed && self.client.commands.try_send(end).is_err() {
             self.client.stopped.cancel();
         }
     }
@@ -244,9 +256,14 @@ async fn actor(
                     }
                     pending.insert(id, Waiting {request:request_identity,reply,registered,received:false});
                 }
-                Some(Command::Cancel { id }) => {
+                Some(Command::End { id, expired }) => {
                     pending.remove(&id);
-                    if !matches!(tokio::time::timeout(deadline(), send.send(ApprovalClientMessage::Cancel { request_id: id })).await, Ok(Ok(()))) {
+                    let end = if expired {
+                        ApprovalClientMessage::Expired { request_id: id }
+                    } else {
+                        ApprovalClientMessage::Cancel { request_id: id }
+                    };
+                    if !matches!(tokio::time::timeout(deadline(), send.send(end)).await, Ok(Ok(()))) {
                         break;
                     }
                 }

@@ -159,6 +159,9 @@ pub(super) async fn server(
                 Ok(ApprovalClientMessage::Cancel { request_id }) => {
                     if let Some(ask) = requests.ids.get(&request_id) { session.broker.cancel(&session.binding, ask); }
                 }
+                Ok(ApprovalClientMessage::Expired { request_id }) => {
+                    if let Some(ask) = requests.ids.get(&request_id) { session.broker.expire(&session.binding, ask); }
+                }
                 Err(_) => break,
             }
         }

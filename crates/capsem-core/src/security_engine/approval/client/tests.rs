@@ -21,7 +21,11 @@ async fn registered_identity_notifies_the_original_wait_but_never_resolves_it_or
             ipc_channel::channel_from_std_with_limit::<ApprovalServerMessage, ApprovalClientMessage>(b, frame_limit())
                 .unwrap();
         let (registered, receipt) = oneshot::channel();
-        let original = tokio::spawn(async move { client.decide_registered(request(), Some(registered)).await });
+        let original = tokio::spawn(async move {
+            client
+                .decide_registered(request(), Some(registered), Instant::now() + deadline())
+                .await
+        });
         let ApprovalClientMessage::Begin {
             request_id,
             request: original_request,
@@ -130,7 +134,10 @@ async fn setup_and_human_wait_share_one_operation_deadline() {
     let Command::Begin { id, .. } = inbox.recv().await.unwrap() else {
         panic!("begin")
     };
-    assert!(matches!(inbox.recv().await.unwrap(), Command::Cancel { id: cancelled } if cancelled == id));
+    assert!(
+        matches!(inbox.recv().await.unwrap(), Command::End { id: ended, expired: true } if ended == id),
+        "a caller that ran out of time did not leave"
+    );
 }
 
 #[tokio::test]

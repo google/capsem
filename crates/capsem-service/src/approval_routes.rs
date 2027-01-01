@@ -44,6 +44,14 @@ async fn rows(
     .await
 }
 
+fn now_unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(i64::MAX)
+}
+
 fn request(row: capsem_logger::SecurityAskView, active: Option<ApprovalSnapshot>) -> api::SecurityAskRequest {
     use api::SecurityAskStatus as Status;
     use capsem_logger::SecurityAskStatus as Stored;
@@ -60,6 +68,8 @@ fn request(row: capsem_logger::SecurityAskView, active: Option<ApprovalSnapshot>
             _ => Status::Denied,
         },
         Stored::Pending if active.is_some() => Status::Pending,
+        // Past its time, and the service has yet to record that.
+        Stored::Pending if expires <= now_unix_ms() => Status::Expired,
         Stored::Pending => Status::Cancelled,
     };
     let summary = active.map_or_else(
@@ -199,3 +209,6 @@ fn conflict() -> AppError {
         "approval is no longer pending in this generation".into(),
     )
 }
+
+#[cfg(test)]
+mod tests;

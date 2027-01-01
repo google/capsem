@@ -138,7 +138,8 @@ def test_original_http_expires_without_dispatch_or_late_authorization(approval_v
         assert marker not in json.dumps(pending)
         assert _echo_rows(ready) == []
         result = response(original)
-        assert time.time_ns() // 1_000_000 >= ask["expires_at_unix_ms"]
+        # The caller's own clock starts just before the service's.
+        assert time.time_ns() // 1_000_000 >= ask["expires_at_unix_ms"] - 1_000
         assert result["status"] == 403, result
         assert marker not in result["body"]
     final = listing(api, session_id)
