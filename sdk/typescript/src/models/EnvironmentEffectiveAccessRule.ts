@@ -15,4 +15,5 @@ export interface EnvironmentEffectiveAccessRule {
   "name": string;
   "priority": number;
   "source": EnvironmentRuleSource;
+  "unenforced_reason": string | null;
 }

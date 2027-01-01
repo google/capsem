@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: A block or ask rule that can never take effect, saved before such rules were refused, is marked "Not enforced" with the reason in the environment's rule list. A fork that has one cannot be promoted until you remove the rule from the fork.
+
 - Fixed: Closing the environment editor with unsaved changes asks before it discards them. Escape, Cancel and the close button dropped them silently.
 
 - Fixed: After you save an environment, the keyboard focus returns to its Edit button. It was lost because the list was cleared while it refreshed.

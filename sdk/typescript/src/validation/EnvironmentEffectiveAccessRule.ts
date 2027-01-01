@@ -17,4 +17,5 @@ export const EnvironmentEffectiveAccessRuleSchema: z.ZodType<EnvironmentEffectiv
   "name": z.string(),
   "priority": z.int(),
   "source": z.lazy(() => EnvironmentRuleSourceSchema),
+  "unenforced_reason": z.string().nullable(),
 });

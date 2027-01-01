@@ -79,6 +79,7 @@ async fn read(
                         source,
                         locked: rule.corp_locked,
                         detection_level: rule.detection_level,
+                        unenforced_reason: rule.unenforceable(),
                         editable_key: (source == Environment).then(|| rule.rule_key.clone()),
                     }
                 })

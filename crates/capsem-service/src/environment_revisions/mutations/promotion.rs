@@ -15,6 +15,14 @@ pub(super) fn for_parent(
     promoted
         .validate()
         .map_err(|_| Error::Resolution(EnvironmentResolutionError::InvalidIntent))?;
+    // Promotion publishes a saved revision, which never went through the draft check.
+    for (id, rule) in &promoted.access.custom {
+        let rule = capsem_config::CompiledSecurityRule::from_environment_access(id, rule)
+            .map_err(|_| Error::Resolution(EnvironmentResolutionError::InvalidIntent))?;
+        if let Some(reason) = rule.unenforceable() {
+            return Err(Error::UnenforceableRule(reason));
+        }
+    }
     Ok(Box::new(promoted))
 }
 

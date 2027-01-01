@@ -22,3 +22,4 @@ class EnvironmentEffectiveAccessRule(Model):
     name: StrictStr
     priority: StrictInt
     source: EnvironmentRuleSource
+    unenforced_reason: StrictStr | None

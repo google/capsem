@@ -4745,8 +4745,11 @@ pub struct EnvironmentEffectiveAccessRule {
     pub source: EnvironmentRuleSource,
     pub locked: bool,
     pub detection_level: Option<DetectionLevel>,
+    pub unenforced_reason: Option<String>,
     pub editable_key: Option<String>,
 }
+
+// Why the rule cannot protect what it names, for example one saved before such rules were refused.
 
 // A direct custom rule’s key in the saved specification, when editable.
 ```

@@ -36,6 +36,11 @@ capsem-process (`--active-policy`) and capsem-mcp-builtin
 own access and detection rules for the sandbox alongside mandatory corporate
 policy. Use **Settings → Environments** to author environment rules.
 
+A block or ask rule that can never take effect, saved before Capsem refused such
+rules, is marked "Not enforced", with the reason, in its environment's rule
+list. A fork that has one cannot be promoted: remove the rule from the fork,
+then promote again.
+
 Standalone enforcement packs use the `profiles.rules` namespace. Capsem
 refuses an inline `[profiles.rules]` table in `settings.toml` and directs
 the operator to the environment editor.

@@ -62,6 +62,9 @@
         {/if}
       </div>
       <code class="mt-2 block break-all text-xs">{rule.condition}</code>
+      {#if 'unenforced_reason' in rule && rule.unenforced_reason}
+        <p class="mt-2 text-xs text-warning" role="note">Not enforced: {rule.unenforced_reason}.</p>
+      {/if}
     </div>
   {:else}
     <p class="text-xs text-muted-foreground-1">{rules.length ? 'No rules match the filter.' : 'No effective rules in this section.'}</p>
