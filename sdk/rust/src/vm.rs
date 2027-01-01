@@ -304,7 +304,7 @@ impl VM {
             &api::StopVmParams {
                 id: self.resolve().await?,
             },
-            self.client.options,
+            self.client.lifecycle_options(),
         )
         .await
     }
@@ -315,7 +315,7 @@ impl VM {
             &api::PauseVmParams {
                 id: self.resolve().await?,
             },
-            self.client.options,
+            self.client.lifecycle_options(),
         )
         .await
     }
@@ -336,7 +336,7 @@ impl VM {
             &api::DeleteVmParams {
                 id: self.resolve().await?,
             },
-            self.client.options,
+            self.client.lifecycle_options(),
         )
         .await
     }
@@ -368,7 +368,7 @@ impl VM {
                 .map(|target| *target == models::ExposureTarget::Container)
         };
         let params = api::ForkVmParams { id, body };
-        let result = api::fork_vm(&self.client.transport, &params, self.client.options).await?;
+        let result = api::fork_vm(&self.client.transport, &params, self.client.lifecycle_options()).await?;
         Self::created(self.client.clone(), result.id, result.name, has_container)
     }
 

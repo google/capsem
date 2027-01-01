@@ -38,7 +38,7 @@ async fn slow_gateway(delay: Duration) -> (String, tokio::sync::mpsc::UnboundedR
                 let mut body = vec![0; length];
                 socket.read_exact(&mut body).await.unwrap();
                 let _ = seen.send(path.clone());
-                let payload = if path == "/vms/vm-1/readiness?intent=start" {
+                let payload = if path.starts_with("/vms/vm-1/readiness?intent=") {
                     serde_json::json!({
                         "selection": {"id":"vm-1","generation":null,"running":false,"environment":null},
                         "startup_timeout_seconds": 0,
@@ -50,6 +50,10 @@ async fn slow_gateway(delay: Duration) -> (String, tokio::sync::mpsc::UnboundedR
                         "/vms/create" => "createVm",
                         "/vms/vm-1/start" => "startVm",
                         "/vms/vm-1/resume" => "resumeVm",
+                        "/vms/vm-1/stop" => "stopVm",
+                        "/vms/vm-1/pause" => "pauseVm",
+                        "/vms/vm-1/delete" => "deleteVm",
+                        "/vms/vm-1/fork" => "forkVm",
                         _ => "execVm",
                     })
                 };
@@ -106,6 +110,25 @@ async fn restore_outlives_the_transport_deadline_without_replaying() {
         assert_eq!(requests.recv().await.unwrap(), format!("/vms/vm-1/{action}"));
     }
     assert!(requests.try_recv().is_err(), "neither mutation is replayed");
+}
+
+/// Saving a busy sandbox takes up to 50 s. Giving up at 30 s reported a
+/// failure while the sandbox was still stopping.
+#[tokio::test]
+async fn lifecycle_calls_outlive_the_transport_deadline_without_replaying() {
+    let (url, mut requests) = slow_gateway(Duration::from_millis(300)).await;
+    let vm = VM::new(&url, "private-token", VmSelector::Id("vm-1".into()))
+        .unwrap()
+        .with_timeout(Duration::from_millis(50))
+        .unwrap();
+    vm.stop().await.expect("stop covers the save");
+    vm.pause().await.expect("pause covers the save");
+    vm.fork("copy", None, None).await.expect("fork covers the copy");
+    vm.delete().await.expect("delete covers the stop");
+    for path in ["stop", "pause", "readiness?intent=fork", "fork", "delete"] {
+        assert_eq!(requests.recv().await.unwrap(), format!("/vms/vm-1/{path}"));
+    }
+    assert!(requests.try_recv().is_err(), "no call is replayed");
 }
 
 #[test]

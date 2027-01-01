@@ -26,6 +26,12 @@ def command_deadline(default: float, timeout_secs: int | None) -> float:
     return max(default, command + GATEWAY_REQUEST_BUDGET_SECS)
 
 
+def lifecycle_deadline(default: float) -> float:
+    """HTTP deadline for stop, pause, delete and fork: they answer once the
+    sandbox is saved, so wait as long as the gateway does for it."""
+    return max(default, GATEWAY_REQUEST_BUDGET_SECS)
+
+
 def decode_exec_output(output: ExecOutput) -> bytes:
     """Decode one stdout or stderr value to its exact bytes."""
     if output.encoding is ExecOutputEncoding.UTF8:

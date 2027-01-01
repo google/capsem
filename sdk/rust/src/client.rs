@@ -203,6 +203,12 @@ impl Client {
         }
     }
 
+    /// Stop, pause, delete and fork answer once the sandbox is saved, so wait
+    /// as long as the gateway does.
+    pub(crate) fn lifecycle_options(&self) -> CallOptions {
+        self.command_options(Some(0))
+    }
+
     /// Default wait for workload preparation without a saved startup script.
     pub fn create_options(&self) -> CallOptions {
         preparation_call_options(&self.transport, 0, self.options)
