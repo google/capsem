@@ -1770,18 +1770,19 @@ def test_openai_sdk_local_model_path_pays_full_ledger_debt_blackbox():
                 lambda: conn.execute(
                     "SELECT * FROM fs_events WHERE path = 'poem.md' ORDER BY id"
                 ).fetchall(),
-                lambda rows: any(row["action"] in {"created", "modified"} for row in rows),
+                lambda rows: any(
+                    row["action"] in {"created", "modified"} and row["size"] == len(poem_bytes)
+                    for row in rows
+                ),
             )
-            assert poem_rows
-            assert any(row["action"] in {"created", "modified"} for row in poem_rows)
-            assert all(row["size"] is None or row["size"] >= len(EXPECTED_POEM) for row in poem_rows)
-            causally_linked_poem_rows = [
-                row for row in poem_rows if row["action"] in {"created", "modified"}
-            ]
-            assert causally_linked_poem_rows
+            # The monitor may look between the guest's open and its write, and
+            # then truthfully records an empty file first. What must hold is
+            # that the finished file is recorded, and is the last change.
+            poem_changes = [row for row in poem_rows if row["action"] in {"created", "modified"}]
+            assert poem_changes[-1]["size"] == len(poem_bytes), [dict(row) for row in poem_changes]
             assert all(
-                row["credential_ref"] is None for row in causally_linked_poem_rows
-            ), [dict(row) for row in causally_linked_poem_rows]
+                row["credential_ref"] is None for row in poem_changes
+            ), [dict(row) for row in poem_changes]
 
             exec_row = conn.execute(
                 "SELECT * FROM exec_events WHERE command = ? ORDER BY id DESC LIMIT 1",
