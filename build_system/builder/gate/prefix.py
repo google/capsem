@@ -31,26 +31,21 @@ import shutil
 from pathlib import Path
 
 from .. import crypto as secrets
-from . import buildcache, cachelayout, cachetooling, cargotarget, runtransfer, snapshot
+from . import (
+    buildcache,
+    cachelayout,
+    cachetooling,
+    cargotarget,
+    prefixtimes,
+    runtransfer,
+    snapshot,
+)
 from .config import GateConfig
 from .errors import GateError, PrefixBusy
 from .prefixidentity import for_source_commit, for_working_tree
 from .prefixlease import lease, parent_dir, reclaim_orphan_leases
 from .pythonenv import uv_run
 from .sourcecommit import SourceCommit, require_detached_checkout
-
-#: `cp` flags that ask APFS for copy-on-write. Clonefile is what makes this
-#: cheap enough to do unconditionally -- 2074 files and `.git` measured 2.2s
-#: and 186 MB, against 84s and 164 GB for a copy that also took `cache/target/`.
-#:
-#: It also has to be copy-on-write rather than a hardlink. A hardlinked copy
-#: satisfies every other property here and still lets an outside edit reach
-#: into a running gate, which is the one thing this module exists to prevent.
-_CLONE = ("-c",)
-
-#: How many paths to hand one `cp`. Per-file invocation is 2080 subprocesses;
-#: one invocation is an argv the kernel refuses.
-_BATCH = 200
 
 
 def socket_root(config: GateConfig) -> Path:
@@ -221,6 +216,8 @@ def _run_locked(runner, config, arguments, *, path, reuse, commit, clean) -> int
         snapshot.populate_commit(config.root, path, config, commit)
     else:
         snapshot.populate(config.root, path, config)
+    # A resumed copy's source may have changed, so its times stay the present's.
+    settled = prefixtimes.settle(config, path) if reuse is None else prefixtimes.forget_shared(config)
     if not clean:
         if commit is None and reuse is None and buildcache.seed_runtime(config, config.root, path):
             runner.note("seeded isolated runtime assets from the invoking checkout")
@@ -252,6 +249,8 @@ def _run_locked(runner, config, arguments, *, path, reuse, commit, clean) -> int
         env=child_env,
         check=False,
     )
+    if status == 0 and settled and (touched := prefixtimes.record(config, path, settled)):
+        runner.note(f"the next copy compiles again: this run wrote {', '.join(touched[:5])}")
     buildcache.export(path, config.root, config)
     if status == 0 and (reuse is None or commit is not None):
         reclaim(config, path)

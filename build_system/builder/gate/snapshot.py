@@ -54,7 +54,7 @@ _CLONE = ("-c",)
 _BATCH = 200
 
 
-def _subject(source: Path) -> list[Path]:
+def subject(source: Path) -> list[Path]:
     """Exactly what the source digest counts.
 
     The same command as `build_system/scripts/build/source-state-digest.py`, deliberately: a
@@ -240,7 +240,7 @@ def _copy_carried(source: Path, target: Path, config: GateConfig) -> None:
 def populate_subject(source: Path, target: Path, config: GateConfig) -> None:
     """Copy only the Git-visible, source-digested subject into `target`."""
     target.mkdir(parents=True, exist_ok=True)
-    _copy_files(source, target, _subject(source))
+    _copy_files(source, target, subject(source))
     _materialize_repository(source, target)
     _require_faithful(source, target, config)
 
@@ -272,7 +272,7 @@ def refresh(source: Path, target: Path, config: GateConfig) -> None:
     paths are refreshed too, because `.git` moves whenever the operator commits
     between attempts.
     """
-    wanted = _subject(source)
+    wanted = subject(source)
     _copy_files(source, target, wanted)
     _copy_carried(source, target, config)
     # Re-cloned rather than updated: HEAD moves whenever the operator commits
@@ -290,7 +290,7 @@ def refresh(source: Path, target: Path, config: GateConfig) -> None:
     # its first step with "no Python executable was found". Everything an
     # earlier run built is in that category -- `cache/target/`, `node_modules`, the
     # venv -- and deleting it deletes the entire reason to reuse the tree.
-    for relative in set(_subject(target)) - set(wanted):
+    for relative in set(subject(target)) - set(wanted):
         (target / relative).unlink(missing_ok=True)
 
     # The same check as a fresh copy, and a sharper one here: a refresh has to

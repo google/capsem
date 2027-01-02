@@ -207,6 +207,7 @@ def test_release_prefix_reexec_uses_commit_identity_not_source_checkout(
 
     monkeypatch.setattr(prefix, "sweep", lambda _config: [])
     monkeypatch.setattr(prefix.snapshot, "populate_commit", populate)
+    monkeypatch.setattr(prefix.prefixtimes, "settle", lambda *args: None)
     # The root is this checkout: adopting would copy its real VM images, which
     # are gigabytes and which another run may be replacing.
     monkeypatch.setattr(buildcache, "adopt", lambda *args: [])

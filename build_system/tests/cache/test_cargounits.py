@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 import pytest
-from capsem_builder.cache.cargounits import unaccounted_size
+from capsem_builder.cache.cargounits import OWNER_FILE, SOURCE_TIMES, unaccounted_size
 from capsem_builder.cache.inventory import scan_retention_inventory
 from capsem_builder.cache.models import CachePolicy, CacheScope, PruneStrategy, StagePolicy
 from capsem_builder.cache.operations import apply_prune
@@ -97,6 +97,30 @@ def test_units_group_every_piece_of_one_compilation_and_rank_by_last_use(tmp_pat
     assert not (root / f"debug/.fingerprint/capsem-core-{OLD}").exists()
     assert all(member.exists() for member in new)
     assert uplifted.exists()
+
+
+def test_units_of_a_copy_that_may_return_outlive_it(tmp_path: Path) -> None:
+    """A gate command deletes its copy when it passes. The next command on that
+    source makes the same copy again, and every command in between used to
+    reclaim what the first had compiled: 3.3 GB, five times in one job."""
+    now = 1_000 * HOUR_NS
+    policy = configured(max_size=1_000, warm_size=1_000)
+    paths = CachePaths(repository_root=tmp_path, policy=policy)
+    root = paths.stage("cargo")
+    for name, digest in (("returns", OLD), ("gone", NEW)):
+        unit(root, "debug", "capsem-core", digest, used_hours_ago=1, now_ns=now)
+        (root / f"debug/.fingerprint/capsem-core-{digest}/{OWNER_FILE}").symlink_to(tmp_path / name)
+    (root / SOURCE_TIMES).mkdir()
+    (root / SOURCE_TIMES / "returns").write_text("1")
+
+    plan = plan_prune(scan_retention_inventory(paths, policy, now_ns=now), policy)
+    assert {action.path.name for action in plan.actions if ".fingerprint" in str(action.path)} == {f"capsem-core-{NEW}"}
+
+    # It is no exception to the size limit.
+    tight = configured(max_size=60, warm_size=10)
+    plan = plan_prune(scan_retention_inventory(paths, tight, now_ns=now), tight)
+    assert {action.path.name for action in plan.actions if ".fingerprint" in str(action.path)} == {
+        f"capsem-core-{OLD}", f"capsem-core-{NEW}"}
 
 
 def test_a_building_cargo_keeps_every_unit(tmp_path: Path) -> None:

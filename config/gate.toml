@@ -1195,6 +1195,8 @@ direct_machine_access = [
     # action expressing it would have to be a plan step that creates the
     # directory the plan is already compiling into.
     "cargotarget.py",
+    # And the file times of a copy, set where the copy is made.
+    "prefixtimes.py",
     # Immutable release source selection is the other pre-run half of prefix:
     # its Git validation, detached clone, and exact-prefix lease must exist
     # before the process and journal in that source can start.
@@ -2243,6 +2245,7 @@ source_contract = [
     "build_system/tests/gate/test_gate_linuxrust_hermetic.py",
     "build_system/tests/gate/test_gate_package_split.py",
     "build_system/tests/gate/test_gate_prefix.py",
+    "build_system/tests/gate/test_gate_prefix_times.py",
     "build_system/tests/gate/test_gate_resume.py",
     "build_system/tests/gate/test_gate_release_isolation.py",
     "build_system/tests/gate/test_gate_release_source_commit.py",
@@ -2965,6 +2968,15 @@ build_cache = "cache/target/prefix-products"
 # homes -- stays private to the run that made it.
 cargo_target = "cache/target/cargo"
 cargo_profiles = ["debug", "release"]
+
+# The file times each source's copies take, one small file per source, inside
+# `cargo_target`: they say its objects were built from those bytes, so they
+# must go when it does. A source that lost its record compiles again.
+# Cache retention keeps the objects of a recorded copy, gigabytes each.
+source_times_keep = 2
+# Every copy shares one object of a crate outside the Cargo workspace, whatever
+# its source, so these files take their times from a record of their own.
+shared_sources = "third_party/rust"
 
 # Working-tree prefixes are content-addressed. Sixteen hexadecimal characters
 # keep their absolute source path stable across exact repeats without making

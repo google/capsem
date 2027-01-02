@@ -172,6 +172,8 @@ def test_the_permitted_modules_are_the_ones_that_have_to_be() -> None:
         # links the profile directories the child compiles into and bounds
         # their size, both from `reexec()`.
         "cargotarget.py",
+        # And the file times of a copy, set where the copy is made.
+        "prefixtimes.py",
         "sourcecommit.py",
         "commitsnapshot.py",
         "prefixlease.py",

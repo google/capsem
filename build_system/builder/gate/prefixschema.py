@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .configschema import Strict
 
@@ -24,6 +24,8 @@ class PrefixConfig(Strict):
     build_cache: str
     cargo_target: str
     cargo_profiles: tuple[str, ...]
+    source_times_keep: int = Field(ge=1)
+    shared_sources: str
     lease_template: str
     name_length: int
     keep: int

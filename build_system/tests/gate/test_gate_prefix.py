@@ -244,7 +244,7 @@ def test_taking_the_machine_lock_leaves_compiler_input_timestamps_alone(tmp_path
     monkeypatch.setattr(snapshot, "digest", lambda *args: "unchanged")
     runner = RecordingRunner(tmp_path)
     runner.observing = False
-    assert "crates/probe/src/lib.rs" in [str(path) for path in snapshot._subject(tmp_path)]
+    assert "crates/probe/src/lib.rs" in [str(path) for path in snapshot.subject(tmp_path)]
     with preflight.locked(_config().model_copy(update={"root": tmp_path}), runner, "test", exclusive=True):
         pass
     assert source.stat().st_mtime == 1, "the machine lock rewrote an unchanged compiler input's mtime"
@@ -576,7 +576,7 @@ def test_a_refresh_that_did_not_converge_is_refused(source: Path, monkeypatch) -
     (source / "untracked.txt").unlink()
     # A deletion pass that stops removing anything: the copy then keeps a file
     # the source no longer has, and the digests diverge.
-    monkeypatch.setattr(snapshot, "_subject", lambda tree: [])
+    monkeypatch.setattr(snapshot, "subject", lambda tree: [])
 
     with pytest.raises(GateError, match="while its private copy was being made"):
         snapshot.refresh(source, target, _config())
@@ -1065,6 +1065,7 @@ def test_a_failed_prefix_keeps_symlinked_assets_for_the_next_continuation(
     monkeypatch.setattr(prefix, "sweep", lambda *args: [])
     monkeypatch.setattr(prefix.snapshot, "digest", lambda *args: "a" * 64)
     monkeypatch.setattr(prefix.snapshot, "populate", lambda *args: failed.mkdir())
+    monkeypatch.setattr(prefix.prefixtimes, "settle", lambda *args: None)
     monkeypatch.setattr(buildcache, "export", lambda *args: None)
 
     assert prefix.run_from_private_copy(FailedRunner(), config, ["candidate"]) == 1
@@ -1100,6 +1101,7 @@ def test_a_fresh_successful_prefix_is_still_reclaimed(
     monkeypatch.setattr(prefix, "sweep", lambda *args: [])
     monkeypatch.setattr(prefix.snapshot, "digest", lambda *args: "b" * 64)
     monkeypatch.setattr(prefix.snapshot, "populate", lambda *args: fresh.mkdir())
+    monkeypatch.setattr(prefix.prefixtimes, "settle", lambda *args: None)
     monkeypatch.setattr(buildcache, "export", lambda *args: None)
     monkeypatch.setattr(prefix, "reclaim", lambda _config, path: reclaimed.append(path))
 

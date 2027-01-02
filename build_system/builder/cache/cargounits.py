@@ -49,12 +49,17 @@ SIGNED_RECEIPTS = ".run-signed"
 #: beside Cargo's fingerprint. A link, not a file: reading it moves no atime,
 #: so it never disturbs the LRU clock, and a measure never counts it.
 OWNER_FILE = "capsem-owner"
+#: One file per gate copy whose source may return at the same path, named as the
+#: copy is (`gate.prefixtimes`). Its units are not orphans while it is listed.
+SOURCE_TIMES = ".source-times"
 #: Eviction tiers, lowest first: another checkout's, shared or unrecorded,
 #: then the working set.
 OTHER_CHECKOUT, SHARED, WORKING_SET = 0, 1, 2
 
 
-def _ownership(fingerprint: Path, working_set: frozenset[Path]) -> tuple[bool, int]:
+def _ownership(
+    fingerprint: Path, working_set: frozenset[Path], returning: frozenset[str]
+) -> tuple[bool, int]:
     """Whether a unit's checkout is gone, and its eviction tier."""
     try:
         owner = Path(os.readlink(fingerprint / OWNER_FILE))
@@ -63,7 +68,7 @@ def _ownership(fingerprint: Path, working_set: frozenset[Path]) -> tuple[bool, i
     if not owner.is_absolute():
         return False, SHARED
     if not owner.exists():
-        return True, OTHER_CHECKOUT
+        return owner.name not in returning, OTHER_CHECKOUT
     return False, WORKING_SET if owner.resolve() in working_set else OTHER_CHECKOUT
 
 
@@ -77,6 +82,8 @@ def unit_entries(
 ) -> tuple[tuple[CacheEntry, ...], frozenset[Path]]:
     """Every unit under the target roots, and the paths they account for."""
     working_set = frozenset(path.resolve() for path in working_set)
+    times = stage_root / SOURCE_TIMES
+    returning = frozenset(path.name for path in times.iterdir()) if times.is_dir() else frozenset()
     entries: list[CacheEntry] = []
     accounted: set[Path] = set()
     for target_root in target_roots:
@@ -105,7 +112,7 @@ def unit_entries(
             measured = [measure(member, allocated_seen) for member in members]
             relative = [member.relative_to(stage_root) for member in members]
             accounted.update(members)
-            orphaned, rank = _ownership(members[0], working_set)
+            orphaned, rank = _ownership(members[0], working_set, returning)
             entries.append(
                 CacheEntry(
                     key=key,
