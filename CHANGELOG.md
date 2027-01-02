@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed: Containers on the same network reach each other about ten times faster, and large UDP messages between them are no longer lost in bursts. Each container's link was left at 1,500-byte packets while the network carries 65,521.
+
 - Changed: Many small requests from a sandbox at once go through about 12% faster, with less processor time each. Capsem prepared the same security record again for every rule that matched.
 
 - Fixed: Purge broken names the sessions it will delete and asks first. It deleted them, files included, on one click.

@@ -317,13 +317,13 @@ def test_network_ready_batches_interfaces_once_per_namespace(launcher, tmp_path)
         "link add capsem0 type veth peer name capsem1\n"
         "link set capsem1 netns 4242\n"
         "addr add 10.0.1.1/30 dev capsem0\n"
-        "link set capsem0 up\n"
+        "link set capsem0 mtu 65521 up\n"
     )}
     assert guest[1] == {"text": True, "input": (
         "link set lo up\n"
         "link set capsem1 name eth0\n"
         "addr add 10.0.1.2/30 dev eth0\n"
-        "link set eth0 up\n"
+        "link set eth0 mtu 65521 up\n"
         "route add default via 10.0.1.1\n"
     )}
 

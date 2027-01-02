@@ -79,7 +79,8 @@ ordinary layer-2 switch, and joining it plugs a cable into that switch.
 - **Every protocol, one path.** The switch forwards on MAC addresses only.
   TCP, UDP, ICMP and anything else IPv4 carries cross it as frames, end to end
   between the two guest kernels: half-close, resets and fragments behave as on
-  any LAN, and a cable's MTU is 65521 bytes. Broadcast and multicast frames
+  any LAN, and the MTU is 65521 bytes on a cable and on the container's own
+  link. Broadcast and multicast frames
   (ARP included) flood the network's other ports, capped at 1024 per second
   per port; a frame for a MAC no member has is dropped, never flooded. Nothing
   learns addresses from traffic: the service programs each port when it plugs

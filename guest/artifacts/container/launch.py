@@ -124,6 +124,10 @@ IPTABLES = "iptables-nft"
 # One veth pair per workload: the VM end is the container's only gateway.
 HOST_LINK = "capsem0"
 CONTAINER_LINK = "eth0"
+# A cable's MTU (`LINK_MTU` in capsem-proto). Both ends of the veth match it:
+# at the default 1500 the kernel cuts every packet into 44 frames, which are
+# slow to carry and overrun the 64 frames a switch port queues.
+LINK_MTU = 65521
 GATEWAY = "10.0.1.1"
 CONTAINER_ADDRESS = "10.0.1.2"
 NAT_CHAIN = "CAPSEM_CONTAINER_NAT"
@@ -667,7 +671,7 @@ def network_ready(pid, run=command, sysctl_root=Path("/proc/sys")):
         f"link add {HOST_LINK} type veth peer name capsem1\n"
         f"link set capsem1 netns {pid}\n"
         f"addr add {GATEWAY}/30 dev {HOST_LINK}\n"
-        f"link set {HOST_LINK} up\n"
+        f"link set {HOST_LINK} mtu {LINK_MTU} up\n"
     ))
     # DNAT to 127.0.0.1 from another interface is only routable with this.
     (sysctl_root / "net/ipv4/conf" / HOST_LINK / "route_localnet").write_text("1\n")
@@ -675,7 +679,7 @@ def network_ready(pid, run=command, sysctl_root=Path("/proc/sys")):
         "link set lo up\n"
         f"link set capsem1 name {CONTAINER_LINK}\n"
         f"addr add {CONTAINER_ADDRESS}/30 dev {CONTAINER_LINK}\n"
-        f"link set {CONTAINER_LINK} up\n"
+        f"link set {CONTAINER_LINK} mtu {LINK_MTU} up\n"
         f"route add default via {GATEWAY}\n"
     ))
 

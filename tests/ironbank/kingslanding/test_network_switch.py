@@ -13,6 +13,7 @@ counters when it closes.
 """
 
 import ipaddress
+import re
 import shlex
 
 import pytest
@@ -238,6 +239,11 @@ def test_members_speak_tcp_udp_icmp_and_arp_over_their_networks_switch(members, 
             f"cat /sys/class/net/{device}/speed /sys/class/net/{device}/duplex /sys/class/net/{device}/mtu",
         )["stdout"].split()
         assert sysfs == [CABLE_SPEED_MBPS, "full", CABLE_MTU], (vm["id"], sysfs)
+
+        # The workload's own link carries the cable's whole frames: a smaller
+        # MTU cuts every packet into pieces that overrun the switch's queue.
+        workload = guest(service, vm["id"], f"{IN_CONTAINER} ip -o link show eth0; ip -o link show capsem0")["stdout"]
+        assert re.findall(r" mtu (\d+) ", workload) == [CABLE_MTU, CABLE_MTU], (vm["id"], workload)
 
     # TCP: bulk both ways, then the stream semantics a relay would bend.
     start_in_guest(
