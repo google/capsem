@@ -1447,7 +1447,9 @@ clippy_workspace_wrapper = "build_system/scripts/build/clippy-workspace-wrapper.
 # A module, not a launcher script: the package is installed in the project
 # environment, and a launcher would only add import-order suppressions.
 reaper_module = "capsem_builder.gate.tools.ci.reap_stale_processes"
-reaper_grace_seconds = 5.0
+# sccache gives connected clients 10 s after it acknowledges a shutdown, then
+# exits by itself. Less than that fails a command whose work passed.
+reaper_grace_seconds = 30.0
 node_workspaces = ["web/app", "web/docs", "web/marketing", "build_system/release_site", "sdk/typescript", "mcp/typescript"]
 # CI=true suppresses pnpm's interactive "remove and reinstall node_modules?"
 # prompt, which hangs an unattended gate when the store layout drifts from the

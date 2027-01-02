@@ -57,6 +57,26 @@ def test_last_release_waits_for_a_real_connected_client_to_close(
             server.kill()
 
 
+def test_a_client_that_never_closes_does_not_fail_the_release(
+    short: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """sccache gives its clients ten seconds and then exits by itself. The gate
+    used to give up after five, and failed a command whose work had passed."""
+    monkeypatch.setenv(load_policy(ROOT).authority_environment, str(short))
+    resource = cachetooling.CompilerCache(CONFIG, Runner(ROOT))
+    socket = Path(resource.environment()[SOCKET_ENV])
+    resource.acquire()
+    (server,) = _serving(socket)
+    try:
+        with unix_socket.socket(unix_socket.AF_UNIX, unix_socket.SOCK_STREAM) as client:
+            client.connect(str(socket))
+            resource.release()
+            assert not server.is_running(), "release returned before its daemon exited"
+    finally:
+        with contextlib.suppress(psutil.Error):
+            server.kill()
+
+
 def test_concurrent_last_releases_stop_the_server_once(
     short: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
