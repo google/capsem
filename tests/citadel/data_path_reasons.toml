@@ -374,10 +374,10 @@ json = { count = 5, reason = "config" }
 hash = { count = 1, reason = "hash-policy" }
 
 [sources."crates/capsem-core/src/security_engine/forensics.rs"]
-json = { count = 14, reason = "forensic" }
+json = { count = 15, reason = "forensic" }
 
 [sources."crates/capsem-core/src/security_engine/mod.rs"]
-json = { count = 5, reason = "forensic-mcp" }
+json = { count = 2, reason = "forensic-mcp" }
 
 [sources."crates/capsem-core/src/security_engine/mcp_event.rs"]
 json = { count = 6, reason = "forensic-mcp" }
@@ -896,10 +896,10 @@ json = { count = 1, reason = "mcp-memory" }
 json = { count = 2, reason = "provider" }
 
 [sources."crates/capsem-core/src/security_engine/ask_events.rs"]
-json = { count = 2, reason = "forensic" }
+json = { count = 1, reason = "forensic" }
 
 [sources."crates/capsem-core/src/security_engine/rule_emission.rs"]
-json = { count = 1, reason = "forensic" }
+json = { count = 2, reason = "forensic" }
 
 [sources."crates/capsem-mock-server/src/otlp.rs"]
 json = { count = 1, reason = "metric-fixture" }

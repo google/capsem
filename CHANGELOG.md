@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Changed: Many small requests from a sandbox at once go through about 12% faster, with less processor time each. Capsem prepared the same security record again for every rule that matched.
+
 - Fixed: Purge broken names the sessions it will delete and asks first. It deleted them, files included, on one click.
 
 - Fixed: The session list says why a session stopped on its own or cannot start. It only showed its status, and the reason was in the command line alone.

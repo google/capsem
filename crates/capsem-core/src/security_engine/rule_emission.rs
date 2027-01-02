@@ -115,70 +115,12 @@ async fn emit_rule_rows(
     timestamp_unix_ms: i64,
     recorded: RuleRowDecision,
 ) -> Result<SecurityRuleEmission, String> {
-    event.validate_network(event_type).map_err(|error| error.to_string())?;
-    let evaluation = rules.evaluate(event)?;
-    let selected_rule = selected_enforcement_rule(&evaluation);
-    let mut emitted = 0;
-    let mut enriched_event = event_with_rule_detections(event, &evaluation);
-    let mut enforcement = security_enforcement_decision(selected_rule, &mut enriched_event);
-    let mut decision_state = enriched_event.decision.clone();
-    let mut rule_events = Vec::new();
-    let mut writes = Vec::new();
-    if evaluation.matched_rules().is_empty() {
-        if let Some(write) =
-            supplemental_evidence_write(event_id.clone(), event_type, &enriched_event, timestamp_unix_ms)?
-        {
-            writes.push(write);
-        }
-    }
-    if let Some(rule) = selected_rule {
-        let decision_event = security_decision_event(
-            event_id.clone(),
-            event_type,
-            rule,
-            &enriched_event,
-            &mut decision_state,
-            timestamp_unix_ms,
-        )?;
-        writes.push(WriteOp::SecurityDecisionEvent(decision_event));
-        if recorded == RuleRowDecision::Enforced {
-            enriched_event.decision = decision_state.clone();
-        }
-    }
-    for rule in evaluation.matched_rules() {
-        let rule_event = security_rule_event(event_id.clone(), event_type, rule, &enriched_event, timestamp_unix_ms)?;
-        trace_security_rule_match(&rule_event, rule);
-        writes.push(WriteOp::SecurityRuleEvent(rule_event.clone()));
-        rule_events.push(rule_event);
-        emitted += 1;
-    }
-    if recorded == RuleRowDecision::Enforced && matches!(enforcement.action, SecurityEnforcementAction::Ask) {
-        let Some(rule) = selected_rule else {
-            return Err("ask enforcement decision did not carry a rule".to_string());
-        };
-        let ask_id = SecurityEventId::new_uuid4();
-        let ask_event = security_ask_pending_event(
-            ask_id.clone(),
-            event_id.clone(),
-            event_type,
-            rule,
-            &enriched_event,
-            timestamp_unix_ms,
-        )?;
-        writes.push(WriteOp::SecurityAskEvent(ask_event));
-        enforcement.ask_id = Some(ask_id);
-    }
+    let (writes, emission) = rule_rows(event_id, event_type, rules, event, timestamp_unix_ms, recorded)?;
     let admitted = futures::future::join_all(writes.into_iter().map(|write| emit_security_write(db, write))).await;
     if admitted.iter().any(Option::is_none) {
-        return Err("ledger refused one or more supplemental security rows".to_string());
+        return Err(REFUSED.to_string());
     }
-    Ok(SecurityRuleEmission {
-        event_id,
-        emitted,
-        enforcement,
-        event: enriched_event,
-        rule_events,
-    })
+    Ok(emission)
 }
 
 fn emit_rule_rows_blocking(
@@ -190,64 +132,159 @@ fn emit_rule_rows_blocking(
     timestamp_unix_ms: i64,
     recorded: RuleRowDecision,
 ) -> Result<SecurityRuleEmission, String> {
+    let (writes, emission) = rule_rows(event_id, event_type, rules, event, timestamp_unix_ms, recorded)?;
+    for write in writes {
+        emit_security_write_blocking(db, write).ok_or(REFUSED)?;
+    }
+    Ok(emission)
+}
+
+const REFUSED: &str = "ledger refused one or more supplemental security rows";
+
+/// The rows one event leaves, in the order the ledger takes them: the decision
+/// with the event as it stood before, then every matching rule and a pending
+/// ask with the event as decided. Rendering an event costs more than the rest
+/// of its row, so rows that hold the same state share one rendering.
+fn rule_rows(
+    event_id: SecurityEventId,
+    event_type: RuntimeSecurityEventType,
+    rules: &SecurityRuleSet,
+    event: &SecurityEvent,
+    timestamp_unix_ms: i64,
+    recorded: RuleRowDecision,
+) -> Result<(Vec<WriteOp>, SecurityRuleEmission), String> {
     event.validate_network(event_type).map_err(|error| error.to_string())?;
     let evaluation = rules.evaluate(event)?;
     let selected_rule = selected_enforcement_rule(&evaluation);
-    let mut emitted = 0;
-    let mut enriched_event = event_with_rule_detections(event, &evaluation);
-    let mut enforcement = security_enforcement_decision(selected_rule, &mut enriched_event);
-    let mut decision_state = enriched_event.decision.clone();
+    let mut event = event_with_rule_detections(event, &evaluation);
+    let mut enforcement = security_enforcement_decision(selected_rule, &mut event);
+    let mut writes = Vec::new();
     let mut rule_events = Vec::new();
     if evaluation.matched_rules().is_empty() {
-        if let Some(write) =
-            supplemental_evidence_write(event_id.clone(), event_type, &enriched_event, timestamp_unix_ms)?
-        {
-            emit_security_write_blocking(db, write)
-                .ok_or_else(|| "ledger refused plugin execution evidence".to_string())?;
-        }
-    }
-    if let Some(rule) = selected_rule {
-        emit_security_decision_transition_blocking(
-            db,
+        writes.extend(supplemental_evidence_write(
             event_id.clone(),
             event_type,
-            rule,
-            &enriched_event,
-            &mut decision_state,
+            &event,
             timestamp_unix_ms,
-        )?;
-        if recorded == RuleRowDecision::Enforced {
-            enriched_event.decision = decision_state.clone();
+        )?);
+    } else {
+        let mut event_json = security_event_forensic_text(&event)?;
+        if let Some(rule) = selected_rule {
+            let mut decided = event.decision.clone();
+            writes.push(WriteOp::SecurityDecisionEvent(security_decision_row(
+                event_id.clone(),
+                event_type,
+                rule,
+                &event,
+                &mut decided,
+                timestamp_unix_ms,
+                event_json.clone(),
+            )));
+            if recorded == RuleRowDecision::Enforced && decided != event.decision {
+                event.decision = decided;
+                event_json = security_event_forensic_text(&event)?;
+            }
+        }
+        for rule in evaluation.matched_rules() {
+            let row = security_rule_row(
+                event_id.clone(),
+                event_type,
+                rule,
+                &event,
+                timestamp_unix_ms,
+                event_json.clone(),
+            )?;
+            trace_security_rule_match(&row, rule);
+            writes.push(WriteOp::SecurityRuleEvent(row.clone()));
+            rule_events.push(row);
+        }
+        if recorded == RuleRowDecision::Enforced && matches!(enforcement.action, SecurityEnforcementAction::Ask) {
+            let rule = selected_rule.ok_or("ask enforcement decision did not carry a rule")?;
+            let ask_id = SecurityEventId::new_uuid4();
+            writes.push(WriteOp::SecurityAskEvent(security_ask_row(
+                ask_id.clone(),
+                event_id.clone(),
+                event_type,
+                rule,
+                &event,
+                timestamp_unix_ms,
+                event_json,
+            )?));
+            enforcement.ask_id = Some(ask_id);
         }
     }
-    for rule in evaluation.matched_rules() {
-        let rule_event = security_rule_event(event_id.clone(), event_type, rule, &enriched_event, timestamp_unix_ms)?;
-        trace_security_rule_match(&rule_event, rule);
-        emit_security_write_blocking(db, WriteOp::SecurityRuleEvent(rule_event.clone()))
-            .ok_or_else(|| "ledger refused security rule row".to_string())?;
-        rule_events.push(rule_event);
-        emitted += 1;
-    }
-    if recorded == RuleRowDecision::Enforced && matches!(enforcement.action, SecurityEnforcementAction::Ask) {
-        let Some(rule) = selected_rule else {
-            return Err("ask enforcement decision did not carry a rule".to_string());
-        };
-        let ask_id = emit_security_ask_pending_blocking(
-            db,
-            event_id.clone(),
-            event_type,
-            rule,
-            &enriched_event,
-            timestamp_unix_ms,
-        )?;
-        enforcement.ask_id = Some(ask_id);
-    }
-    Ok(SecurityRuleEmission {
+    let emission = SecurityRuleEmission {
         event_id,
-        emitted,
+        emitted: rule_events.len(),
         enforcement,
-        event: enriched_event,
+        event,
         rule_events,
+    };
+    Ok((writes, emission))
+}
+
+fn security_decision_row(
+    event_id: SecurityEventId,
+    event_type: RuntimeSecurityEventType,
+    rule: &CompiledSecurityRule,
+    event: &SecurityEvent,
+    decision_state: &mut SecurityDecisionState,
+    timestamp_unix_ms: i64,
+    event_json: String,
+) -> SecurityDecisionEvent {
+    let requested = requested_decision_for_rule(rule.action);
+    let (previous, effective) = decision_state.request(requested);
+    SecurityDecisionEvent {
+        timestamp_unix_ms,
+        event_id: event_id.as_str().to_string(),
+        event_type: event_type.as_str().to_string(),
+        stage: decision_stage_for_rule(rule.action),
+        actor: rule.rule_id.clone(),
+        rule_id: Some(rule.rule_id.clone()),
+        plugin_id: None,
+        previous_decision: previous.into(),
+        requested_decision: requested.into(),
+        effective_decision: effective.into(),
+        reason: rule.reason.clone(),
+        event_json,
+        trace_id: event.trace_id(),
+        turn_id: event.trace_id(),
+        credential_ref: event.credential_ref.clone(),
+    }
+}
+
+pub fn security_rule_event(
+    event_id: SecurityEventId,
+    event_type: RuntimeSecurityEventType,
+    rule: &CompiledSecurityRule,
+    event: &SecurityEvent,
+    timestamp_unix_ms: i64,
+) -> Result<SecurityRuleEvent, String> {
+    let event_json = security_event_forensic_text(event)?;
+    security_rule_row(event_id, event_type, rule, event, timestamp_unix_ms, event_json)
+}
+
+fn security_rule_row(
+    event_id: SecurityEventId,
+    event_type: RuntimeSecurityEventType,
+    rule: &CompiledSecurityRule,
+    event: &SecurityEvent,
+    timestamp_unix_ms: i64,
+    event_json: String,
+) -> Result<SecurityRuleEvent, String> {
+    Ok(SecurityRuleEvent {
+        timestamp_unix_ms,
+        event_id: event_id.as_str().to_string(),
+        event_type: event_type.as_str().to_string(),
+        rule_id: rule.rule_id.clone(),
+        rule_action: logged_rule_action(rule.action),
+        detection_level: logged_detection_level(rule.detection_level),
+        rule_json: serde_json::to_string(&compiled_rule_forensic_json(rule))
+            .map_err(|error| format!("serialize security rule snapshot: {error}"))?,
+        event_json,
+        trace_id: event.trace_id(),
+        turn_id: event.trace_id(),
+        credential_ref: event.credential_ref.clone(),
     })
 }
 

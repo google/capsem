@@ -1,37 +1,6 @@
 //! Canonical append-only Ask lifecycle events.
 use super::*;
 
-pub async fn emit_security_ask_pending(
-    db: &DbWriter,
-    event_id: SecurityEventId,
-    event_type: RuntimeSecurityEventType,
-    rule: &CompiledSecurityRule,
-    event: &SecurityEvent,
-    timestamp_unix_ms: i64,
-) -> Result<SecurityEventId, String> {
-    let ask_id = SecurityEventId::new_uuid4();
-    let ask_event = security_ask_pending_event(ask_id.clone(), event_id, event_type, rule, event, timestamp_unix_ms)?;
-    emit_security_write(db, WriteOp::SecurityAskEvent(ask_event))
-        .await
-        .ok_or_else(|| "ledger refused pending security ask row".to_string())?;
-    Ok(ask_id)
-}
-
-pub fn emit_security_ask_pending_blocking(
-    db: &DbWriter,
-    event_id: SecurityEventId,
-    event_type: RuntimeSecurityEventType,
-    rule: &CompiledSecurityRule,
-    event: &SecurityEvent,
-    timestamp_unix_ms: i64,
-) -> Result<SecurityEventId, String> {
-    let ask_id = SecurityEventId::new_uuid4();
-    let ask_event = security_ask_pending_event(ask_id.clone(), event_id, event_type, rule, event, timestamp_unix_ms)?;
-    emit_security_write_blocking(db, WriteOp::SecurityAskEvent(ask_event))
-        .ok_or_else(|| "ledger refused pending security ask row".to_string())?;
-    Ok(ask_id)
-}
-
 pub fn emit_security_ask_resolution_blocking(
     db: &DbWriter,
     pending: &SecurityAskEvent,
@@ -100,6 +69,19 @@ pub fn security_ask_pending_event(
     event: &SecurityEvent,
     timestamp_unix_ms: i64,
 ) -> Result<SecurityAskEvent, String> {
+    let event_json = security_event_forensic_text(event)?;
+    security_ask_row(ask_id, event_id, event_type, rule, event, timestamp_unix_ms, event_json)
+}
+
+pub(super) fn security_ask_row(
+    ask_id: SecurityEventId,
+    event_id: SecurityEventId,
+    event_type: RuntimeSecurityEventType,
+    rule: &CompiledSecurityRule,
+    event: &SecurityEvent,
+    timestamp_unix_ms: i64,
+    event_json: String,
+) -> Result<SecurityAskEvent, String> {
     let mut ask = SecurityAskEvent::pending(SecurityAskPending {
         timestamp_unix_ms,
         ask_id: ask_id.as_str().to_string(),
@@ -109,8 +91,7 @@ pub fn security_ask_pending_event(
         rule_name: rule.name.clone(),
         rule_json: serde_json::to_string(&compiled_rule_forensic_json(rule))
             .map_err(|error| format!("serialize security ask rule snapshot: {error}"))?,
-        event_json: serde_json::to_string(&security_event_forensic_json(event))
-            .map_err(|error| format!("serialize security ask event payload: {error}"))?,
+        event_json,
     });
     if let Some(trace_id) = event.trace_id() {
         ask = ask.with_trace_id(trace_id);

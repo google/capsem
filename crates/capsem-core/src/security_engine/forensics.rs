@@ -45,7 +45,15 @@ pub(super) fn compiled_rule_forensic_json(rule: &CompiledSecurityRule) -> serde_
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread rendered an event.
+    pub(super) static RENDERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) fn security_event_forensic_json(event: &SecurityEvent) -> serde_json::Value {
+    #[cfg(test)]
+    RENDERED.set(RENDERED.get() + 1);
     json!({
         "event_type": event.event_type.as_str(),
         "credential_ref": event.credential_ref,
@@ -86,6 +94,12 @@ pub(super) fn security_event_forensic_json(event: &SecurityEvent) -> serde_json:
         "udp": event.udp,
         "network": event.network,
     })
+}
+
+/// The text every stored row of one event shares while its decision stands.
+pub(super) fn security_event_forensic_text(event: &SecurityEvent) -> Result<String, String> {
+    serde_json::to_string(&security_event_forensic_json(event))
+        .map_err(|error| format!("serialize security event payload: {error}"))
 }
 
 /// Keep the security projection compact while preserving an auditable link to

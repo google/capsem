@@ -37,7 +37,7 @@ mod mcp_event;
 pub use mcp_event::{McpErrorSecurityEvent, McpRequestSecurityEvent, McpResponseSecurityEvent, McpSecurityEvent};
 pub mod network;
 use forensics::{
-    compiled_rule_forensic_json, logged_detection_level, logged_rule_action, security_event_forensic_json,
+    compiled_rule_forensic_json, logged_detection_level, logged_rule_action, security_event_forensic_text,
     trace_security_rule_match,
 };
 pub use network::NetworkSecurityEvent;
@@ -531,67 +531,6 @@ pub struct SecurityRuleEmission {
     pub rule_events: Vec<SecurityRuleEvent>,
 }
 
-fn security_decision_event(
-    event_id: SecurityEventId,
-    event_type: RuntimeSecurityEventType,
-    rule: &CompiledSecurityRule,
-    event: &SecurityEvent,
-    decision_state: &mut SecurityDecisionState,
-    timestamp_unix_ms: i64,
-) -> Result<SecurityDecisionEvent, String> {
-    let requested = requested_decision_for_rule(rule.action);
-    let (previous, effective) = decision_state.request(requested);
-    Ok(SecurityDecisionEvent {
-        timestamp_unix_ms,
-        event_id: event_id.as_str().to_string(),
-        event_type: event_type.as_str().to_string(),
-        stage: decision_stage_for_rule(rule.action),
-        actor: rule.rule_id.clone(),
-        rule_id: Some(rule.rule_id.clone()),
-        plugin_id: None,
-        previous_decision: previous.into(),
-        requested_decision: requested.into(),
-        effective_decision: effective.into(),
-        reason: rule.reason.clone(),
-        event_json: serde_json::to_string(&security_event_forensic_json(event))
-            .map_err(|error| format!("serialize security decision event payload: {error}"))?,
-        trace_id: event.trace_id(),
-        turn_id: event.trace_id(),
-        credential_ref: event.credential_ref.clone(),
-    })
-}
-
-pub async fn emit_security_decision_transition(
-    db: &DbWriter,
-    event_id: SecurityEventId,
-    event_type: RuntimeSecurityEventType,
-    rule: &CompiledSecurityRule,
-    event: &SecurityEvent,
-    decision_state: &mut SecurityDecisionState,
-    timestamp_unix_ms: i64,
-) -> Result<(), String> {
-    let decision_event = security_decision_event(event_id, event_type, rule, event, decision_state, timestamp_unix_ms)?;
-    emit_security_write(db, WriteOp::SecurityDecisionEvent(decision_event))
-        .await
-        .ok_or_else(|| "ledger refused security decision row".to_string())?;
-    Ok(())
-}
-
-pub fn emit_security_decision_transition_blocking(
-    db: &DbWriter,
-    event_id: SecurityEventId,
-    event_type: RuntimeSecurityEventType,
-    rule: &CompiledSecurityRule,
-    event: &SecurityEvent,
-    decision_state: &mut SecurityDecisionState,
-    timestamp_unix_ms: i64,
-) -> Result<(), String> {
-    let decision_event = security_decision_event(event_id, event_type, rule, event, decision_state, timestamp_unix_ms)?;
-    emit_security_write_blocking(db, WriteOp::SecurityDecisionEvent(decision_event))
-        .ok_or_else(|| "ledger refused security decision row".to_string())?;
-    Ok(())
-}
-
 pub fn evaluate_security_boundary(
     rules: &SecurityRuleSet,
     plugin_policy: impl Into<SecurityPluginPolicy>,
@@ -649,30 +588,6 @@ pub async fn emit_security_rule_match(
         .await
         .ok_or_else(|| "ledger refused security rule row".to_string())?;
     Ok(())
-}
-
-pub fn security_rule_event(
-    event_id: SecurityEventId,
-    event_type: RuntimeSecurityEventType,
-    rule: &CompiledSecurityRule,
-    event: &SecurityEvent,
-    timestamp_unix_ms: i64,
-) -> Result<SecurityRuleEvent, String> {
-    Ok(SecurityRuleEvent {
-        timestamp_unix_ms,
-        event_id: event_id.as_str().to_string(),
-        event_type: event_type.as_str().to_string(),
-        rule_id: rule.rule_id.clone(),
-        rule_action: logged_rule_action(rule.action),
-        detection_level: logged_detection_level(rule.detection_level),
-        rule_json: serde_json::to_string(&compiled_rule_forensic_json(rule))
-            .map_err(|error| format!("serialize security rule snapshot: {error}"))?,
-        event_json: serde_json::to_string(&security_event_forensic_json(event))
-            .map_err(|error| format!("serialize security event payload: {error}"))?,
-        trace_id: event.trace_id(),
-        turn_id: event.trace_id(),
-        credential_ref: event.credential_ref.clone(),
-    })
 }
 
 mod ask_events;

@@ -410,3 +410,6 @@ fn brokered_anthropic_header_event() -> (
         lock,
     )
 }
+
+#[path = "tests/shared_rendering.rs"]
+mod shared_rendering;
