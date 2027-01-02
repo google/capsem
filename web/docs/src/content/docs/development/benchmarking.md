@@ -63,7 +63,8 @@ Boot timing is measured independently from `capsem-bench`. The guest init script
 
 | Stage | What happens |
 |-------|-------------|
-| `rootfs` | Mount the compressed read-only rootfs from the virtio block device |
+| `kernel` | Kernel start and early userspace, before the init script's first step |
+| `erofs` | Mount the compressed read-only rootfs from the virtio block device |
 | `virtiofs` | Mount the VirtioFS shared directory from the host |
 | `overlayfs` | Create the overlay filesystem (ext4 loopback upper + EROFS lower) |
 | `workspace` | Bind-mount `/root` from the VirtioFS workspace |
@@ -71,18 +72,19 @@ Boot timing is measured independently from `capsem-bench`. The guest init script
 | `dns_proxy` | Start capsem-dns-proxy and bridge DNS to host vsock:5007 |
 | `net_proxy` | Start the TCP-to-vsock proxy for HTTPS interception |
 | `deploy` | Copy MCP server, capsem-doctor, capsem-bench, and diagnostics from initrd |
-| `venv` | Create the Python virtualenv (uses `uv` for speed) |
+| `audit` | Load the audit rules and start the record of commands |
 | `agent_start` | Launch the PTY agent and connect vsock ports |
 
 ### Invariant
 
-The diagnostic suite enforces that every attributable init stage stays at or
-below 500ms (`test_environment.py::test_boot_stages_within_budget`). Aggregate
-first-boot time is still reported, but it is not a deterministic gate on shared
-CI hosts because guest wall time includes periods when the host deschedules the
-VM. Runtime diagnostics independently prove that `uv` exists and that the
-default Python virtualenv is active, so the slower `python3 -m venv` fallback
-cannot pass silently.
+The diagnostic suite fails when an attributable init stage takes more than ten
+seconds of guest work (`test_environment.py::test_boot_stages_within_budget`).
+That catches a stage that hangs. It does not judge speed: a stage normally takes
+tens of milliseconds, but a slow or busy host can stretch a healthy one to a
+second. The lifecycle benchmark guards startup speed by comparing the best of
+several runs with the recorded results.
+
+The `kernel` stage is reported but has no limit.
 
 ## Benchmark categories
 

@@ -6421,6 +6421,25 @@ def test_boot_timing_gate_attributes_regressions_to_one_stage() -> None:
     assert "total <= 1000" not in doctor_source
 
 
+def test_boot_timing_accepts_a_healthy_boot_on_a_slow_host() -> None:
+    """A slow machine is not a broken sandbox.
+
+    CI run 53317478964 failed a healthy install on these stages: the host was
+    about fifteen times slower than usual and its hypervisor reported no steal.
+    `capsem doctor` runs the same check on a user's machine. Startup speed is
+    the lifecycle benchmark's to guard; this check catches a stage that hangs.
+    """
+    module = _boot_timing_module()
+    stages = [
+        {"name": "overlayfs", "duration_ms": 260, "steal_ms": 0},
+        {"name": "workspace", "duration_ms": 550, "steal_ms": 0},
+        {"name": "network", "duration_ms": 920, "steal_ms": 0},
+    ]
+    assert module.assess_boot_timing(stages).slow_stages == ()
+    hung = {"name": "network", "duration_ms": 30_000, "steal_ms": 0}
+    assert module.assess_boot_timing([hung]).slow_stages == (hung,)
+
+
 def test_boot_timing_budget_excludes_host_steal() -> None:
     """A stage is budgeted on guest work: host steal during it is not its cost.
 
@@ -6432,10 +6451,10 @@ def test_boot_timing_budget_excludes_host_steal() -> None:
     module = _boot_timing_module()
     budget = module.MAX_BOOT_STAGE_MS
 
-    descheduled = {"name": "workspace", "duration_ms": 510, "steal_ms": 470}
+    descheduled = {"name": "workspace", "duration_ms": budget + 10, "steal_ms": 470}
     assessment = module.assess_boot_timing([descheduled])
     assert assessment.slow_stages == (), "wall time over budget only through steal"
-    assert assessment.total_ms == 510, "the aggregate still reports wall time"
+    assert assessment.total_ms == budget + 10, "the aggregate still reports wall time"
 
     slow_work = {"name": "network", "duration_ms": budget + 400, "steal_ms": 300}
     assert module.assess_boot_timing([slow_work]).slow_stages == (slow_work,), (

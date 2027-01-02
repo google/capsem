@@ -4,7 +4,9 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-MAX_BOOT_STAGE_MS = 500
+# A stage takes tens of milliseconds, and up to a second on a slow or busy host.
+# This limit catches one that hangs; the lifecycle benchmark guards speed.
+MAX_BOOT_STAGE_MS = 10_000
 # Reported for the total but not budgeted per stage: the kernel is not an
 # init operation anyone can attribute a regression to from inside the guest.
 UNBUDGETED_STAGES = frozenset({"kernel"})
