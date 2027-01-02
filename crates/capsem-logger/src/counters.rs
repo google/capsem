@@ -62,7 +62,7 @@ pub(crate) struct StoredEffect {
     pub(crate) updated_disk_row: bool,
     /// The structured payload of a security rule event, parsed once for the
     /// archive and reused here.
-    pub(crate) forensic: Option<SecurityForensicEvent>,
+    pub(crate) forensic: Option<std::rc::Rc<SecurityForensicEvent>>,
 }
 
 /// The writer's counters, and the little it must remember to advance them.

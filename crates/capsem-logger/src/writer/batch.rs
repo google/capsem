@@ -165,6 +165,7 @@ fn insert_batch_ops<'a>(
     op_counts: &mut std::collections::BTreeMap<&'static str, usize>,
     effects: &mut Vec<(&'a WriteOp, StoredEffect)>,
 ) -> rusqlite::Result<()> {
+    let mut last = event_rows::LastSecurityPayload::default();
     for write in batch {
         let op = &write.op;
         if !affects_storage(write) {
@@ -190,11 +191,11 @@ fn insert_batch_ops<'a>(
             WriteOp::DnsEvent(d) => insert_dns_event(tx, d, WriteTarget::Memory)?,
             WriteOp::SubstitutionEvent(s) => insert_substitution_event(tx, s, WriteTarget::Memory)?,
             WriteOp::SecurityRuleEvent(e) => {
-                effect.forensic = insert_security_rule_event(tx, e, WriteTarget::Memory, bodies)?;
+                effect.forensic = insert_security_rule_event(tx, e, WriteTarget::Memory, bodies, &mut last)?;
             }
-            WriteOp::SecurityAskEvent(e) => insert_security_ask_event(tx, e, WriteTarget::Memory, bodies)?,
+            WriteOp::SecurityAskEvent(e) => insert_security_ask_event(tx, e, WriteTarget::Memory, bodies, &mut last)?,
             WriteOp::SecurityDecisionEvent(e) => {
-                effect.forensic = insert_security_decision_event(tx, e, WriteTarget::Memory, bodies)?;
+                effect.forensic = insert_security_decision_event(tx, e, WriteTarget::Memory, bodies, &mut last)?;
             }
             WriteOp::PolicyMutationEvent(e) => insert_policy_mutation_event(tx, e, WriteTarget::Memory)?,
             WriteOp::HostEvent(e) => insert_host_event(tx, e, WriteTarget::Memory)?,

@@ -4,15 +4,36 @@
 use super::audit_fields::{cap_audit_text, AUDIT_ARGV_BYTES, AUDIT_NAME_BYTES, AUDIT_PATH_BYTES};
 use super::*;
 use capsem_proto::forensic::SecurityForensicEvent;
+use std::rc::Rc;
 
 const SECURITY_MSGPACK_CONTENT_TYPE: &str = "application/vnd.capsem.security+msgpack";
 
 /// A security event's archived payload, and its structured projection when it
 /// has one.
-struct SecurityPayload {
-    bytes: Vec<u8>,
+#[derive(Clone)]
+pub(super) struct SecurityPayload {
+    pub(super) bytes: Rc<[u8]>,
     content_type: &'static str,
-    projection: Option<SecurityForensicEvent>,
+    projection: Option<Rc<SecurityForensicEvent>>,
+}
+
+/// The payload encoded last. The rows of one event arrive together and mostly
+/// carry the same text. Only equal text and type share an encoding, so a row
+/// never archives another event's payload.
+#[derive(Default)]
+pub(super) struct LastSecurityPayload<'a>(Option<(&'a str, &'a str, SecurityPayload)>);
+
+impl<'a> LastSecurityPayload<'a> {
+    pub(super) fn encode(&mut self, event_json: &'a str, event_type: &'a str) -> SecurityPayload {
+        match &self.0 {
+            Some((json, kind, payload)) if *kind == event_type && *json == event_json => payload.clone(),
+            _ => {
+                let payload = security_payload(event_json, event_type);
+                self.0 = Some((event_json, event_type, payload.clone()));
+                payload
+            }
+        }
+    }
 }
 
 fn security_payload(event_json: &str, event_type: &str) -> SecurityPayload {
@@ -20,16 +41,16 @@ fn security_payload(event_json: &str, event_type: &str) -> SecurityPayload {
         .and_then(|event| event.encode().map(|encoded| (encoded, event)))
     {
         Ok((bytes, projection)) => SecurityPayload {
-            bytes,
+            bytes: bytes.into(),
             content_type: SECURITY_MSGPACK_CONTENT_TYPE,
-            projection: Some(projection),
+            projection: Some(Rc::new(projection)),
         },
         // A malformed direct logger event is retained as evidence. Production
         // security-engine projections are valid objects and take the typed path.
         Err(error) => {
             tracing::warn!(%error, "security forensic payload is not a structured projection");
             SecurityPayload {
-                bytes: event_json.as_bytes().to_vec(),
+                bytes: event_json.as_bytes().into(),
                 content_type: "application/json",
                 projection: None,
             }
@@ -160,13 +181,14 @@ pub(super) fn insert_substitution_event(
 /// archive as this event's body and is read by `BodyDirection::Payload`.
 /// Returns the payload's structured projection, parsed once here for the
 /// archive, so the counters can read its plugin and credential activity.
-pub(super) fn insert_security_rule_event(
+pub(super) fn insert_security_rule_event<'a>(
     conn: &Connection,
-    event: &SecurityRuleEvent,
+    event: &'a SecurityRuleEvent,
     target: WriteTarget,
     bodies: &mut BodyArchive,
-) -> rusqlite::Result<Option<SecurityForensicEvent>> {
-    let payload = security_payload(&event.event_json, &event.event_type);
+    last: &mut LastSecurityPayload<'a>,
+) -> rusqlite::Result<Option<Rc<SecurityForensicEvent>>> {
+    let payload = last.encode(&event.event_json, &event.event_type);
     execute_cached(
         conn,
         &format!(
@@ -210,11 +232,12 @@ pub(super) fn insert_security_rule_event(
 /// An ask's row, with the asked-about event archived beside it the way every
 /// security payload is. Only the pending row stages its original payload:
 /// a resolver carries a decision, never replacement operation bytes.
-pub(super) fn insert_security_ask_event(
+pub(super) fn insert_security_ask_event<'a>(
     conn: &Connection,
-    event: &SecurityAskEvent,
+    event: &'a SecurityAskEvent,
     target: WriteTarget,
     bodies: &mut BodyArchive,
+    last: &mut LastSecurityPayload<'a>,
 ) -> rusqlite::Result<()> {
     execute_cached(
         conn,
@@ -243,7 +266,7 @@ pub(super) fn insert_security_ask_event(
     if event.status != crate::SecurityAskStatus::Pending {
         return Ok(());
     }
-    let payload = security_payload(&event.event_json, &event.event_type);
+    let payload = last.encode(&event.event_json, &event.event_type);
     bodies.stage(
         conn,
         EventBodyBlob {
@@ -265,13 +288,14 @@ pub(super) fn insert_security_ask_event(
 /// archive. The row is what a projection filters on -- stage, actor, the three
 /// decisions -- and it is small; the event was the other 5-6 KB of every row, in
 /// the table a session writes most often, and once mirrored in RAM.
-pub(super) fn insert_security_decision_event(
+pub(super) fn insert_security_decision_event<'a>(
     conn: &Connection,
-    event: &SecurityDecisionEvent,
+    event: &'a SecurityDecisionEvent,
     target: WriteTarget,
     bodies: &mut BodyArchive,
-) -> rusqlite::Result<Option<SecurityForensicEvent>> {
-    let payload = security_payload(&event.event_json, &event.event_type);
+    last: &mut LastSecurityPayload<'a>,
+) -> rusqlite::Result<Option<Rc<SecurityForensicEvent>>> {
+    let payload = last.encode(&event.event_json, &event.event_type);
     execute_cached(
         conn,
         &format!(

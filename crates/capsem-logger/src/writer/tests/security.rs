@@ -16,6 +16,37 @@ fn decoded_security_payload(body: &crate::StoredBody) -> serde_json::Value {
     serde_json::from_str(&event.to_json().unwrap()).unwrap()
 }
 
+#[test]
+fn rows_share_an_encoding_only_when_text_and_type_are_the_same() {
+    use std::rc::Rc;
+    let mut last = super::event_rows::LastSecurityPayload::default();
+    let first = last.encode(r#"{"action_trace":["a"]}"#, "http.request");
+    let same = last.encode(r#"{"action_trace":["a"]}"#, "http.request");
+    assert!(
+        Rc::ptr_eq(&first.bytes, &same.bytes),
+        "the next row of the event reuses it"
+    );
+
+    for (text, kind, expected) in [
+        (r#"{"action_trace":["a"]}"#, "dns.request", "dns.request"),
+        (r#"{"action_trace":["b"]}"#, "dns.request", "dns.request"),
+        (r#"{"action_trace":["a"]}"#, "http.request", "http.request"),
+    ] {
+        let payload = last.encode(text, kind);
+        let stored = capsem_proto::forensic::SecurityForensicEvent::decode(&payload.bytes).unwrap();
+        assert_eq!(stored.event_type, expected);
+        assert_eq!(
+            serde_json::json!({ "action_trace": stored.action_trace }).to_string(),
+            text
+        );
+    }
+    let broken = last.encode("not json", "http.request");
+    assert_eq!(
+        &*broken.bytes, b"not json",
+        "evidence that does not parse is kept as it came"
+    );
+}
+
 #[tokio::test]
 async fn security_rule_event_roundtrip_preserves_forensic_snapshot() {
     let dir = tempfile::tempdir().unwrap();

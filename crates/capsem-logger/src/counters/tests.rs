@@ -18,11 +18,13 @@ fn stored(op: &WriteOp) -> StoredEffect {
         exec_completed: matches!(op, WriteOp::ExecEventComplete(_)),
         updated_disk_row: false,
         forensic: match op {
-            WriteOp::SecurityRuleEvent(event) => {
-                SecurityForensicEvent::from_json(&event.event_json, &event.event_type).ok()
-            }
+            WriteOp::SecurityRuleEvent(event) => SecurityForensicEvent::from_json(&event.event_json, &event.event_type)
+                .ok()
+                .map(std::rc::Rc::new),
             WriteOp::SecurityDecisionEvent(event) if event.actor == "security.plugins" => {
-                SecurityForensicEvent::from_json(&event.event_json, &event.event_type).ok()
+                SecurityForensicEvent::from_json(&event.event_json, &event.event_type)
+                    .ok()
+                    .map(std::rc::Rc::new)
             }
             _ => None,
         },
