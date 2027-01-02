@@ -199,6 +199,7 @@ def test_read_only_shutdown_wait_refuses_a_live_server_without_signalling(short:
         result = main([
             "--program", PROGRAM, "--socket-environment", SOCKET_ENV,
             "--cache-root", str(cache), "--grace-seconds", "0.01", "--wait-only",
+            "--pid", str(server.pid),
         ])
         assert result == 1, "a still-serving daemon cannot count as acknowledged exit"
         assert server.is_running(), "the read-only observer must never signal a server"

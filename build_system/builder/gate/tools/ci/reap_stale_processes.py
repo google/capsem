@@ -80,12 +80,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--grace-seconds", required=True, type=float)
     parser.add_argument("--lease-lock", action="append", type=Path)
     parser.add_argument("--wait-only", action="store_true")
+    parser.add_argument("--pid", action="append", default=[], type=int, help="a server --wait-only waits for")
     args = parser.parse_args(argv)
 
     if args.wait_only:
-        survivors = wait_for_exit(
-            stale_servers(args.program, args.socket_environment, args.cache_root), args.grace_seconds
-        )
+        servers = stale_servers(args.program, args.socket_environment, args.cache_root)
+        survivors = wait_for_exit([found for found in servers if found[0].pid in args.pid], args.grace_seconds)
     else:
         if not args.lease_lock:
             parser.error("reaping requires --lease-lock; --wait-only never signals processes")

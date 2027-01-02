@@ -259,6 +259,8 @@ and exits. The last cache owner retains startup and exclusive cache-use locks
 through a bounded, read-only process-exit wait. Test this with a real open UNIX
 connection; an immediate PID assertion alone once passed locally and raced in
 CI. Do not sleep in the test or let the observer reacquire its caller's locks.
+Name the servers before the stop: any Cargo command outside the locks, even
+`cargo fetch`, starts a new one the moment it finds none.
 
 Working-tree gates derive their private prefix name from the exact source
 digest. Do not replace it with a random run ID: Cargo fingerprints contain

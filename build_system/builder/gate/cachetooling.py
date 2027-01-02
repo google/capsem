@@ -17,7 +17,7 @@ from . import cachelayout
 from .config import GateConfig
 from .lifecycle import Resource
 from .proc import Runner
-from .reaper import wait_for_shutdown
+from .reaper import running, wait_for_shutdown
 
 PYTHONPYCACHEPREFIX = gatelaunch.PYCACHE
 
@@ -159,11 +159,12 @@ class CompilerCache(Resource, name="compiler-cache"):
             self._users.close()
             with exclusive_paths(stage / lock for lock in paths.policy.stages["rust-sccache"].mutation_locks) as idle:
                 if idle:
+                    stopped = running(self._config)
                     self._runner.capture(
                         (self._config.toolchain.compiler_cache_command, "--stop-server"),
                         env=self._environment,
                     )
-                    wait_for_shutdown(self._config, self._runner, self._environment)
+                    wait_for_shutdown(self._config, self._runner, self._environment, stopped)
 
     def environment(self) -> dict[str, str]:
         return self._environment

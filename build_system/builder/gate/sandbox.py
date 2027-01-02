@@ -204,7 +204,10 @@ def require_offline_sources(config: GateConfig, runner) -> None:
     sandboxed cargo, naming neither the cause nor the fix.
     """
     try:
-        runner.capture(config.sandbox.cargo_offline_probe, cwd=config.root)
+        # It compiles nothing, and runs before the gate holds the compiler
+        # cache: through the wrapper it would start a server nobody owns.
+        uncached = {config.environment.rustc_wrapper: ""}
+        runner.capture(config.sandbox.cargo_offline_probe, cwd=config.root, env=uncached)
     except GateError as failure:
         raise GateError(
             "the local Cargo registry does not hold every crate Cargo.lock names, "

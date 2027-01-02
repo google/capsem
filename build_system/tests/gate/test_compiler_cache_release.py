@@ -16,7 +16,7 @@ from capsem_builder.cache.leases import exclusive_paths
 from capsem_builder.gate import cachetooling
 from capsem_builder.gate.invocation import Command
 from capsem_builder.gate.proc import Completed, Runner
-from test_stale_process_reaper import CONFIG, ROOT, SOCKET_ENV, _serving
+from test_stale_process_reaper import CONFIG, ROOT, SOCKET_ENV, _serving, _start
 from test_stale_process_reaper import short as short
 
 
@@ -75,6 +75,39 @@ def test_a_client_that_never_closes_does_not_fail_the_release(
     finally:
         with contextlib.suppress(psutil.Error):
             server.kill()
+
+
+def test_a_server_someone_else_starts_meanwhile_is_not_waited_for(
+    short: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Any Cargo command outside the gate's locks starts a server when it finds
+    none. One that did so just after the gate stopped its own was taken for a
+    server that would not exit, and failed the command."""
+    monkeypatch.setenv(load_policy(ROOT).authority_environment, str(short))
+    started: list[psutil.Process] = []
+
+    class RestartingRunner(Runner):
+        def execute(self, command: Command) -> Completed:
+            result = super().execute(command)
+            if command.argv[-1] == "--stop-server":
+                _, running = psutil.wait_procs([server], timeout=30)
+                assert not running
+                _start(socket)
+                started.extend(_serving(socket))
+            return result
+
+    resource = cachetooling.CompilerCache(CONFIG, RestartingRunner(ROOT))
+    socket = Path(resource.environment()[SOCKET_ENV])
+    resource.acquire()
+    (server,) = _serving(socket)
+    try:
+        resource.release()
+        (other,) = started
+        assert other.is_running(), "a server the gate did not stop is not its to touch"
+    finally:
+        for process in (server, *started):
+            with contextlib.suppress(psutil.Error):
+                process.kill()
 
 
 def test_concurrent_last_releases_stop_the_server_once(

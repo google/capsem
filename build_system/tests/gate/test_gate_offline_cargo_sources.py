@@ -74,6 +74,7 @@ def test_entering_the_sandbox_probes_the_local_registry_first(
     )]
     assert len(probes) == 1
     assert probes[0].cwd == CONFIG.root
+    assert probes[0].env["RUSTC_WRAPPER"] == "", "the gate does not hold the compiler cache yet"
 
 
 def test_a_stale_registry_is_refused_before_the_sandbox_with_the_fix(
