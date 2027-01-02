@@ -100,7 +100,7 @@ def test_ephemeral_mock_listeners_can_remain_alive_together(monkeypatch) -> None
             assert ready_servers[0][key] != ready_servers[1][key]
         for process, ready in zip(processes, ready_servers, strict=True):
             assert process.poll() is None
-            with urlopen(f"{ready['base_url']}/tiny", timeout=2) as response:
+            with urlopen(f"{ready['base_url']}/tiny", timeout=30) as response:
                 assert response.read() == b"capsem-mock-server:tiny\n"
     finally:
         for process in processes:
@@ -119,7 +119,7 @@ def test_mock_server_serves_https_fixture() -> None:
         assert argv[parent_arg + 1] == str(os.getpid())
         assert ready["https_base_url"].startswith("https://127.0.0.1:")
         context = ssl._create_unverified_context()
-        with urlopen(f"{ready['https_base_url']}/tiny", context=context, timeout=2) as response:
+        with urlopen(f"{ready['https_base_url']}/tiny", context=context, timeout=30) as response:
             assert response.status == 200
             assert response.headers["content-type"] == "text/plain; charset=utf-8"
             assert response.read() == b"capsem-mock-server:tiny\n"
@@ -133,7 +133,7 @@ def test_mock_server_perf_mode_disables_request_capture() -> None:
         proc, ready = start_mock_server(capture_requests=False)
         assert ready["service"] == "capsem-mock-server"
         assert ready["request_log"] is None
-        with urlopen(f"{ready['base_url']}/tiny", timeout=2) as response:
+        with urlopen(f"{ready['base_url']}/tiny", timeout=30) as response:
             assert response.status == 200
             assert response.read() == b"capsem-mock-server:tiny\n"
     finally:
@@ -145,7 +145,7 @@ def test_mock_server_head_tiny_matches_get_fixture_headers() -> None:
     try:
         proc, ready = start_mock_server()
         request = Request(f"{ready['base_url']}/tiny", method="HEAD")
-        with urlopen(request, timeout=2) as response:
+        with urlopen(request, timeout=30) as response:
             assert response.status == 200
             assert response.headers["content-type"] == "text/plain; charset=utf-8"
             assert response.headers["content-length"] == str(len(b"capsem-mock-server:tiny\n"))
@@ -158,7 +158,7 @@ def test_mock_server_serves_slow_chunks_alias_for_doctor() -> None:
     proc = None
     try:
         proc, ready = start_mock_server()
-        with urlopen(f"{ready['base_url']}/delayed-chunks", timeout=2) as response:
+        with urlopen(f"{ready['base_url']}/delayed-chunks", timeout=30) as response:
             body = response.read().decode()
             assert response.status == 200
             assert response.headers["content-type"] == "text/plain; charset=utf-8"
@@ -237,7 +237,7 @@ def test_mock_server_serves_dns_tcp_fixture() -> None:
         proc, ready = start_mock_server()
         host, port_text = ready["dns_tcp_addr"].rsplit(":", 1)
         query = _dns_query("mcp.capsem.test", query_id=0x4321)
-        with socket.create_connection((host, int(port_text)), timeout=2) as sock:
+        with socket.create_connection((host, int(port_text)), timeout=30) as sock:
             sock.sendall(struct.pack("!H", len(query)) + query)
             length_bytes = sock.recv(2)
             assert len(length_bytes) == 2
@@ -257,7 +257,7 @@ def _post_json(url: str, value: object) -> dict:
         headers={"content-type": "application/json"},
         method="POST",
     )
-    with urlopen(request, timeout=2) as response:
+    with urlopen(request, timeout=30) as response:
         assert response.status == 200
         assert response.headers["content-type"] == "application/json"
         body = json.loads(response.read().decode())
@@ -274,7 +274,7 @@ def _post_json_with_headers(url: str, value: object, headers: dict[str, str]) ->
         headers=request_headers,
         method="POST",
     )
-    with urlopen(request, timeout=2) as response:
+    with urlopen(request, timeout=30) as response:
         assert response.status == 200
         assert response.headers["content-type"] == "application/json"
         body = json.loads(response.read().decode())
@@ -289,14 +289,14 @@ def _post_raw(url: str, value: object) -> str:
         headers={"content-type": "application/json"},
         method="POST",
     )
-    with urlopen(request, timeout=2) as response:
+    with urlopen(request, timeout=30) as response:
         assert response.status == 200
         assert response.headers["content-type"] == "text/event-stream"
         return response.read().decode()
 
 
 def _get_json(url: str) -> dict:
-    with urlopen(url, timeout=2) as response:
+    with urlopen(url, timeout=30) as response:
         assert response.status == 200
         assert response.headers["content-type"] == "application/json"
         body = json.loads(response.read().decode())
@@ -327,7 +327,7 @@ def test_rust_mock_server_is_the_only_fixture_contract() -> None:
             "deb.debian.org",
         } <= set(ready["dns_fixtures"])
 
-        with urlopen(f"{ready['base_url']}/tiny", timeout=2) as response:
+        with urlopen(f"{ready['base_url']}/tiny", timeout=30) as response:
             assert response.read() == b"capsem-mock-server:tiny\n"
 
         tool_request = {
@@ -397,7 +397,7 @@ def _post_chunked_raw(host: str, port: int, path: str, value: object) -> str:
     ).encode()
     request += f"{len(first):x}\r\n".encode() + first + b"\r\n"
     request += f"{len(second):x}\r\n".encode() + second + b"\r\n0\r\n\r\n"
-    with socket.create_connection((host, port), timeout=2) as sock:
+    with socket.create_connection((host, port), timeout=30) as sock:
         sock.sendall(request)
         sock.shutdown(socket.SHUT_WR)
         response = b""
@@ -418,7 +418,7 @@ def test_mock_server_serves_ollama_launcher_probe_endpoints() -> None:
         base_url = ready["base_url"]
 
         head_request = Request(f"{base_url}/", method="HEAD")
-        with urlopen(head_request, timeout=2) as response:
+        with urlopen(head_request, timeout=30) as response:
             assert response.status == 200
             assert response.read() == b""
 

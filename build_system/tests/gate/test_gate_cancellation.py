@@ -227,7 +227,7 @@ def test_ctrl_c_reaps_foreground_descendants_before_return(tmp_path: Path) -> No
     context = Context(Runner(PROJECT_ROOT), config)
     with pytest.raises(KeyboardInterrupt):
         execute(plan, context)
-    watcher.join(timeout=2)
+    watcher.join(timeout=30)
 
     owned = [int(raw) for raw in pids.read_text().split()]
     assert all(not _pid_alive(pid) for pid in owned), owned

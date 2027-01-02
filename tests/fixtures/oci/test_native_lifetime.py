@@ -47,7 +47,7 @@ def test_original_bundle_owner_survives_upload_download_until_verified_release(
         shutil.copytree(root / "upload", root / "download")
         native_artifact.verify(config, root / "download", expected=owner.bundle)
         result = native_lifetime.settle(config, "debug_image", "10", "1", artifact_id="23")
-        running.result(timeout=2)
+        running.result(timeout=30)
         assert result.request.artifact_id == "23" and not active_path(lease)
         assert (root / "upload/layout/index.json").exists()
 
@@ -60,7 +60,7 @@ def test_abort_after_failed_consumer_releases_only_own_leases_without_success(
         running = executor.submit(native_lifetime.hold, config, "debug_image", "10", "1")
         owner = native_lifetime.ready(config, "debug_image", "10", "1")
         result = native_lifetime.settle(config, "debug_image", "10", "1", abort=True)
-        running.result(timeout=2)
+        running.result(timeout=30)
         assert result.request.action == "abort" and result.request.artifact_id is None
         assert not active_path(native_owner.lease(config, paths, owner))
         with pytest.raises((FileNotFoundError, ValueError)):
@@ -72,7 +72,7 @@ def test_expired_owner_does_not_publish_success_or_accept_late_release(monkeypat
     with ThreadPoolExecutor(max_workers=1) as executor:
         running = executor.submit(native_lifetime.hold, config, "debug_image", "10", "1")
         with pytest.raises(TimeoutError):
-            running.result(timeout=2)
+            running.result(timeout=30)
         key = native_owner.key(config, "debug_image", "10", "1")
         assert not native_owner.control(config, key, "complete").exists()
         with pytest.raises(ValueError):

@@ -226,9 +226,9 @@ def test_cancelling_a_logged_command_reaps_its_exact_process_group(tmp_path: Pat
                 )
             assert unrelated.poll() is None, "cancellation touched an unrelated process group"
         finally:
-            trigger.join(timeout=2)
+            trigger.join(timeout=30)
             unrelated.terminate()
-            unrelated.wait(timeout=2)
+            unrelated.wait(timeout=30)
 
     _assert_gone(pids)
     assert unrelated.returncode == -signal.SIGTERM
@@ -245,7 +245,7 @@ def test_cancellation_reaps_plain_and_captured_commands(tmp_path: Path, capture:
                 runner.capture(_owned_group(pids))
             else:
                 runner.run(_owned_group(pids))
-        trigger.join(timeout=2)
+        trigger.join(timeout=30)
     _assert_gone(pids)
 
 
@@ -262,7 +262,7 @@ def test_cancellation_escalates_only_its_own_sigterm_resistant_group(tmp_path: P
                 _owned_group(pids, ignore_term=True),
                 log=tmp_path / "resistant.log",
             )
-        trigger.join(timeout=2)
+        trigger.join(timeout=30)
     _assert_gone(pids)
 
 

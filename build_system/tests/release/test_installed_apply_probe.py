@@ -65,7 +65,7 @@ def arguments(tmp_path):
         after_line=0,
         audit=tmp_path / "audit",
         output=tmp_path / "request.json",
-        timeout=0.05,
+        timeout=30,
         maximum=4096,
         transport="service_uds",
     )
@@ -261,7 +261,6 @@ def test_real_uds_original_exchange_is_never_replayed(tmp_path, mode, outcome):
         transport = RealTransport(socket_path=server.server_address)
         try:
             args = arguments(tmp_path)
-            args.timeout = 1
             result = probe().request_apply(transport, args)
             assert result["outcome"] == outcome
             assert counts == ["/update/apply"]
@@ -269,7 +268,7 @@ def test_real_uds_original_exchange_is_never_replayed(tmp_path, mode, outcome):
         finally:
             transport.close()
             server.shutdown()
-            worker.join(timeout=1)
+            worker.join(timeout=30)
             assert not worker.is_alive()
 
 

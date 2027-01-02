@@ -28,15 +28,15 @@ def runtime(tmp_path, body):
 
 def test_a_terminal_that_never_enters_is_given_up(launcher, tmp_path):
     began = time.monotonic()
-    assert launcher.enter_terminal(runtime(tmp_path, "exec sleep 60\n"), timeout=0.3) == 128 + signal.SIGKILL
-    assert 0.3 <= time.monotonic() - began < 30
+    assert launcher.enter_terminal(runtime(tmp_path, "exec sleep 60\n"), timeout=2) == 128 + signal.SIGKILL
+    assert 2 <= time.monotonic() - began < 30
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "started").read_text()), 0)
 
 
 def test_a_terminal_that_entered_stays_for_as_long_as_it_likes(launcher, tmp_path):
-    body = '[ "$3" = --pid-file ] && [ "$5" = workload ] || exit 9\necho 7 > "$entered"\nsleep 1\nexit 3\n'
-    assert launcher.enter_terminal(runtime(tmp_path, body), timeout=0.5) == 3
+    body = '[ "$3" = --pid-file ] && [ "$5" = workload ] || exit 9\necho 7 > "$entered"\nsleep 4\nexit 3\n'
+    assert launcher.enter_terminal(runtime(tmp_path, body), timeout=3) == 3
 
 
 def test_a_refused_entry_keeps_its_exit_code(launcher, tmp_path):

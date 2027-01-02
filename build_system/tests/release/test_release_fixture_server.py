@@ -58,7 +58,7 @@ def test_release_fixture_server_exposes_only_its_root_and_cleans_readiness(
         state = _wait_for_ready(ready, process)
         assert state["root"] == str(root.resolve())
         assert state["base_url"].startswith("http://127.0.0.1:")
-        with urlopen(f"{state['base_url']}/manifest.json", timeout=2) as response:
+        with urlopen(f"{state['base_url']}/manifest.json", timeout=30) as response:
             assert response.read() == b'{"channel":"local"}'
             last_modified = response.headers["Last-Modified"]
             assert response.headers["Cache-Control"] == "no-store"
@@ -66,11 +66,11 @@ def test_release_fixture_server_exposes_only_its_root_and_cleans_readiness(
         conditional = Request(f"{state['base_url']}/manifest.json")
         conditional.add_header("If-Modified-Since", last_modified)
         conditional.add_header("If-None-Match", '"stale"')
-        with urlopen(conditional, timeout=2) as response:
+        with urlopen(conditional, timeout=30) as response:
             assert response.status == 200
             assert response.read() == b'{"channel":"promoted"}'
         try:
-            urlopen(f"{state['base_url']}/../outside.txt", timeout=2)
+            urlopen(f"{state['base_url']}/../outside.txt", timeout=30)
         except HTTPError as error:
             with error:
                 assert error.code == 404

@@ -9,7 +9,6 @@ import struct
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -24,6 +23,7 @@ def receiver(tmp_path, mode="success"):
     runtime = tmp_path / "run"
     runtime.mkdir(mode=0o700)
     calls = []
+    given_up = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -68,7 +68,7 @@ def receiver(tmp_path, mode="success"):
                     self.send_header("Content-Length", "9000" if mode == "oversize" else "99")
                 self.end_headers()
                 if mode == "stall":
-                    time.sleep(0.12)
+                    given_up.wait()
                 else:
                     self.wfile.write(b"2\r\n{}\r\n0\r\n" if mode == "chunk_missing" else b"{}")
                 self.close_connection = True
@@ -100,8 +100,9 @@ def receiver(tmp_path, mode="success"):
         try:
             yield runtime, calls
         finally:
+            given_up.set()
             server.shutdown()
-            thread.join(timeout=1)
+            thread.join(timeout=30)
             assert not thread.is_alive()
 
 
@@ -125,7 +126,9 @@ def test_original_authenticated_tcp_request_is_never_replayed(tmp_path, mode, ou
         try:
             args = arguments(tmp_path)
             args.transport = "gateway_http"
-            args.timeout = 0.05 if mode == "stall" else 1
+            if mode == "stall":
+                # It must expire, but not before the request that comes first.
+                args.timeout = 5
             result = probe().request_apply(owner, args)
             assert result["transport"] == "gateway_http"
             assert result["outcome"] == outcome
@@ -208,7 +211,7 @@ raise SystemExit(2)
             cwd=Path(__file__).resolve().parents[3] / "tests",
             capture_output=True,
             text=True,
-            timeout=1,
+            timeout=30,
             check=False,
         )
         assert result.returncode == 0

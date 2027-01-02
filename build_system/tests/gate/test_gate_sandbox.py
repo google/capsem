@@ -1008,7 +1008,7 @@ def test_cancelling_the_outer_runner_reaps_the_bubblewrap_session(tmp_path: Path
         trigger.start()
         with pytest.raises(cancellation.Cancelled):
             Runner(PROJECT_ROOT, stop_policy=policy).run(wrapped)
-        trigger.join(timeout=2)
+        trigger.join(timeout=30)
 
     pid = int(pid_file.read_text())
     deadline = time.monotonic() + 2

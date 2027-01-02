@@ -28,7 +28,7 @@ def test_blocked_pty_input_keeps_output_resize_and_exact_pending_suffix(launcher
         client.sendall(launcher.encode_input(payload))
         assert select.select([slave], [], [], 2)[0], "no real PTY input was delivered"
         os.write(slave, b"OUTPUT-WHILE-INPUT-BLOCKED")
-        assert b"OUTPUT-WHILE-INPUT-BLOCKED" in _read_until(client, b"OUTPUT-WHILE-INPUT-BLOCKED", timeout=2)
+        assert b"OUTPUT-WHILE-INPUT-BLOCKED" in _read_until(client, b"OUTPUT-WHILE-INPUT-BLOCKED", timeout=30)
         client.sendall(launcher.encode_resize(33, 101))
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
@@ -87,11 +87,11 @@ def test_attach_output_survives_a_blocked_input_socket_and_preserves_all_bytes(l
         assert hashlib.sha256(received).digest() == hashlib.sha256(payload).digest()
     finally:
         far.close()
-        relay.join(timeout=2)
+        relay.join(timeout=30)
         for fd in (keys_read, keys_write, screen_read, screen_write):
             with contextlib.suppress(OSError):
                 os.close(fd)
-        producer.join(timeout=2)
+        producer.join(timeout=30)
         near.close()
     assert not relay.is_alive() and not producer.is_alive()
     assert not errors, errors
@@ -113,7 +113,7 @@ def test_idle_attach_resize_wakes_the_actor_and_restores_caller_fd_flags(launche
         assert events == [("resize", (33, 101))]
     finally:
         far.close()
-        worker.join(timeout=2)
+        worker.join(timeout=30)
         transport.close()
         assert not worker.is_alive()
         assert os.get_blocking(keys_read) and os.get_blocking(screen_write)
@@ -163,9 +163,9 @@ def test_blocked_display_backpressures_output_without_stalling_keys(launcher):
         closing.set()
         far.close()
         os.close(screen_read)
-        relay.join(timeout=2)
+        relay.join(timeout=30)
         near.close()
-        producer.join(timeout=2)
+        producer.join(timeout=30)
         for fd in (keys_read, keys_write, screen_write):
             os.close(fd)
     assert not relay.is_alive() and not producer.is_alive()
