@@ -161,7 +161,7 @@ def test_virtiofs_kernel_support():
 
 
 def test_boot_stages_within_budget():
-    """Each attributable capsem-init stage must stay within its 500ms budget.
+    """No attributable capsem-init stage may hang.
 
     Aggregate first-boot time is reported for diagnosis but is not a stable
     shared-runner gate: host descheduling can inflate several healthy stages
