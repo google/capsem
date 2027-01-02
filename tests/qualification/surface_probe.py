@@ -22,6 +22,31 @@ class WindowAttributes(ctypes.Structure):
     ]
 
 
+class ErrorEvent(ctypes.Structure):
+    """Xlib's XErrorEvent ABI."""
+
+    _fields_ = [("type", ctypes.c_int), ("display", ctypes.c_void_p), ("resource", ctypes.c_ulong),
+                ("serial", ctypes.c_ulong), ("error", ctypes.c_ubyte), ("request", ctypes.c_ubyte),
+                ("minor", ctypes.c_ubyte)]
+
+
+# A window can close between being listed and being read: BadWindow, or
+# BadDrawable from the geometry half of XGetWindowAttributes.
+CLOSED_WINDOW_ERRORS = {3, 9}
+ErrorHandler = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ErrorEvent))
+
+
+def closed_window_handler(unexpected):
+    """Xlib exits the process on any error by default. Let a call about a
+    closed window simply fail; collect every other error for the caller."""
+    def handle(_display, event):
+        error = event.contents
+        if error.error not in CLOSED_WINDOW_ERRORS:
+            unexpected.append({"error": error.error, "request": error.request, "resource": error.resource})
+        return 0
+    return ErrorHandler(handle)
+
+
 def process_arguments(cmdline):
     """Electron can rewrite argv into one space-delimited process title."""
     arguments = cmdline.rstrip(b"\0").split(b"\0")
@@ -138,10 +163,15 @@ def window_titles(environment):
                                       ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
                                       ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(pointer)]
     x11.XFree.argtypes = [pointer]
+    x11.XSetErrorHandler.argtypes = [ErrorHandler]
+    x11.XSetErrorHandler.restype = pointer
+    unexpected = []
+    handler = closed_window_handler(unexpected)
     x11.XCloseDisplay.argtypes = [pointer]
     display = x11.XOpenDisplay(os.fsencode(environment["DISPLAY"]))
     if not display:
         return []
+    x11.XSetErrorHandler(handler)
     try:
         pending = [(x11.XDefaultRootWindow(display), 0)]
         names = []
@@ -190,9 +220,13 @@ def window_titles(environment):
                 finally:
                     if children:
                         x11.XFree(children)
+        if unexpected:
+            raise RuntimeError(f"X11 refused the window probe: {unexpected}")
         return names
     finally:
         x11.XCloseDisplay(display)
+        # A null handler restores Xlib's own; ours must not outlive this call.
+        x11.XSetErrorHandler(ErrorHandler())
 
 
 if __name__ == "__main__":
